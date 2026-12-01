@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ ticker }} · StockBoard{% endblock %}
+
+{% block content %}
+<a class="back muted" href="{{ url_for('pages.index') }}">← Bảng giá</a>
+
+<div id="error" class="alert" hidden></div>
+
+<section class="quote-head" id="quote-head">
+  <div>
+    <h1 id="sym-title">{{ ticker }}</h1>
+    <div class="muted" id="sym-desc">Đang tải…</div>
+  </div>
+  <div class="quote-price">
+    <div class="big" id="sym-price">—</div>
+    <div id="sym-change" class="chg"></div>
+  </div>
+</section>
+
+<section class="stats" id="stats"></section>
+
+{% if chart_mode == "history" %}
+<section class="hist-card">
+  <div class="chart-toolbar">
+    <div class="seg" id="tf-group" role="group" aria-label="Khung thời gian">
+      <button type="button" data-res="1">1p</button>
+      <button type="button" data-res="5">5p</button>
+      <button type="button" data-res="15">15p</button>
+      <button type="button" data-res="30">30p</button>
+      <button type="button" data-res="60">1g</button>
+      <button type="button" data-res="D" class="active">Ngày</button>
+    </div>
+    <div class="seg" id="adj-group" role="group" aria-label="Loại giá">
+      <button type="button" data-adj="1" class="active">Điều chỉnh</button>
+      <button type="button" data-adj="0">Gốc</button>
+    </div>
+    <div class="indicators" role="group" aria-label="Chỉ báo">
+      <label><input type="checkbox" id="ind-sma20" checked> <span class="dot" style="background:#f5a623"></span>SMA 20</label>
+      <label><input type="checkbox" id="ind-sma50" checked> <span class="dot" style="background:#2962ff"></span>SMA 50</label>
+      <label><input type="checkbox" id="ind-rsi"> <span class="dot" style="background:#ab47bc"></span>RSI 14</label>
+    </div>
+    <a class="ext muted" href="https://www.tradingview.com/chart/?symbol={{ ticker | urlencode }}"
+       target="_blank" rel="noopener noreferrer">Mở trên TradingView ↗</a>
+  </div>
+  <div class="hist-wrap">
+    <div id="hist-legend" class="hist-legend"></div>
+    <div id="hist-chart"></div>
+    <div id="hist-overlay" class="hist-overlay">Đang tải lịch sử giá…</div>
+  </div>
+  <div class="hist-note muted" id="hist-note">Lịch sử giá: VNDirect.</div>
+</section>
+{% elif chart_mode == "widget" %}
+<section class="chart-card">
+  <div class="tradingview-widget-container" id="tv-chart"></div>
+</section>
+{% else %}
+<section class="chart-fallback">
+  <p>
+    Biểu đồ nhúng miễn phí của TradingView không hiển thị được mã thuộc sàn
+    <strong>{{ exchange }}</strong> (TradingView báo “Mã giao dịch này chỉ có trên TradingView”).
+  </p>
+  <a class="btn" href="https://www.tradingview.com/chart/?symbol={{ ticker | urlencode }}"
+     target="_blank" rel="noopener noreferrer">Mở biểu đồ {{ ticker }} trên TradingView ↗</a>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.APP = {
+    ticker: {{ ticker | tojson }},
+    chartMode: {{ chart_mode | tojson }},
+    refreshInterval: {{ refresh_interval | tojson }}
+  };
+</script>
+{% if chart_mode == "history" %}
+<script src="{{ url_for('static', filename='vendor/lightweight-charts.standalone.production.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators.js') }}"></script>
+<script src="{{ url_for('static', filename='js/history-chart.js') }}"></script>
+{% endif %}
+<script src="{{ url_for('static', filename='js/symbol.js') }}"></script>
+{% endblock %}

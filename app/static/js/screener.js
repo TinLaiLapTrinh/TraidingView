@@ -1,0 +1,140 @@
+/* Trang bảng giá: chọn thị trường, lọc, sắp xếp, phân trang, tự làm mới */
+
+(function () {
+  const PAGE_SIZE = 25;
+  const params = new URLSearchParams(location.search);
+
+  const state = {
+    market: params.get("market") || window.APP.defaultMarket,
+    sort: params.get("sort") || "market_cap",
+    order: params.get("order") || "desc",
+    page: Math.max(1, parseInt(params.get("page"), 10) || 1),
+    q: params.get("q") || "",
+    total: 0,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const marketEl = $("market");
+  const filterEl = $("filter");
+  const rowsEl = $("rows");
+  const statusEl = $("status");
+  let seq = 0;
+
+  function syncUrl() {
+    const p = new URLSearchParams({ market: state.market, sort: state.sort, order: state.order, page: state.page });
+    if (state.q) p.set("q", state.q);
+    history.replaceState(null, "", "?" + p);
+  }
+
+  function renderHead() {
+    document.querySelectorAll("th[data-sort]").forEach((th) => {
+      const active = th.dataset.sort === state.sort;
+      th.classList.toggle("sorted", active);
+      th.classList.toggle("asc", active && state.order === "asc");
+    });
+  }
+
+  function renderRows(items) {
+    if (!items.length) {
+      rowsEl.innerHTML = `<tr><td class="empty" colspan="8">Không có dữ liệu</td></tr>`;
+      return;
+    }
+    rowsEl.innerHTML = items
+      .map((r) => {
+        const cls = changeClass(r.change_pct);
+        return `<tr data-ticker="${esc(r.ticker)}">
+          <td><div class="sym">${esc(r.symbol)}</div><div class="desc">${esc(r.description)}</div></td>
+          <td class="num">${fmt.price(r.price, r.currency)}</td>
+          <td class="num ${cls}">${fmt.pct(r.change_pct)}</td>
+          <td class="num ${cls}">${fmt.signed(r.change, r.currency)}</td>
+          <td class="num">${fmt.compact(r.volume)}</td>
+          <td class="num">${fmt.compact(r.market_cap)}</td>
+          <td>${esc(r.exchange)}</td>
+          <td class="muted">${esc(r.sector || "—")}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  function renderPager() {
+    const pages = Math.max(1, Math.ceil(state.total / PAGE_SIZE));
+    $("page-info").textContent = `Trang ${state.page} / ${pages} · ${state.total.toLocaleString("vi-VN")} mã`;
+    $("prev").disabled = state.page <= 1;
+    $("next").disabled = state.page >= pages;
+  }
+
+  async function load() {
+    const mine = ++seq;
+    try {
+      const data = await api("screener", {
+        market: state.market,
+        sort: state.sort,
+        order: state.order,
+        page: state.page,
+        limit: PAGE_SIZE,
+        q: state.q,
+      });
+      if (mine !== seq) return; // bỏ kết quả cũ nếu đã có yêu cầu mới hơn
+      state.total = data.total;
+      renderHead();
+      renderRows(data.items);
+      renderPager();
+      showError("");
+      statusEl.textContent = "Cập nhật lúc " + new Date().toLocaleTimeString("vi-VN");
+    } catch (e) {
+      if (mine !== seq) return;
+      showError(e.message);
+      statusEl.textContent = "Lỗi tải dữ liệu";
+    }
+  }
+
+  function reload(resetPage) {
+    if (resetPage) state.page = 1;
+    syncUrl();
+    statusEl.textContent = "Đang tải…";
+    load();
+  }
+
+  async function init() {
+    filterEl.value = state.q;
+    try {
+      const { markets } = await api("markets");
+      marketEl.innerHTML = markets
+        .map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`)
+        .join("");
+      if (!markets.some((m) => m.id === state.market)) state.market = window.APP.defaultMarket;
+      marketEl.value = state.market;
+    } catch (e) {
+      showError(e.message);
+    }
+    reload(false);
+  }
+
+  marketEl.addEventListener("change", () => { state.market = marketEl.value; reload(true); });
+
+  filterEl.addEventListener("input", debounce(() => { state.q = filterEl.value.trim(); reload(true); }, 300));
+
+  document.querySelectorAll("th[data-sort]").forEach((th) =>
+    th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      if (state.sort === key) state.order = state.order === "desc" ? "asc" : "desc";
+      else { state.sort = key; state.order = key === "symbol" ? "asc" : "desc"; }
+      reload(true);
+    })
+  );
+
+  $("prev").addEventListener("click", () => { state.page--; reload(false); });
+  $("next").addEventListener("click", () => { state.page++; reload(false); });
+
+  rowsEl.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-ticker]");
+    if (tr) location.href = "/symbol/" + encodeURIComponent(tr.dataset.ticker);
+  });
+
+  // Tự làm mới khi tab đang hiển thị
+  if (window.APP.refreshInterval > 0) {
+    setInterval(() => { if (!document.hidden) load(); }, window.APP.refreshInterval * 1000);
+  }
+
+  init();
+})();

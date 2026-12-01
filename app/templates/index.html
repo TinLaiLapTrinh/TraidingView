@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Bảng giá cổ phiếu · StockBoard{% endblock %}
+
+{% block content %}
+<section class="toolbar">
+  <div class="field">
+    <label for="market">Thị trường</label>
+    <select id="market"></select>
+  </div>
+  <div class="field grow">
+    <label for="filter">Lọc theo mã</label>
+    <input id="filter" type="search" placeholder="Nhập mã, ví dụ: VN, FPT, AAPL" autocomplete="off">
+  </div>
+  <div class="status muted" id="status" aria-live="polite">Đang tải…</div>
+</section>
+
+<div id="error" class="alert" hidden></div>
+
+<div class="table-wrap">
+  <table class="grid" id="grid">
+    <thead>
+      <tr>
+        <th data-sort="symbol">Mã</th>
+        <th data-sort="price" class="num">Giá</th>
+        <th data-sort="change_pct" class="num">% Thay đổi</th>
+        <th class="num">Thay đổi</th>
+        <th data-sort="volume" class="num">Khối lượng</th>
+        <th data-sort="market_cap" class="num">Vốn hóa</th>
+        <th>Sàn</th>
+        <th>Ngành</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+
+<nav class="pager">
+  <button id="prev" type="button">← Trước</button>
+  <span id="page-info" class="muted"></span>
+  <button id="next" type="button">Sau →</button>
+</nav>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.APP = {
+    defaultMarket: {{ default_market | tojson }},
+    refreshInterval: {{ refresh_interval | tojson }}
+  };
+</script>
+<script src="{{ url_for('static', filename='js/screener.js') }}"></script>
+{% endblock %}

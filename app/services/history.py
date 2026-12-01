@@ -1,0 +1,205 @@
+"""Lịch sử giá (OHLCV) lấy theo yêu cầu khi người dùng mở chi tiết một mã.
+
+Nguồn: hai API công khai của VNDirect. Cả hai đều KHÔNG chính thức, dành cho chính web của
+họ nên có thể đổi/giới hạn bất kỳ lúc nào, và điều khoản sử dụng chưa được kiểm tra — cân nhắc
+trước khi dùng cho mục đích thương mại. Chỉ phủ HOSE, HNX, UPCOM.
+
+- finfo (`api-finfo.vndirect.com.vn/v4/stock_prices`): khung NGÀY của cổ phiếu/ETF. Trả đủ giá gốc
+  lẫn giá điều chỉnh nên cho phép chọn loại giá. Không có chỉ số.
+- dchart (`dchart-api.vndirect.com.vn/dchart/history`): khung phút/giờ và chỉ số. Giá phút/giờ
+  luôn là giá đã điều chỉnh, không có bản gốc.
+"""
+
+import datetime as dt
+import time
+
+import requests
+
+from .cache import TTLCache
+
+DCHART_URL = "https://dchart-api.vndirect.com.vn/dchart/history"
+FINFO_URL = "https://api-finfo.vndirect.com.vn/v4/stock_prices"
+FINFO_PAGE_SIZE = 5000
+FINFO_MAX_PAGES = 5
+
+# Khung thời gian hỗ trợ -> số ngày lấy mặc định khi client không truyền from/to.
+# (Nguồn không có khung tuần/tháng.)
+DEFAULT_LOOKBACK_DAYS = {
+    "1": 5,
+    "5": 30,
+    "15": 90,
+    "30": 180,
+    "60": 730,
+    "D": 365 * 30,  # toàn bộ lịch sử có sẵn (~từ 2013)
+}
+RESOLUTIONS = tuple(DEFAULT_LOOKBACK_DAYS)
+
+# Nguồn trả giá cổ phiếu/ETF theo nghìn đồng (VIC = 237 <-> 237.000đ), còn chỉ số giữ nguyên.
+STOCK_PRICE_SCALE = 1000
+INDEX_PRICE_SCALE = 1
+
+
+class HistoryError(Exception):
+    """Lỗi khi lấy lịch sử giá (mạng, timeout, nguồn trả dữ liệu lạ)."""
+
+
+def _utc_date(ts):
+    return dt.datetime.fromtimestamp(max(ts, 0), dt.timezone.utc).date()
+
+
+def _date_to_ts(text):
+    """'2013-01-02' -> unix giây lúc 00:00 UTC (cùng quy ước với nến ngày của dchart)."""
+    return int(dt.datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc).timestamp())
+
+
+class HistoryClient:
+    def __init__(self, timeout=10.0, cache_ttl=60):
+        self.timeout = timeout
+        # Mỗi mục có thể là hàng nghìn nến nên giới hạn số mục để tiết kiệm RAM.
+        self._cache = TTLCache(cache_ttl, max_entries=100)
+        self._session = requests.Session()
+        self._session.headers.update({"User-Agent": "Mozilla/5.0 (StockBoard)"})
+
+    # ---------- HTTP ----------
+    def _get_json(self, url, params):
+        try:
+            resp = self._session.get(url, params=params, timeout=self.timeout)
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException as exc:
+            raise HistoryError(f"Không lấy được lịch sử giá: {exc}") from exc
+        except ValueError as exc:
+            raise HistoryError("Nguồn lịch sử giá trả về dữ liệu không hợp lệ") from exc
+
+    def _fetch(self, symbol, resolution, start, end):
+        """dchart: mảng cột t/o/h/l/c/v (giá đã điều chỉnh)."""
+        return self._get_json(
+            DCHART_URL, {"symbol": symbol, "resolution": resolution, "from": start, "to": end}
+        )
+
+    def _fetch_finfo(self, symbol, from_date, to_date):
+        """finfo: danh sách bản ghi theo ngày (đã gộp các trang), tăng dần theo ngày."""
+        rows = []
+        for page in range(1, FINFO_MAX_PAGES + 1):
+            raw = self._get_json(
+                FINFO_URL,
+                {
+                    "q": f"code:{symbol}~date:gte:{from_date}~date:lte:{to_date}",
+                    "size": FINFO_PAGE_SIZE,
+                    "page": page,
+                    "sort": "date",
+                },
+            )
+            rows.extend(raw.get("data") or [])
+            if page >= (raw.get("totalPages") or 1):
+                break
+        return rows
+
+    # ---------- Chuyển đổi dữ liệu ----------
+    @staticmethod
+    def _parse(raw, price_scale):
+        """Phản hồi dchart -> danh sách nến."""
+        status = raw.get("s")
+        if status == "no_data":
+            return []
+        if status != "ok":
+            raise HistoryError(f"Nguồn lịch sử giá báo lỗi: {status!r}")
+
+        candles = {}
+        for t, o, h, l, c, v in zip(*(raw.get(k, []) for k in ("t", "o", "h", "l", "c", "v"))):
+            if None in (t, o, h, l, c):
+                continue
+            candles[int(t)] = {  # dict theo thời gian: loại trùng, sắp xếp ở dưới
+                "time": int(t),
+                "open": round(o * price_scale, 2),
+                "high": round(h * price_scale, 2),
+                "low": round(l * price_scale, 2),
+                "close": round(c * price_scale, 2),
+                "volume": v or 0,
+            }
+        return [candles[t] for t in sorted(candles)]
+
+    @staticmethod
+    def _parse_finfo(rows, adjusted):
+        """Bản ghi finfo -> danh sách nến ngày.
+
+        Giá điều chỉnh = adOpen/adHigh/adLow/adClose, giá gốc = open/high/low/close.
+        Khối lượng = khớp lệnh + thỏa thuận. Khi xem giá điều chỉnh, khối lượng được nhân
+        theo hệ số của ngày (close/adClose) để cùng "thang" với giá — giá giảm bao nhiêu lần
+        thì số cổ phiếu tăng bấy nhiêu lần.
+        """
+        keys = ("adOpen", "adHigh", "adLow", "adClose") if adjusted else ("open", "high", "low", "close")
+        candles = {}
+        for r in rows:
+            o, h, l, c = (r.get(k) for k in keys)
+            if not c:  # ngày không có giá
+                continue
+            o, h, l = (x or c for x in (o, h, l))
+
+            factor = 1.0
+            if adjusted and r.get("close") and r.get("adClose"):
+                factor = r["close"] / r["adClose"]
+            volume = ((r.get("nmVolume") or 0) + (r.get("ptVolume") or 0)) * factor
+
+            t = _date_to_ts(r["date"])
+            candles[t] = {
+                "time": t,
+                "open": round(o * STOCK_PRICE_SCALE, 2),
+                "high": round(h * STOCK_PRICE_SCALE, 2),
+                "low": round(l * STOCK_PRICE_SCALE, 2),
+                "close": round(c * STOCK_PRICE_SCALE, 2),
+                "volume": int(round(volume)),
+            }
+        return [candles[t] for t in sorted(candles)]
+
+    def _daily_from_finfo(self, symbol, from_ts, to_ts, adjusted):
+        """Nến ngày từ finfo, hoặc None nếu nên chuyển sang dchart."""
+        try:
+            rows = self._fetch_finfo(symbol, _utc_date(from_ts), _utc_date(to_ts))
+        except HistoryError:
+            if not adjusted:
+                raise  # không có nguồn khác cho giá gốc
+            return None  # giá điều chỉnh vẫn lấy được từ dchart
+        candles = self._parse_finfo(rows, adjusted)
+        if not candles:
+            return None  # finfo không phủ mã này (ví dụ chỉ số)
+        return {"candles": candles, "adjusted": adjusted, "adjustable": True}
+
+    # ---------- Public API ----------
+    def candles(self, symbol, resolution="D", start=None, end=None, *, is_index=False, adjusted=True):
+        """Nến tăng dần theo thời gian (time = unix giây, UTC).
+
+        symbol: mã không có tiền tố sàn, ví dụ "VIC".
+        start/end: unix giây; bỏ trống = khoảng mặc định theo khung thời gian.
+        adjusted: chọn giá điều chỉnh (mặc định) hay giá gốc. Chỉ có hiệu lực với khung Ngày
+            của cổ phiếu/ETF; các trường hợp khác luôn trả giá như nguồn cung cấp.
+
+        Trả về {"candles": [...], "adjusted": bool, "adjustable": bool} — hai cờ cho biết loại
+        giá THỰC SỰ được trả và người dùng có chuyển đổi được hay không.
+        """
+        if resolution not in DEFAULT_LOOKBACK_DAYS:
+            raise ValueError(f"Khung thời gian không hỗ trợ: {resolution} (hỗ trợ: {', '.join(RESOLUTIONS)})")
+
+        key = (symbol, resolution, start, end, is_index, adjusted)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+
+        to_ts = end if end is not None else int(time.time())
+        from_ts = start if start is not None else to_ts - DEFAULT_LOOKBACK_DAYS[resolution] * 86400
+        if from_ts >= to_ts:
+            raise ValueError("from phải nhỏ hơn to")
+
+        result = None
+        if resolution == "D" and not is_index:
+            result = self._daily_from_finfo(symbol, from_ts, to_ts, adjusted)
+        if result is None:
+            scale = INDEX_PRICE_SCALE if is_index else STOCK_PRICE_SCALE
+            result = {
+                "candles": self._parse(self._fetch(symbol, resolution, from_ts, to_ts), scale),
+                "adjusted": not is_index,  # chỉ số không có cổ tức/chia tách để điều chỉnh
+                "adjustable": False,
+            }
+
+        self._cache.set(key, result)
+        return result

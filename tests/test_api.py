@@ -1,0 +1,217 @@
+"""Test API/trang với nguồn dữ liệu được thay bằng bản giả (không gọi mạng)."""
+
+import pytest
+
+from app import create_app
+from app.services.history import HistoryError
+from app.services.tradingview import TradingViewError
+
+
+class FakeTV:
+    def __init__(self):
+        self.calls = []
+
+    def screener(self, **kwargs):
+        self.calls.append(("screener", kwargs))
+        return {"market": kwargs["market"], "total": 1, "page": kwargs["page"], "limit": kwargs["limit"], "items": []}
+
+    def quotes(self, tickers):
+        self.calls.append(("quotes", tickers))
+        return [{"ticker": t} for t in tickers]
+
+    def symbol(self, ticker):
+        if ticker == "HOSE:NONE":
+            return None
+        if ticker == "HOSE:BOOM":
+            raise TradingViewError("tradingview down")
+        symbol = ticker.split(":")[1]
+        return {"ticker": ticker, "symbol": symbol, "type": "index" if symbol == "VN30" else "stock"}
+
+    def search(self, text):
+        return [{"ticker": "HOSE:VNM", "symbol": "VNM"}]
+
+
+@pytest.fixture
+def client():
+    app = create_app()
+    app.config["TESTING"] = True
+    fake = FakeTV()
+    app.extensions["tradingview"] = fake
+
+    # Dùng HistoryClient thật, chỉ thay hai lớp gọi mạng. Giá nguồn tính theo nghìn đồng.
+    fetches, finfo_fetches = [], []
+
+    def fake_fetch(symbol, resolution, start, end):  # dchart: phút/giờ, chỉ số
+        fetches.append((symbol, resolution, start, end))
+        if symbol == "ERR":
+            raise HistoryError("vndirect down")
+        return {
+            "s": "ok",
+            "t": [1700006400, 1700000000],  # cố tình đảo thứ tự
+            "o": [237.0, 230.5], "h": [240.0, 237.0], "l": [236.0, 229.0], "c": [239.0, 236.5],
+            "v": [1000, 2000],
+        }
+
+    def fake_finfo(symbol, from_date, to_date):  # finfo: khung Ngày của cổ phiếu
+        finfo_fetches.append(symbol)
+        if symbol == "ERR":
+            raise HistoryError("finfo down")
+        return [
+            {"date": "2013-01-02", "open": 7.4, "high": 7.7, "low": 7.4, "close": 7.6,
+             "adOpen": 2.882, "adHigh": 2.998, "adLow": 2.882, "adClose": 2.959,
+             "nmVolume": 2968240.0, "ptVolume": 0.0},
+            {"date": "2013-01-03", "open": 7.5, "high": 7.6, "low": 7.3, "close": 7.3,
+             "adOpen": 2.921, "adHigh": 2.959, "adLow": 2.843, "adClose": 2.843,
+             "nmVolume": 3580690.0, "ptVolume": 1000.0},
+        ]
+
+    app.extensions["history"]._fetch = fake_fetch
+    app.extensions["history"]._fetch_finfo = fake_finfo
+    c = app.test_client()
+    c.fake = fake
+    c.fetches = fetches
+    c.finfo_fetches = finfo_fetches
+    c.app = app
+    return c
+
+
+# ---------- Trang HTML ----------
+def test_index_page_renders(client):
+    assert client.get("/").status_code == 200
+
+
+def test_symbol_page_history_mode_for_vietnam_exchanges(client):
+    for ticker in ("HOSE:VIC", "HNX:SHS", "UPCOM:HMS"):
+        html = client.get(f"/symbol/{ticker}").get_data(as_text=True)
+        assert 'id="hist-chart"' in html, ticker
+        assert 'chartMode: "history"' in html
+        assert "lightweight-charts" in html
+        assert 'id="tv-chart"' not in html
+
+
+def test_symbol_page_widget_mode_for_other_exchanges(client):
+    html = client.get("/symbol/NASDAQ:AAPL").get_data(as_text=True)
+    assert 'id="tv-chart"' in html
+    assert 'chartMode: "widget"' in html
+    assert 'id="hist-chart"' not in html
+
+
+def test_symbol_page_link_mode_when_widget_blocked_and_no_history(client):
+    client.app.config["HISTORY_EXCHANGES"] = set()
+    html = client.get("/symbol/HOSE:VIC").get_data(as_text=True)
+    assert 'id="tv-chart"' not in html and 'id="hist-chart"' not in html
+    assert "tradingview.com/chart/?symbol=HOSE%3AVIC" in html
+    assert 'chartMode: "link"' in html
+
+
+def test_symbol_page_rejects_bad_ticker(client):
+    assert client.get("/symbol/<script>").status_code == 404
+
+
+# ---------- API cơ bản ----------
+def test_markets(client):
+    data = client.get("/api/markets").get_json()
+    assert any(m["id"] == "vietnam" for m in data["markets"])
+
+
+def test_screener_passes_params_and_clamps_limit(client):
+    res = client.get("/api/screener?market=america&sort=price&order=asc&page=2&limit=9999&q=aa")
+    assert res.status_code == 200
+    _, kw = client.fake.calls[-1]
+    assert kw == {"market": "america", "sort": "price", "order": "asc", "page": 2, "limit": 100, "query": "aa"}
+
+
+def test_screener_bad_int_is_400(client):
+    res = client.get("/api/screener?page=abc")
+    assert res.status_code == 400
+    assert "error" in res.get_json()
+
+
+def test_quotes_validates_tickers(client):
+    ok = client.get("/api/quotes?symbols=hose:vnm,NASDAQ:AAPL")
+    assert ok.get_json()["items"] == [{"ticker": "HOSE:VNM"}, {"ticker": "NASDAQ:AAPL"}]
+    assert client.get("/api/quotes?symbols=VNM").status_code == 400
+
+
+def test_symbol_not_found_and_upstream_error(client):
+    assert client.get("/api/symbol/HOSE:NONE").status_code == 404
+    res = client.get("/api/symbol/HOSE:BOOM")
+    assert res.status_code == 502
+    assert res.get_json()["error"] == "tradingview down"
+
+
+def test_search_empty_query(client):
+    assert client.get("/api/search?q=").get_json() == {"items": []}
+    assert client.get("/api/search?q=vnm").get_json()["items"][0]["ticker"] == "HOSE:VNM"
+
+
+def test_unknown_api_route_returns_json_404(client):
+    res = client.get("/api/nope")
+    assert res.status_code == 404
+    assert res.get_json()["error"]
+
+
+# ---------- /api/history ----------
+def test_history_intraday_is_scaled_to_full_vnd_and_sorted(client):
+    data = client.get("/api/history/HOSE:VIC?resolution=5").get_json()
+    assert data["ticker"] == "HOSE:VIC" and data["resolution"] == "5" and data["count"] == 2
+    assert data["adjusted"] is True and data["adjustable"] is False
+    first, second = data["candles"]
+    assert first["time"] < second["time"]  # đã sắp xếp tăng dần
+    assert first == {"time": 1700000000, "open": 230500.0, "high": 237000.0, "low": 229000.0, "close": 236500.0, "volume": 2000}
+    assert client.fetches[-1][:2] == ("VIC", "5")  # nguồn nhận mã không có tiền tố sàn
+
+
+def test_history_daily_defaults_to_adjusted_prices(client):
+    data = client.get("/api/history/HOSE:SAM?resolution=D").get_json()
+    assert data["adjusted"] is True and data["adjustable"] is True
+    first, second = data["candles"]
+    assert first["time"] == 1357084800  # 02/01/2013 00:00 UTC
+    assert (first["close"], second["close"]) == (2959.0, 2843.0)
+    assert client.fetches == []  # khung Ngày của cổ phiếu không đi qua dchart
+
+
+def test_history_daily_raw_prices_with_adjust_0(client):
+    data = client.get("/api/history/HOSE:SAM?resolution=D&adjust=0").get_json()
+    assert data["adjusted"] is False and data["adjustable"] is True
+    assert [c["close"] for c in data["candles"]] == [7600.0, 7300.0]
+    assert [c["volume"] for c in data["candles"]] == [2968240, 3581690]  # chưa nhân hệ số, gồm thỏa thuận
+
+
+def test_history_adjust_flag_is_ignored_for_intraday(client):
+    data = client.get("/api/history/HOSE:SAM?resolution=60&adjust=0").get_json()
+    assert data["adjusted"] is True and data["adjustable"] is False
+    assert client.finfo_fetches == []
+
+
+def test_history_index_keeps_original_scale_and_skips_finfo(client):
+    data = client.get("/api/history/HOSE:VN30").get_json()
+    assert data["candles"][0]["close"] == 236.5
+    assert data["adjusted"] is False and data["adjustable"] is False
+    assert client.finfo_fetches == []
+
+
+def test_history_passes_from_to(client):
+    client.get("/api/history/HNX:SHS?resolution=5&from=1000&to=2000")
+    assert client.fetches[-1] == ("SHS", "5", 1000, 2000)
+
+
+def test_history_validation_errors(client):
+    assert client.get("/api/history/NASDAQ:AAPL").status_code == 400  # sàn chưa hỗ trợ
+    assert client.get("/api/history/HOSE:VIC?resolution=W").status_code == 400  # khung không hỗ trợ
+    assert client.get("/api/history/HOSE:VIC?from=abc").status_code == 400
+    assert client.get("/api/history/HOSE:VIC?from=2000&to=1000").status_code == 400
+    assert client.get("/api/history/HOSE:VIC?adjust=maybe").status_code == 400
+    assert client.get("/api/history/VIC").status_code == 400  # thiếu tiền tố sàn
+
+
+def test_history_not_found_and_upstream_errors(client):
+    assert client.get("/api/history/HOSE:NONE").status_code == 404
+    # Giá điều chỉnh: finfo lỗi -> thử dchart, dchart cũng lỗi -> 502 với thông báo của dchart.
+    res = client.get("/api/history/HOSE:ERR")
+    assert res.status_code == 502
+    assert res.get_json()["error"] == "vndirect down"
+    # Giá gốc không có nguồn dự phòng -> 502 với thông báo của finfo.
+    res = client.get("/api/history/HOSE:ERR?adjust=0")
+    assert res.status_code == 502
+    assert res.get_json()["error"] == "finfo down"

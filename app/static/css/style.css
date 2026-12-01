@@ -1,0 +1,241 @@
+:root {
+  --bg: #131722;
+  --panel: #1e222d;
+  --panel-2: #262b38;
+  --border: #2a2e39;
+  --text: #d1d4dc;
+  --muted: #787b86;
+  --accent: #2962ff;
+  --up: #26a69a;
+  --down: #ef5350;
+  --flat: #f5a623;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+a { color: inherit; text-decoration: none; }
+.muted { color: var(--muted); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.flat { color: var(--flat); }
+
+/* ---------- Top bar ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 24px;
+  height: 56px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.brand { font-weight: 700; font-size: 18px; white-space: nowrap; }
+.brand-mark { color: var(--accent); }
+.topbar-note { margin-left: auto; font-size: 12px; white-space: nowrap; }
+
+.search { position: relative; flex: 0 1 380px; width: 100%; }
+.search input { width: 100%; }
+.search-results {
+  position: absolute;
+  top: 40px;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  max-height: 360px;
+  overflow-y: auto;
+}
+.search-results li a {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+.search-results li a:hover,
+.search-results li a:focus { background: var(--border); outline: none; }
+.search-results .sr-sym { font-weight: 600; }
+.search-results .sr-desc { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-results .sr-empty { padding: 10px; color: var(--muted); }
+
+/* ---------- Layout ---------- */
+.container { max-width: 1280px; margin: 0 auto; padding: 24px; }
+.footer { text-align: center; padding: 24px; font-size: 12px; }
+.back { display: inline-block; margin-bottom: 12px; }
+.back:hover { color: var(--text); }
+
+/* ---------- Form controls ---------- */
+input, select, button {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+input:focus, select:focus, button:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+button { cursor: pointer; background: var(--panel-2); }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field.grow { flex: 1 1 240px; }
+.field label { font-size: 12px; color: var(--muted); }
+.status { margin-left: auto; font-size: 12px; }
+
+.alert {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--down);
+  border-radius: 6px;
+  background: rgba(239, 83, 80, .1);
+  color: #ff8a87;
+}
+
+/* ---------- Table ---------- */
+.table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+.grid { width: 100%; border-collapse: collapse; }
+.grid th, .grid td { padding: 10px 14px; white-space: nowrap; }
+.grid thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+.grid thead th.num { text-align: right; }
+.grid thead th[data-sort] { cursor: pointer; }
+.grid thead th[data-sort]:hover { color: var(--text); }
+.grid thead th.sorted { color: var(--text); }
+.grid thead th.sorted::after { content: " ↓"; }
+.grid thead th.sorted.asc::after { content: " ↑"; }
+.grid tbody tr { border-bottom: 1px solid var(--border); }
+.grid tbody tr:last-child { border-bottom: 0; }
+.grid tbody tr:hover { background: var(--panel-2); cursor: pointer; }
+.grid .sym { font-weight: 600; }
+.grid .desc { color: var(--muted); font-size: 12px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.grid .empty { text-align: center; padding: 40px; color: var(--muted); }
+
+.pager { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 16px; }
+
+/* ---------- Symbol page ---------- */
+.quote-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.quote-head h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+.quote-price { text-align: right; }
+.quote-price .big { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.chg { font-size: 16px; font-variant-numeric: tabular-nums; }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.stat { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.stat .k { font-size: 12px; color: var(--muted); }
+.stat .v { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Widget TradingView đặt height:100% cho container nên thẻ cha phải có chiều cao cố định,
+   nếu không iframe co về 150px. */
+.chart-card { height: 600px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+#tv-chart { height: 100% !important; }
+
+/* ---------- Biểu đồ lịch sử (Lightweight Charts) ---------- */
+.hist-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.seg { display: inline-flex; gap: 2px; }
+.seg button { padding: 4px 10px; border-color: transparent; background: transparent; color: var(--muted); }
+.seg button:hover:not(:disabled) { color: var(--text); border-color: transparent; background: var(--panel-2); }
+.seg button.active { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+.indicators { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; }
+.indicators label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+.indicators input { padding: 0; accent-color: var(--accent); }
+.indicators .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.chart-toolbar .ext { margin-left: auto; font-size: 12px; }
+.chart-toolbar .ext:hover { color: var(--text); }
+
+.hist-wrap { position: relative; height: 560px; }
+#hist-chart { position: absolute; inset: 0; }
+.hist-legend {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  z-index: 2;
+  max-width: calc(100% - 90px);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.hist-legend .lg-name { font-weight: 600; font-size: 13px; margin-right: 6px; }
+.hist-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  background: rgba(30, 34, 45, .75);
+}
+.hist-overlay[hidden] { display: none; }
+.hist-overlay.error { color: #ff8a87; }
+.hist-note { padding: 8px 14px; font-size: 12px; border-top: 1px solid var(--border); }
+
+.chart-fallback {
+  padding: 40px 24px;
+  text-align: center;
+  background: var(--panel);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+.chart-fallback p { margin: 0 0 16px; color: var(--muted); }
+.btn {
+  display: inline-block;
+  padding: 8px 16px;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 6px;
+  font-weight: 600;
+}
+.btn:hover { filter: brightness(1.1); }
+
+@media (max-width: 720px) {
+  .topbar { padding: 0 12px; gap: 12px; }
+  .topbar-note { display: none; }
+  .container { padding: 12px; }
+  .status { margin-left: 0; width: 100%; }
+}

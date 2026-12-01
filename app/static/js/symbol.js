@@ -1,0 +1,93 @@
+/* Trang chi tiết mã: thông số từ API + biểu đồ nhúng của TradingView */
+
+(function () {
+  const { ticker, refreshInterval } = window.APP;
+  const $ = (id) => document.getElementById(id);
+  let seq = 0;
+
+  function recommendation(v) {
+    if (!isNum(v)) return "—";
+    if (v >= 0.5) return "Mua mạnh";
+    if (v >= 0.1) return "Mua";
+    if (v > -0.1) return "Trung lập";
+    if (v > -0.5) return "Bán";
+    return "Bán mạnh";
+  }
+
+  function render(d) {
+    const cur = d.currency;
+    const cls = changeClass(d.change_pct);
+
+    document.title = `${d.symbol} · StockBoard`;
+    $("sym-title").textContent = `${d.symbol} · ${d.exchange}`;
+    $("sym-desc").textContent = [d.description, d.sector, d.industry].filter(Boolean).join(" · ");
+    $("sym-price").textContent = `${fmt.price(d.price, cur)} ${cur || ""}`;
+    const chg = $("sym-change");
+    chg.className = `chg ${cls}`;
+    chg.textContent = `${fmt.signed(d.change, cur)} (${fmt.pct(d.change_pct)})`;
+
+    const stats = [
+      ["Mở cửa", fmt.price(d.open, cur)],
+      ["Cao nhất", fmt.price(d.high, cur)],
+      ["Thấp nhất", fmt.price(d.low, cur)],
+      ["Khối lượng", fmt.compact(d.volume)],
+      ["Vốn hóa", fmt.compact(d.market_cap)],
+      ["P/E (TTM)", fmt.num(d.pe)],
+      ["EPS (TTM)", fmt.num(d.eps)],
+      ["Cao nhất 52 tuần", fmt.price(d.high_52w, cur)],
+      ["Thấp nhất 52 tuần", fmt.price(d.low_52w, cur)],
+      ["SMA 20", fmt.price(d.sma20, cur)],
+      ["SMA 50", fmt.price(d.sma50, cur)],
+      ["RSI (14)", fmt.num(d.rsi)],
+      ["Tín hiệu kỹ thuật", recommendation(d.recommend)],
+    ];
+    $("stats").innerHTML = stats
+      .map(([k, v]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`)
+      .join("");
+  }
+
+  async function load() {
+    const mine = ++seq;
+    try {
+      const data = await api("symbol/" + encodeURIComponent(ticker));
+      if (mine !== seq) return;
+      render(data);
+      showError("");
+    } catch (e) {
+      if (mine !== seq) return;
+      showError(e.status === 404 ? `Không tìm thấy mã ${ticker}` : e.message);
+      if (e.status === 404) $("sym-desc").textContent = "";
+    }
+  }
+
+  function mountChart() {
+    const box = $("tv-chart");
+    const inner = document.createElement("div");
+    inner.className = "tradingview-widget-container__widget";
+    box.appendChild(inner);
+
+    const script = document.createElement("script");
+    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+    script.async = true;
+    script.text = JSON.stringify({
+      autosize: true,
+      symbol: ticker,
+      interval: "D",
+      timezone: "Asia/Ho_Chi_Minh",
+      theme: "dark",
+      style: "1",
+      locale: "vi_VN",
+      backgroundColor: "#1e222d",
+      allow_symbol_change: false,
+      hide_side_toolbar: false,
+      support_host: "https://www.tradingview.com",
+    });
+    box.appendChild(script);
+  }
+
+  if (window.APP.chartMode === "widget") mountChart();
+  load();
+  if (refreshInterval > 0) {
+    setInterval(() => { if (!document.hidden) load(); }, refreshInterval * 1000);
+  }
+})();
