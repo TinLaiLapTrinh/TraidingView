@@ -1,5 +1,6 @@
-/* Biểu đồ lịch sử giá (nến + khối lượng + SMA/RSI) bằng TradingView Lightweight Charts v5.
- * Dữ liệu được lấy theo yêu cầu từ /api/history mỗi khi mở trang hoặc đổi khung thời gian. */
+/* Biểu đồ lịch sử giá (nến + khối lượng + chỉ báo) bằng TradingView Lightweight Charts v5.
+ * Dữ liệu được lấy theo yêu cầu từ /api/history mỗi khi mở trang hoặc đổi khung thời gian.
+ * Chỉ báo: định nghĩa ở js/indicators/*.js, vẽ và cài đặt ở js/chart-indicators.js. */
 
 (function () {
   const LW = window.LightweightCharts;
@@ -16,7 +17,6 @@
   // adjusted/adjustable: loại giá server THỰC SỰ trả về và có chuyển đổi được không.
   const state = { res: "D", candles: [], index: new Map(), wantRaw: false, adjusted: true, adjustable: false };
   let seq = 0;
-  let rsiSeries = null;
 
   /* ---------- Khởi tạo biểu đồ ---------- */
   const chart = LW.createChart($("hist-chart"), {
@@ -44,12 +44,6 @@
     priceLineVisible: false,
   });
   chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
-
-  const lineOpts = (color) => ({
-    color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
-  });
-  const sma20 = chart.addSeries(LW.LineSeries, lineOpts("#f5a623"));
-  const sma50 = chart.addSeries(LW.LineSeries, lineOpts("#2962ff"));
 
   /* ---------- Hiển thị ---------- */
   const legendEl = $("hist-legend");
@@ -87,7 +81,11 @@
     overlayEl.classList.toggle("error", !!isError);
   }
 
-  function showLegend(i) {
+  const timeOf = (c) => c.time + (state.res === "D" ? 0 : VN_OFFSET);
+
+  /* i: nến dưới con trỏ (hoặc nến cuối); time: thời điểm dưới con trỏ, có thể là phiên tương lai
+   * (Senkou của Ichimoku vẽ tới trước) nên chú thích chỉ báo tra theo time chứ không theo i. */
+  function showLegend(i, time) {
     const c = state.candles[i];
     if (!c) { legendEl.innerHTML = ""; return; }
     const prev = state.candles[i - 1];
@@ -98,37 +96,54 @@
     const tf = state.res === "D" ? "Ngày" : state.res === "60" ? "1g" : state.res + "p";
     const mode = state.adjustable ? (state.adjusted ? " · điều chỉnh" : " · gốc") : "";
     legendEl.innerHTML =
-      `<span class="lg-name">${esc(ticker)} · ${tf}${mode}</span>` +
+      `<div><span class="lg-name">${esc(ticker)} · ${tf}${mode}</span>` +
       ` O ${v(c.open)} H ${v(c.high)} L ${v(c.low)} C ${v(c.close)}` +
       ` <span class="${cls}">${diff > 0 ? "+" : ""}${fmt.num(diff, 2)} (${fmt.pct((diff / base) * 100)})</span>` +
-      ` <span class="muted">KL</span> <b>${fmt.compact(c.volume)}</b>`;
+      ` <span class="muted">KL</span> <b>${fmt.compact(c.volume)}</b></div>` +
+      indicators.legend(time !== undefined ? time : timeOf(c));
   }
+
+  const showLastLegend = () => showLegend(state.candles.length - 1);
 
   chart.subscribeCrosshairMove((param) => {
     const i = param.time !== undefined ? state.index.get(param.time) : undefined;
-    showLegend(i !== undefined ? i : state.candles.length - 1);
+    if (i !== undefined) showLegend(i, param.time);
+    else if (param.time !== undefined) showLegend(state.candles.length - 1, param.time); // vùng tương lai
+    else showLastLegend();
+  });
+
+  /* ---------- Chỉ báo ---------- */
+  // Thứ tự nhóm trong hộp chọn "Chỉ báo ▾". enabled: chọn sẵn mọi đường khi chưa có lựa chọn đã lưu.
+  // Tham số ở đây (và mặc định trong indicators/*.js) là giá trị mặc định; người dùng đổi trên
+  // thanh tham số, bấm Áp dụng, và lựa chọn được nhớ trong trình duyệt.
+  const indicators = ChartIndicators.create({
+    chart,
+    LW,
+    select: $("ind-select"),
+    paramsBar: $("ind-params"),
+    presets: [
+      { id: "ma1", type: "ma", enabled: true, params: { type: "SMA", period: 20 }, colors: { ma: "#f5a623" } },
+      { id: "ma2", type: "ma", enabled: true, params: { type: "SMA", period: 50 }, colors: { ma: "#2962ff" } },
+      { id: "rsi", type: "rsi", enabled: false },
+      { id: "ichimoku", type: "ichimoku", enabled: false },
+    ],
+    onChange: showLastLegend,
   });
 
   /* ---------- Dữ liệu ---------- */
-  const toLine = (times, values) =>
-    values.flatMap((v, i) => (v === null ? [] : [{ time: times[i], value: v }]));
-
   function clearAll() {
     state.candles = [];
     state.index = new Map();
     candleSeries.setData([]);
     volumeSeries.setData([]);
-    sma20.setData([]);
-    sma50.setData([]);
-    if (rsiSeries) rsiSeries.setData([]);
+    indicators.setData([], [], state.res);
     showLegend(-1);
   }
 
   function render(candles) {
     state.candles = candles;
     state.index = new Map();
-    const offset = state.res === "D" ? 0 : VN_OFFSET;
-    const times = candles.map((c) => c.time + offset);
+    const times = candles.map(timeOf);
     times.forEach((t, i) => state.index.set(t, i));
 
     candleSeries.setData(candles.map((c, i) => ({ time: times[i], open: c.open, high: c.high, low: c.low, close: c.close })));
@@ -136,15 +151,14 @@
       candles.map((c, i) => ({ time: times[i], value: c.volume, color: (c.close >= c.open ? UP : DOWN) + "66" }))
     );
 
-    const closes = candles.map((c) => c.close);
-    sma20.setData(toLine(times, Indicators.sma(closes, 20)));
-    sma50.setData(toLine(times, Indicators.sma(closes, 50)));
-    if (rsiSeries) rsiSeries.setData(toLine(times, Indicators.rsi(closes, 14)));
+    indicators.setData(candles, times, state.res);
 
     chart.applyOptions({ timeScale: { timeVisible: state.res !== "D" } });
     const n = candles.length;
-    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - VISIBLE_BARS), to: n + 5 });
-    showLegend(n - 1);
+    // chừa chỗ cho phần chỉ báo vẽ tới trước (mây Ichimoku) để thấy ngay khi mở
+    const ahead = indicators.futureBars();
+    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - VISIBLE_BARS), to: n + ahead + 5 });
+    showLastLegend();
   }
 
   async function load(res) {
@@ -186,31 +200,6 @@
       load("D");
     })
   );
-
-  $("ind-sma20").addEventListener("change", (e) => sma20.applyOptions({ visible: e.target.checked }));
-  $("ind-sma50").addEventListener("change", (e) => sma50.applyOptions({ visible: e.target.checked }));
-
-  $("ind-rsi").addEventListener("change", (e) => {
-    if (e.target.checked && !rsiSeries) {
-      rsiSeries = chart.addSeries(
-        LW.LineSeries,
-        { color: "#ab47bc", lineWidth: 1, priceLineVisible: false, priceFormat: { type: "price", precision: 1, minMove: 0.1 } },
-        1 // pane thứ hai, bên dưới biểu đồ giá
-      );
-      [70, 30].forEach((price) =>
-        rsiSeries.createPriceLine({ price, color: "#787b86", lineWidth: 1, lineStyle: LW.LineStyle.Dashed, axisLabelVisible: false })
-      );
-      const offset = state.res === "D" ? 0 : VN_OFFSET;
-      const times = state.candles.map((c) => c.time + offset);
-      rsiSeries.setData(toLine(times, Indicators.rsi(state.candles.map((c) => c.close), 14)));
-      const pane = chart.panes()[1];
-      if (pane) pane.setHeight(140);
-    } else if (!e.target.checked && rsiSeries) {
-      chart.removeSeries(rsiSeries);
-      rsiSeries = null;
-      if (chart.panes().length > 1) chart.removePane(1);
-    }
-  });
 
   load("D");
 })();

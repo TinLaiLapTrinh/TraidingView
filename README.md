@@ -4,7 +4,7 @@
 
 - **Bảng giá**: chọn thị trường, lọc theo mã, sắp xếp, phân trang, tự làm mới.
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
-- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + SMA 20/50 + RSI 14, khung 1p/5p/15p/30p/1g/Ngày. Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
+- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + chỉ báo (MA, RSI, Ichimoku Trịnh Phát) chỉnh được tham số, khung 1p/5p/15p/30p/1g/Ngày. Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
 - **Biểu đồ TradingView nhúng** cho các sàn còn lại (Mỹ, v.v.).
 - **Tìm kiếm mã** toàn cục trên thanh trên cùng.
 
@@ -19,7 +19,7 @@ copy .env.example .env      # tùy chọn
 python run.py               # http://127.0.0.1:5000
 ```
 
-Chạy test: `pip install -r requirements-dev.txt` rồi `pytest`.
+Chạy test: `pip install -r requirements-dev.txt` rồi `pytest`. Test phần tính chỉ báo (cần Node 18+, không cài thêm gói): `node --test "tests/js/*.test.js"`.
 
 ## Cấu trúc
 
@@ -34,11 +34,32 @@ app/
   routes/pages.py          trang HTML (/, /symbol/<ticker>)
   templates/               base.html, index.html, symbol.html
   static/css/style.css
-  static/js/               common, screener, symbol, history-chart, indicators
+  static/js/               common, screener, symbol, history-chart, chart-indicators
+  static/js/indicators/    core.js (hàm tính dùng chung + sổ đăng ký) và mỗi chỉ báo một file
   static/vendor/           lightweight-charts (TradingView, Apache-2.0)
-tests/                     test API + lịch sử (không gọi mạng)
+tests/                     test API + lịch sử (không gọi mạng); tests/js: test chỉ báo
+docs/                      công thức chỉ báo kỹ thuật
 run.py                     entrypoint
 ```
+
+## Chỉ báo kỹ thuật
+
+Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thuat.md). Hiện có MA (SMA/EMA/WMA/RMA), RSI và Ichimoku Trịnh Phát.
+
+- **Hộp chọn "Chỉ báo ▾"** gom các đường theo nhóm chỉ báo (Moving Average: SMA 20, SMA 50; RSI; Ichimoku: Tenkan, Kijun, Chikou, Senkou A/B, mây Kumo, DG65, DG129). Tích vào đường nào thì vẽ đường đó; tích tên nhóm để bật/tắt cả nhóm.
+- **Thanh tham số** (dưới thanh công cụ) hiện ô nhập cho mỗi chỉ báo đang vẽ. Sửa xong bấm **Áp dụng** (hoặc Enter) mới tính và vẽ lại; ô đã sửa viền vàng, ô sai viền đỏ (khi đó không áp dụng được). **Hủy** bỏ các thay đổi chưa áp dụng, **↺** điền lại tham số mặc định (vẫn cần bấm Áp dụng).
+- Tham số mặc định của Ichimoku Trịnh Phát: 9 – 17 – 26 – 26 – 26; 65 – 129.
+- Đường đã chọn và tham số đã áp dụng được nhớ trong trình duyệt (localStorage, khóa `stockboard.indicators.v2`), dùng chung cho mọi mã.
+- Chỉ báo tự tính lại khi đổi khung thời gian hoặc loại giá.
+- Đường vẽ tới trước (Senkou A/B, mây Kumo) cần thêm phiên tương lai: khung Ngày bỏ thứ Bảy, Chủ nhật nhưng **không biết ngày lễ**; khung phút/giờ lặp lại các mốc giờ giao dịch của 5 ngày gần nhất.
+- Ichimoku dịch Senkou tới trước và Chikou lùi lại đúng 26 phiên như tài liệu. Ichimoku mặc định của TradingView dịch cả hai 25 phiên (26 − 1); muốn khớp thì đặt hai tham số dịch = 25.
+
+Thêm một chỉ báo mới:
+
+1. Tạo `app/static/js/indicators/<ten>.js`, gọi `Indicators.register({...})` với `params` (tham số, mặc định, min/max, `short` = nhãn trên thanh tham số), `plots` (các đường; `offset` để dịch tới trước/lùi lại; `type: "cloud"` để tô vùng giữa hai đường), `pane` (`"price"` hoặc `"own"` cho pane riêng) và `compute(candles, params)` trả về mảng giá trị cho từng đường. Các trường được mô tả ở đầu `indicators/core.js`, xem `ichimoku.js` làm mẫu.
+2. Thêm thẻ `<script>` vào `templates/symbol.html` (sau `core.js`, trước `chart-indicators.js`).
+3. Thêm một dòng vào `presets` trong `history-chart.js` để nó hiện trong hộp chọn chỉ báo.
+4. Viết test cho `compute` trong `tests/js/`.
 
 ## API nội bộ
 

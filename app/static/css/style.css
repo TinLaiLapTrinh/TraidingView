@@ -179,12 +179,87 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .seg button { padding: 4px 10px; border-color: transparent; background: transparent; color: var(--muted); }
 .seg button:hover:not(:disabled) { color: var(--text); border-color: transparent; background: var(--panel-2); }
 .seg button.active { color: var(--text); background: var(--panel-2); border-color: var(--border); }
-.indicators { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; }
-.indicators label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
-.indicators input { padding: 0; accent-color: var(--accent); }
-.indicators .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+/* Hộp chọn chỉ báo: nhóm chỉ báo → các đường */
+.ind-select { position: relative; }
+.ind-select-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
+.ind-select.open .ind-select-btn { border-color: var(--accent); }
+.ind-count:not(:empty) {
+  min-width: 18px;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 9px;
+}
+.ind-select .caret { color: var(--muted); font-size: 11px; }
+.ind-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  min-width: 240px;
+  max-height: min(600px, 75vh);
+  overflow-y: auto;
+  padding: 6px 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+.ind-menu[hidden] { display: none; }
+.ind-group + .ind-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+.ind-group-head, .ind-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.ind-group-head { font-weight: 600; }
+.ind-line { padding-left: 32px; }
+.ind-group-head:hover, .ind-line:hover { background: var(--panel-2); }
+.ind-menu input { padding: 0; accent-color: var(--accent); }
+.ind-line .swatch { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.ind-line.cloud .swatch { height: 10px; }
+
 .chart-toolbar .ext { margin-left: auto; font-size: 12px; }
 .chart-toolbar .ext:hover { color: var(--text); }
+
+/* Thanh tham số chỉ báo: sửa rồi bấm Áp dụng */
+.ind-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 8px 14px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+}
+.ind-params[hidden] { display: none; }
+.ind-pgroup { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ind-pname { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.ind-pname .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.ind-field { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.ind-field input, .ind-field select { padding: 3px 6px; color: var(--text); }
+.ind-field input { width: 58px; }
+.ind-field input.changed, .ind-field select.changed { border-color: var(--flat); }
+.ind-field input.invalid { border-color: var(--down); }
+.ind-reset {
+  padding: 0 6px;
+  line-height: 1.6;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.ind-reset:hover:not(:disabled), .ind-reset:focus-visible { color: var(--text); background: var(--panel-2); }
+.ind-pactions { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.ind-pstatus { font-size: 12px; color: var(--flat); }
+.ind-params.has-invalid .ind-pstatus { color: #ff8a87; }
+.ind-pactions button { padding: 4px 14px; }
+.ind-pactions .primary { color: #fff; background: var(--accent); border-color: var(--accent); }
 
 .hist-wrap { position: relative; height: 560px; }
 #hist-chart { position: absolute; inset: 0; }
@@ -199,6 +274,16 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   pointer-events: none;
 }
 .hist-legend .lg-name { font-weight: 600; font-size: 13px; margin-right: 6px; }
+.hist-legend > div {
+  width: fit-content;
+  margin: 0 0 2px -6px;
+  padding: 1px 6px;
+  background: rgba(30, 34, 45, .8); /* đọc được khi chữ nằm đè lên đường chỉ báo */
+  border-radius: 4px;
+}
+.hist-legend .lg-ind-name { color: var(--muted); margin-right: 8px; }
+.hist-legend .lg-val { margin-right: 8px; white-space: nowrap; }
+
 .hist-overlay {
   position: absolute;
   inset: 0;

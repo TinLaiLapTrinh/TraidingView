@@ -34,14 +34,11 @@
       <button type="button" data-adj="1" class="active">Điều chỉnh</button>
       <button type="button" data-adj="0">Gốc</button>
     </div>
-    <div class="indicators" role="group" aria-label="Chỉ báo">
-      <label><input type="checkbox" id="ind-sma20" checked> <span class="dot" style="background:#f5a623"></span>SMA 20</label>
-      <label><input type="checkbox" id="ind-sma50" checked> <span class="dot" style="background:#2962ff"></span>SMA 50</label>
-      <label><input type="checkbox" id="ind-rsi"> <span class="dot" style="background:#ab47bc"></span>RSI 14</label>
-    </div>
+    <div class="ind-select" id="ind-select"></div>
     <a class="ext muted" href="https://www.tradingview.com/chart/?symbol={{ ticker | urlencode }}"
        target="_blank" rel="noopener noreferrer">Mở trên TradingView ↗</a>
   </div>
+  <form class="ind-params" id="ind-params" novalidate hidden aria-label="Tham số chỉ báo"></form>
   <div class="hist-wrap">
     <div id="hist-legend" class="hist-legend"></div>
     <div id="hist-chart"></div>
@@ -75,7 +72,11 @@
 </script>
 {% if chart_mode == "history" %}
 <script src="{{ url_for('static', filename='vendor/lightweight-charts.standalone.production.js') }}"></script>
-<script src="{{ url_for('static', filename='js/indicators.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/core.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/ma.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/rsi.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/ichimoku.js') }}"></script>
+<script src="{{ url_for('static', filename='js/chart-indicators.js') }}"></script>
 <script src="{{ url_for('static', filename='js/history-chart.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/symbol.js') }}"></script>
