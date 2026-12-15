@@ -39,7 +39,13 @@ def _meta():
             select(Symbol.ticker, Symbol.symbol, Symbol.exchange, Symbol.name)
         )
     }
+    # Nhóm ngành kiểu CTCK (symbols.group_name); mã chưa gán nhóm dùng ngành TradingView.
     sectors = dict(db.session.execute(select(Fundamental.ticker, Fundamental.sector)).all())
+    sectors.update(
+        db.session.execute(
+            select(Symbol.ticker, Symbol.group_name).where(Symbol.group_name.is_not(None))
+        ).all()
+    )
     return meta, sectors
 
 

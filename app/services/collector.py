@@ -74,7 +74,7 @@ def refresh_universe_vn(history):
             "ticker": ticker,
             "symbol": code,
             "exchange": floor,
-            "type": "stock",
+            "type": "etf" if (r.get("type") or "").upper() == "ETF" else "stock",
             "name": r.get("companyName") or r.get("shortName"),
             "active": True,
         }

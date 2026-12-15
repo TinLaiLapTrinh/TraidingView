@@ -23,6 +23,11 @@ def filter_page():
     return render_template("filter.html")
 
 
+@bp.get("/nhom-nganh")
+def groups_page():
+    return render_template("groups.html")
+
+
 @bp.get("/rrg")
 def rrg_page():
     return render_template("rrg.html")

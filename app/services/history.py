@@ -170,26 +170,35 @@ class HistoryClient:
             return None  # finfo không phủ mã này (ví dụ chỉ số)
         return {"candles": candles, "adjusted": adjusted, "adjustable": True}
 
-    def list_stocks(self, floors=VN_FLOORS, page_size=1000):
+    def list_stocks(self, floors=VN_FLOORS, page_size=1000, types=("STOCK", "ETF")):
         """Danh sách cổ phiếu đang niêm yết 3 sàn VN (VNDirect finfo /v4/stocks).
 
         Đầy đủ hơn TradingView vì gồm cả UPCOM nhỏ/thanh khoản thấp. Trả list bản ghi
         {code, floor, companyName, shortName, type, status, listedDate, ...}.
         """
         wanted = set(floors) if floors else None
-        rows = []
+        # Gộp theo mã: nếu không sắp xếp, VNDirect có lúc trả các trang chồng lên nhau
+        # (trang 2 lặp lại mã của trang 1) nên đếm đủ số dòng mà vẫn thiếu mã.
+        by_code = {}
         page = 1
+        total = None
         while True:
             raw = self._get_json(
                 STOCKS_URL,
-                {"q": "type:STOCK~status:LISTED", "size": page_size, "page": page},
+                {"q": f"type:{','.join(types)}~status:LISTED", "size": page_size, "page": page, "sort": "code"},
             )
             data = raw.get("data") or []
-            rows.extend(data)
-            total = raw.get("totalElements") or len(rows)
-            if not data or len(rows) >= total:
+            for r in data:
+                if r.get("code"):
+                    by_code[r["code"]] = r
+            if total is None:
+                total = raw.get("totalElements")
+            if not data or len(data) < page_size or (total and page * page_size >= total):
                 break
             page += 1
+        rows = list(by_code.values())
+        if total and len(rows) < total:
+            raise HistoryError(f"Danh sách mã VNDirect thiếu: {len(rows)}/{total}")
         if wanted is not None:
             rows = [r for r in rows if r.get("floor") in wanted]
         return rows

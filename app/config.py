@@ -43,7 +43,7 @@ class Config:
     VPS_ENABLED = os.getenv("VPS_ENABLED", "1") == "1"
     VPS_WS_URL = os.getenv("VPS_WS_URL", "wss://bgdatafeed.vps.com.vn/socket.io/?EIO=4&transport=websocket")
     VPS_API_URL = os.getenv("VPS_API_URL", "https://bgapidatafeed.vps.com.vn")
-    RRG_EXCHANGES = _csv_set("RRG_EXCHANGES", "HOSE,HNX")
+    RRG_EXCHANGES = _csv_set("RRG_EXCHANGES", "HOSE,HNX,UPCOM")
     # Mã vào chỉ số ngành phải có giá trị giao dịch bình quân 20 phiên >= mức này (VND).
     RRG_MIN_VALUE = float(os.getenv("RRG_MIN_VALUE", "1e9"))
 

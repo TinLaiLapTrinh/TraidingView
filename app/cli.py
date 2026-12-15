@@ -34,6 +34,11 @@ def refresh_universe_cmd():
         n = collector.refresh_universe(tv, market=market)
         src = "TradingView"
     click.echo(f"Universe ({src}) xong: {n} mã. Tổng symbols = {store.symbol_count()}")
+    if market == "vietnam":
+        from .services import groups
+
+        counts = groups.refresh_groups(current_app.extensions["history"])
+        click.echo(f"Đã gán nhóm ngành: {len(counts)} nhóm (xem chi tiết: flask refresh-groups)")
 
 
 @click.command("refresh-fundamentals")
@@ -140,7 +145,20 @@ def dnse_watch_cmd(symbols, seconds):
         rt.close()
 
 
+@click.command("refresh-groups")
+@with_appcontext
+def refresh_groups_cmd():
+    """Gán nhóm ngành kiểu CTCK (Họ Vin, Ngân hàng, BĐS_KCN...) cho mọi mã -> symbols.group_name."""
+    from .services import groups
+
+    counts = groups.refresh_groups(current_app.extensions["history"])
+    for name in sorted(counts, key=groups.order_key):
+        click.echo(f"{name:<26} {counts[name]:>5}")
+    click.echo(f"Tổng: {sum(counts.values())} mã, {len(counts)} nhóm")
+
+
 def register_cli(app):
+    app.cli.add_command(refresh_groups_cmd)
     app.cli.add_command(refresh_universe_cmd)
     app.cli.add_command(refresh_fundamentals_cmd)
     app.cli.add_command(refresh_candles_cmd)

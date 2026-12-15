@@ -21,10 +21,9 @@
   const viewChips = document.getElementById("rrg-view");
   const tailIn = document.getElementById("rrg-tail");
   const tailOut = document.getElementById("rrg-tail-out");
-  const widthIn = document.getElementById("rrg-width");
-  const widthOut = document.getElementById("rrg-width-out");
-  const winSel = document.getElementById("rrg-window");
-  const tfChips = document.getElementById("rrg-tf");
+  const widthBox = document.getElementById("rrg-width");
+  const periodSel = document.getElementById("rrg-period");
+  const strongEl = document.getElementById("rrg-strong");
   const statusEl = document.getElementById("rrg-status");
   const benchEl = document.getElementById("rrg-bench");
   const warnEl = document.getElementById("rrg-warn");
@@ -40,46 +39,65 @@
   const PICK_DELAY = 350; // ms — chế độ Cổ phiếu: chờ người dùng tích xong rồi mới hỏi server
   const QUAD = { leading: "Dẫn dắt", weakening: "Suy yếu", lagging: "Tụt hậu", improving: "Cải thiện" };
   const QUAD_ORDER = ["leading", "improving", "weakening", "lagging"];
+  // Chu kỳ = độ dài cửa sổ chuẩn hóa RS-Ratio/RS-Momentum, kèm khung nến tương ứng.
+  const PERIODS = {
+    "1D": { tf: "H", window: 5 }, // 1 ngày = 5 nến giờ giao dịch
+    "1W": { tf: "D", window: 5 }, // 1 tuần = 5 phiên
+    "1M": { tf: "D", window: 22 }, // 1 tháng = 22 phiên
+  };
+  const STRONG_COLOR = "#c43cf5"; // tím (gần màu giá trần bảng giá) cho 5 mã khỏe nhất thị trường
 
   // Màu cố định cho từng nhóm ngành (khóa ngành của server). 8 màu đầu là bảng màu phân loại chuẩn
   // cho nền tối; phần còn lại chọn tham lam cho xa nhau nhất (mọi cặp ΔE OKLab ≥ 9,6; mọi màu tương
   // phản ≥ 3,5:1 với nền biểu đồ). Ngành đông mã nhất nhận màu dễ phân biệt nhất.
+  // Khóa là tên nhóm ngành kiểu CTCK (services/groups.py). Nhóm không có trong bảng nhận màu
+  // sinh từ tên (ổn định giữa các lần tải).
   const SECTOR_COLORS = {
+    "BĐS_TM": "#338ced",
+    "Họ Vin": "#e24d8b",
+    "Chứng khoán": "#00a888",
+    "Ngân hàng": "#d28e05",
+    "BĐS_KCN": "#9887ef",
+    "Xây dựng": "#e76624",
+    "Đầu tư công": "#eb6263",
+    "Thép": "#9be4fc",
+    "Dầu khí": "#d476cd",
+    "Bán lẻ": "#98a66d",
+    "Vật liệu xây dựng": "#dee053",
+    "Phân bón": "#43dd9a",
+    "Điện": "#e6b816",
+    "Vận tải biển": "#0aac23",
+    "Cảng biển": "#68a8c7",
+    "Hàng không": "#f19fd6",
+    "Thực phẩm & Đồ uống": "#e5b28a",
+    "Thủy sản": "#428ba1",
+    "Dệt may": "#c88a9c",
+    "Công nghệ & Viễn thông": "#b3b9f1",
+    "Bảo hiểm": "#bce5b3",
+    "Hóa chất": "#9c6f97",
+    "Cao su": "#85861f",
+    "Tài chính khác": "#a77254",
+    // Ngành TradingView (mã chưa gán nhóm CTCK).
     "Real Estate": "#338ced",
-    "Process Industries": "#e76624",
     Securities: "#00a888",
     Banks: "#d28e05",
-    "Industrial Services": "#e24d8b",
-    Transportation: "#0aac23",
-    "Non-Energy Minerals": "#9887ef",
-    "Distribution Services": "#eb6263",
-    "Consumer Non-Durables": "#9be4fc",
-    "Consumer Durables": "#dee053",
-    "Producer Manufacturing": "#f19fd6",
-    Utilities: "#43dd9a",
-    "Commercial Services": "#9c6f97",
-    "Consumer Services": "#85861f",
-    "Technology Services": "#e5b28a",
-    "Health Technology": "#68a8c7",
-    "Energy Minerals": "#d476cd",
-    "Retail Trade": "#98a66d",
-    Insurance: "#b3b9f1",
-    "Other Finance": "#a77254",
-    "Electronic Technology": "#428ba1",
-    Communications: "#c88a9c",
-    "Health Services": "#bce5b3",
-    Miscellaneous: "#e6b816",
   };
-  const OTHER_COLOR = "#9aa0ac";
   const sectorOf = (it) => it.sector || it.key;
-  const colorOf = (key) => SECTOR_COLORS[key] || OTHER_COLOR;
+  const isStrong = (it) => state.view === "stock" && !!it.strong_rank;
+  const colorOfItem = (it) => (isStrong(it) ? STRONG_COLOR : colorOf(sectorOf(it)));
+  const colorOf = (key) => {
+    if (SECTOR_COLORS[key]) return SECTOR_COLORS[key];
+    let h = 0;
+    for (const ch of String(key || "")) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    return `hsl(${h % 360}, 55%, 62%)`;
+  };
 
   // ---------- Lựa chọn hiển thị nhớ trong trình duyệt ----------
   const PREFS_KEY = "stockboard.rrg";
   const prefs = { width: 2, hidden: new Set() }; // hidden: ngành bỏ tích ở chế độ Nhóm ngành
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
-    if (isNum(saved.width) && saved.width >= 1 && saved.width <= 6) prefs.width = saved.width;
+    if (isNum(saved.width)) prefs.width = Math.min(4, Math.max(1, Math.round(saved.width)));
     if (Array.isArray(saved.hidden)) prefs.hidden = new Set(saved.hidden.map(String));
   } catch (_) { /* không có localStorage hoặc dữ liệu hỏng */ }
 
@@ -111,35 +129,37 @@
     return {
       view: sectors.length ? "stock" : "sector",
       sectors, // các ngành xem cổ phiếu (chế độ Cổ phiếu)
-      tf: pick(q.get("tf"), ["D", "W"], "D"),
+      period: pick(q.get("period"), Object.keys(PERIODS), "1W"),
       tail: tail >= 1 && tail <= TAIL_MAX ? tail : 5,
-      window: pick(q.get("window"), ["10", "14", "21"], "14"),
     };
   }
 
   function writeUrl(push) {
     const q = new URLSearchParams();
     if (state.view === "stock" && state.sectors.length) q.set("sector", state.sectors.join(","));
-    if (state.tf !== "D") q.set("tf", state.tf);
+    if (state.period !== "1W") q.set("period", state.period);
     if (state.tail !== 5) q.set("tail", state.tail);
-    if (state.window !== "14") q.set("window", state.window);
     const url = location.pathname + (q.toString() ? "?" + q : "");
     history[push ? "pushState" : "replaceState"](null, "", url);
   }
 
+  // Chu kỳ theo ngày và theo giờ đều có một điểm mỗi giờ giao dịch (5 điểm = 1 phiên).
+  const tailText = () => `${state.tail} giờ` + (state.tail % 5 === 0 ? ` (${state.tail / 5} phiên)` : "");
+
   function syncControls() {
     tailIn.value = state.tail;
-    tailOut.textContent = `${state.tail} điểm`;
-    widthIn.value = prefs.width;
-    widthOut.textContent = `${fmt.num(prefs.width, 1)} px`;
-    winSel.value = state.window;
-    for (const [box, attr, value] of [[tfChips, "tf", state.tf], [viewChips, "view", state.view]]) {
-      box.querySelectorAll(".chip").forEach((b) => {
-        const on = b.dataset[attr] === value;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-pressed", on);
-      });
-    }
+    tailOut.textContent = tailText();
+    periodSel.value = state.period;
+    widthBox.querySelectorAll("[data-w]").forEach((b) => {
+      const on = Number(b.dataset.w) === prefs.width;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-checked", on);
+    });
+    viewChips.querySelectorAll(".chip").forEach((b) => {
+      const on = b.dataset.view === state.view;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on);
+    });
   }
 
   // ---------- Danh sách lọc nhóm ngành (bên phải) ----------
@@ -187,11 +207,19 @@
     listEl.querySelectorAll("input[type=checkbox]").forEach((box) => {
       box.checked = isPicked(box.value);
     });
+    const top = stock && data && data.group === "stock" ? data.strongest || [] : [];
+    strongEl.hidden = !top.length;
+    if (top.length) {
+      const sw = span("rrg-color", "");
+      sw.style.background = STRONG_COLOR;
+      strongEl.replaceChildren(sw, span("", `Top ${top.length} mã khỏe nhất thị trường (vượt VNINDEX nhiều nhất trong chu kỳ, luôn hiện màu tím): `), strongText(top.join(", ")));
+    }
   }
 
   // ---------- Luồng dữ liệu realtime ----------
   function params() {
-    const p = { group: state.view, tf: state.tf, tail: TAIL_MAX, window: state.window };
+    const { tf, window } = PERIODS[state.period];
+    const p = { group: state.view, tf, tail: TAIL_MAX, window };
     if (state.view === "stock") p.sector = state.sectors.join(",");
     return p;
   }
@@ -275,7 +303,8 @@
     const stockView = state.view === "stock";
     if (stockView !== (d.group === "stock")) return []; // dữ liệu của chế độ kia, đang chờ server
     return (d.items || [])
-      .filter((it) => (stockView ? state.sectors.includes(sectorOf(it)) : !prefs.hidden.has(it.key)))
+      // Chế độ Cổ phiếu: mã của các ngành đã tích, cộng 5 mã khỏe nhất thị trường (luôn hiện).
+      .filter((it) => (stockView ? it.extra || state.sectors.includes(sectorOf(it)) : !prefs.hidden.has(it.key)))
       .map((it) => ({ ...it, points: it.points.slice(-state.tail) }));
   }
 
@@ -298,6 +327,12 @@
   const num2 = (v) =>
     isNum(v) ? v.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
   const fmtDate = (t) => (isNum(t) ? new Date(t * 1000).toLocaleDateString("vi-VN", { timeZone: "UTC" }) : "—");
+  const fmtHour = (t) =>
+    isNum(t)
+      ? new Date(t * 1000).toLocaleString("vi-VN", {
+          timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit",
+        })
+      : "—";
 
   function span(cls, text) {
     const s = document.createElement("span");
@@ -380,7 +415,8 @@
   // Kích thước theo độ dày nét: chấm điểm gãy và chấm mới nhất to theo nét để luôn nổi trên đường.
   const sizes = () => {
     const w = prefs.width;
-    return { w, dot: +(w * 0.75 + 1.6).toFixed(2), head: +(w + 3).toFixed(2) };
+    // head: chiều dài mũi tên (tam giác cân) ở điểm mới nhất.
+    return { w, dot: +(w * 0.6 + 1.4).toFixed(2), head: +(2.4 * (w + 3)).toFixed(2) };
   };
 
   // prev: dữ liệu lần trước của cùng khung nhìn -> các điểm trượt từ vị trí cũ sang vị trí mới.
@@ -390,7 +426,8 @@
     const stock = state.view === "stock";
     lastWidth = Math.floor(chartEl.clientWidth);
     const W = Math.max(320, lastWidth);
-    const H = Math.round(Math.min(680, Math.max(380, W * 0.62)));
+    // Biểu đồ to: gần vuông theo bề ngang nhưng không cao quá màn hình.
+    const H = Math.round(Math.max(480, Math.min(W * 0.72, 920, window.innerHeight - 70)));
     const m = { top: 12, right: 16, bottom: 40, left: 52 };
     const pw = W - m.left - m.right;
     const ph = H - m.top - m.bottom;
@@ -464,21 +501,23 @@
     const layer = el("g");
     const labels = el("g");
     geo = [];
-    for (const it of items) {
-      const color = colorOf(sectorOf(it));
+    // Mã khỏe nhất vẽ sau cùng để nằm trên các đuôi khác.
+    const ordered = [...items].sort((a, b) => isStrong(a) - isStrong(b));
+    for (const it of ordered) {
+      const color = colorOfItem(it);
       const pts = it.points.map((p) => [sx(p.x), sy(p.y)]);
       const n = pts.length;
-      const g = el("g", { class: "rrg-item" });
+      const g = el("g", { class: "rrg-item" + (isStrong(it) ? " rrg-strong" : "") });
       g.style.setProperty("--c", color);
       const segs = [];
       const dots = [];
       for (let i = 1; i < n; i++) {
-        segs.push(el("line", { class: "rrg-seg", "stroke-opacity": (0.3 + (0.6 * i) / (n - 1)).toFixed(2) }));
+        segs.push(el("path", { class: "rrg-seg", fill: "none", "stroke-opacity": (0.3 + (0.6 * i) / (n - 1)).toFixed(2) }));
       }
       for (let i = 0; i < n - 1; i++) {
         dots.push(el("circle", { class: "rrg-dot", r: dot, "fill-opacity": (0.45 + (0.55 * (i + 1)) / n).toFixed(2) }));
       }
-      const headEl = el("circle", { class: "rrg-head", r: head });
+      const headEl = el("path", { class: "rrg-head" });
       g.append(...segs, ...dots, headEl);
       layer.append(g);
       const gi = { it, pts, g, segs, dots, head: headEl, label: null };
@@ -499,20 +538,70 @@
     if (prev) tween(prev, sx, sy);
   }
 
+  const xy = (p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+
+  // Điểm điều khiển Bézier của đoạn p1 -> p2 theo spline Catmull-Rom hướng tâm (alpha = 0,5): cong
+  // mượt nhưng không vòng xoắn hay vượt quá khi các điểm cách nhau không đều.
+  function controls(p0, p1, p2, p3) {
+    const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const a1 = dist(p0, p1); // = d1^2 với d = khoảng cách^0,5
+    const a2 = dist(p1, p2);
+    const a3 = dist(p2, p3);
+    const d1 = Math.sqrt(a1);
+    const d2 = Math.sqrt(a2);
+    const d3 = Math.sqrt(a3);
+    if (d2 < 1e-6) return [p1, p2];
+    const c1 =
+      d1 < 1e-6
+        ? p1
+        : [0, 1].map((i) => (a1 * p2[i] - a2 * p0[i] + (2 * a1 + 3 * d1 * d2 + a2) * p1[i]) / (3 * d1 * (d1 + d2)));
+    const c2 =
+      d3 < 1e-6
+        ? p2
+        : [0, 1].map((i) => (a3 * p1[i] - a2 * p3[i] + (2 * a3 + 3 * d3 * d2 + a2) * p2[i]) / (3 * d3 * (d3 + d2)));
+    return [c1, c2];
+  }
+
+  // Đuôi mượt: mỗi đoạn là một đường cong Bézier bậc ba (đi qua đúng mọi điểm, tiếp tuyến liền mạch
+  // ở chỗ nối). Vẫn tách từng đoạn để giữ độ đậm nhạt dần về phía cũ.
   function setPts(gi, pts) {
     const n = pts.length;
-    gi.segs.forEach((l, k) => {
-      l.setAttribute("x1", pts[k][0]);
-      l.setAttribute("y1", pts[k][1]);
-      l.setAttribute("x2", pts[k + 1][0]);
-      l.setAttribute("y2", pts[k + 1][1]);
+    const P = (i) => pts[Math.max(0, Math.min(n - 1, i))];
+    gi.segs.forEach((path, k) => {
+      const [p0, p1, p2, p3] = [P(k - 1), P(k), P(k + 1), P(k + 2)];
+      const [c1, c2] = controls(p0, p1, p2, p3);
+      path.setAttribute("d", `M${xy(p1)}C${xy(c1)} ${xy(c2)} ${xy(p2)}`);
     });
     gi.dots.forEach((c, k) => {
       c.setAttribute("cx", pts[k][0]);
       c.setAttribute("cy", pts[k][1]);
     });
-    gi.head.setAttribute("cx", pts[n - 1][0]);
-    gi.head.setAttribute("cy", pts[n - 1][1]);
+    gi.head.setAttribute("d", arrowPath(pts));
+  }
+
+  // Mũi tên tam giác cân nhọn tại điểm mới nhất, hướng theo đoạn cuối của đuôi. Đuôi một điểm
+  // (không có hướng) thì vẽ chấm tròn.
+  function arrowPath(pts) {
+    const L = sizes().head;
+    const [hx, hy] = pts[pts.length - 1];
+    let dx = 0;
+    let dy = 0;
+    for (let i = pts.length - 2; i >= 0 && Math.hypot(dx, dy) < 0.5; i--) {
+      dx = hx - pts[i][0];
+      dy = hy - pts[i][1];
+    }
+    const len = Math.hypot(dx, dy);
+    if (len < 0.5) {
+      const r = L / 3;
+      return `M${hx - r},${hy}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0Z`;
+    }
+    const ux = dx / len;
+    const uy = dy / len;
+    const half = L * 0.36; // nửa đáy: tam giác cân nhọn (góc đỉnh ~40°)
+    const tip = [hx + ux * L * 0.45, hy + uy * L * 0.45];
+    const bx = hx - ux * L * 0.55;
+    const by = hy - uy * L * 0.55;
+    return `M${xy(tip)}L${xy([bx - uy * half, by + ux * half])}L${xy([bx + uy * half, by - ux * half])}Z`;
   }
 
   // Trượt mỗi đuôi từ toạ độ lần trước (đổi sang thang trục mới) tới toạ độ mới. Đuôi đã sang phiên
@@ -550,7 +639,7 @@
   // Nhãn tên đặt cạnh chấm mới nhất: thử phải → trái → trên → dưới; đụng nhãn/chấm khác thì ẩn
   // (rê chuột vẫn hiện, tooltip và bảng vẫn có tên). Đuôi xa tâm được đặt nhãn trước.
   function placeLabels(layer, box, cx, cy) {
-    const r = sizes().head + 1;
+    const r = sizes().head * 0.5 + 1;
     const gap = r + 4;
     const heads = geo.map(({ pts }) => pts[pts.length - 1]);
     const taken = heads.map(([x, y]) => [x - r, y - r, x + r, y + r]);
@@ -561,7 +650,7 @@
     });
     for (const gi of order) {
       const [hx, hy] = gi.pts[gi.pts.length - 1];
-      const t = txt(gi.it.name, hx + gap, hy + 4, "start", "rrg-label");
+      const t = txt(gi.it.name, hx + gap, hy + 4, "start", "rrg-label" + (isStrong(gi.it) ? " rrg-label-strong" : ""));
       layer.append(t);
       gi.label = t;
       const { width: w, height: h } = t.getBBox();
@@ -622,9 +711,10 @@
     rowsEl.innerHTML = items
       .map((it) => {
         const p = lastOf(it);
-        const sw = `<span class="rrg-color" style="background:${colorOf(sectorOf(it))}" aria-hidden="true"></span>`;
+        const sw = `<span class="rrg-color" style="background:${colorOfItem(it)}" aria-hidden="true"></span>`;
+        const badge = isStrong(it) ? ` <span class="rrg-topbadge" title="Khỏe thứ ${it.strong_rank} thị trường">Top ${it.strong_rank}</span>` : "";
         const name = stock
-          ? `${sw}<a class="sym-link" href="/symbol/${encodeURIComponent(it.ticker)}">${esc(it.name)}</a>`
+          ? `${sw}<a class="sym-link" href="/symbol/${encodeURIComponent(it.ticker)}">${esc(it.name)}</a>${badge}`
           : `${sw}<span class="sym">${esc(it.name)}</span>`;
         const extraCell = stock
           ? `<td class="desc ellipsis">${esc(it.sector_name || it.sector || "")} · ${esc(it.title)}</td>`
@@ -729,16 +819,18 @@
     const title = document.createElement("div");
     title.className = "tip-title";
     const sw = span("rrg-color", "");
-    sw.style.background = colorOf(sectorOf(it));
+    sw.style.background = colorOfItem(it);
     title.append(sw, it.name);
     const sub = it.title
       ? `${it.sector_name ? it.sector_name + " · " : ""}${it.title}`
       : it.members ? `${it.members} mã đủ thanh khoản` : "";
-    const when = data.tf === "W" ? `Tuần đến ${fmtDate(p.time)}` : `Phiên ${fmtDate(p.time)}`;
+    const when =
+      data.point_tf === "H" ? `Lúc ${fmtHour(p.time)}` : data.tf === "W" ? `Tuần đến ${fmtDate(p.time)}` : `Phiên ${fmtDate(p.time)}`;
     const where = head ? (data.live ? " · giá realtime" : "") : ` · điểm ${i + 1}/${n} trên đuôi`;
     const parts = [
       title,
       sub ? line(span("muted", sub)) : null,
+      isStrong(it) ? line(span("rrg-topbadge", `Top ${it.strong_rank}`), span("muted", " khỏe nhất thị trường")) : null,
       line(span(`rrg-sw rrg-sw-${q}`, ""), QUAD[q]),
       line(strongText(num2(p.x)), span("muted", " RS-Ratio")),
       line(strongText(num2(p.y)), span("muted", " RS-Momentum")),
@@ -880,27 +972,23 @@
     }
     reload(true);
   });
-  tfChips.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-tf]");
-    if (!b || b.dataset.tf === state.tf) return;
-    state.tf = b.dataset.tf;
+  periodSel.addEventListener("change", () => {
+    state.period = periodSel.value;
     reload(false);
   });
   tailIn.addEventListener("input", () => {
     state.tail = Number(tailIn.value);
-    tailOut.textContent = `${state.tail} điểm`;
+    tailOut.textContent = tailText();
     redraw();
   });
   tailIn.addEventListener("change", () => writeUrl(false));
-  widthIn.addEventListener("input", () => {
-    prefs.width = Number(widthIn.value);
-    widthOut.textContent = `${fmt.num(prefs.width, 1)} px`;
+  widthBox.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-w]");
+    if (!b) return;
+    prefs.width = Number(b.dataset.w);
+    savePrefs();
+    syncControls();
     redraw();
-  });
-  widthIn.addEventListener("change", savePrefs);
-  winSel.addEventListener("change", () => {
-    state.window = winSel.value;
-    reload(false);
   });
   window.addEventListener("popstate", () => {
     Object.assign(state, readUrl());

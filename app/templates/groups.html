@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Nhóm ngành · StockBoard{% endblock %}
+
+{% block content %}
+<section class="filter-panel">
+  <h2 class="filter-h">Toàn bộ mã theo nhóm ngành</h2>
+  <div class="toolbar groups-toolbar">
+    <div class="field grow">
+      <label for="g-filter">Tìm mã hoặc tên</label>
+      <input id="g-filter" type="search" placeholder="Ví dụ: VIC, ngân hàng, cảng" autocomplete="off">
+    </div>
+    <div class="status muted" id="g-status" aria-live="polite">Đang tải…</div>
+  </div>
+  <div class="chips" id="g-chips"></div>
+</section>
+
+<div id="g-error" class="alert" hidden></div>
+
+<div class="groups-grid" id="g-grid"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/groups.js') }}"></script>
+{% endblock %}

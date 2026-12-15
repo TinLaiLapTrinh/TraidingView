@@ -59,7 +59,7 @@
           <td class="num" data-f="vol">${fmt.compact(r.volume)}</td>
           <td class="num">${fmt.compact(r.market_cap)}</td>
           <td>${esc(r.exchange)}</td>
-          <td class="muted">${esc(r.sector || "—")}</td>
+          <td class="muted">${esc(r.group || r.sector || "—")}</td>
         </tr>`;
       })
       .join("");

@@ -25,7 +25,7 @@
 
     document.title = `${d.symbol} ${fmt.price(d.price, cur)} · StockBoard`;
     $("sym-title").textContent = `${d.symbol} · ${d.exchange}`;
-    $("sym-desc").textContent = [d.description, d.sector, d.industry].filter(Boolean).join(" · ");
+    $("sym-desc").textContent = [d.description, d.group, d.sector, d.industry].filter(Boolean).join(" · ");
     const priceEl = $("sym-price");
     priceEl.textContent = `${fmt.price(d.price, cur)} ${cur || ""}`;
     priceEl.className = `big ${live ? cls : ""}`;

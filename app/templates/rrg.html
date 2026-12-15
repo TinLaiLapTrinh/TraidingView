@@ -15,30 +15,31 @@
       <button type="button" class="chip" data-view="stock">Cổ phiếu</button>
     </div>
 
-    <span class="cond-label">Khung</span>
-    <div class="chips" id="rrg-tf" role="group" aria-label="Khung thời gian">
-      <button type="button" class="chip active" data-tf="D">Ngày</button>
-      <button type="button" class="chip" data-tf="W">Tuần</button>
-    </div>
+    <label class="cond-label" for="rrg-period">Chu kỳ</label>
+    <select id="rrg-period" class="cond-select" title="Độ dài cửa sổ tính RS-Ratio / RS-Momentum">
+      <option value="1D">1 ngày (5 tiếng giao dịch)</option>
+      <option value="1W" selected>1 tuần (5 phiên)</option>
+      <option value="1M">1 tháng (22 phiên)</option>
+    </select>
 
     <label class="cond-label" for="rrg-tail">Đuôi</label>
     <span class="rrg-range">
-      <input type="range" id="rrg-tail" min="1" max="20" step="1" value="5">
-      <output for="rrg-tail" id="rrg-tail-out">5 điểm</output>
+      <span class="rrg-scale">
+        <input type="range" id="rrg-tail" min="1" max="20" step="1" value="5">
+        <span class="rrg-ticks" aria-hidden="true">
+          <span style="--p:0">1</span><span style="--p:.2105">5</span><span style="--p:.4737">10</span><span style="--p:.7368">15</span><span style="--p:1">20</span>
+        </span>
+      </span>
+      <output for="rrg-tail" id="rrg-tail-out">5 giờ (1 phiên)</output>
     </span>
 
-    <label class="cond-label" for="rrg-width">Độ dày nét</label>
-    <span class="rrg-range">
-      <input type="range" id="rrg-width" min="1" max="6" step="0.5" value="2">
-      <output for="rrg-width" id="rrg-width-out">2 px</output>
-    </span>
-
-    <label class="cond-label" for="rrg-window">Chu kỳ</label>
-    <select id="rrg-window" class="cond-select">
-      <option value="10">10</option>
-      <option value="14" selected>14</option>
-      <option value="21">21</option>
-    </select>
+    <span class="cond-label" id="rrg-width-label">Độ dày nét</span>
+    <div class="rrg-widths" id="rrg-width" role="radiogroup" aria-labelledby="rrg-width-label">
+      <button type="button" role="radio" data-w="1" title="1 px" aria-label="1 px"><span style="--lw:1px"></span></button>
+      <button type="button" role="radio" data-w="2" title="2 px" aria-label="2 px"><span style="--lw:2px"></span></button>
+      <button type="button" role="radio" data-w="3" title="3 px" aria-label="3 px"><span style="--lw:3px"></span></button>
+      <button type="button" role="radio" data-w="4" title="4 px" aria-label="4 px"><span style="--lw:4px"></span></button>
+    </div>
 
     <span class="rt-badge rrg-status" id="rrg-status" aria-live="polite"></span>
   </div>
@@ -53,8 +54,9 @@
     <div class="rrg-tip" id="rrg-tip" role="tooltip" hidden></div>
     <figcaption class="muted rrg-caption">
       Trục ngang: RS-Ratio (sức mạnh tương đối so với VNINDEX, chuẩn hóa quanh 100). Trục dọc: RS-Momentum (đà thay đổi của RS-Ratio).
-      Mỗi nhóm ngành một màu (cổ phiếu mang màu ngành của nó). Đuôi nối các điểm trước, mỗi chấm nhỏ là một điểm gãy
-      (một phiên/tuần), chấm lớn là điểm mới nhất; các nhóm thường quay theo chiều kim đồng hồ:
+      Mỗi nhóm ngành một màu (cổ phiếu mang màu ngành của nó; ở chế độ Cổ phiếu, 5 mã khỏe nhất thị trường — vượt VNINDEX nhiều nhất trong chu kỳ — luôn hiện và tô tím).
+      Đuôi nối các điểm trước, mỗi chấm nhỏ cách nhau một giờ giao dịch (5 chấm là một phiên),
+      mũi tên là điểm mới nhất và chỉ hướng đang đi; các nhóm thường quay theo chiều kim đồng hồ:
       Cải thiện → Dẫn dắt → Suy yếu → Tụt hậu. <span id="rrg-hint">Bấm vào một ngành để xem cổ phiếu trong ngành.</span>
     </figcaption>
   </figure>
@@ -66,6 +68,7 @@
       <button type="button" class="rrg-link" id="rrg-none">Bỏ chọn</button>
     </div>
     <p class="muted rrg-side-hint" id="rrg-side-hint">Tích chọn nhóm ngành hiện trên biểu đồ.</p>
+    <p class="rrg-strong-note" id="rrg-strong" hidden></p>
     <ul class="rrg-list" id="rrg-list" aria-label="Lọc nhóm ngành"></ul>
   </aside>
 </div>

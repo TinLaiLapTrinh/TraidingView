@@ -22,6 +22,7 @@
   <nav class="tabs">
     <div class="tabs-inner">
       <a href="{{ url_for('pages.index') }}" class="tab{{ ' active' if request.endpoint == 'pages.index' else '' }}">Bảng giá</a>
+      <a href="{{ url_for('pages.groups_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.groups_page' else '' }}">Nhóm ngành</a>
       <a href="{{ url_for('pages.filter_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.filter_page' else '' }}">Bộ lọc</a>
       <a href="{{ url_for('pages.rrg_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.rrg_page' else '' }}">RRG ngành</a>
     </div>

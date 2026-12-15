@@ -66,6 +66,73 @@ def _valid_ticker(ticker):
     return ticker.upper()
 
 
+def _attach_groups(items):
+    """Gắn `group` (nhóm ngành kiểu CTCK, bảng symbols) vào các dòng có `ticker`."""
+    from sqlalchemy import select
+
+    from ..models import Symbol
+
+    tickers = [it.get("ticker") for it in items if it.get("ticker")]
+    if not tickers:
+        return items
+    groups = dict(
+        db.session.execute(select(Symbol.ticker, Symbol.group_name).where(Symbol.ticker.in_(tickers))).all()
+    )
+    for it in items:
+        it["group"] = groups.get(it.get("ticker"))
+    return items
+
+
+@bp.get("/groups")
+def groups_list():
+    """GET /api/groups — toàn bộ mã xếp theo nhóm ngành kiểu CTCK (Họ Vin, Ngân hàng, BĐS_KCN...).
+
+    Mỗi mã kèm giá đóng cửa phiên gần nhất trong kho nến, % thay đổi so với phiên trước và vốn hóa.
+    Trong nhóm, mã xếp theo vốn hóa giảm dần.
+    """
+    from sqlalchemy import func, select
+
+    from ..models import Candle, Fundamental, Symbol
+    from ..services import groups as groups_svc
+
+    rows = db.session.execute(
+        select(Symbol.ticker, Symbol.symbol, Symbol.exchange, Symbol.name, Symbol.group_name, Fundamental.market_cap)
+        .outerjoin(Fundamental, Fundamental.ticker == Symbol.ticker)
+        .where(Symbol.active.is_(True))
+    ).all()
+    maxt = db.session.scalar(select(func.max(Candle.time)))
+    last2 = {}
+    if maxt:
+        for sym, t, close in db.session.execute(
+            select(Candle.symbol, Candle.time, Candle.close)
+            .where(Candle.time >= maxt - 14 * 86400)
+            .order_by(Candle.symbol, Candle.time)
+        ):
+            prev = last2.get(sym)
+            last2[sym] = ((prev[1] if prev else None), (t, close))
+    out = {}
+    for r in rows:
+        name = r.group_name or groups_svc.OTHER_GROUP
+        prev, cur = last2.get(r.symbol, (None, None))
+        close = cur[1] if cur else None
+        prev_close = prev[1] if prev else None
+        out.setdefault(name, []).append({
+            "ticker": r.ticker,
+            "symbol": r.symbol,
+            "exchange": r.exchange,
+            "name": r.name,
+            "close": close,
+            "change_pct": round((close / prev_close - 1) * 100, 2) if close and prev_close else None,
+            "market_cap": r.market_cap,
+            "time": cur[0] if cur else None,
+        })
+    result = []
+    for name in sorted(out, key=groups_svc.order_key):
+        members = sorted(out[name], key=lambda m: (-(m["market_cap"] or 0), m["symbol"]))
+        result.append({"name": name, "count": len(members), "members": members})
+    return jsonify(session=maxt, total=sum(g["count"] for g in result), groups=result)
+
+
 @bp.get("/markets")
 def markets():
     return jsonify(
@@ -85,6 +152,7 @@ def screener():
         limit=_int_arg("limit", 50, 1, MAX_LIMIT),
         query=(request.args.get("q") or "").strip() or None,
     )
+    _attach_groups(data.get("items") or [])
     return jsonify(data)
 
 
@@ -104,6 +172,9 @@ def symbol(ticker):
     data = tv().symbol(_valid_ticker(ticker))
     if data is None:
         return jsonify(error=f"Không tìm thấy mã {ticker}"), 404
+    if isinstance(data, dict):
+        data.setdefault("ticker", ticker.upper())
+        _attach_groups([data])
     return jsonify(data)
 
 

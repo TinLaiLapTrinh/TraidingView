@@ -129,13 +129,24 @@ def _price(sym, i):
     return 50_000 * (1 + 0.03 * math.sin(i / (2 + k % 5) + k)) * (1 + 0.001 * (k % 7) * i)
 
 
+HOUR = 3600
+H_TIMES = [TIMES[-1] - 30 * DAY + i * HOUR for i in range(80)]
+
+
 class FakeHistory:
     def __init__(self):
         self.calls = 0
+        self.hourly = []
 
-    def candles(self, symbol, resolution, is_index=False):
-        assert (symbol, resolution, is_index) == ("VNINDEX", "D", True)
+    def candles(self, symbol, resolution, start=None, end=None, is_index=False):
         self.calls += 1
+        if resolution == "60":
+            self.hourly.append(symbol)
+            if is_index:
+                rows = [{"time": t, "close": 1600 + 10 * math.sin(i / 4), "volume": 1} for i, t in enumerate(H_TIMES)]
+                return {"candles": rows + [{"time": H_TIMES[-1] + HOUR, "close": 1, "volume": 0}]}
+            return {"candles": [{"time": t, "close": _price(symbol, i)} for i, t in enumerate(H_TIMES)]}
+        assert (symbol, resolution, is_index) == ("VNINDEX", "D", True)
         return {"candles": [{"time": t, "close": c} for t, c in zip(TIMES, BENCH)]}
 
 
@@ -217,14 +228,14 @@ def test_service_live_prices_extend_to_current_session(store):
     assert res["session"] == TIMES[N - 1]
     assert res["benchmark_value"] == 1700.0
     assert res["feed"]["state"] == "connected"
-    # Feed được bật với cả universe của các sàn RRG (kể cả mã sẽ bị loại khi tính).
-    assert feed.watched == sorted(["BID", "CMG", "CTG", "ELC", "FPT", "ILL", "NOF", "SSI", "VCB"])
+    # Feed chỉ theo dõi các mã có ngành và có thanh khoản (bỏ ILL kém thanh khoản, NOF không ngành).
+    assert feed.watched == sorted(["BID", "CMG", "CTG", "ELC", "FPT", "SSI", "VCB"])
     banks = next(it for it in res["items"] if it["key"] == "Banks")
     assert banks["change_pct"] == pytest.approx(5.0)
     assert banks["points"][-1]["time"] == TIMES[N - 1]
 
     stocks = _service(feed).compute(group="stock", sector="Banks", limit=2)
-    assert [it["key"] for it in stocks["items"]] == ["VCB", "BID"]  # vốn hóa lớn nhất trước
+    assert [it["key"] for it in stocks["items"] if not it.get("extra")] == ["VCB", "BID"]  # vốn hóa lớn nhất trước
     vcb = stocks["items"][0]
     assert vcb["ticker"] == "HOSE:VCB" and vcb["title"] == "Công ty VCB"
     assert vcb["change_pct"] == pytest.approx(5.0)
@@ -236,11 +247,12 @@ def test_service_stock_view_of_several_sectors(store):
     svc = _service()
     res = svc.compute(group="stock", sector=" Banks, Technology Services ,Banks", limit=2)
     assert res["sector"] == "Banks,Technology Services"  # bỏ khoảng trắng, bỏ trùng, giữ thứ tự
-    assert [(it["key"], it["sector"]) for it in res["items"]] == [
+    assert [(it["key"], it["sector"]) for it in res["items"] if not it.get("extra")] == [
         ("VCB", "Banks"), ("BID", "Banks"), ("FPT", "Technology Services"), ("CMG", "Technology Services"),
     ]
     # Ngành không có mã đủ thanh khoản bị bỏ qua nếu còn ngành khác; toàn ngành lạ thì báo lỗi.
-    assert [it["key"] for it in svc.compute(group="stock", sector="Nope,Banks", limit=1)["items"]] == ["VCB"]
+    one = svc.compute(group="stock", sector="Nope,Banks", limit=1)["items"]
+    assert [it["key"] for it in one if not it.get("extra")] == ["VCB"]
     with pytest.raises(ValueError):
         svc.compute(group="stock", sector="Nope,Nada")
 
@@ -268,6 +280,63 @@ def test_service_weekly(store):
     for it in res["items"]:
         assert it["points"]
         assert {p["time"] for p in it["points"]} <= weekly
+
+
+def test_service_hourly(store):
+    svc = _service()
+    res = svc.compute(tf="H", window=5, tail=20)
+    assert {it["key"] for it in res["items"]} == {"Banks", "Technology Services"}
+    for it in res["items"]:
+        assert len(it["points"]) == 20
+        assert it["points"][-1]["time"] == H_TIMES[-1]  # nến 15h khối lượng 0 bị bỏ
+        assert it["change_pct"] is not None  # % phiên vẫn theo nến ngày
+    assert "VNINDEX" in svc._history.hourly and "VCB" in svc._history.hourly
+
+
+class AlignedHourly(FakeHistory):
+    """Nến giờ đúng giờ giao dịch (9h, 10h, 11h, 13h, 14h VN) của 3 phiên cuối trong kho."""
+
+    HOURS = [TIMES[d] + h * HOUR for d in (N - 4, N - 3, N - 2) for h in (2, 3, 4, 6, 7)]
+
+    def candles(self, symbol, resolution, start=None, end=None, is_index=False):
+        if resolution != "60":
+            return super().candles(symbol, resolution, is_index=is_index)
+        d0 = N - 4
+        rows = []
+        for k, t in enumerate(self.HOURS):
+            day = d0 + k // 5
+            frac = (k % 5 + 1) / 5  # đi dần từ giá phiên trước tới giá đóng cửa phiên
+            if is_index:
+                a, b = BENCH[day - 1], BENCH[day]
+            else:
+                a, b = _price(symbol, day - 1), _price(symbol, day)
+            rows.append({"time": t, "close": a + (b - a) * frac, "volume": 1})
+        return {"candles": rows}
+
+
+def test_service_daily_period_samples_tail_hourly(store):
+    svc = RrgService(AlignedHourly(), None, exchanges=("HOSE", "HNX"), min_value=1e9, result_ttl=0)
+    res = svc.compute(window=5, tail=12)
+    assert res["point_tf"] == "H"
+    daily = _service().compute(window=5, tail=1)
+    for it in res["items"]:
+        assert [p["time"] for p in it["points"]] == AlignedHourly.HOURS[-12:]
+        # Giờ cuối phiên = giá đóng cửa phiên -> trùng điểm tính theo ngày.
+        d = next(x for x in daily["items"] if x["key"] == it["key"])["points"][-1]
+        assert it["points"][-1]["x"] == pytest.approx(d["x"], abs=1e-3)
+        assert it["points"][-1]["y"] == pytest.approx(d["y"], abs=1e-3)
+
+
+def test_service_stock_view_marks_market_strongest(store):
+    res = _service().compute(group="stock", sector="Banks", window=5)
+    assert len(res["strongest"]) == 5  # 6 mã đủ thanh khoản (bỏ ILL), lấy 5
+    assert "ILL" not in res["strongest"]
+    keys = {it["key"] for it in res["items"]}
+    assert set(res["strongest"]) <= keys  # mã ngoài ngành đang chọn vẫn được thêm vào
+    for it in res["items"]:
+        assert it.get("strong_rank") == (res["strongest"].index(it["key"]) + 1 if it["key"] in res["strongest"] else None)
+        assert it.get("extra", False) == (it["sector"] != "Banks")
+    assert _service().compute()["strongest"] == []  # chế độ Nhóm ngành không cần
 
 
 def test_service_validation_and_empty_store(store):

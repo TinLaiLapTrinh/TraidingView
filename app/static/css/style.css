@@ -481,7 +481,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 /* Biểu đồ bên trái, danh sách lọc nhóm ngành bên phải (màn hẹp: xếp dưới) */
 .rrg-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-columns: minmax(0, 1fr) 240px;
   gap: 16px;
   align-items: start;
   margin-bottom: 16px;
@@ -497,7 +497,9 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-.rrg-chart { width: 100%; min-height: 380px; transition: opacity .2s; }
+.rrg-chart { width: 100%; min-height: 480px; transition: opacity .2s; }
+/* Trang RRG dùng bề ngang rộng hơn các trang khác để biểu đồ to. */
+.container:has(.rrg-layout) { max-width: 1720px; }
 .rrg-chart.loading { opacity: .45; }
 .rrg-svg { display: block; font-size: 12px; user-select: none; }
 .rrg-caption { margin-top: 8px; font-size: 12px; }
@@ -520,7 +522,19 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .rrg-item { transition: opacity .15s; }
 .rrg-seg { stroke: var(--c, var(--text)); stroke-width: var(--rrg-w, 2px); stroke-linecap: round; }
 .rrg-dot { fill: var(--c, var(--text)); stroke: var(--panel); stroke-width: 1; }
-.rrg-head { fill: var(--c, var(--text)); stroke: var(--panel); stroke-width: 2; }
+.rrg-seg { fill: none; }
+.rrg-head { fill: var(--c, var(--text)); stroke: var(--panel); stroke-width: 1.5; stroke-linejoin: round; }
+/* 5 mã khỏe nhất thị trường (chế độ Cổ phiếu): tím, viền trắng nhẹ. */
+.rrg-strong .rrg-head, .rrg-strong .rrg-dot { stroke: rgba(255, 255, 255, .8); }
+.rrg-strong .rrg-head { stroke-width: 1.4; }
+.rrg-label.rrg-label-strong { fill: #e7b8ff; font-weight: 600; }
+.rrg-topbadge {
+  display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 11px; line-height: 16px;
+  background: #c43cf5; color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .5);
+}
+.rrg-strong-note { margin: 0 0 8px; padding: 6px 8px; border-radius: 4px; background: var(--panel-2); font-size: 12px; line-height: 1.5; }
+.rrg-strong-note .rrg-color { margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }
+.rrg-strong-note[hidden] { display: none; }
 .rrg-label {
   fill: var(--text);
   font-size: 12px;
@@ -541,8 +555,40 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 
 /* Thanh kéo độ dài đuôi / độ dày nét */
 .rrg-range { display: inline-flex; align-items: center; gap: 8px; }
-.rrg-range input[type="range"] { width: 120px; margin: 0; accent-color: var(--accent); }
-.rrg-range output { min-width: 52px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rrg-range output { min-width: 104px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Thanh Đuôi: rãnh + nút tự vẽ (không dùng kiểu mặc định của trình duyệt), số mốc bên dưới. */
+.rrg-scale { position: relative; display: inline-block; width: 150px; padding-bottom: 14px; }
+.rrg-scale input[type="range"] {
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 16px; margin: 0;
+  background: transparent; cursor: pointer;
+}
+.rrg-scale input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--border); }
+.rrg-scale input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--border); }
+.rrg-scale input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--panel);
+}
+.rrg-scale input[type="range"]::-moz-range-thumb {
+  width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 2px solid var(--panel);
+}
+.rrg-scale input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.rrg-ticks { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; pointer-events: none; }
+.rrg-ticks span {
+  position: absolute; left: calc(7px + (100% - 14px) * var(--p)); transform: translateX(-50%);
+  font-size: 10px; line-height: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+/* Độ dày nét: 4 mẫu nét như hộp chọn độ dày chỉ báo của FireAnt. */
+.rrg-widths { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.rrg-widths button {
+  display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 28px; padding: 0;
+  border: 0; border-left: 1px solid var(--border); background: transparent; cursor: pointer;
+}
+.rrg-widths button:first-child { border-left: 0; }
+.rrg-widths button span { display: block; width: 20px; height: var(--lw); border-radius: 2px; background: var(--muted); }
+.rrg-widths button:hover { background: var(--panel-2); }
+.rrg-widths button:hover span { background: var(--text); }
+.rrg-widths button.active { background: var(--panel-2); box-shadow: inset 0 -2px 0 var(--accent); }
+.rrg-widths button.active span { background: var(--text); }
 
 /* Danh sách lọc nhóm ngành */
 .rrg-side {
@@ -616,3 +662,14 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   animation: rt-pulse 2s infinite;
 }
 @media (prefers-reduced-motion: reduce) { .lg-live::before { animation: none; } }
+
+/* ---------- Trang Nhóm ngành ---------- */
+.groups-toolbar { margin-bottom: 12px; }
+.groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; margin-top: 16px; }
+.group-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; scroll-margin-top: 16px; }
+.group-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.group-head h3 { margin: 0; font-size: 15px; }
+.group-chg { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.group-body { max-height: 360px; overflow-y: auto; }
+.grid.compact th, .grid.compact td { padding: 6px 12px; }
+.grid.compact .desc { max-width: 200px; }

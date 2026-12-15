@@ -25,8 +25,9 @@ class Symbol(db.Model):
     ticker = Column(String(32), primary_key=True)             # "HOSE:FPT"
     symbol = Column(String(20), nullable=False, index=True)   # "FPT"
     exchange = Column(String(16), nullable=False)             # "HOSE"
-    type = Column(String(16))                                 # stock / index / fund
+    type = Column(String(16))                                 # stock / etf / index / fund
     name = Column(String(255))
+    group_name = Column(String(64), index=True)               # nhóm ngành kiểu CTCK (services/groups.py)
     active = Column(Boolean, nullable=False, default=True)
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
 
