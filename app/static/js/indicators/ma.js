@@ -17,6 +17,8 @@
     id: "ma",
     name: "Moving Average",
     short: "MA",
+    desc: "làm mượt giá, nhìn xu hướng (SMA, EMA, WMA, RMA).",
+    keywords: "duong trung binh moving average sma ema wma rma",
     pane: "price",
     params: [
       { key: "type", short: "Loại", label: "Loại đường trung bình", type: "select", default: "SMA", options: TYPES },

@@ -14,6 +14,8 @@
     id: "rsi",
     name: "RSI",
     short: "RSI",
+    desc: "đo sức tăng so với sức giảm; trên 70 là quá mua, dưới 30 là quá bán.",
+    keywords: "relative strength index qua mua qua ban",
     pane: "own",
     paneHeight: 140,
     precision: 1,

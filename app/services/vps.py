@@ -1,0 +1,409 @@
+"""Giá realtime toàn thị trường từ bảng giá VPS (API nội bộ của banggia.vps.com.vn) — dùng cho RRG.
+
+Toàn bộ phần gọi VPS nằm trong file này. Đây là API KHÔNG công bố (dùng cho web bảng giá của VPS),
+có thể đổi/chặn bất cứ lúc nào; VPS chặn theo IP nếu mở nhiều kết nối hoặc kết nối lại dồn dập.
+Vì vậy client này cố tình "lịch sự":
+
+- Chỉ MỘT kết nối Socket.IO cho cả app (luồng nền), không bao giờ mở song song.
+- Đăng ký mã (sự kiện ``regs``) theo cụm ``chunk_size`` mã, cách nhau ``chunk_delay`` giây, và chỉ
+  gửi lúc vừa kết nối — không gửi lại liên tục.
+- Kết nối lại giãn dần 3 -> 6 -> 15 -> 30 -> 60 giây; bị chặn (HTTP 429/403) thì chờ 10 phút.
+  Kết nối chỉ được coi là "ổn" (reset bậc chờ) sau khi sống đủ ``stable_after`` giây, để server
+  nhận rồi ngắt ngay cũng không tạo vòng lặp kết nối lại nhanh.
+- Tự đóng khi không ai dùng quá ``idle_timeout`` giây.
+
+Giao thức (đã kiểm tra bằng kết nối thật ngày 14/12/2026):
+    wss://bgdatafeed.vps.com.vn/socket.io/?EIO=4&transport=websocket  (header Origin banggia.vps.com.vn)
+    server "0{...pingInterval...}"  -> client "40"  -> server "40{sid}"
+    client 42["regs", "{\"action\":\"join\",\"list\":\"FPT,HPG\"}"]  -> 42["connection_status", {"rs":"Success"}]
+    server 42["stock", {"data": {"sym","lastPrice","hp","lp","openPrice","totalVol",...}}] (khớp lệnh lô chẵn)
+    server 42["index", {"data": {"mc","cIndex","oIndex",...}}] (chỉ số)
+    server "2" (ping) -> client "3" (pong)
+Các sự kiện khác (board = bước giá/nước ngoài, soddlot = LÔ LẺ, spt = thỏa thuận, stockps, aggregate*...)
+bị bỏ qua mà không parse: riêng board đã ~1000 gói/phút cho 20 mã, và giá lô lẻ không phải giá khớp.
+Gói `stock` chỉ có trường vừa đổi (không có r/c/f): tham chiếu lấy từ ảnh chụp REST.
+REST ảnh chụp: https://bgapidatafeed.vps.com.vn/getliststockdata/<mã,...>, /getlistindexdetail/<mã chỉ số>
+
+Đơn vị: giá cổ phiếu theo nghìn đồng (x1000); chỉ số giữ nguyên điểm.
+"""
+
+import asyncio
+import json
+import logging
+import threading
+import time
+
+import requests
+
+log = logging.getLogger(__name__)
+
+WS_URL = "wss://bgdatafeed.vps.com.vn/socket.io/?EIO=4&transport=websocket"
+API_URL = "https://bgapidatafeed.vps.com.vn"
+HEADERS = {
+    "Origin": "https://banggia.vps.com.vn",
+    "Referer": "https://banggia.vps.com.vn/",
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    ),
+}
+PRICE_UNIT = 1000
+
+# Mã chỉ số của VPS (trường "mc" / "hashValue") -> tên chỉ số dùng trong app.
+INDEX_CODES = {"10": "VNINDEX", "11": "VN30", "02": "HNXINDEX", "03": "UPCOMINDEX"}
+
+BACKOFF = (3, 6, 15, 30, 60)  # giây, theo số lần thất bại liên tiếp
+BLOCKED_WAIT = 600  # giây: VPS trả 429/403 (đang chặn IP) -> chờ hẳn 10 phút
+SNAPSHOT_EVERY = 300  # giây: ảnh chụp REST tối đa một lần mỗi 5 phút
+_WANTED = ('42["stock"', '42["index"')  # chỉ hai sự kiện này được parse (stockps không khớp: thiếu dấu ")
+
+
+class VpsError(Exception):
+    """Lỗi khi gọi VPS."""
+
+
+class VpsBlocked(VpsError):
+    """VPS từ chối vì giới hạn tần suất / chặn IP (HTTP 429, 403)."""
+
+
+def _num(v):
+    """Số từ VPS (có khi là chuỗi "47.9", "3.05E7", rỗng hoặc null)."""
+    if v is None or v == "" or isinstance(v, bool):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _vnd(v):
+    n = _num(v)
+    return int(round(n * PRICE_UNIT)) if n else None  # 0 = chưa khớp -> None
+
+
+def stock_fields(d):
+    """Gói cổ phiếu (REST getliststockdata hoặc sự kiện ``stock``) -> {symbol, price, ref, ...}.
+
+    Gói realtime có thể chỉ chứa trường vừa đổi: trường thiếu trả None, người gọi giữ giá trị cũ.
+    """
+    sym = d.get("sym") or d.get("symbol") or d.get("hashValue")
+    if not sym:
+        return None
+    return {
+        "symbol": str(sym).upper(),
+        "price": _vnd(d.get("lastPrice")),
+        "ref": _vnd(d.get("r")),
+        "ceiling": _vnd(d.get("c")),
+        "floor": _vnd(d.get("f")),
+        "high": _vnd(d.get("highPrice", d.get("hp"))),  # REST: highPrice; sự kiện stock: hp
+        "low": _vnd(d.get("lowPrice", d.get("lp"))),
+    }
+
+
+def index_fields(d):
+    """Gói chỉ số -> {name, value, prior} (điểm)."""
+    name = INDEX_CODES.get(str(d.get("mc") or d.get("hashValue") or ""))
+    if not name:
+        return None
+    return {"name": name, "value": _num(d.get("cIndex")), "prior": _num(d.get("oIndex"))}
+
+
+def _payload(args):
+    """Socket.IO gửi [tên, {"data": {...}}] (có khi data là chuỗi JSON hoặc dict trần)."""
+    if not args:
+        return None
+    p = args[0]
+    if isinstance(p, str):
+        try:
+            p = json.loads(p)
+        except ValueError:
+            return None
+    if isinstance(p, dict) and isinstance(p.get("data"), (dict, str)):
+        p = p["data"]
+        if isinstance(p, str):
+            try:
+                p = json.loads(p)
+            except ValueError:
+                return None
+    return p if isinstance(p, dict) else None
+
+
+class VpsFeed:
+    """Một kết nối Socket.IO tới VPS, giữ giá mới nhất của cả danh sách mã (an toàn đa luồng)."""
+
+    def __init__(
+        self,
+        *,
+        ws_url=WS_URL,
+        api_url=API_URL,
+        chunk_size=300,
+        chunk_delay=0.4,
+        rest_chunk=100,
+        timeout=10.0,
+        idle_timeout=900.0,
+        stable_after=60.0,
+        connect_timeout=15.0,
+    ):
+        self._ws_url = ws_url
+        self._api_url = api_url.rstrip("/")
+        self._chunk_size = chunk_size
+        self._chunk_delay = chunk_delay
+        self._rest_chunk = rest_chunk
+        self._timeout = timeout
+        self._idle_timeout = idle_timeout
+        self._stable_after = stable_after
+        self._connect_timeout = connect_timeout
+        self._http = requests.Session()
+        self._http.headers.update(HEADERS)
+
+        self._lock = threading.Lock()
+        self._symbols = []  # danh sách mã cần theo dõi
+        self._stocks = {}  # mã -> {price, ref, ceiling, floor, high, low, time}
+        self._indexes = {}  # tên chỉ số -> {value, prior, time}
+        self._status = {"state": "idle", "error": None}
+        self._last_access = 0.0
+        self._last_event = None  # time.time() gói realtime gần nhất
+        self._version = 0  # tăng mỗi khi giá/trạng thái đổi — để luồng SSE biết khi nào cần đẩy
+        self._last_snapshot = float("-inf")
+        self._thread = None
+        self._closing = False
+        self._sleep_event = None  # threading.Event để close() đánh thức luồng đang chờ
+
+    # ----- API công khai -----
+    def ensure_running(self, symbols):
+        """Đặt danh sách mã cần theo dõi và bật kết nối nếu chưa chạy. Gọi mỗi lần có người dùng."""
+        symbols = sorted({s.upper() for s in symbols if s})
+        with self._lock:
+            self._last_access = time.monotonic()
+            changed = symbols != self._symbols
+            self._symbols = symbols
+            start = self._thread is None or not self._thread.is_alive()
+            if start:
+                self._closing = False
+                self._status = {"state": "connecting", "error": None}  # để người gọi biết sắp có giá
+                self._version += 1
+                self._sleep_event = threading.Event()
+                self._thread = threading.Thread(target=self._thread_main, name="vps-feed", daemon=True)
+                self._thread.start()
+        if changed and not start:
+            log.info("VPS: danh sách mã đổi (%d mã), áp dụng ở lần kết nối kế tiếp", len(symbols))
+        return start
+
+    def prices(self):
+        """{mã: giá VND} — giá khớp gần nhất; mã chưa khớp trong phiên lấy giá tham chiếu."""
+        with self._lock:
+            out = {}
+            for sym, st in self._stocks.items():
+                p = st.get("price") or st.get("ref")
+                if p:
+                    out[sym] = p
+            return out
+
+    def version(self):
+        """Số tăng dần mỗi khi có giá mới hoặc trạng thái kết nối đổi."""
+        with self._lock:
+            return self._version
+
+    def index(self, name="VNINDEX"):
+        with self._lock:
+            st = self._indexes.get(name)
+            return dict(st) if st else None
+
+    def status(self):
+        with self._lock:
+            return dict(
+                self._status,
+                symbols=len(self._symbols),
+                priced=sum(1 for s in self._stocks.values() if s.get("price") or s.get("ref")),
+                last_event=self._last_event,
+            )
+
+    def close(self):
+        self._closing = True
+        if self._sleep_event:
+            self._sleep_event.set()
+
+    # ----- Nội bộ: trạng thái -----
+    def _set_status(self, state, error=None):
+        with self._lock:
+            self._status = {"state": state, "error": error}
+            self._version += 1
+
+    def _merge_stock(self, d, realtime):
+        f = stock_fields(d)
+        if not f:
+            return
+        with self._lock:
+            st = self._stocks.setdefault(f["symbol"], {})
+            st.update({k: v for k, v in f.items() if v is not None and k != "symbol"})
+            st["time"] = time.time()
+            self._version += 1
+            if realtime:
+                self._last_event = st["time"]
+
+    def _merge_index(self, d, realtime):
+        f = index_fields(d)
+        if not f or f["value"] is None:
+            return
+        with self._lock:
+            st = self._indexes.setdefault(f["name"], {})
+            st.update({k: v for k, v in f.items() if v is not None and k != "name"})
+            st["time"] = time.time()
+            self._version += 1
+            if realtime:
+                self._last_event = st["time"]
+
+    def _idle(self):
+        with self._lock:
+            return time.monotonic() - self._last_access > self._idle_timeout
+
+    # ----- REST ảnh chụp -----
+    def _get(self, path):
+        try:
+            resp = self._http.get(self._api_url + path, timeout=self._timeout)
+        except requests.RequestException as exc:
+            raise VpsError(f"Không gọi được VPS: {exc}") from exc
+        if resp.status_code in (403, 429):
+            raise VpsBlocked(f"VPS từ chối (HTTP {resp.status_code})")
+        if resp.status_code >= 400:
+            raise VpsError(f"VPS trả lỗi HTTP {resp.status_code}")
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise VpsError("VPS trả dữ liệu không hợp lệ") from exc
+
+    def snapshot(self, symbols):
+        """Lấy giá hiện tại qua REST (theo cụm, nghỉ giữa các cụm). Ném VpsBlocked nếu bị chặn."""
+        for i in range(0, len(symbols), self._rest_chunk):
+            if self._closing:
+                return
+            chunk = symbols[i : i + self._rest_chunk]
+            for row in self._get("/getliststockdata/" + ",".join(chunk)) or []:
+                if isinstance(row, dict):
+                    self._merge_stock(row, realtime=False)
+            if i + self._rest_chunk < len(symbols):
+                time.sleep(self._chunk_delay)
+        for row in self._get("/getlistindexdetail/" + ",".join(INDEX_CODES)) or []:
+            if isinstance(row, dict):
+                self._merge_index(row, realtime=False)
+
+    # ----- Luồng nền -----
+    def _sleep(self, seconds):
+        """Ngủ nhưng thức dậy ngay nếu close()."""
+        self._sleep_event.wait(seconds)
+
+    def _thread_main(self):
+        failures = 0
+        while not self._closing:
+            if self._idle():
+                log.info("VPS: không còn ai dùng, đóng kết nối")
+                self._set_status("idle")
+                return
+            with self._lock:
+                symbols = list(self._symbols)
+            started = time.monotonic()
+            try:
+                self._set_status("connecting")
+                # Ảnh chụp REST để có giá ngay (kể cả giờ nghỉ / sau phiên), tối đa 5 phút một lần
+                # dù kết nối lại nhiều lần.
+                if time.monotonic() - self._last_snapshot >= SNAPSHOT_EVERY:
+                    try:
+                        self.snapshot(symbols)
+                        self._last_snapshot = time.monotonic()
+                    except VpsBlocked:
+                        raise
+                    except VpsError as exc:
+                        log.warning("VPS: không lấy được ảnh chụp REST: %s", exc)
+                asyncio.run(self._session(symbols))
+                if self._closing or self._idle():
+                    continue
+                raise VpsError("VPS đóng kết nối")
+            except VpsBlocked as exc:
+                log.warning("VPS: %s — chờ %ss rồi mới thử lại", exc, BLOCKED_WAIT)
+                self._set_status("blocked", f"{exc}; thử lại sau {BLOCKED_WAIT // 60} phút")
+                failures = len(BACKOFF)
+                self._sleep(BLOCKED_WAIT)
+                continue
+            except Exception as exc:  # noqa: BLE001  mạng/giao thức: thử lại có giãn cách
+                if time.monotonic() - started >= self._stable_after:
+                    failures = 0  # đã chạy ổn một lúc: lỗi này là rớt mạng bình thường
+                wait = BACKOFF[min(failures, len(BACKOFF) - 1)]
+                failures += 1
+                log.warning("VPS mất kết nối: %s (thử lại sau %ss)", exc, wait)
+                self._set_status("error", f"Mất kết nối VPS, thử lại sau {wait}s: {exc}")
+                self._sleep(wait)
+        self._set_status("idle")
+
+    async def _session(self, symbols):
+        from websockets.asyncio.client import connect
+        from websockets.exceptions import InvalidStatus
+
+        try:
+            ws = await connect(
+                self._ws_url,
+                additional_headers=HEADERS,
+                open_timeout=self._connect_timeout,
+                ping_interval=None,  # Engine.IO tự có ping/pong ("2"/"3")
+                close_timeout=5,
+                max_size=2**22,
+            )
+        except InvalidStatus as exc:
+            code = exc.response.status_code
+            if code in (403, 429):
+                raise VpsBlocked(f"VPS từ chối bắt tay (HTTP {code})") from exc
+            raise
+        async with ws:
+            opening = await asyncio.wait_for(ws.recv(), self._connect_timeout)
+            if not str(opening).startswith("0"):
+                raise VpsError(f"Gói mở đầu Engine.IO lạ: {str(opening)[:60]!r}")
+            cfg = json.loads(str(opening)[1:] or "{}")
+            # Không nghe gì quá pingInterval + pingTimeout -> coi như kết nối chết.
+            dead_after = (cfg.get("pingInterval", 25000) + cfg.get("pingTimeout", 20000)) / 1000 + 5
+            await ws.send("40")
+            while True:
+                pkt = str(await asyncio.wait_for(ws.recv(), self._connect_timeout))
+                if pkt.startswith("40"):
+                    break
+                if pkt.startswith("44"):
+                    raise VpsError(f"VPS từ chối namespace: {pkt[:120]}")
+            for i in range(0, len(symbols), self._chunk_size):
+                chunk = ",".join(symbols[i : i + self._chunk_size])
+                await ws.send("42" + json.dumps(["regs", json.dumps({"action": "join", "list": chunk})]))
+                await asyncio.sleep(self._chunk_delay)
+            self._set_status("connected")
+            log.info("VPS: đã đăng ký %d mã trên một kết nối", len(symbols))
+
+            last_seen = time.monotonic()
+            while not self._closing:
+                try:
+                    pkt = await asyncio.wait_for(ws.recv(), timeout=5)
+                except asyncio.TimeoutError:
+                    if time.monotonic() - last_seen > dead_after:
+                        raise VpsError("VPS im lặng quá lâu (mất ping)") from None
+                    if self._idle():
+                        return
+                    continue
+                last_seen = time.monotonic()
+                await self._handle(ws, str(pkt))
+
+    async def _handle(self, ws, pkt):
+        if pkt == "2":  # Engine.IO ping
+            await ws.send("3")
+        elif pkt.startswith("42"):
+            if not pkt.startswith(_WANTED):
+                return  # board, soddlot (lô lẻ), spt... : không dùng, khỏi tốn công parse
+            try:
+                event = json.loads(pkt[2:])
+            except ValueError:
+                return
+            if not isinstance(event, list) or not event:
+                return
+            name, data = event[0], _payload(event[1:])
+            if data is None:
+                return
+            if name == "stock":
+                self._merge_stock(data, realtime=True)
+            elif name == "index":
+                self._merge_index(data, realtime=True)
+        elif pkt.startswith("41") or pkt == "1":  # server ngắt namespace / đóng Engine.IO
+            raise VpsError("VPS yêu cầu ngắt kết nối")

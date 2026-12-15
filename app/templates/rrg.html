@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}RRG ngành · StockBoard{% endblock %}
+
+{% block content %}
+<section class="filter-panel rrg-panel">
+  <div class="rrg-top">
+    <h2 class="filter-h">Vòng quay sức mạnh tương đối (RRG) so với VNINDEX</h2>
+    <div class="rrg-bench" id="rrg-bench" aria-live="polite"></div>
+  </div>
+
+  <div class="filter-cond">
+    <span class="cond-label">Hiển thị</span>
+    <div class="chips" id="rrg-view" role="group" aria-label="Hiển thị">
+      <button type="button" class="chip active" data-view="sector">Nhóm ngành</button>
+      <button type="button" class="chip" data-view="stock">Cổ phiếu</button>
+    </div>
+
+    <span class="cond-label">Khung</span>
+    <div class="chips" id="rrg-tf" role="group" aria-label="Khung thời gian">
+      <button type="button" class="chip active" data-tf="D">Ngày</button>
+      <button type="button" class="chip" data-tf="W">Tuần</button>
+    </div>
+
+    <label class="cond-label" for="rrg-tail">Đuôi</label>
+    <span class="rrg-range">
+      <input type="range" id="rrg-tail" min="1" max="20" step="1" value="5">
+      <output for="rrg-tail" id="rrg-tail-out">5 điểm</output>
+    </span>
+
+    <label class="cond-label" for="rrg-width">Độ dày nét</label>
+    <span class="rrg-range">
+      <input type="range" id="rrg-width" min="1" max="6" step="0.5" value="2">
+      <output for="rrg-width" id="rrg-width-out">2 px</output>
+    </span>
+
+    <label class="cond-label" for="rrg-window">Chu kỳ</label>
+    <select id="rrg-window" class="cond-select">
+      <option value="10">10</option>
+      <option value="14" selected>14</option>
+      <option value="21">21</option>
+    </select>
+
+    <span class="rt-badge rrg-status" id="rrg-status" aria-live="polite"></span>
+  </div>
+  <div class="rrg-warn" id="rrg-warn" hidden></div>
+</section>
+
+<div id="error" class="alert" hidden></div>
+
+<div class="rrg-layout">
+  <figure class="rrg-figure">
+    <div class="rrg-chart" id="rrg-chart"></div>
+    <div class="rrg-tip" id="rrg-tip" role="tooltip" hidden></div>
+    <figcaption class="muted rrg-caption">
+      Trục ngang: RS-Ratio (sức mạnh tương đối so với VNINDEX, chuẩn hóa quanh 100). Trục dọc: RS-Momentum (đà thay đổi của RS-Ratio).
+      Mỗi nhóm ngành một màu (cổ phiếu mang màu ngành của nó). Đuôi nối các điểm trước, mỗi chấm nhỏ là một điểm gãy
+      (một phiên/tuần), chấm lớn là điểm mới nhất; các nhóm thường quay theo chiều kim đồng hồ:
+      Cải thiện → Dẫn dắt → Suy yếu → Tụt hậu. <span id="rrg-hint">Bấm vào một ngành để xem cổ phiếu trong ngành.</span>
+    </figcaption>
+  </figure>
+
+  <aside class="rrg-side" aria-labelledby="rrg-side-h">
+    <div class="rrg-side-head">
+      <h3 class="rrg-side-h" id="rrg-side-h">Nhóm ngành</h3>
+      <button type="button" class="rrg-link" id="rrg-all">Tất cả</button>
+      <button type="button" class="rrg-link" id="rrg-none">Bỏ chọn</button>
+    </div>
+    <p class="muted rrg-side-hint" id="rrg-side-hint">Tích chọn nhóm ngành hiện trên biểu đồ.</p>
+    <ul class="rrg-list" id="rrg-list" aria-label="Lọc nhóm ngành"></ul>
+  </aside>
+</div>
+
+<div class="table-wrap">
+  <table class="grid" id="rrg-grid">
+    <thead>
+      <tr>
+        <th id="rrg-col-name">Nhóm ngành</th>
+        <th>Góc phần tư</th>
+        <th class="num">RS-Ratio</th>
+        <th class="num">RS-Momentum</th>
+        <th class="num">% phiên này</th>
+        <th class="num" id="rrg-col-extra">Số mã</th>
+      </tr>
+    </thead>
+    <tbody id="rrg-rows"></tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/rrg.js') }}"></script>
+{% endblock %}

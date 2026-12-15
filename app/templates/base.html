@@ -15,18 +15,34 @@
       <input id="global-search" type="search" placeholder="Tìm mã cổ phiếu (VNM, AAPL...)" autocomplete="off">
       <ul id="search-results" class="search-results" hidden></ul>
     </div>
-    <span class="topbar-note muted">Dữ liệu từ TradingView</span>
+    <span id="rt-status" class="rt-badge" hidden></span>
+    <span class="topbar-note muted">{{ "Giá VN realtime: DNSE · Còn lại: TradingView" if realtime.enabled else "Dữ liệu từ TradingView" }}</span>
   </header>
+
+  <nav class="tabs">
+    <div class="tabs-inner">
+      <a href="{{ url_for('pages.index') }}" class="tab{{ ' active' if request.endpoint == 'pages.index' else '' }}">Bảng giá</a>
+      <a href="{{ url_for('pages.filter_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.filter_page' else '' }}">Bộ lọc</a>
+      <a href="{{ url_for('pages.rrg_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.rrg_page' else '' }}">RRG ngành</a>
+    </div>
+  </nav>
 
   <main class="container">
     {% block content %}{% endblock %}
   </main>
 
   <footer class="footer muted">
-    Dữ liệu có thể chậm so với thời gian thực và chỉ mang tính tham khảo, không phải khuyến nghị đầu tư.
+    {% if realtime.enabled %}
+    Giá khớp lệnh sàn {{ realtime.exchanges | join("/") }} cập nhật realtime từ DNSE; số liệu khác từ TradingView có thể chậm.
+    {% else %}
+    Dữ liệu có thể chậm so với thời gian thực.
+    {% endif %}
+    Chỉ mang tính tham khảo, không phải khuyến nghị đầu tư.
   </footer>
 
+  <script>window.REALTIME = {{ realtime | tojson }};</script>
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -7,16 +7,31 @@
  * Mỗi chỉ báo nằm trong một file riêng (ichimoku.js, ma.js, ...) và tự đăng ký bằng
  * Indicators.register({...}) với các trường:
  *   id        mã định danh, ví dụ "ichimoku"
- *   name      tên đầy đủ (tên nhóm trong hộp chọn chỉ báo)
- *   short     tên ngắn (trên thanh tham số)
+ *   name      tên đầy đủ (hộp tìm chỉ báo, tiêu đề popup cài đặt)
+ *   short     tên ngắn
+ *   desc      "Dùng để" theo tài liệu; keywords: từ khóa tìm kiếm thêm
  *   pane      "price" = vẽ chồng lên biểu đồ giá, "own" = pane riêng bên dưới
- *   params    [{ key, short, label, type: "int" | "number" | "select", default, min, max, step, options }]
- *             short: nhãn trên thanh tham số; label: mô tả đầy đủ
- *   plots     [{ key, label, type: "line" | "cloud", color, color2, width, offset(p), upper, lower }]
+ *   format    "volume" = số dạng gọn (8,77 M) trên chú thích và trục; precision: số chữ số thập phân
+ *   paneHeight chiều cao pane riêng (px); pinBottom: pane riêng luôn nằm dưới cùng (Khối lượng)
+ *   builtin   chỉ báo mặc định: luôn có trên biểu đồ, chỉ một bản, ẩn được nhưng không xóa
+ *   collapseHidden  ẩn = tắt hẳn: gỡ pane riêng thay vì để trống
+ *   params    [{ key, short, label, type: "int" | "number" | "select" | "symbol", default, min, max, step, options }]
+ *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX)
+ *   plots     [{ key, label, type, color, color2, alpha, width, offset(p), gaps, upper, lower,
+ *                colorBy, bare, visible }]
+ *             type: "line" (mặc định) | "histogram" (color: dương, color2: âm) | "cloud" (tô giữa upper, lower)
+ *                   | "profile" (hồ sơ khối lượng) | "levels" (các mức giá nằm ngang)
  *             offset(p): số phiên dịch đi khi vẽ (dương = tới trước, âm = lùi lại)
+ *             gaps: ngắt đường ở chỗ không có giá trị (SuperTrend)
+ *             colorBy: tô histogram theo dấu của chuỗi khác (Khối lượng: hướng nến)
+ *             bare: chú thích chỉ ghi số; visible: false = mặc định ẩn
  *   levels    [số] – đường ngang tham chiếu cho chỉ báo pane riêng (ví dụ RSI 70/30)
+ *   scope     "visible" = chỉ tính trên các nến đang hiện (VPVR), tính lại khi kéo biểu đồ
+ *   needs(p)  [mã] – dữ liệu mã khác cần tải (Correlation); lấy qua ctx.closes(mã)
  *   label(p)  nhãn ngắn kèm tham số, ví dụ "RSI 14"
- *   compute(candles, p) → { [plot.key]: number[] }  – giá trị tại chính phiên tính, CHƯA dịch
+ *   legend(out, p) → [{ label, value }] – giá trị cố định cho chú thích (ví dụ POC của VPVR)
+ *   compute(candles, p, ctx) → { [plot.key]: number[] | dữ liệu vẽ }
+ *             giá trị đặt tại chính phiên tính, CHƯA dịch
  */
 
 (function (root) {
@@ -82,6 +97,39 @@
       const hh = TA.highest(high, n);
       const ll = TA.lowest(low, n);
       return hh.map((h, i) => (h === null || ll[i] === null ? null : (h + ll[i]) / 2));
+    },
+
+    /* Tổng n phiên gần nhất; null nếu trong cửa sổ có ô thiếu. */
+    sum(values, n) {
+      const out = blank(values.length);
+      for (let i = n - 1; i < values.length; i++) {
+        let acc = 0;
+        let ok = true;
+        for (let k = 0; k < n; k++) {
+          if (!valid(values[i - k])) { ok = false; break; }
+          acc += values[i - k];
+        }
+        if (ok) out[i] = acc;
+      }
+      return out;
+    },
+
+    /* (x hôm nay + 2 × x 1 phiên trước + 2 × x 2 phiên trước + x 3 phiên trước) ÷ 6 – dùng cho RVGI. */
+    swma4(values) {
+      return values.map((v, i) => {
+        if (i < 3) return null;
+        const w = [v, values[i - 1], values[i - 2], values[i - 3]];
+        return w.every(valid) ? (w[0] + 2 * w[1] + 2 * w[2] + w[3]) / 6 : null;
+      });
+    },
+
+    /* True Range: số lớn nhất trong (H − L), |H − C hôm qua|, |L − C hôm qua|. Phiên đầu chưa có C hôm qua → null. */
+    trueRange(candles) {
+      return candles.map((c, i) => {
+        if (i === 0) return null;
+        const prev = candles[i - 1].close;
+        return Math.max(c.high - c.low, Math.abs(c.high - prev), Math.abs(c.low - prev));
+      });
     },
 
     /* RSI theo Wilder (cùng cách tính với TradingView). */
@@ -176,6 +224,11 @@
 
     /* Kiểm tra một giá trị người dùng nhập; trả { ok, value }. */
     check(param, rawValue) {
+      if (param.type === "symbol") {
+        const value = String(rawValue ?? "").trim().toUpperCase();
+        const ok = SYMBOL.test(value);
+        return { ok, value: ok ? value : param.default };
+      }
       if (param.type === "select") {
         const ok = param.options.some((o) => optionValue(o) === rawValue);
         return { ok, value: ok ? rawValue : param.default };
@@ -189,17 +242,22 @@
       return { ok: true, value: num };
     },
 
-    /* Tính một chỉ báo theo id với tham số (thiếu thì lấy mặc định). */
-    compute(id, candles, params) {
+    /* Tính một chỉ báo theo id với tham số (thiếu thì lấy mặc định); ctx: dữ liệu thêm (Correlation). */
+    compute(id, candles, params, ctx) {
       const def = defs.get(id);
       if (!def) throw new Error(`Chưa có chỉ báo ${id}`);
-      return def.compute(candles, Indicators.normalize(def, params));
+      return def.compute(candles, Indicators.normalize(def, params), ctx);
     },
   };
 
   const optionValue = (o) => (typeof o === "object" ? o.value : o);
+  const SYMBOL = /^[A-Z0-9_.!\-]+:[A-Z0-9_.!\-]+$/;
 
   function normalizeParam(p, value) {
+    if (p.type === "symbol") {
+      const text = String(value ?? "").trim().toUpperCase();
+      return SYMBOL.test(text) ? text : p.default;
+    }
     if (p.type === "select") {
       return p.options.some((o) => optionValue(o) === value) ? value : p.default;
     }

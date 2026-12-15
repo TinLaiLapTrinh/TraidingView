@@ -161,6 +161,32 @@ class TradingViewClient:
             "items": self._parse_rows(raw, LIST_FIELDS),
         }
 
+    def scan(self, market, columns, *, page=1, limit=100, only_stock=True, sort_by="name"):
+        """Quét một thị trường với danh sách cột tùy ý (dùng để thu thập cơ bản/định giá).
+
+        Trả (total, rows); mỗi row là dict {cột: giá trị, ..., 'ticker': 'HOSE:FPT'}.
+        Sắp theo mã (name) tăng dần để phân trang phủ kín, không bỏ sót.
+        """
+        if market not in MARKETS:
+            raise ValueError(f"Thị trường không hỗ trợ: {market}")
+        start = (page - 1) * limit
+        payload = {
+            "columns": list(columns),
+            "sort": {"sortBy": sort_by, "sortOrder": "asc"},
+            "range": [start, start + limit],
+            "markets": [market],
+            "price_conversion": {"to_symbol": True},
+        }
+        if only_stock:
+            payload["filter"] = [{"left": "type", "operation": "equal", "right": "stock"}]
+        raw = self._scan(market, payload)
+        rows = []
+        for item in raw.get("data", []):
+            row = dict(zip(columns, item.get("d", [])))
+            row["ticker"] = item.get("s")
+            rows.append(row)
+        return raw.get("totalCount", 0), rows
+
     def quotes(self, tickers):
         """Giá của nhiều mã (có thể khác sàn). tickers: ['HOSE:VNM', 'NASDAQ:AAPL']."""
         if not tickers:

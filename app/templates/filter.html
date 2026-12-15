@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Bộ lọc cổ phiếu · StockBoard{% endblock %}
+
+{% block content %}
+<section class="filter-panel">
+  <h2 class="filter-h">Bộ lọc kỹ thuật</h2>
+
+  <div class="filter-cond">
+    <span class="cond-label">Giá hiện tại cắt</span>
+    <select id="direction" class="cond-select">
+      <option value="up">lên</option>
+      <option value="down">xuống</option>
+    </select>
+    <span class="cond-label">đường SMA</span>
+    <div class="chips" id="sma-chips">
+      <button type="button" class="chip active" data-period="5">SMA(5)</button>
+      <button type="button" class="chip" data-period="10">SMA(10)</button>
+      <button type="button" class="chip" data-period="15">SMA(15)</button>
+      <button type="button" class="chip" data-period="20">SMA(20)</button>
+      <button type="button" class="chip" data-period="45">SMA(45)</button>
+    </div>
+    <button type="button" id="run-filter" class="btn-primary">Lọc</button>
+  </div>
+
+  <div class="filter-status muted" id="f-status" aria-live="polite"></div>
+</section>
+
+<div id="f-error" class="alert" hidden></div>
+
+<div class="table-wrap">
+  <table class="grid" id="f-grid">
+    <thead>
+      <tr>
+        <th>Mã</th>
+        <th>Tên</th>
+        <th>Ngành</th>
+        <th>Sàn</th>
+        <th class="num">Giá</th>
+        <th class="num">SMA</th>
+        <th class="num">Khối lượng</th>
+      </tr>
+    </thead>
+    <tbody id="f-rows"></tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/filter.js') }}"></script>
+{% endblock %}

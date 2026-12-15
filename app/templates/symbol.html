@@ -14,6 +14,7 @@
   <div class="quote-price">
     <div class="big" id="sym-price">—</div>
     <div id="sym-change" class="chg"></div>
+    <div id="sym-live" class="live-note muted" hidden></div>
   </div>
 </section>
 
@@ -23,6 +24,11 @@
 <section class="hist-card">
   <div class="chart-toolbar">
     <div class="seg" id="tf-group" role="group" aria-label="Khung thời gian">
+      {# Nến giây: gom từ lệnh khớp DNSE, chỉ hiện với mã có giá realtime (history-chart.js bật) #}
+      <button type="button" data-res="1S" hidden title="Nến 1 giây, gom từ từng lệnh khớp (DNSE)">1s</button>
+      <button type="button" data-res="5S" hidden title="Nến 5 giây, gom từ từng lệnh khớp (DNSE)">5s</button>
+      <button type="button" data-res="15S" hidden title="Nến 15 giây, gom từ từng lệnh khớp (DNSE)">15s</button>
+      <button type="button" data-res="30S" hidden title="Nến 30 giây, gom từ từng lệnh khớp (DNSE)">30s</button>
       <button type="button" data-res="1">1p</button>
       <button type="button" data-res="5">5p</button>
       <button type="button" data-res="15">15p</button>
@@ -34,13 +40,22 @@
       <button type="button" data-adj="1" class="active">Điều chỉnh</button>
       <button type="button" data-adj="0">Gốc</button>
     </div>
-    <div class="ind-select" id="ind-select"></div>
+    <button type="button" class="ind-picker-btn" id="ind-picker-btn" title="Thêm chỉ báo">
+      <span class="fx" aria-hidden="true">ƒx</span> Chỉ báo
+    </button>
+    <div class="seg" id="scale-group" role="group" aria-label="Thang giá">
+      <button type="button" data-scale="auto" title="Thang giá tự co giãn theo vùng đang xem">Tự động</button>
+      <button type="button" data-scale="fixed" title="Giữ nguyên thang giá; kéo biểu đồ để xem vùng khác theo cả hai chiều">Cố định</button>
+      <button type="button" id="view-reset" title="Về các phiên gần nhất và vừa thang giá" aria-label="Về các phiên gần nhất">⟲</button>
+    </div>
     <a class="ext muted" href="https://www.tradingview.com/chart/?symbol={{ ticker | urlencode }}"
        target="_blank" rel="noopener noreferrer">Mở trên TradingView ↗</a>
   </div>
-  <form class="ind-params" id="ind-params" novalidate hidden aria-label="Tham số chỉ báo"></form>
   <div class="hist-wrap">
-    <div id="hist-legend" class="hist-legend"></div>
+    <div id="hist-legend" class="hist-legend">
+      <div id="lg-main" class="lg-main"></div>
+      <div id="lg-inds" class="lg-inds"></div>
+    </div>
     <div id="hist-chart"></div>
     <div id="hist-overlay" class="hist-overlay">Đang tải lịch sử giá…</div>
   </div>
@@ -73,9 +88,20 @@
 {% if chart_mode == "history" %}
 <script src="{{ url_for('static', filename='vendor/lightweight-charts.standalone.production.js') }}"></script>
 <script src="{{ url_for('static', filename='js/indicators/core.js') }}"></script>
+{# Thứ tự trong hộp tìm chỉ báo: Khối lượng, rồi theo docs/cong-thuc-chi-bao-ky-thuat.md #}
+<script src="{{ url_for('static', filename='js/indicators/volume.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/ichimoku.js') }}"></script>
 <script src="{{ url_for('static', filename='js/indicators/ma.js') }}"></script>
 <script src="{{ url_for('static', filename='js/indicators/rsi.js') }}"></script>
-<script src="{{ url_for('static', filename='js/indicators/ichimoku.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/macd.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/aroon.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/dmi.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/rvgi.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/supertrend.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/bollinger.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/vpvr.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/correlation.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/fibonacci.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chart-indicators.js') }}"></script>
 <script src="{{ url_for('static', filename='js/history-chart.js') }}"></script>
 {% endif %}

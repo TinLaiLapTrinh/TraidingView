@@ -18,6 +18,16 @@ def index():
     )
 
 
+@bp.get("/filter")
+def filter_page():
+    return render_template("filter.html")
+
+
+@bp.get("/rrg")
+def rrg_page():
+    return render_template("rrg.html")
+
+
 @bp.get("/symbol/<ticker>")
 def symbol(ticker):
     if not TICKER_RE.match(ticker):

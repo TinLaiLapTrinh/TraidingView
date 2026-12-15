@@ -1,9 +1,14 @@
 """JSON API nội bộ — frontend (và bạn) gọi các endpoint này."""
 
+import json
+import logging
 import re
+import time
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
+from .. import db
+from ..services.dnse import BAR_RESOLUTIONS, SECOND_RESOLUTIONS, DnseError
 from ..services.tradingview import MARKETS
 
 bp = Blueprint("api", __name__)
@@ -11,6 +16,11 @@ bp = Blueprint("api", __name__)
 TICKER_RE = re.compile(r"^[A-Za-z0-9_.!\-]+:[A-Za-z0-9_.!\-]+$")
 MAX_LIMIT = 100
 MAX_QUOTES = 50
+MAX_BAR_SYMBOLS = 5  # nến realtime chỉ dành cho trang chi tiết / mã so sánh
+SSE_KEEPALIVE = 15  # giây: gửi dòng chú thích để proxy/trình duyệt không cắt kết nối im lặng
+RRG_PUSH_INTERVAL = 1.0  # giây: RRG realtime đẩy tối đa một lần mỗi giây (mỗi lần tính ~50 ms)
+
+log = logging.getLogger(__name__)
 
 
 def tv():
@@ -102,7 +112,7 @@ def history(ticker):
     """GET /api/history/HOSE:VIC?resolution=D[&adjust=1|0][&from=<unix>&to=<unix>]
 
     Lấy lịch sử giá theo yêu cầu (nến OHLCV, time = unix giây UTC, giá theo đơn vị đầy đủ).
-    resolution: 1, 5, 15, 30, 60 (phút) hoặc D (ngày).
+    resolution: 1, 5, 15, 30, 60 (phút) hoặc D (ngày); 1S, 5S, 15S, 30S (giây, xem _second_history).
     adjust: 1 (mặc định) = giá điều chỉnh theo cổ tức/thưởng/chia tách; 0 = giá gốc.
         Chỉ có hiệu lực với khung D của cổ phiếu/ETF. Phản hồi có `adjusted` (loại giá thực
         sự trả về) và `adjustable` (có chuyển đổi được hay không).
@@ -118,6 +128,8 @@ def history(ticker):
         return jsonify(error=f"Không tìm thấy mã {ticker}"), 404
 
     resolution = request.args.get("resolution", "D")
+    if resolution in SECOND_RESOLUTIONS:
+        return _second_history(ticker, exchange, symbol, info, resolution)
     result = history_client().candles(
         symbol,
         resolution,
@@ -134,6 +146,209 @@ def history(ticker):
         count=len(result["candles"]),
         candles=result["candles"],
     )
+
+
+def _second_history(ticker, exchange, symbol, info, resolution):
+    """Nến giây của phiên gần nhất có giao dịch, gom từ nhật ký lệnh khớp DNSE (lô chẵn).
+
+    DNSE không có nến giây sẵn: app tải nhật ký lệnh khớp qua REST rồi gom lại, sau đó nến đang chạy
+    cập nhật theo từng lệnh khớp qua /api/stream?bars=5S. Giá gốc (không điều chỉnh), chỉ có nến ở
+    những giây có khớp lệnh; from/to bị bỏ qua. Chỉ cổ phiếu/ETF sàn có giá realtime.
+    """
+    rt = current_app.extensions.get("dnse")
+    if rt is None:
+        return jsonify(error="Nến giây cần giá realtime DNSE: thiếu DNSE_API_KEY / DNSE_API_SECRET trong .env"), 503
+    if exchange not in current_app.config["REALTIME_EXCHANGES"] or info.get("type") == "index":
+        raise ValueError("Nến giây chỉ có cho cổ phiếu/ETF sàn có giá realtime (không có cho chỉ số)")
+    try:
+        candles = rt.trade_bars(symbol, resolution)
+    except DnseError as exc:
+        return jsonify(error=f"Không lấy được nhật ký lệnh khớp từ DNSE: {exc}"), 502
+    return jsonify(
+        ticker=ticker,
+        resolution=resolution,
+        adjusted=False,
+        adjustable=False,
+        count=len(candles),
+        candles=candles,
+    )
+
+
+@bp.get("/filter")
+def filter_screen():
+    """GET /api/filter?type=price_cross_sma&period=5&direction=up
+
+    Lọc cổ phiếu trong nước theo điều kiện kỹ thuật, tính trên kho nến nội bộ.
+    """
+    from ..services import filters
+
+    ftype = request.args.get("type", "price_cross_sma")
+    if ftype != "price_cross_sma":
+        raise ValueError(f"Loại bộ lọc chưa hỗ trợ: {ftype}")
+    period = _int_arg("period", 5, 1, 400)
+    direction = request.args.get("direction", "up")
+    items = filters.price_cross_sma(period, direction=direction)
+    return jsonify(
+        type=ftype, period=period, direction=direction, count=len(items), items=items
+    )
+
+
+def _sse(event, data):
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@bp.get("/realtime")
+def realtime_status():
+    """GET /api/realtime — giá realtime DNSE có bật không, trạng thái kết nối."""
+    rt = current_app.extensions.get("dnse")
+    return jsonify(
+        enabled=rt is not None,
+        exchanges=sorted(current_app.config["REALTIME_EXCHANGES"]),
+        status=rt.status() if rt else None,
+        symbols=rt.watched() if rt else [],
+    )
+
+
+@bp.get("/stream")
+def stream():
+    """GET /api/stream?symbols=HOSE:FPT,HNX:SHS[&bars=5] — Server-Sent Events, giá realtime (DNSE).
+
+    Sự kiện `quote`: JSON một mã (ticker, symbol, price, change, change_pct, open, high, low,
+    volume, value, ref, ceiling, floor, time = unix mili giây), giá theo đơn vị đầy đủ (đồng).
+    Sự kiện `bar` (khi có `bars`=1|5|15|30|60|D|1S|5S|15S|30S, tối đa MAX_BAR_SYMBOLS mã): nến đang
+    chạy {ticker, symbol, resolution, time, open, high, low, close, volume}, cùng quy ước /api/history
+    (time = unix giây UTC đầu nến), dùng để biểu đồ chạy theo thời gian thực. Nến giây gom từ từng
+    lệnh khớp, kèm `prev` = nến liền trước (đã đóng) để không lỡ lệnh khớp cuối của nến đó.
+    Sự kiện `status`: trạng thái kết nối tới DNSE ({state: idle|connecting|connected|error, error, limited}).
+    Mã thuộc sàn ngoài REALTIME_EXCHANGES bị bỏ qua.
+    """
+    rt = current_app.extensions.get("dnse")
+    if rt is None:
+        return jsonify(error="Chưa bật giá realtime: thiếu DNSE_API_KEY / DNSE_API_SECRET trong .env"), 503
+
+    raw = request.args.get("symbols", "")
+    tickers = [_valid_ticker(s.strip()) for s in raw.split(",") if s.strip()]
+    if len(tickers) > MAX_QUOTES:
+        raise ValueError(f"Tối đa {MAX_QUOTES} mã mỗi lần")
+    exchanges = current_app.config["REALTIME_EXCHANGES"]
+    wanted = {}  # mã DNSE -> ticker như frontend gửi
+    for ticker in tickers:
+        exchange, symbol = ticker.split(":", 1)
+        if exchange in exchanges:
+            wanted.setdefault(symbol, ticker)
+    if not wanted:
+        raise ValueError(f"Không có mã nào thuộc sàn có giá realtime ({', '.join(sorted(exchanges))})")
+
+    bars = []
+    res = (request.args.get("bars") or "").strip()
+    if res:
+        if res not in BAR_RESOLUTIONS and res not in SECOND_RESOLUTIONS:
+            raise ValueError(f"bars phải là một trong: {', '.join([*BAR_RESOLUTIONS, *SECOND_RESOLUTIONS])}")
+        if len(wanted) > MAX_BAR_SYMBOLS:
+            raise ValueError(f"Nến realtime: tối đa {MAX_BAR_SYMBOLS} mã mỗi lần")
+        bars = [(symbol, res) for symbol in wanted]
+
+    sub = rt.subscribe(wanted, bars)
+
+    def event(key):
+        if isinstance(key, tuple):  # nến
+            bar = rt.bar(*key)
+            return _sse("bar", dict(bar, ticker=sub.tickers[key[0]])) if bar else ""
+        q = rt.quote(key)
+        return _sse("quote", dict(q, ticker=sub.tickers[key])) if q else ""
+
+    def events():
+        try:
+            yield "retry: 3000\n\n"
+            last_status = rt.status()
+            yield _sse("status", last_status)
+            for key in [*sub.symbols, *sub.bars]:  # dữ liệu đã có sẵn trong bộ nhớ: gửi ngay
+                yield event(key)
+            while True:
+                dirty, status_changed = sub.wait(SSE_KEEPALIVE)
+                if status_changed and rt.status() != last_status:
+                    last_status = rt.status()
+                    yield _sse("status", last_status)
+                for key in dirty:
+                    yield event(key)
+                if not dirty and not status_changed:
+                    yield ": keep-alive\n\n"
+        finally:
+            rt.unsubscribe(sub)
+
+    resp = Response(events(), mimetype="text/event-stream")
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["X-Accel-Buffering"] = "no"  # nginx: không gom buffer
+    # Trình duyệt đóng trước khi generator kịp chạy thì `finally` ở trên không chạy: hủy ở đây.
+    resp.call_on_close(lambda: rt.unsubscribe(sub))
+    return resp
+
+
+def _rrg_params():
+    return dict(
+        group=request.args.get("group", "sector"),
+        sector=(request.args.get("sector") or "").strip() or None,
+        tf=request.args.get("tf", "D"),
+        window=_int_arg("window", 14, 5, 60),
+        tail=_int_arg("tail", 10, 1, 30),
+        limit=_int_arg("limit", 20, 3, 40),
+    )
+
+
+@bp.get("/rrg")
+def rrg():
+    """GET /api/rrg?group=sector|stock[&sector=Banks,Securities]&tf=D|W&window=14&tail=10&limit=20
+
+    RRG so với VNINDEX. group=sector: các nhóm ngành; group=stock: cổ phiếu (vốn hóa lớn nhất,
+    tối đa `limit` mỗi ngành; từ 4 ngành trở lên thì bớt còn ~3 x limit / số ngành) của một hoặc
+    nhiều nhóm ngành. Mỗi item có `sector` (khóa nhóm ngành) để tô màu theo ngành. Điểm cuối dùng
+    giá realtime VPS (`live`).
+    """
+    return jsonify(current_app.extensions["rrg"].compute(**_rrg_params()))
+
+
+@bp.get("/rrg/stream")
+def rrg_stream():
+    """GET /api/rrg/stream?<tham số như /api/rrg> — Server-Sent Events, RRG chạy theo giá realtime.
+
+    Sự kiện `rrg`: cùng JSON với /api/rrg; gửi ngay khi mở, rồi mỗi khi nguồn VPS có giá mới
+    (tối đa một lần mỗi RRG_PUSH_INTERVAL giây). Sự kiện `rrg-error`: {error} khi lần tính lỗi
+    (luồng vẫn giữ, lần sau tính lại). Tham số sai -> 400 / chưa đủ dữ liệu -> 503 ngay từ đầu.
+    """
+    svc = current_app.extensions["rrg"]
+    params = _rrg_params()
+    first = svc.compute(**params)  # kiểm tra tham số + dữ liệu trước khi mở luồng
+    db.session.remove()
+
+    def events():
+        yield "retry: 3000\n\n"
+        yield _sse("rrg", first)
+        seen = svc.version()
+        last_sent = time.monotonic()
+        while True:
+            time.sleep(RRG_PUSH_INTERVAL)
+            now = time.monotonic()
+            version = svc.version()
+            if version != seen:
+                seen = version
+                try:
+                    payload = _sse("rrg", svc.compute(**params))
+                except Exception as exc:  # noqa: BLE001  giữ luồng, báo lỗi cho trang
+                    log.warning("RRG stream: %s", exc)
+                    payload = _sse("rrg-error", {"error": str(exc)})
+                finally:
+                    db.session.remove()  # không giữ giao dịch DB mở suốt luồng dài
+                yield payload
+                last_sent = now
+            elif now - last_sent >= SSE_KEEPALIVE:
+                svc.touch()  # thị trường im: vẫn báo nguồn VPS là còn người xem
+                yield ": keep-alive\n\n"
+                last_sent = now
+
+    resp = Response(stream_with_context(events()), mimetype="text/event-stream")
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["X-Accel-Buffering"] = "no"
+    return resp
 
 
 @bp.get("/search")

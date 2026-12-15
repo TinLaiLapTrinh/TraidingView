@@ -1,0 +1,134 @@
+"""Ghi/đọc kho dữ liệu bộ lọc (symbols, candles).
+
+Upsert hàng loạt theo dialect (MySQL / SQLite) để backfill nhanh — KHÔNG dùng ORM
+từng dòng. Xem docs/ke-hoach-bo-loc-chi-bao.md (mục 3, 12.1).
+"""
+
+import datetime as dt
+
+from sqlalchemy import func, select
+
+from .. import db
+from ..models import Candle, Fundamental, Symbol
+
+_CHUNK = 1000  # số dòng mỗi câu INSERT (tránh câu lệnh quá lớn)
+
+
+def _bulk_upsert(table, rows, update_cols):
+    """INSERT ... ON DUPLICATE/CONFLICT UPDATE. Trả số dòng bị ảnh hưởng."""
+    if not rows:
+        return 0
+    name = db.session.get_bind().dialect.name
+    affected = 0
+    for i in range(0, len(rows), _CHUNK):
+        chunk = rows[i : i + _CHUNK]
+        if name == "mysql":
+            from sqlalchemy.dialects.mysql import insert
+
+            stmt = insert(table).values(chunk)
+            stmt = stmt.on_duplicate_key_update({c: stmt.inserted[c] for c in update_cols})
+        elif name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert
+
+            pk = [c.name for c in table.primary_key.columns]
+            stmt = insert(table).values(chunk)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=pk, set_={c: stmt.excluded[c] for c in update_cols}
+            )
+        else:
+            raise RuntimeError(f"Chưa hỗ trợ upsert cho dialect {name!r}")
+        affected += db.session.execute(stmt).rowcount or 0
+    return affected
+
+
+def upsert_symbols(items):
+    """items: dict có ticker/symbol/exchange/type/name/active. Trả số dòng ảnh hưởng."""
+    now = dt.datetime.now(dt.timezone.utc)
+    rows = [
+        {
+            "ticker": it["ticker"],
+            "symbol": it["symbol"],
+            "exchange": it["exchange"],
+            "type": it.get("type") or "stock",
+            "name": it.get("name"),
+            "active": it.get("active", True),
+            "updated_at": now,
+        }
+        for it in items
+    ]
+    return _bulk_upsert(
+        Symbol.__table__, rows, ["symbol", "exchange", "type", "name", "active", "updated_at"]
+    )
+
+
+def upsert_candles(symbol, candles):
+    """candles: list {time, open, high, low, close, volume} (như services/history.py)."""
+    rows = [
+        {
+            "symbol": symbol,
+            "time": c["time"],
+            "open": c["open"],
+            "high": c["high"],
+            "low": c["low"],
+            "close": c["close"],
+            "volume": int(c.get("volume") or 0),
+        }
+        for c in candles
+    ]
+    return _bulk_upsert(Candle.__table__, rows, ["open", "high", "low", "close", "volume"])
+
+
+_FUND_FIELDS = [
+    "pe", "pb", "ps", "ev_ebitda", "peg", "dividend_yield", "market_cap", "sector",
+    "industry", "roe", "roa", "eps", "eps_growth", "revenue_growth", "net_margin",
+    "debt_to_equity",
+]
+
+
+def upsert_fundamentals(items):
+    """items: dict có 'ticker' + các field trong _FUND_FIELDS (thiếu thì NULL)."""
+    now = dt.datetime.now(dt.timezone.utc)
+    rows = []
+    for it in items:
+        row = {"ticker": it["ticker"], "updated_at": now}
+        for f in _FUND_FIELDS:
+            row[f] = it.get(f)
+        rows.append(row)
+    return _bulk_upsert(Fundamental.__table__, rows, _FUND_FIELDS + ["updated_at"])
+
+
+def fundamental_count():
+    return db.session.scalar(select(func.count()).select_from(Fundamental))
+
+
+def symbol_count():
+    return db.session.scalar(select(func.count()).select_from(Symbol))
+
+
+def candle_count():
+    return db.session.scalar(select(func.count()).select_from(Candle))
+
+
+def latest_candle_time(symbol):
+    return db.session.scalar(select(func.max(Candle.time)).where(Candle.symbol == symbol))
+
+
+def active_symbols():
+    """Mã trần (không tiền tố sàn) của các mã active, sắp theo ticker."""
+    return list(
+        db.session.scalars(
+            select(Symbol.symbol).where(Symbol.active.is_(True)).order_by(Symbol.ticker)
+        )
+    )
+
+
+def tickers_without_fundamentals():
+    """Ticker ('SÀN:MÃ') của mã active chưa có dòng fundamentals (để lấp từ nguồn phụ)."""
+    sub = select(Fundamental.ticker)
+    return list(
+        db.session.scalars(
+            select(Symbol.ticker)
+            .where(Symbol.active.is_(True), Symbol.ticker.notin_(sub))
+            .order_by(Symbol.ticker)
+        )
+    )

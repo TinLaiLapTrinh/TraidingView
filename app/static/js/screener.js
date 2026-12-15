@@ -34,20 +34,29 @@
     });
   }
 
+  // Mã đang có trên bảng: ticker -> dòng TradingView (để biết đơn vị tiền khi giá realtime về).
+  const shown = new Map();
+
   function renderRows(items) {
+    shown.clear();
+    items.forEach((r) => shown.set(r.ticker, r));
+    Realtime.watch(items.map((r) => r.ticker));
     if (!items.length) {
       rowsEl.innerHTML = `<tr><td class="empty" colspan="8">Không có dữ liệu</td></tr>`;
       return;
     }
     rowsEl.innerHTML = items
-      .map((r) => {
-        const cls = changeClass(r.change_pct);
+      .map((row) => {
+        // Bảng tự làm mới bằng dữ liệu TradingView (chậm): giữ giá realtime đã nhận.
+        const r = Realtime.overlay(row);
+        const live = !!Realtime.get(r.ticker);
+        const cls = live ? Realtime.colorClass(r) : changeClass(r.change_pct);
         return `<tr data-ticker="${esc(r.ticker)}">
           <td><div class="sym">${esc(r.symbol)}</div><div class="desc">${esc(r.description)}</div></td>
-          <td class="num">${fmt.price(r.price, r.currency)}</td>
-          <td class="num ${cls}">${fmt.pct(r.change_pct)}</td>
-          <td class="num ${cls}">${fmt.signed(r.change, r.currency)}</td>
-          <td class="num">${fmt.compact(r.volume)}</td>
+          <td class="num ${live ? cls : ""}" data-f="price" data-price="${isNum(r.price) ? r.price : ""}">${fmt.price(r.price, r.currency)}</td>
+          <td class="num ${cls}" data-f="pct">${fmt.pct(r.change_pct)}</td>
+          <td class="num ${cls}" data-f="chg">${fmt.signed(r.change, r.currency)}</td>
+          <td class="num" data-f="vol">${fmt.compact(r.volume)}</td>
           <td class="num">${fmt.compact(r.market_cap)}</td>
           <td>${esc(r.exchange)}</td>
           <td class="muted">${esc(r.sector || "—")}</td>
@@ -55,6 +64,30 @@
       })
       .join("");
   }
+
+  function applyQuote(q) {
+    const row = shown.get(q.ticker);
+    const tr = row && rowsEl.querySelector(`tr[data-ticker="${CSS.escape(q.ticker)}"]`);
+    if (!tr) return;
+    const r = Realtime.overlay(row);
+    const cell = (f) => tr.querySelector(`[data-f="${f}"]`);
+    const priceEl = cell("price");
+    const oldText = priceEl.textContent;
+    const cls = Realtime.colorClass(r);
+    priceEl.textContent = fmt.price(r.price, r.currency);
+    cell("pct").textContent = fmt.pct(r.change_pct);
+    cell("chg").textContent = fmt.signed(r.change, r.currency);
+    cell("vol").textContent = fmt.compact(r.volume);
+    for (const f of ["price", "pct", "chg"]) {
+      cell(f).classList.remove("up", "down", "flat", "ceil", "floor");
+      cell(f).classList.add(cls);
+    }
+    const prev = priceEl.dataset.price === "" ? NaN : Number(priceEl.dataset.price);
+    if (priceEl.textContent !== oldText && isNum(prev)) flashCell(priceEl, Math.sign(r.price - prev));
+    priceEl.dataset.price = isNum(r.price) ? r.price : "";
+  }
+
+  Realtime.onQuote(applyQuote);
 
   function renderPager() {
     const pages = Math.max(1, Math.ceil(state.total / PAGE_SIZE));

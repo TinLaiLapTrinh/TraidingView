@@ -14,19 +14,43 @@
     return "Bán mạnh";
   }
 
-  function render(d) {
-    const cur = d.currency;
-    const cls = changeClass(d.change_pct);
+  let tvData = null; // dữ liệu TradingView gần nhất; giá realtime (nếu có) được đè lên khi vẽ
+  let shownPrice = null;
 
-    document.title = `${d.symbol} · StockBoard`;
+  function render(tv) {
+    const d = Realtime.overlay({ ...tv, ticker }); // khớp đúng ticker đã gửi cho /api/stream
+    const cur = d.currency;
+    const live = !!Realtime.get(ticker);
+    const cls = live ? Realtime.colorClass(d) : changeClass(d.change_pct);
+
+    document.title = `${d.symbol} ${fmt.price(d.price, cur)} · StockBoard`;
     $("sym-title").textContent = `${d.symbol} · ${d.exchange}`;
     $("sym-desc").textContent = [d.description, d.sector, d.industry].filter(Boolean).join(" · ");
-    $("sym-price").textContent = `${fmt.price(d.price, cur)} ${cur || ""}`;
+    const priceEl = $("sym-price");
+    priceEl.textContent = `${fmt.price(d.price, cur)} ${cur || ""}`;
+    priceEl.className = `big ${live ? cls : ""}`;
+    if (live && isNum(shownPrice) && isNum(d.price) && d.price !== shownPrice) {
+      flashCell(priceEl, Math.sign(d.price - shownPrice));
+    }
+    shownPrice = d.price;
     const chg = $("sym-change");
     chg.className = `chg ${cls}`;
     chg.textContent = `${fmt.signed(d.change, cur)} (${fmt.pct(d.change_pct)})`;
+    $("sym-live").hidden = !live;
+    if (live) {
+      const q = Realtime.get(ticker);
+      $("sym-live").textContent = q.time ? `Khớp lúc ${new Date(q.time).toLocaleTimeString("vi-VN")}` : "Realtime";
+    }
 
+    const refStats = isNum(d.ref)
+      ? [
+          ["Tham chiếu", fmt.price(d.ref, cur)],
+          ["Trần", fmt.price(d.ceiling, cur)],
+          ["Sàn", fmt.price(d.floor, cur)],
+        ]
+      : [];
     const stats = [
+      ...refStats,
       ["Mở cửa", fmt.price(d.open, cur)],
       ["Cao nhất", fmt.price(d.high, cur)],
       ["Thấp nhất", fmt.price(d.low, cur)],
@@ -51,6 +75,7 @@
     try {
       const data = await api("symbol/" + encodeURIComponent(ticker));
       if (mine !== seq) return;
+      tvData = data;
       render(data);
       showError("");
     } catch (e) {
@@ -86,6 +111,10 @@
   }
 
   if (window.APP.chartMode === "widget") mountChart();
+  Realtime.onQuote((q) => {
+    if (q.ticker === ticker && tvData) render(tvData);
+  });
+  Realtime.watch([ticker]);
   load();
   if (refreshInterval > 0) {
     setInterval(() => { if (!document.hidden) load(); }, refreshInterval * 1000);

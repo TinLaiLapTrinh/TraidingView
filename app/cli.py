@@ -1,0 +1,147 @@
+"""Lệnh CLI thu thập dữ liệu cổ phiếu trong nước.
+
+    flask refresh-universe                 # danh sách mã -> symbols
+    flask refresh-candles [--limit N] [--full]   # nến ngày -> candles
+    flask dnse-watch FPT HPG [--seconds N]       # xem giá realtime DNSE trên terminal
+
+(Cần FLASK_APP=run.py, ví dụ: `py -m flask --app run.py refresh-universe`.)
+"""
+
+import time
+from datetime import datetime
+
+import click
+from flask import current_app
+from flask.cli import with_appcontext
+
+from .services import collector, store
+
+
+@click.command("refresh-universe")
+@with_appcontext
+def refresh_universe_cmd():
+    """Lấy danh sách mã -> bảng symbols.
+
+    VN: dùng VNDirect finfo (đủ cả 3 sàn, ~1.5k mã). Thị trường khác: TradingView.
+    """
+    market = current_app.config.get("DEFAULT_MARKET", "vietnam")
+    if market == "vietnam":
+        history = current_app.extensions["history"]
+        n = collector.refresh_universe_vn(history)
+        src = "VNDirect, 3 sàn"
+    else:
+        tv = current_app.extensions["tradingview"]
+        n = collector.refresh_universe(tv, market=market)
+        src = "TradingView"
+    click.echo(f"Universe ({src}) xong: {n} mã. Tổng symbols = {store.symbol_count()}")
+
+
+@click.command("refresh-fundamentals")
+@click.option(
+    "--no-vnd-fill",
+    is_flag=True,
+    default=False,
+    help="Bỏ bước lấp mã TradingView không phủ bằng VNDirect.",
+)
+@with_appcontext
+def refresh_fundamentals_cmd(no_vnd_fill):
+    """Dữ liệu cơ bản/định giá -> bảng fundamentals.
+
+    Chính: TradingView (đủ ngành, EV/EBITDA, PEG cho ~1.2k mã lớn). Phụ: VNDirect lấp
+    các mã TradingView không phủ (UPCOM nhỏ) để đảm bảo đầy đủ.
+    """
+    tv = current_app.extensions["tradingview"]
+    market = current_app.config.get("DEFAULT_MARKET", "vietnam")
+    n = collector.refresh_fundamentals(tv, market=market)
+    click.echo(f"Fundamentals (TradingView) xong: {n} mã. Tổng = {store.fundamental_count()}")
+
+    if no_vnd_fill:
+        return
+    missing = store.tickers_without_fundamentals()
+    if not missing:
+        click.echo("Không còn mã thiếu fundamentals.")
+        return
+    click.echo(f"Lấp {len(missing)} mã TradingView không phủ bằng VNDirect...")
+    history = current_app.extensions["history"]
+    res = collector.refresh_fundamentals_vnd(history, missing, progress=click.echo)
+    click.echo(
+        f"VNDirect fill xong: ok={res['ok']} fail={res['fail']}. "
+        f"Tổng fundamentals = {store.fundamental_count()}"
+    )
+
+
+@click.command("refresh-candles")
+@click.option("--limit", type=int, default=None, help="Chỉ chạy N mã đầu (để thử nhanh).")
+@click.option(
+    "--full/--incremental",
+    default=False,
+    help="full = toàn bộ lịch sử; incremental = chỉ cập nhật gần đây (mặc định).",
+)
+@with_appcontext
+def refresh_candles_cmd(limit, full):
+    """Nạp/cập nhật nến ngày (VNDirect) cho các mã -> bảng candles."""
+    history = current_app.extensions["history"]
+    symbols = store.active_symbols()
+    if not symbols:
+        click.echo("Chưa có mã nào. Chạy 'flask refresh-universe' trước.")
+        return
+    if limit:
+        symbols = symbols[:limit]
+    click.echo(f"Backfill {len(symbols)} mã ({'full' if full else 'incremental'})...")
+    res = collector.backfill_candles(history, symbols, incremental=not full, progress=click.echo)
+    click.echo(
+        f"Xong: ok={res['ok']} fail={res['fail']} rows~{res['rows']}. "
+        f"Tổng candles = {store.candle_count()}"
+    )
+
+
+@click.command("dnse-watch")
+@click.argument("symbols", nargs=-1, required=True)
+@click.option("--seconds", type=float, default=0, help="Dừng sau N giây (mặc định: tới khi Ctrl+C).")
+@with_appcontext
+def dnse_watch_cmd(symbols, seconds):
+    """In giá khớp lệnh realtime (WebSocket DNSE) ra terminal. Ví dụ: flask dnse-watch FPT HPG"""
+    rt = current_app.extensions.get("dnse")
+    if rt is None:
+        raise click.ClickException("Chưa cấu hình DNSE_API_KEY / DNSE_API_SECRET trong .env")
+    # Nhận cả "FPT" lẫn "HOSE:FPT".
+    syms = sorted({s.split(":")[-1].strip().upper() for s in symbols if s.strip()})
+    sub = rt.subscribe({s: s for s in syms})
+    deadline = time.monotonic() + seconds if seconds > 0 else None
+    last_status = None
+
+    def vnd(v, signed=False):
+        if v is None:
+            return "—"
+        return (f"{v:+,}" if signed else f"{v:,}").replace(",", ".")
+
+    click.echo(f"Theo dõi {', '.join(syms)} (Ctrl+C để dừng)...")
+    try:
+        while deadline is None or time.monotonic() < deadline:
+            dirty, _ = sub.wait(1.0)
+            status = rt.status()
+            if status != last_status:
+                last_status = status
+                click.echo(f"[DNSE] {status['state']}" + (f": {status['error']}" if status["error"] else ""))
+            for sym in sorted(dirty):
+                q = rt.quote(sym)
+                if not q:
+                    continue
+                at = datetime.fromtimestamp(q["time"] / 1000).strftime("%H:%M:%S") if q["time"] else "--:--:--"
+                pct = f"{q['change_pct']:+.2f}%" if q["change_pct"] is not None else "—"
+                click.echo(
+                    f"{at}  {sym:<6} {vnd(q['price']):>9}  {vnd(q['change'], True):>8} ({pct})"
+                    f"  KL {vnd(q['volume'])}  TC {vnd(q['ref'])}"
+                )
+    except KeyboardInterrupt:
+        pass
+    finally:
+        rt.unsubscribe(sub)
+        rt.close()
+
+
+def register_cli(app):
+    app.cli.add_command(refresh_universe_cmd)
+    app.cli.add_command(refresh_fundamentals_cmd)
+    app.cli.add_command(refresh_candles_cmd)
+    app.cli.add_command(dnse_watch_cmd)

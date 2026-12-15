@@ -19,8 +19,13 @@ from .cache import TTLCache
 
 DCHART_URL = "https://dchart-api.vndirect.com.vn/dchart/history"
 FINFO_URL = "https://api-finfo.vndirect.com.vn/v4/stock_prices"
+STOCKS_URL = "https://api-finfo.vndirect.com.vn/v4/stocks"
+RATIOS_LATEST_URL = "https://api-finfo.vndirect.com.vn/v4/ratios/latest"
 FINFO_PAGE_SIZE = 5000
 FINFO_MAX_PAGES = 5
+
+# 3 sàn niêm yết VN (giá trị cột "floor" của VNDirect, trùng tên "exchange" của TradingView).
+VN_FLOORS = ("HOSE", "HNX", "UPCOM")
 
 # Khung thời gian hỗ trợ -> số ngày lấy mặc định khi client không truyền from/to.
 # (Nguồn không có khung tuần/tháng.)
@@ -164,6 +169,54 @@ class HistoryClient:
         if not candles:
             return None  # finfo không phủ mã này (ví dụ chỉ số)
         return {"candles": candles, "adjusted": adjusted, "adjustable": True}
+
+    def list_stocks(self, floors=VN_FLOORS, page_size=1000):
+        """Danh sách cổ phiếu đang niêm yết 3 sàn VN (VNDirect finfo /v4/stocks).
+
+        Đầy đủ hơn TradingView vì gồm cả UPCOM nhỏ/thanh khoản thấp. Trả list bản ghi
+        {code, floor, companyName, shortName, type, status, listedDate, ...}.
+        """
+        wanted = set(floors) if floors else None
+        rows = []
+        page = 1
+        while True:
+            raw = self._get_json(
+                STOCKS_URL,
+                {"q": "type:STOCK~status:LISTED", "size": page_size, "page": page},
+            )
+            data = raw.get("data") or []
+            rows.extend(data)
+            total = raw.get("totalElements") or len(rows)
+            if not data or len(rows) >= total:
+                break
+            page += 1
+        if wanted is not None:
+            rows = [r for r in rows if r.get("floor") in wanted]
+        return rows
+
+    def ratios_latest(self, code, ratio_codes):
+        """Giá trị MỚI NHẤT của từng ratioCode cho một mã (VNDirect finfo /v4/ratios/latest).
+
+        code: mã trần, ví dụ 'VNM'. ratio_codes: iterable mã chỉ số (PRICE_TO_EARNINGS...).
+        Trả dict {ratioCode: value}; mỗi chỉ số có reportDate riêng nên lấy bản mới nhất.
+        """
+        raw = self._get_json(
+            RATIOS_LATEST_URL,
+            {
+                "order": "reportDate",
+                "where": f"code:{code}",
+                "filter": "ratioCode:" + ",".join(ratio_codes),
+                "size": 500,
+            },
+        )
+        latest, seen = {}, {}
+        for d in raw.get("data") or []:
+            rc = d.get("ratioCode")
+            rd = d.get("reportDate") or ""
+            if rc and (rc not in seen or rd > seen[rc]):
+                seen[rc] = rd
+                latest[rc] = d.get("value")
+        return latest
 
     # ---------- Public API ----------
     def candles(self, symbol, resolution="D", start=None, end=None, *, is_index=False, adjusted=True):

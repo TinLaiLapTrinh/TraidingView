@@ -196,6 +196,51 @@ def test_history_passes_from_to(client):
     assert client.fetches[-1] == ("SHS", "5", 1000, 2000)
 
 
+class FakeSecondsStream:
+    """Luồng DNSE giả chỉ có nhật ký lệnh khớp (nến giây)."""
+
+    def __init__(self, fail=False):
+        self.calls = []
+        self.fail = fail
+
+    def trade_bars(self, symbol, res):
+        from app.services.dnse import DnseError
+
+        self.calls.append((symbol, res))
+        if self.fail:
+            raise DnseError("dnse down")
+        return [{"time": 1797214500, "open": 247500, "high": 247500, "low": 247500, "close": 247500, "volume": 8300}]
+
+
+def test_history_seconds_come_from_dnse_trades(client):
+    fake = FakeSecondsStream()
+    client.app.extensions["dnse"] = fake
+    data = client.get("/api/history/HOSE:VIC?resolution=5S").get_json()
+    assert data["resolution"] == "5S" and data["count"] == 1
+    assert data["adjusted"] is False and data["adjustable"] is False  # giá khớp thật, không điều chỉnh
+    assert data["candles"][0]["close"] == 247500
+    assert fake.calls == [("VIC", "5S")]
+    assert client.fetches == [] and client.finfo_fetches == []  # không gọi VNDirect
+
+
+def test_history_seconds_errors(client):
+    client.app.extensions["dnse"] = None
+    assert client.get("/api/history/HOSE:VIC?resolution=1S").status_code == 503  # chưa có key DNSE
+    client.app.extensions["dnse"] = FakeSecondsStream()
+    res = client.get("/api/history/HOSE:VN30?resolution=1S")  # chỉ số: không có lệnh khớp
+    assert res.status_code == 400 and "chỉ số" in res.get_json()["error"]
+    assert client.get("/api/history/HOSE:VIC?resolution=2S").status_code == 400
+    client.app.extensions["dnse"] = FakeSecondsStream(fail=True)
+    res = client.get("/api/history/HOSE:VIC?resolution=30S")
+    assert res.status_code == 502 and "dnse down" in res.get_json()["error"]
+
+
+def test_symbol_page_has_hidden_seconds_buttons(client):
+    html = client.get("/symbol/HOSE:VIC").get_data(as_text=True)
+    for res in ("1S", "5S", "15S", "30S"):
+        assert f'data-res="{res}" hidden' in html  # history-chart.js bật khi mã có giá realtime
+
+
 def test_history_validation_errors(client):
     assert client.get("/api/history/NASDAQ:AAPL").status_code == 400  # sàn chưa hỗ trợ
     assert client.get("/api/history/HOSE:VIC?resolution=W").status_code == 400  # khung không hỗ trợ

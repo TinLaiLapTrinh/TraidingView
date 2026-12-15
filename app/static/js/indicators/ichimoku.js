@@ -43,6 +43,8 @@
     id: "ichimoku",
     name: "Ichimoku Trịnh Phát",
     short: "Ichimoku",
+    desc: "xác định xu hướng và các mức hỗ trợ, kháng cự.",
+    keywords: "tenkan kijun senkou chikou kumo may dg65 dg129",
     pane: "price",
     // Mặc định theo tài liệu: 9 – 17 – 26 – 26 – 26; 65 – 129
     params: [
