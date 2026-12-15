@@ -173,7 +173,8 @@ class FakeFeed:
 @pytest.fixture
 def store(tmp_path):
     cfg = type("TestConfig", (Config,), {
-        "DATABASE_URL": f"sqlite:///{tmp_path / 'rrg.db'}",
+        "DB_BACKEND": "sqlite",  # luôn SQLite tạm, bất kể .env đang chọn DB nào
+        "SQLITE_PATH": str(tmp_path / "rrg.db"),
         "VPS_ENABLED": False,
         "DNSE_API_KEY": "",
     })

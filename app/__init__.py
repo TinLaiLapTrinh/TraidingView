@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy.engine import make_url
 
 load_dotenv()  # đọc .env (nếu có) trước khi Config đọc biến môi trường
 
@@ -11,17 +12,59 @@ load_dotenv()  # đọc .env (nếu có) trước khi Config đọc biến môi 
 db = SQLAlchemy()
 migrate = Migrate()
 
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB_BACKENDS = ("mysql", "sqlite")
+
+
+def resolve_database_uri(config, instance_path):
+    """Chọn chuỗi kết nối theo DB_BACKEND (đặt trong .env, xem .env.example).
+
+    mysql  -> DATABASE_URL, bắt buộc có và phải là MySQL. Sai/thiếu thì báo lỗi ngay,
+              KHÔNG lặng lẽ lùi về SQLite.
+    sqlite -> file SQLITE_PATH (mặc định instance/stockboard.db; đường dẫn tương đối tính
+              từ thư mục dự án), bỏ qua DATABASE_URL.
+    trống  -> cách cũ: có DATABASE_URL thì dùng, không thì SQLite.
+    """
+    backend = (config.get("DB_BACKEND") or "").strip().lower()
+    url = (config.get("DATABASE_URL") or "").strip()
+    if backend and backend not in DB_BACKENDS:
+        raise RuntimeError(f"DB_BACKEND={backend!r} không hợp lệ: chỉ nhận mysql hoặc sqlite.")
+
+    if backend == "mysql":
+        if not url:
+            raise RuntimeError(
+                "DB_BACKEND=mysql nhưng DATABASE_URL trống: điền DATABASE_URL trong .env "
+                "hoặc đặt DB_BACKEND=sqlite."
+            )
+        if make_url(url).get_backend_name() != "mysql":
+            raise RuntimeError(
+                "DB_BACKEND=mysql nhưng DATABASE_URL không phải MySQL "
+                "(cần dạng mysql+pymysql://user:mat_khau@host:3306/stockboard)."
+            )
+        return url
+    if backend == "" and url:
+        return url
+
+    path = (config.get("SQLITE_PATH") or "").strip() or os.path.join(instance_path, "stockboard.db")
+    if not os.path.isabs(path):
+        path = os.path.join(PROJECT_ROOT, path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return "sqlite:///" + path
+
+
+def database_label(app):
+    """Chuỗi kết nối đang dùng, đã che mật khẩu (để in ra log / CLI)."""
+    return make_url(app.config["SQLALCHEMY_DATABASE_URI"]).render_as_string(hide_password=True)
+
 
 def create_app(config_object="app.config.Config"):
     app = Flask(__name__)
     app.config.from_object(config_object)
 
     # Cơ sở dữ liệu (code-first: schema ở app/models.py, migration do Flask-Migrate quản).
-    # DATABASE_URL trống -> dùng SQLite trong instance/ để chạy được mà không cần MySQL.
+    # Chọn MySQL hay SQLite bằng DB_BACKEND trong .env (xem resolve_database_uri).
     os.makedirs(app.instance_path, exist_ok=True)
-    db_uri = app.config.get("DATABASE_URL") or (
-        "sqlite:///" + os.path.join(app.instance_path, "stockboard.db")
-    )
+    db_uri = resolve_database_uri(app.config, app.instance_path)
     app.config["SQLALCHEMY_DATABASE_URI"] = db_uri
     app.config.setdefault("SQLALCHEMY_TRACK_MODIFICATIONS", False)
     db.init_app(app)
