@@ -5,9 +5,9 @@ const assert = require("node:assert/strict");
 
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
-const ALL = ["volume", "ichimoku", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci"];
+const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
-const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold } = require(JS + "chart-indicators.js");
+const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, readList, weightOf, mergeStyles, overlayBands, layoutLabels, WEIGHTS } = require(JS + "chart-indicators.js");
 const { TA, Indicators } = globalThis;
 
 const close = (actual, expected, eps = 1e-9) =>
@@ -145,6 +145,32 @@ test("Trục thời gian khung phút: lặp lại giờ giao dịch đã thấy,
   assert.equal(at(8), "2026-12-15T09:00");
 });
 
+test("Khung Tuần, Tháng: gộp từ nến ngày theo đầu kỳ, phiên nghỉ không làm lệch kỳ", () => {
+  const day = (iso) => Date.parse(iso + "T00:00:00Z") / 1000;
+  const bar = (iso, open, high, low, close, volume) => ({ time: day(iso), open, high, low, close, volume });
+  const daily = [
+    bar("2026-11-26", 10, 12, 9, 11, 100), // thứ Năm
+    bar("2026-11-27", 11, 13, 10, 12, 200),
+    bar("2026-12-01", 12, 12, 8, 9, 300), // thứ Hai 30/11 nghỉ
+    bar("2026-12-02", 9, 15, 9, 14, 400),
+  ];
+  assert.deepEqual(TA.group(daily, "W"), [bar("2026-11-23", 10, 13, 9, 12, 300), bar("2026-11-30", 12, 15, 8, 14, 700)]);
+  assert.deepEqual(TA.group(daily, "M"), [bar("2026-11-01", 10, 13, 9, 12, 300), bar("2026-12-01", 12, 15, 8, 14, 700)]);
+  assert.equal(daily[0].high, 12); // không sửa nến ngày gốc
+  for (const iso of ["2026-12-14", "2026-12-18", "2026-12-20"]) assert.equal(TA.periodStart(day(iso) + 3600, "W"), day("2026-12-14"));
+  assert.equal(TA.periodStart(day("2024-02-29"), "M"), day("2024-02-01"));
+  // Không có khối lượng (chỉ số cũ) thì không bịa ra số 0.
+  assert.equal(TA.group([{ time: day("2026-12-01"), open: 1, high: 1, low: 1, close: 1 }], "M")[0].volume, undefined);
+});
+
+test("Trục thời gian khung Tuần, Tháng: sang đầu kỳ kế tiếp, qua năm mới vẫn đúng", () => {
+  const day = (iso) => Date.parse(iso + "T00:00:00Z") / 1000;
+  const week = makeTimeAxis([day("2026-12-07"), day("2026-12-14")], "W");
+  assert.deepEqual([2, 3, 4].map((i) => week.at(i)), ["2026-12-21", "2026-12-28", "2027-01-04"].map(day));
+  const month = makeTimeAxis([day("2026-11-01"), day("2026-12-01")], "M");
+  assert.deepEqual([2, 3, 4].map((i) => month.at(i)), ["2027-01-01", "2027-02-01", "2027-03-01"].map(day));
+});
+
 test("placeLine / placeCloud dịch giá trị đúng số phiên", () => {
   // Phiên tương lai lặp lại các mốc 10, 20, 30 giây của ngày làm việc kế tiếp (1970-01-02).
   const axis = makeTimeAxis([10, 20, 30], "1");
@@ -159,9 +185,93 @@ test("placeLine / placeCloud dịch giá trị đúng số phiên", () => {
   ]);
 });
 
+test("Chồng lên nến: các dải xếp kín đáy khung nến, không đè nhau, cả cụm không quá 60%", () => {
+  assert.deepEqual(overlayBands(0), []);
+  for (const n of [1, 2, 3, 4, 8]) {
+    const bands = overlayBands(n);
+    assert.equal(bands.length, n);
+    assert.equal(bands[n - 1].bottom, 0); // dải cuối (Khối lượng) sát đáy
+    assert.ok(bands[0].top >= 0.4);
+    bands.forEach((b, k) => {
+      assert.ok(b.top < 1 - b.bottom, "dải phải có chiều cao");
+      if (k) assert.ok(1 - bands[k - 1].bottom <= b.top, "dải trên phải kết thúc trước dải dưới");
+    });
+  }
+});
+
+test("Chỗ đặt chỉ báo: bản lưu cũ hoặc hỏng về mặc định, trang thường và toàn màn hình nhớ riêng", () => {
+  const standard = { own: { page: "own", full: "over" }, price: { page: "over", full: "over" } };
+  for (const pane of ["own", "price"]) {
+    for (const saved of [undefined, null, "own", {}, { page: "x", full: 3 }]) assert.deepEqual(readPlaces(saved, pane), standard[pane]);
+  }
+  assert.deepEqual(readPlaces({ page: "over" }, "own"), { page: "over", full: "over" });
+  assert.deepEqual(readPlaces({ full: "own", khac: 1 }, "own"), { page: "own", full: "own" });
+  assert.deepEqual(readPlaces({ page: "own" }, "price"), { page: "own", full: "over" });
+});
+
+test("Bản lưu trước khi Ichimoku, MA tách khung được: chúng vẫn nằm trên nến, RSI giữ chỗ người dùng đã chọn", () => {
+  const places = { page: "own", full: "over" };
+  const list = [{ type: "ichimoku", places }, { type: "rsi", places: { page: "over", full: "own" } }, { type: "khong-co", places }, null];
+  for (const old of [list, { version: 2, list }]) {
+    const read = readList(old);
+    assert.equal(readPlaces(read[0].places, "price").page, "over");
+    assert.deepEqual(read.slice(1), list.slice(1));
+  }
+  assert.equal(readList({ version: 3, list }), list); // bản mới: "own" là do người dùng chọn
+  for (const bad of [null, 5, "x", {}, { list: 1 }]) assert.equal(readList(bad), null);
+});
+
+test("Nhãn cuối đường: không đè nhau, đúng thứ tự giá, và không tràn khỏi đáy khung", () => {
+  const item = (name, y, x = 0) => ({ name, x, y, w: 50 });
+  const check = (items, height) => {
+    const out = layoutLabels(items, height);
+    assert.equal(out.length, items.length);
+    out.forEach((a, i) => out.slice(i + 1).forEach((b) => {
+      if (a.x >= b.x + b.w || b.x >= a.x + a.w) return;
+      assert.ok(b.y - a.y >= 15 - 1e-9, `${a.name} đè ${b.name}, hoặc sai thứ tự`);
+    }));
+    for (const l of out) assert.ok(l.y >= 0 && l.y + 15 <= height, `${l.name} ra ngoài khung`);
+    return out.map((l) => l.name).join("");
+  };
+  const near = [item("d", 197), item("a", 150), item("c", 196), item("b", 195)];
+  assert.equal(check(near, 400), "abcd"); // đủ chỗ: đẩy xuống
+  assert.equal(check(near, 200), "abcd"); // sát đáy: cả cụm dồn lên, thứ tự giữ nguyên
+  assert.deepEqual(layoutLabels([item("a", 50), item("b", 90)], 200).map((l) => l.y), [42.5, 82.5]); // không vướng: đứng yên
+  for (let seed = 1; seed < 400; seed++) {
+    const rnd = fakeCandles(8, seed).map((c) => c.close * 7.3 % 1);
+    check(rnd.map((r, k) => item(String(k), 60 + r * 200, r * 80)), 260);
+  }
+});
+
+test("Độ đậm nhạt: mọi đường chỉnh được 4 mức, mặc định giữ nét cũ; giá trị lưu hỏng về mặc định", () => {
+  assert.deepEqual(Object.keys(WEIGHTS), ["1", "2", "3", "4"]);
+  const plotsOf = (id) => Object.fromEntries(Indicators.get(id).plots.map((p) => [p.key, p]));
+  const forecast = plotsOf("ichimoku-forecast");
+  assert.equal(weightOf(forecast.tenkan), 2);
+  assert.equal(weightOf(forecast.forecast), 3);
+  assert.equal(weightOf(plotsOf("supertrend").up), 3); // width 2
+  for (const key of ["cloud", "cloudAhead", "zones"]) assert.equal(weightOf(forecast[key]), 0); // không phải đường
+  for (const def of Indicators.list()) {
+    for (const plot of def.plots) {
+      if ((plot.type || "line") === "line") assert.equal(WEIGHTS[weightOf(plot)].width, plot.width || 1, `${def.id}.${plot.key}`);
+    }
+  }
+  const def = Indicators.get("ichimoku-forecast");
+  const weight = (saved) => mergeStyles(def, {}, { forecast: { weight: saved } }).forecast.weight;
+  assert.deepEqual([1, 2, 3, 4, "4"].map(weight), [1, 2, 3, 4, 4]);
+  for (const bad of [undefined, 0, 5, 2.5, "x", null, {}, "toString"]) assert.equal(weight(bad), 3);
+  assert.equal("weight" in mergeStyles(def, {}, { zones: { weight: 4 } }).zones, false);
+  // Đoạn dự phóng chỉ để tham khảo luôn mờ hơn đoạn đáng tin, và mức sau không mờ hơn mức trước.
+  const levels = Object.values(WEIGHTS);
+  levels.forEach((w, k) => {
+    assert.ok(w.tail < w.alpha);
+    if (k) assert.ok(w.draw > levels[k - 1].draw && w.alpha >= levels[k - 1].alpha && w.tail > levels[k - 1].tail);
+  });
+});
+
 /* ---------- Các chỉ báo còn lại trong docs/cong-thuc-chi-bao-ky-thuat.md ---------- */
 
-test("Khối lượng + đủ 12 chỉ báo của tài liệu, mỗi chỉ báo có mô tả và nhãn tham số", () => {
+test("Khối lượng, Ichimoku dự phóng + đủ 12 chỉ báo của tài liệu, mỗi chỉ báo có mô tả và nhãn tham số", () => {
   assert.deepEqual(Indicators.list().map((d) => d.id), ALL);
   for (const d of Indicators.list()) {
     assert.ok(d.desc, `${d.id} thiếu desc`);
@@ -169,6 +279,206 @@ test("Khối lượng + đủ 12 chỉ báo của tài liệu, mỗi chỉ báo 
     const out = d.compute(fakeCandles(200), Indicators.defaults(d), { closes: () => fakeCandles(200, 3).map((c) => c.close) });
     assert.equal(typeof out, "object");
   }
+});
+
+/* ---------- Ichimoku dự phóng ---------- */
+
+const forecastOf = (candles, params, res = "D") => Indicators.compute("ichimoku-forecast", candles, params, { res });
+
+test("Ichimoku dự phóng: đường dự phóng = tính lại Ichimoku trên nến cũ nối với đường giá giả định", () => {
+  const candles = fakeCandles(300);
+  const last = candles.length - 1;
+  const price = candles[last].close;
+  const closes = candles.slice(-20).map((c) => c.close);
+  const slope = closes.reduce((acc, v, k) => acc + (k - 9.5) * v, 0) / closes.reduce((acc, _, k) => acc + (k - 9.5) ** 2, 0);
+
+  const extend = (path) => [...candles, ...path.map((v) => ({ open: v, high: v, low: v, close: v }))];
+  let at = price;
+  const trend = extend(Array.from({ length: 26 }, (_, k) => (at += slope * 0.9 ** (k + 1))));
+  const flat = extend(new Array(26).fill(price));
+
+  const out = forecastOf(candles);
+  const { ahead } = out.info;
+  for (let h = 1; h <= 26; h++) {
+    const mid = (list, n) => midOf(list, last + h, n);
+    close(ahead.tenkan[h - 1], mid(flat, 9));
+    close(ahead.kijun[h - 1], (mid(flat, 17) + mid(trend, 17)) / 2);
+    close(ahead.senkouB[h - 1], (mid(flat, 26) + mid(trend, 26)) / 2);
+    close(ahead.dg1[h - 1], mid(trend, 65));
+    close(ahead.dg2[h - 1], mid(trend, 129));
+    close(ahead.senkouA[h - 1], (ahead.tenkan[h - 1] + ahead.kijun[h - 1]) / 2);
+  }
+
+  // Phần Ichimoku giữ nguyên như chỉ báo gốc.
+  const origin = Indicators.compute("ichimoku", candles);
+  for (const key of Object.keys(origin)) assert.deepEqual(out[key], origin[key]);
+});
+
+test("Ichimoku dự phóng: mây dự phóng nối tiếp đúng vào mây đã biết, tới nến +52", () => {
+  const candles = fakeCandles(300);
+  const def = Indicators.get("ichimoku-forecast");
+  const p = Indicators.defaults(def);
+  const out = forecastOf(candles, p);
+  const plot = def.plots.find((d) => d.key === "cloudAhead");
+  const axis = makeTimeAxis(candles.map((c) => c.time), "D");
+  const cloud = placeCloud(out[plot.upper], out[plot.lower], plot.offset(p), axis);
+  assert.equal(cloud.length, 27);
+  assert.deepEqual(cloud[0], { time: axis.at(299 + 26), upper: out.senkouA[299], lower: out.senkouB[299] });
+  assert.equal(cloud[26].time, axis.at(299 + 52));
+  close(cloud[26].upper, out.info.ahead.senkouA[25]);
+
+  for (const key of ["senkouA", "senkouB"]) {
+    const { points } = out.forecast.lines.find((l) => l.ref === key);
+    assert.deepEqual([points[0].i, points[26].i], [299 + 26, 299 + 52]);
+  }
+  const kijun = out.forecast.lines.find((l) => l.ref === "kijun").points;
+  assert.deepEqual(kijun[0], { i: 299, price: out.kijun[299] });
+});
+
+test("Ichimoku dự phóng: khe mây là chỗ mây đổi màu và mỏng, khi giá vừa ra khỏi mây", () => {
+  let found = 0;
+  let rejected = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const candles = fakeCandles(200, seed);
+    const out = forecastOf(candles);
+    const { gap, atr, price } = out.info;
+    if (!gap) continue;
+    found++;
+    const width = (k) => out.senkouA[199 - 26 + k] - out.senkouB[199 - 26 + k];
+    assert.ok(width(gap.k) * width(gap.k - 1) <= 0, "mây phải đổi màu ở khe");
+    assert.ok(Math.min(Math.abs(width(gap.k)), Math.abs(width(gap.k - 1))) < atr, "mây ở khe phải mỏng");
+    assert.ok(Math.abs(width(0)) === 0 || Math.sign(price - out.senkouA[173]) === Math.sign(price - out.senkouB[173]), "giá phải ở ngoài mây");
+    const edges = [gap.k, gap.k - 1].flatMap((k) => [out.senkouA[173 + k], out.senkouB[173 + k]]);
+    close(gap.level, edges.reduce((a, b) => a + b, 0) / 4);
+    assert.equal(gap.dir, Math.sign(gap.level - price));
+    const side = (j) => Math.sign(candles[j].close - out.senkouA[j - 26]) + Math.sign(candles[j].close - out.senkouB[j - 26]);
+    assert.ok(Array.from({ length: 26 }, (_, m) => side(198 - m)).some((v) => v !== side(199)), "giá phải vừa vượt mây");
+    const strict = forecastOf(candles, { thin: 0.1 }).info.gap; // ngưỡng mây mỏng chặt hơn
+    if (strict) assert.ok(Math.min(Math.abs(width(strict.k)), Math.abs(width(strict.k - 1))) < 0.1 * atr);
+    else rejected++;
+    assert.deepEqual(out.gap.lines[0].points[1], { i: 199 + gap.k, price: gap.level });
+  }
+  assert.ok(found > 5, `chỉ thấy ${found} khe`);
+  assert.ok(rejected > 0, "ngưỡng mây mỏng phải loại bớt khe");
+});
+
+test("Ichimoku dự phóng: khe mây khung tuần tính trên nến gộp từ nến ngày; khung thiếu nến thì bỏ ra", () => {
+  const weeksOf = (candles) => {
+    const map = new Map();
+    for (const c of candles) {
+      const key = Math.floor((c.time / 86400 + 3) / 7);
+      const w = map.get(key);
+      if (w) Object.assign(w, { high: Math.max(w.high, c.high), low: Math.min(w.low, c.low), close: c.close });
+      else map.set(key, { ...c });
+    }
+    return [...map.values()];
+  };
+  let found = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const candles = fakeCandles(1400, seed).map((c, i) => ({ ...c, time: 1600041600 + i * 86400 })); // 14/09/2020, thứ Hai
+    const { multi, gap } = forecastOf(candles).info;
+    assert.deepEqual(multi.frames.map((f) => f.label), ["Ngày", "Tuần"]); // 1400 ngày = 46 tháng: chưa đủ cho khung tháng
+    assert.deepEqual(multi.frames[0].gap, gap);
+    const week = forecastOf(weeksOf(candles), {}, "W").info.gap;
+    assert.equal(!!multi.frames[1].gap, !!week);
+    if (week) {
+      found++;
+      assert.equal(multi.frames[1].gap.k, week.k);
+      close(multi.frames[1].gap.level, week.level);
+    }
+    const dirs = multi.frames.map((f) => (f.gap ? f.gap.dir : 0));
+    assert.equal(multi.dir, Math.sign(dirs[0] + dirs[1]));
+  }
+  assert.ok(found > 3, `chỉ thấy ${found} khe tuần`);
+});
+
+test("Ichimoku dự phóng: đoạn đáng tin đo riêng cho khung Ngày, Tuần, Tháng", () => {
+  const bold = (res) => Object.fromEntries(forecastOf(fakeCandles(300), {}, res).forecast.lines.map((l) => [l.ref, l.bold]));
+  assert.deepEqual(bold("D"), { tenkan: 6, kijun: 8, senkouA: 7, senkouB: 10, dg1: 16, dg2: 23 });
+  assert.deepEqual(bold("60"), bold("D"));
+  assert.deepEqual(bold("W"), { tenkan: 6, kijun: 8, senkouA: 7, senkouB: 9, dg1: 15, dg2: 21 });
+  assert.deepEqual(bold("M"), { tenkan: 5, kijun: 7, senkouA: 6, senkouB: 9, dg1: 13, dg2: 20 });
+});
+
+test("Ichimoku dự phóng: vùng đỡ dưới giá, vùng cản trên giá, từ 2 mốc trở lên và không rộng quá ngưỡng", () => {
+  let found = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const { support, resistance, price, atr } = forecastOf(fakeCandles(300, seed), { zone: 0.4 }).info;
+    for (const z of [...support, ...resistance]) {
+      found++;
+      assert.ok(z.size >= 2);
+      assert.ok(z.to - z.from <= 0.4 * atr + 1e-9);
+      assert.ok(z.dir > 0 ? z.from > price : z.to <= price);
+    }
+    if (support.length === 2) assert.ok(support[0].from > support[1].to, "vùng gần giá phải đứng trước");
+  }
+  assert.ok(found > 20);
+});
+
+test("Ichimoku dự phóng: dao găm dưới giá là hỗ trợ, trên giá là kháng cự; xu hướng theo đỉnh và đáy", () => {
+  const wave = (drift) =>
+    Array.from({ length: 300 }, (_, i) => {
+      const v = 1000 + drift * i + 20 * Math.sin(i / 4);
+      return { time: i * 86400, open: v, high: v + 2, low: v - 2, close: v };
+    });
+  const up = forecastOf(wave(2));
+  const down = forecastOf(wave(-2));
+  const label = (out, key) => out.forecast.lines.find((l) => l.ref === key).label;
+  assert.equal(label(up, "dg1"), "DG65 hỗ trợ");
+  assert.equal(label(up, "dg2"), "DG129 hỗ trợ");
+  assert.equal(label(down, "dg1"), "DG65 kháng cự");
+  assert.equal(up.info.trend.way, 1);
+  assert.equal(down.info.trend.way, -1);
+});
+
+test("Ichimoku dự phóng: mã mới niêm yết, ít nến vẫn tính được", () => {
+  const def = Indicators.get("ichimoku-forecast");
+  for (const n of [1, 5, 14, 20, 26, 27, 60, 100]) {
+    const out = forecastOf(fakeCandles(n));
+    def.legend(out);
+    if (n < 26) assert.equal(out.forecast ?? out.pricePath, undefined);
+    else assert.deepEqual(out.forecast.lines.map((l) => l.ref), n < 65 ? ["tenkan", "kijun", "senkouA", "senkouB"] : ["tenkan", "kijun", "senkouA", "senkouB", "dg1"]);
+  }
+  assert.equal(def.legend(forecastOf(fakeCandles(40))).find((r) => r.label === "Khe mây").text, "chưa đủ nến");
+});
+
+test("Ichimoku dự phóng: giá dự phóng đi tiếp theo đà yếu dần, khoảng 80% nới rộng dần quanh nó", () => {
+  const candles = fakeCandles(300);
+  const last = candles.length - 1;
+  const price = candles[last].close;
+  const closes = candles.slice(-20).map((c) => c.close);
+  const slope = closes.reduce((acc, v, k) => acc + (k - 9.5) * v, 0) / 665; // Σ(k − 9,5)² với k = 0…19
+
+  const out = forecastOf(candles);
+  const { ahead, range, atr } = out.info;
+  const [line] = out.pricePath.lines;
+  assert.deepEqual(line.points.map((p) => p.i), Array.from({ length: 27 }, (_, h) => last + h));
+  assert.equal(line.points[0].price, price); // nối liền với nến cuối
+  let at = price;
+  ahead.price.forEach((v, h) => {
+    close(v, (at += slope * 0.9 ** (h + 1)));
+    assert.equal(line.points[h + 1].price, v);
+    assert.ok(range[h].from < v && v < range[h].to);
+  });
+  for (let h = 1; h < 26; h++) {
+    assert.ok(range[h].to - range[h].from > range[h - 1].to - range[h - 1].from, "càng xa càng rộng");
+  }
+  // Đúng số đo của khung Ngày ở các mốc có trong bảng và ở chỗ nội suy (nến 4 nằm giữa nến 3 và nến 5).
+  close(range[25].from, ahead.price[25] - 4.35 * atr);
+  close(range[25].to, ahead.price[25] + 5.79 * atr);
+  close(range[3].to, ahead.price[3] + ((1.59 + 2.15) / 2) * atr);
+  assert.deepEqual(out.priceRange.bands[0].points.slice(1).map(({ from, to }) => ({ from, to })), range);
+
+  const width = (res) => { const r = forecastOf(candles, {}, res).info.range[25]; return (r.to - r.from) / atr; };
+  close(width("15"), width("D"));
+  assert.ok(width("D") < width("W") && width("W") < width("M"));
+
+  // Rút ngắn số nến dự phóng thì chú thích ghi đúng số nến; giá không xuống dưới 0.
+  const short = forecastOf(candles, { ahead: 4 });
+  assert.equal(short.info.range.length, 4);
+  assert.equal(Indicators.get("ichimoku-forecast").legend(short)[0].label, "Giá sau 4 nến");
+  const cheap = candles.map((c) => ({ ...c, open: c.open - 60, high: c.high + 90, low: Math.max(0.1, c.low - 90), close: Math.max(1, c.close - 60) }));
+  assert.ok(forecastOf(cheap).info.range.every((r) => r.from >= 0));
 });
 
 test("MACD = EMA nhanh − EMA chậm; Signal = EMA của MACD; Histogram = MACD − Signal", () => {

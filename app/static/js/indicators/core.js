@@ -10,26 +10,32 @@
  *   name      tên đầy đủ (hộp tìm chỉ báo, tiêu đề popup cài đặt)
  *   short     tên ngắn
  *   desc      "Dùng để" theo tài liệu; keywords: từ khóa tìm kiếm thêm
- *   pane      "price" = vẽ chồng lên biểu đồ giá, "own" = pane riêng bên dưới
+ *   pane      "price" = vẽ theo mức giá (mặc định nằm trên nến), "own" = có thang đo riêng (mặc định pane riêng bên dưới).
+ *             Người dùng đổi chỗ được cho cả hai loại (chart-indicators.js lo, chỉ báo không cần biết)
  *   format    "volume" = số dạng gọn (8,77 M) trên chú thích và trục; precision: số chữ số thập phân
  *   paneHeight chiều cao pane riêng (px); pinBottom: pane riêng luôn nằm dưới cùng (Khối lượng)
  *   builtin   chỉ báo mặc định: luôn có trên biểu đồ, chỉ một bản, ẩn được nhưng không xóa
  *   collapseHidden  ẩn = tắt hẳn: gỡ pane riêng thay vì để trống
  *   params    [{ key, short, label, type: "int" | "number" | "select" | "symbol", default, min, max, step, options }]
  *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX)
- *   plots     [{ key, label, type, color, color2, alpha, width, offset(p), gaps, upper, lower,
- *                colorBy, bare, visible }]
+ *   plots     [{ key, label, type, color, color2, alpha, width, weight, offset(p), gaps, upper, lower,
+ *                colorBy, bare, visible, reach(p) }]
  *             type: "line" (mặc định) | "histogram" (color: dương, color2: âm) | "cloud" (tô giữa upper, lower)
  *                   | "profile" (hồ sơ khối lượng) | "levels" (các mức giá nằm ngang)
+ *                   | "draw" (hình vẽ tự do: đường gấp khúc, vùng giá; xem drawShapes trong chart-indicators.js)
  *             offset(p): số phiên dịch đi khi vẽ (dương = tới trước, âm = lùi lại)
+ *             weight: mức đậm mặc định 1–4 của đường trong hình "draw"; không khai báo = hình không có đường nào.
+ *                     Plot "line" lấy theo width (1 px = mức 2)
  *             gaps: ngắt đường ở chỗ không có giá trị (SuperTrend)
  *             colorBy: tô histogram theo dấu của chuỗi khác (Khối lượng: hướng nến)
  *             bare: chú thích chỉ ghi số; visible: false = mặc định ẩn
+ *             reach(p): số phiên tương lai mà hình "draw" chiếm (để chừa chỗ bên phải biểu đồ)
  *   levels    [số] – đường ngang tham chiếu cho chỉ báo pane riêng (ví dụ RSI 70/30)
  *   scope     "visible" = chỉ tính trên các nến đang hiện (VPVR), tính lại khi kéo biểu đồ
  *   needs(p)  [mã] – dữ liệu mã khác cần tải (Correlation); lấy qua ctx.closes(mã)
  *   label(p)  nhãn ngắn kèm tham số, ví dụ "RSI 14"
- *   legend(out, p) → [{ label, value }] – giá trị cố định cho chú thích (ví dụ POC của VPVR)
+ *   legend(out, p) → [{ label, value, to, text }] – giá trị cố định cho chú thích (ví dụ POC của VPVR);
+ *             có `to` thì ghi khoảng value–to, có `text` thì ghi thêm chữ phía sau
  *   compute(candles, p, ctx) → { [plot.key]: number[] | dữ liệu vẽ }
  *             giá trị đặt tại chính phiên tính, CHƯA dịch
  */
@@ -46,7 +52,36 @@
     return values.length;
   }
 
+  const DAY = 86400;
+
   const TA = {
+    /* Đầu tuần (thứ Hai, "W") hoặc đầu tháng (mùng 1, "M") chứa thời điểm t, unix giây. */
+    periodStart(t, res) {
+      const day = Math.floor(t / DAY);
+      if (res === "W") return (day - ((day + 3) % 7)) * DAY; // 01/01/1970 là thứ Năm
+      const d = new Date(day * DAY * 1000);
+      return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;
+    },
+
+    /* Nến ngày → nến tuần ("W") / tháng ("M"). Thời điểm của nến là đầu kỳ, để hai mã luôn ghép được với nhau
+     * kể cả khi một mã nghỉ giao dịch phiên đầu kỳ. Nến cuối là kỳ đang chạy. */
+    group(candles, res) {
+      const out = [];
+      for (const c of candles) {
+        const time = TA.periodStart(c.time, res);
+        const bar = out[out.length - 1];
+        if (!bar || bar.time !== time) {
+          out.push({ ...c, time });
+          continue;
+        }
+        bar.high = Math.max(bar.high, c.high);
+        bar.low = Math.min(bar.low, c.low);
+        bar.close = c.close;
+        if (valid(c.volume)) bar.volume = (bar.volume || 0) + c.volume;
+      }
+      return out;
+    },
+
     /* SMA: tổng n phiên ÷ n. */
     sma(values, n) {
       const out = blank(values.length);

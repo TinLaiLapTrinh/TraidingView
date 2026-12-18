@@ -4,10 +4,10 @@
  * Thêm được nhiều lần cùng một chỉ báo (ví dụ SMA 20 và SMA 50). Lớp này dựng:
  *   - hộp tìm chỉ báo (nút "ƒx Chỉ báo"): gõ để lọc, bấm để thêm vào biểu đồ;
  *   - chú thích ở góc trái mỗi pane: tên + giá trị; rê chuột vào hiện nút ẩn/hiện, cài đặt, xóa;
- *   - popup cài đặt riêng cho từng chỉ báo: tab Đầu vào (tham số) và Hiển thị (đường, màu),
+ *   - popup cài đặt riêng cho từng chỉ báo: tab Đầu vào (tham số) và Hiển thị (vị trí, đường, độ đậm, màu),
  *     Áp dụng / OK mới vẽ lại, Hủy trả về như lúc mở;
- * và lo phần vẽ: series cho đường / histogram / mây, primitive cho hồ sơ khối lượng và các mức giá,
- * pane riêng cho chỉ báo như RSI, dịch đường theo offset (sinh phiên tương lai khi cần),
+ * và lo phần vẽ: series cho đường / histogram / mây, primitive cho hồ sơ khối lượng, các mức giá và hình vẽ tự do,
+ * chỗ đặt do người dùng chọn cho mọi chỉ báo (trên khung nến hoặc pane riêng), dịch đường theo offset (sinh phiên tương lai khi cần),
  * tính lại khi dữ liệu đổi, lưu danh sách chỉ báo vào localStorage.
  */
 
@@ -19,6 +19,8 @@
   const HEX = /^#[0-9a-f]{6}$/i;
   const PALETTE = ["#f5a623", "#2962ff", "#e040fb", "#00bcd4", "#ff7043", "#8bc34a", "#ffeb3b", "#ab47bc"];
   const PANE_SEPARATOR = 1; // px giữa hai pane
+  const REF = "~close"; // đường giá đóng cửa trong pane riêng của chỉ báo vẽ theo giá
+  const REF_COLOR = "#9598a1";
 
   /* ---------- Trục thời gian, kéo dài về tương lai khi cần ---------- */
 
@@ -45,16 +47,19 @@
   }
 
   /* at(i): thời điểm của phiên thứ i. i ≥ số nến → phiên tương lai: khung Ngày bỏ thứ Bảy, Chủ nhật
-   * (không biết ngày lễ); khung phút/giờ lặp lại các mốc giờ giao dịch đã thấy; khung giây cách đều. */
+   * (không biết ngày lễ); khung Tuần, Tháng sang đầu kỳ kế tiếp; khung phút/giờ lặp lại các mốc giờ giao dịch đã thấy;
+   * khung giây cách đều. */
   function makeTimeAxis(times, res) {
     const n = times.length;
     const future = [];
-    const intraday = res !== "D";
+    const intraday = !["D", "W", "M"].includes(res);
     // Nến giây (1S, 5S…) chỉ có ở giây có khớp lệnh và chỉ một phiên: nến tương lai cứ cách đều một khung.
     const seconds = /^\d+S$/.test(String(res)) ? parseInt(res, 10) : 0;
     const template = intraday && !seconds ? sessionTemplate(times) : null;
 
     function next(t) {
+      // 32 ngày kể từ mùng 1 luôn rơi vào tháng sau.
+      if (res === "W" || res === "M") return Indicators.TA.periodStart(t + (res === "W" ? 7 : 32) * DAY, res);
       if (!intraday) {
         do t += DAY; while (isWeekend(t));
         return t;
@@ -216,14 +221,22 @@
     }
   }
 
-  /* ---------- Primitive gắn vào series giá: hồ sơ khối lượng (VPVR), các mức giá (Fibonacci) ---------- */
+  /* ---------- Primitive gắn vào series giá: hồ sơ khối lượng (VPVR), các mức giá (Fibonacci),
+   * hình vẽ tự do (Ichimoku dự phóng) ---------- */
 
   class OverlayPrimitive {
-    constructor(drawFn) {
+    /* group: các primitive của cùng chỉ báo, theo thứ tự vẽ; nhãn của cả nhóm xếp chung một lượt cho khỏi đè nhau. */
+    constructor(drawFn, group) {
       this.drawFn = drawFn;
+      this.group = group;
+      group.push(this);
       this.data = null;
       this.options = {};
-      this.view = { zOrder: () => "normal", renderer: () => ({ draw: (target) => this.draw(target) }) };
+      this.labels = []; // nhãn của hình vẽ tự do, vẽ ở lớp trên cùng để đường giá không gạch ngang chữ
+      this.views = [
+        { zOrder: () => "normal", renderer: () => ({ draw: (target) => this.draw(target) }) },
+        { zOrder: () => "top", renderer: () => ({ draw: (target) => this.drawTop(target) }) },
+      ];
     }
     attached({ chart, series, requestUpdate }) {
       this.chart = chart;
@@ -234,8 +247,30 @@
       this.chart = this.series = this.requestUpdate = null;
     }
     updateAllViews() {}
+    /* Đường gấp khúc đánh dấu `fit` và dải giá (dự phóng) có thể vượt đỉnh/đáy của nến: nới thang giá cho khỏi bị cắt. */
+    autoscaleInfo(from, to) {
+      let minValue = Infinity;
+      let maxValue = -Infinity;
+      const { lines = [], bands = [] } = this.data || {};
+      for (const line of lines) {
+        if (!line.fit || !lineStyle(line, this.options)) continue;
+        for (const p of line.points) {
+          if (p.i < from || p.i > to) continue;
+          minValue = Math.min(minValue, p.price);
+          maxValue = Math.max(maxValue, p.price);
+        }
+      }
+      for (const band of bands) {
+        for (const p of band.points) {
+          if (p.i < from || p.i > to) continue;
+          minValue = Math.min(minValue, Math.max(p.from, band.fit.from));
+          maxValue = Math.max(maxValue, Math.min(p.to, band.fit.to));
+        }
+      }
+      return minValue <= maxValue ? { priceRange: { minValue, maxValue } } : null;
+    }
     paneViews() {
-      return [this.view];
+      return this.views;
     }
     set(data, options) {
       this.data = data;
@@ -243,8 +278,14 @@
       if (this.requestUpdate) this.requestUpdate();
     }
     draw(target) {
+      this.labels = [];
       if (!this.data || !this.series) return;
       target.useMediaCoordinateSpace((scope) => this.drawFn(scope, this));
+    }
+    drawTop(target) {
+      if (this.group[this.group.length - 1] !== this) return; // hình cuối vẽ nhãn cho cả nhóm
+      const labels = this.group.flatMap((p) => p.labels);
+      if (labels.length) target.useMediaCoordinateSpace(({ context, mediaSize }) => drawLabels(context, mediaSize, labels));
     }
   }
 
@@ -268,18 +309,18 @@
    * và các điểm mốc (A, B, C của Fibonacci). */
   function drawLevels({ context: ctx, mediaSize }, prim) {
     const { levels = [], points = [] } = prim.data;
-    const color = prim.options.color;
+    const { color, weight } = prim.options;
     const ts = prim.chart.timeScale();
     const font = "11px -apple-system, 'Segoe UI', Roboto, sans-serif";
-    ctx.lineWidth = 1;
+    ctx.lineWidth = weight.width;
     for (const level of levels) {
       const y = prim.series.priceToCoordinate(level.price);
       if (y === null) continue;
       const fromX = level.from === undefined ? 0 : ts.timeToCoordinate(level.from);
       const x = Math.max(0, fromX === null ? 0 : fromX);
       if (x >= mediaSize.width) continue;
-      const yy = Math.round(y) + 0.5;
-      ctx.strokeStyle = withAlpha(color, 0.85);
+      const yy = Math.round(y) + (weight.width % 2 ? 0.5 : 0); // nét nằm trọn trong hàng điểm ảnh thì mới sắc
+      ctx.strokeStyle = withAlpha(color, 0.85 * weight.alpha);
       ctx.setLineDash(level.dash ? [4, 3] : []);
       ctx.beginPath();
       ctx.moveTo(x, yy);
@@ -308,6 +349,147 @@
     }
   }
 
+  /* Màu của một đường trong hình vẽ tự do: theo đường chỉ báo `ref` (đường đó ẩn → null, không vẽ), hoặc màu của plot. */
+  function lineStyle(line, options) {
+    const ref = line.ref ? options.styles[line.ref] : null;
+    if (ref && !ref.visible) return null;
+    return ref ? ref.color : options.color;
+  }
+
+  /* Hình vẽ tự do. Vị trí ngang là chỉ số nến i (i ≥ số nến = nến tương lai), không phải thời gian.
+   *   lines: [{ points: [{ i, price }], ref, dash, bold, arrow, label, fit }]
+   *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ);
+   *          bold: số điểm đầu vẽ đậm, phần sau vẽ mờ;
+   *          arrow: mũi tên ở cuối; label: nhãn cuối đường, tự kèm giá; fit: tính vào thang giá tự động
+   *   zones: [{ i, until, from, to, alt, label, detail }] vùng giá from–to, từ nến i tới nến until;
+   *          alt: dùng màu thứ hai; detail: phần nhãn bỏ bớt khi biểu đồ hẹp
+   *   bands: [{ points: [{ i, from, to }], fit: { from, to } }] dải giá rộng hẹp theo từng nến;
+   *          fit: phần dải được tính vào thang giá tự động */
+  function drawShapes({ context: ctx, mediaSize }, prim) {
+    const { lines = [], zones = [], bands = [] } = prim.data;
+    const ts = prim.chart.timeScale();
+    const xOf = (i) => ts.logicalToCoordinate(i);
+    const yOf = (price) => prim.series.priceToCoordinate(price);
+    const labels = [];
+
+    for (const z of zones) {
+      const [x0, x1, y0, y1] = [xOf(z.i), xOf(z.until), yOf(z.to), yOf(z.from)];
+      if (x0 === null || x1 === null || y0 === null || y1 === null) continue;
+      if (y1 < 0 || y0 > mediaSize.height || x1 < 0) continue;
+      const color = z.alt ? prim.options.color2 : prim.options.color;
+      const left = Math.max(0, x0);
+      const height = Math.max(3, y1 - y0);
+      const top = (y0 + y1 - height) / 2;
+      ctx.fillStyle = withAlpha(color, 0.18);
+      ctx.fillRect(left, top, x1 - left, height);
+      const text = z.detail && mediaSize.width >= 600 ? `${z.label}: ${z.detail}` : z.label;
+      if (text) labels.push({ text, color, x: left + 4, y: top + height / 2 });
+    }
+
+    for (const band of bands) {
+      const pts = band.points.map((p) => ({ x: xOf(p.i), top: yOf(p.to), bottom: yOf(p.from) }));
+      if (pts.some((p) => p.x === null || p.top === null || p.bottom === null)) continue;
+      const edge = (key) => pts.forEach((p, k) => (k ? ctx.lineTo(p.x, p[key]) : ctx.moveTo(p.x, p[key])));
+      ctx.fillStyle = withAlpha(prim.options.color, 0.07);
+      ctx.beginPath();
+      edge("top");
+      for (const p of [...pts].reverse()) ctx.lineTo(p.x, p.bottom);
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = withAlpha(prim.options.color, 0.35);
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      edge("top");
+      edge("bottom");
+      ctx.stroke();
+    }
+
+    const weight = prim.options.weight;
+    ctx.lineJoin = "round";
+    for (const line of lines) {
+      const color = lineStyle(line, prim.options);
+      if (!color) continue;
+      const pts = line.points.map((p) => ({ x: xOf(p.i), y: yOf(p.price) }));
+      if (pts.length < 2 || pts.some((p) => p.x === null || p.y === null)) continue;
+      const split = line.bold === undefined ? pts.length - 1 : Math.min(line.bold, pts.length - 1);
+      const stroke = (from, to, width, alpha) => {
+        if (to <= from) return;
+        ctx.lineWidth = width;
+        ctx.strokeStyle = withAlpha(color, alpha);
+        ctx.setLineDash(line.dash ? [4 + width, 3 + width] : []); // nét dày thì khe cũng rộng, khỏi dính thành nét liền
+        ctx.beginPath();
+        ctx.moveTo(pts[from].x, pts[from].y);
+        for (let k = from + 1; k <= to; k++) ctx.lineTo(pts[k].x, pts[k].y);
+        ctx.stroke();
+      };
+      stroke(0, split, weight.draw, weight.alpha);
+      stroke(split, pts.length - 1, Math.max(1, weight.draw * 0.75), weight.tail);
+      const end = pts[pts.length - 1];
+      if (line.arrow) {
+        // Hướng mũi tên lấy theo đoạn cuối dài ít nhất 12px, vì đường Ichimoku đi từng bậc.
+        let k = pts.length - 2;
+        while (k > 0 && end.x - pts[k].x < 12) k--;
+        const angle = Math.atan2(end.y - pts[k].y, end.x - pts[k].x);
+        ctx.setLineDash([]);
+        ctx.fillStyle = withAlpha(color, weight.alpha);
+        const size = 5 + weight.draw / 1.5;
+        ctx.beginPath();
+        ctx.moveTo(end.x + 4 * Math.cos(angle), end.y + 4 * Math.sin(angle));
+        for (const turn of [2.6, -2.6]) ctx.lineTo(end.x + size * Math.cos(angle + turn), end.y + size * Math.sin(angle + turn));
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (line.label) {
+        const price = line.points[line.points.length - 1].price;
+        labels.push({ text: `${line.label} ${fmt.num(price, price >= 10000 ? 0 : 2)}`, color, x: end.x + 8, y: end.y });
+      }
+    }
+    ctx.setLineDash([]);
+    prim.labels = labels;
+  }
+
+  const LABEL_H = 15; // chiều cao một nhãn (px)
+
+  /* Xếp nhãn [{ x, y, w }] (y: giữa nhãn) cho khỏi đè nhau, giữ đúng thứ tự trên dưới (tức thứ tự giá):
+   * nhãn vướng thì đẩy xuống, tràn đáy khung thì dồn cả cụm lên. Trả các bản sao với y là mép trên. */
+  function layoutLabels(items, height) {
+    const H = LABEL_H;
+    const placed = [];
+    const across = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w;
+    for (const l of [...items].sort((a, b) => a.y - b.y)) {
+      const above = placed.filter((p) => across(l, p)).map((p) => p.y + H);
+      placed.push({ ...l, y: Math.max(l.y - H / 2, ...above) });
+    }
+    for (let k = placed.length - 1; k >= 0; k--) {
+      const below = placed.slice(k + 1).filter((p) => across(placed[k], p)).map((p) => p.y - H);
+      placed[k].y = Math.min(placed[k].y, height - H, ...below);
+    }
+    return placed;
+  }
+
+  /* Nhãn chữ sáng trên nền tối, vạch màu bên trái. */
+  function drawLabels(ctx, size, labels) {
+    const H = LABEL_H;
+    ctx.font = "11px -apple-system, 'Segoe UI', Roboto, sans-serif";
+    ctx.textBaseline = "middle";
+    const items = labels
+      .filter((l) => l.y >= 0 && l.y <= size.height && l.x <= size.width + 40)
+      .map((l) => {
+        const w = ctx.measureText(l.text).width + 9;
+        return { ...l, w, x: Math.max(2, Math.min(l.x, size.width - w - 2)) };
+      });
+    for (const { x, y, w, color, text } of layoutLabels(items, size.height)) {
+      ctx.fillStyle = "rgba(30, 34, 45, 0.82)";
+      ctx.fillRect(x, y, w, H - 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, 3, H - 1);
+      ctx.fillStyle = "#d1d4dc";
+      ctx.fillText(text, x + 6, y + H / 2);
+    }
+  }
+
+  const DRAWERS = { profile: drawProfile, levels: drawLevels, draw: drawShapes }; // các kiểu vẽ bằng primitive
+
   /* ---------- Biểu tượng (SVG nét, theo màu chữ) ---------- */
 
   const svg = (body) =>
@@ -323,6 +505,8 @@
     gear: svg(
       '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'
     ),
+    over: svg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 17l5-4 4 2 9-6"/>'), // chồng lên nến
+    split: svg('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="14" x2="21" y2="14"/>'), // khung riêng
     close: svg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'),
     up: svg('<polyline points="18 15 12 9 6 15"/>'),
     down: svg('<polyline points="6 9 12 15 18 9"/>'),
@@ -336,13 +520,29 @@
       .replace(/đ/gi, "d")
       .toLowerCase();
 
-  /* ---------- Kiểu vẽ: hiện / ẩn từng đường, màu ---------- */
+  /* ---------- Kiểu vẽ: hiện / ẩn từng đường, độ đậm, màu ---------- */
+
+  /* Bốn mức đậm nhạt của một đường. width: độ dày (px) của đường chỉ báo; draw: độ dày của hình vẽ tự do;
+   * alpha: độ rõ; tail: độ rõ của đoạn dự phóng chỉ để tham khảo (luôn mờ hơn đoạn đáng tin). */
+  const WEIGHTS = {
+    1: { name: "Nhạt", width: 1, draw: 1, alpha: 0.45, tail: 0.25 },
+    2: { name: "Vừa", width: 1, draw: 1.5, alpha: 1, tail: 0.5 },
+    3: { name: "Đậm", width: 2, draw: 2, alpha: 1, tail: 0.6 },
+    4: { name: "Rất đậm", width: 3, draw: 3, alpha: 1, tail: 0.7 },
+  };
+
+  /* Mức đậm mặc định của plot; 0 = plot không phải đường (mây, cột, vùng giá) nên không có mức đậm. */
+  function weightOf(plot) {
+    if (plot.weight) return plot.weight;
+    return ["line", "levels"].includes(typeOf(plot)) ? (plot.width || 1) + 1 : 0;
+  }
 
   function styleDefaults(def, colors) {
     const out = {};
     for (const plot of def.plots) {
       out[plot.key] = { visible: plot.visible !== false, color: (colors && colors[plot.key]) || plot.color };
       if (plot.color2) out[plot.key].color2 = plot.color2;
+      if (weightOf(plot)) out[plot.key].weight = weightOf(plot);
     }
     return out;
   }
@@ -356,11 +556,43 @@
       if (typeof s.visible === "boolean") out[key].visible = s.visible;
       if (HEX.test(s.color)) out[key].color = s.color.toLowerCase();
       if ("color2" in out[key] && HEX.test(s.color2)) out[key].color2 = s.color2.toLowerCase();
+      if ("weight" in out[key] && Object.hasOwn(WEIGHTS, s.weight)) out[key].weight = Number(s.weight);
     }
     return out;
   }
 
-  const typeOf = (plot) => plot.type || "line";
+  /* ---------- Chỗ đặt chỉ báo ---------- */
+
+  /* "own": khung riêng dưới nến. "over": trên khung nến, nền trong suốt; chỉ báo có thang đo riêng (RSI, MACD...)
+   * nằm ở một dải dưới đáy khung, chỉ báo vẽ theo giá (Ichimoku, MA...) nằm đúng mức giá của nó.
+   * Nhớ riêng cho trang thường (page) và toàn màn hình (full); bản lưu cũ chưa có thì lấy mặc định. */
+  const PLACES = {
+    own: { page: "own", full: "over" },
+    price: { page: "over", full: "over" },
+  };
+
+  function readPlaces(saved, pane) {
+    const out = { ...PLACES[pane] };
+    for (const mode of Object.keys(out)) {
+      if (saved && ["own", "over"].includes(saved[mode])) out[mode] = saved[mode];
+    }
+    return out;
+  }
+
+  /* Chia đáy khung nến cho n chỉ báo chồng lên, từ trên xuống dưới. Trả lề trên / dưới (tỉ lệ chiều cao khung):
+   * mỗi dải 18%, nhiều chỉ báo thì các dải hẹp lại để cả cụm không quá 60%. */
+  function overlayBands(n) {
+    const height = Math.min(0.18, 0.6 / n);
+    const gap = 0.01; // khe giữa hai dải cho khỏi dính nhau
+    return Array.from({ length: n }, (_, k) => {
+      const below = n - 1 - k;
+      return { top: 1 - (below + 1) * height + gap, bottom: below * height };
+    });
+  }
+
+  function typeOf(plot) {
+    return plot.type || "line";
+  }
   const hasValues = (plot) => typeOf(plot) === "line" || typeOf(plot) === "histogram";
 
   /* ---------- Một chỉ báo trên biểu đồ ---------- */
@@ -378,7 +610,12 @@
       this.params = Indicators.defaults(this.def, { ...this.base, ...spec.params });
       this.styles = mergeStyles(this.def, this.colors, spec.styles);
       this.hidden = !!spec.hidden;
+      this.places = readPlaces(spec.places, this.def.pane);
+      this.band = null; // dải đang chiếm ở đáy khung nến khi chồng lên nến
       this.handles = new Map(); // plot.key → series hoặc primitive
+      this.ref = null; // đường giá đóng cửa, chỉ có khi chỉ báo vẽ theo giá nằm ở pane riêng
+      this.refData = null; // dữ liệu nến mà đường giá đang vẽ
+      this.legendRoom = null; // phần trên của khung riêng đang chừa cho chú thích
       this.priceLines = [];
       this.values = new Map(); // plot.key → Map(time → giá trị)
       this.statics = []; // giá trị cố định cho chú thích (POC, A/B/C...)
@@ -389,7 +626,25 @@
     }
 
     toJSON() {
-      return { type: this.type, params: this.params, styles: this.styles, hidden: this.hidden, base: this.base, colors: this.colors };
+      return { type: this.type, params: this.params, styles: this.styles, hidden: this.hidden, base: this.base, colors: this.colors, places: this.places };
+    }
+
+    /* Chỉ báo có thang đo riêng (RSI 0–100), không vẽ theo mức giá. */
+    get ownScale() {
+      return this.def.pane === "own";
+    }
+
+    get mode() {
+      return this.host.full ? "full" : "page";
+    }
+
+    get place() {
+      return this.places[this.mode];
+    }
+
+    /* Đang chiếm một dải ở đáy khung nến. */
+    get banded() {
+      return this.ownScale && this.place === "over";
     }
 
     defaultParams() {
@@ -419,7 +674,7 @@
 
     /* Pane đang chứa chỉ báo; −1 nếu series không còn nằm trong pane nào. */
     paneIndex() {
-      const first = [...this.handles.values()].find((h) => h.getPane);
+      const first = this.ref || [...this.handles.values()].find((h) => h.getPane);
       if (!first) return 0;
       try {
         return first.getPane().paneIndex();
@@ -432,7 +687,8 @@
     futureBars() {
       let max = 0;
       for (const plot of this.def.plots) {
-        if (plot.offset && this.isShown(plot)) max = Math.max(max, plot.offset(this.params));
+        const bars = plot.reach || plot.offset;
+        if (bars && this.isShown(plot)) max = Math.max(max, bars(this.params));
       }
       return max;
     }
@@ -471,7 +727,8 @@
 
     attach() {
       const { chart, LW, priceSeries } = this.host;
-      const own = this.def.pane === "own";
+      const own = this.place === "own";
+      const over = this.banded;
       const pane = own ? chart.addPane() : null;
       const paneIndex = pane ? pane.paneIndex() : 0;
       const precision = this.def.precision ?? 2;
@@ -481,30 +738,50 @@
           ? { type: "custom", formatter: (v) => fmt.compact(v), minMove: 1 }
           : { type: "custom", formatter: (v) => fmt.num(v, precision), minMove: 1 / 10 ** precision };
 
+      // Chồng lên nến: thang giá ẩn của riêng chỉ báo (RSI 0–100 không kéo méo thang giá cổ phiếu).
+      const scale = over ? { priceScaleId: this.uid } : {};
+
+      // Chỉ báo vẽ theo giá tách ra pane riêng: kèm đường giá đóng cửa để biết giá đang ở đâu so với các đường;
+      // hình vẽ (vùng đỡ, đường dự phóng) cũng bám vào thang giá của đường này.
+      if (own && !this.ownScale) {
+        this.ref = chart.addSeries(
+          LW.LineSeries,
+          { color: REF_COLOR, lineWidth: 1, priceLineVisible: false, crosshairMarkerVisible: false, priceFormat },
+          paneIndex
+        );
+      }
+
+      const group = [];
       for (const plot of this.def.plots) {
         const type = typeOf(plot);
         let handle;
         if (type === "cloud") {
-          handle = chart.addCustomSeries(new CloudSeries(), { lastValueVisible: false, priceLineVisible: false }, paneIndex);
+          // Mây nằm dưới cùng nên trục giá lấy định dạng số của nó: thiếu priceFormat thì trục hiện 19800.00.
+          handle = chart.addCustomSeries(
+            new CloudSeries(),
+            { lastValueVisible: false, priceLineVisible: false, priceFormat },
+            paneIndex
+          );
           handle.setSeriesOrder(0); // dưới nến
         } else if (type === "histogram") {
           handle = chart.addSeries(
             LW.HistogramSeries,
-            { priceLineVisible: false, lastValueVisible: own, priceFormat },
+            { priceLineVisible: false, lastValueVisible: own, priceFormat, ...scale },
             paneIndex
           );
-        } else if (type === "profile" || type === "levels") {
-          handle = new OverlayPrimitive(type === "profile" ? drawProfile : drawLevels);
-          priceSeries.attachPrimitive(handle);
+          if (over) handle.setSeriesOrder(0); // cột nằm sau nến
+        } else if (DRAWERS[type]) {
+          handle = new OverlayPrimitive(DRAWERS[type], group);
+          (this.ref || priceSeries).attachPrimitive(handle);
         } else {
           handle = chart.addSeries(
             LW.LineSeries,
             {
-              lineWidth: plot.width || 1,
               priceLineVisible: false,
-              lastValueVisible: own,
+              lastValueVisible: own && this.ownScale, // cả chục nhãn Ichimoku trên trục thì che hết trục
               crosshairMarkerVisible: false,
               priceFormat,
+              ...scale,
             },
             paneIndex
           );
@@ -523,15 +800,35 @@
 
     detach() {
       const { chart, priceSeries } = this.host;
-      const paneIndex = this.def.pane === "own" ? this.paneIndex() : 0;
+      const paneIndex = this.place === "own" ? this.paneIndex() : 0;
       for (const handle of this.handles.values()) {
-        if (handle instanceof OverlayPrimitive) priceSeries.detachPrimitive(handle);
+        if (handle instanceof OverlayPrimitive) (this.ref || priceSeries).detachPrimitive(handle);
         else chart.removeSeries(handle);
       }
+      if (this.ref) chart.removeSeries(this.ref);
+      this.ref = this.refData = this.legendRoom = null;
       this.handles.clear();
       this.priceLines = [];
+      this.band = null;
       const pane = paneIndex > 0 ? chart.panes()[paneIndex] : null;
       if (pane && pane.getSeries().length === 0) chart.removePane(paneIndex);
+    }
+
+    /* Đặt chỉ báo chồng lên nến vào một dải ở đáy khung nến. */
+    setBand(band) {
+      if (this.band && this.band.top === band.top && this.band.bottom === band.bottom) return;
+      this.band = band;
+      const series = [...this.handles.values()].find((h) => h.priceScale);
+      series.priceScale().applyOptions({ scaleMargins: band });
+    }
+
+    /* Khung riêng theo giá: chừa phía trên cho dòng chú thích (Ichimoku dài tới 3 dòng), phía dưới cho nhãn cuối đường. */
+    fitLegend(paneHeight) {
+      if (!this.ref || !paneHeight) return;
+      const top = Math.round(Math.min(0.4, (this.row.offsetHeight + 8) / paneHeight) * 100) / 100;
+      if (top === this.legendRoom) return;
+      this.legendRoom = top;
+      this.ref.priceScale().applyOptions({ scaleMargins: { top, bottom: 0.1 } });
     }
 
     applyStyles() {
@@ -541,7 +838,10 @@
         const st = this.styles[plot.key];
         const shown = this.isShown(plot);
         const type = typeOf(plot);
-        if (type === "line") handle.applyOptions({ visible: shown, color: st.color });
+        if (type === "line") {
+          const { width, alpha } = WEIGHTS[st.weight];
+          handle.applyOptions({ visible: shown, lineWidth: width, color: alpha < 1 ? withAlpha(st.color, alpha) : st.color });
+        }
         else if (type === "histogram") handle.applyOptions({ visible: shown });
         else if (type === "cloud") {
           const alpha = plot.alpha ?? 0.2;
@@ -570,6 +870,18 @@
         if (this.def.legend) this.statics = this.def.legend(out, this.params);
       }
 
+      // Chỉ báo chỉ tính trên đoạn đang xem (VPVR) tính lại mỗi lần kéo biểu đồ: nến không đổi thì khỏi vẽ lại đường giá.
+      if (this.ref) {
+        const data = active ? this.host.data : null;
+        if (data !== this.refData || !data) {
+          const rows = data ? placeLine(candles.map((c) => c.close), 0, axis) : [];
+          this.ref.setData(rows);
+          this.refData = data;
+        }
+        if (data) this.values.set(REF, new Map(candles.map((c) => [c.time, c.close])));
+      }
+
+      const fade = this.banded ? 0.6 : 1; // cột chồng lên nến thì nhạt bớt để nến vẫn rõ
       for (const plot of this.def.plots) {
         const handle = this.handles.get(plot.key);
         const st = this.styles[plot.key];
@@ -577,8 +889,13 @@
         const show = active && this.isShown(plot);
         const offset = plot.offset ? plot.offset(this.params) : 0;
 
-        if (type === "profile" || type === "levels") {
-          handle.set(show ? out[plot.key] || null : null, { color: st.color, color2: st.color2 });
+        if (DRAWERS[type]) {
+          handle.set(show ? out[plot.key] || null : null, {
+            color: st.color,
+            color2: st.color2,
+            weight: WEIGHTS[st.weight],
+            styles: this.styles,
+          });
         } else if (!show) {
           handle.setData([]);
         } else if (type === "cloud") {
@@ -590,8 +907,8 @@
                   out[plot.key],
                   offset,
                   axis,
-                  withAlpha(st.color, plot.alpha ?? 1),
-                  withAlpha(st.color2, plot.alpha ?? 1),
+                  withAlpha(st.color, (plot.alpha ?? 1) * fade),
+                  withAlpha(st.color2, (plot.alpha ?? 1) * fade),
                   plot.colorBy ? out[plot.colorBy] : null
                 )
               : placeLine(out[plot.key], offset, axis, plot.gaps);
@@ -607,6 +924,11 @@
       return this.def.format === "volume" ? fmt.compact(value) : fmt.num(value, this.def.precision ?? 2);
     }
 
+    staticText(s) {
+      const number = "value" in s ? this.formatValue(s.value) + (s.to === undefined ? "" : `–${this.formatValue(s.to)}`) : "";
+      return [number, s.text].filter(Boolean).join(" ");
+    }
+
     renderRow() {
       const lines = this.def.plots.filter((p) => hasValues(p) && this.isShown(p));
       const named = this.def.plots.filter(hasValues).length > 1;
@@ -615,8 +937,11 @@
           `<span class="lg-val">${named && !plot.bare ? `<span class="muted">${esc(this.plotLabel(plot))}</span> ` : ""}` +
           `<b data-plot="${esc(plot.key)}" style="color:${this.styles[plot.key].color}">—</b></span>`
       );
+      if (this.ref && !this.hidden) {
+        values.unshift(`<span class="lg-val"><span class="muted">Giá</span> <b data-plot="${REF}" style="color:${REF_COLOR}">—</b></span>`);
+      }
       const statics = this.statics.map(
-        (s) => `<span class="lg-val"><span class="muted">${esc(s.label)}</span> <b>${this.formatValue(s.value)}</b></span>`
+        (s) => `<span class="lg-val"><span class="muted">${esc(s.label)}</span> <b>${esc(this.staticText(s))}</b></span>`
       );
       const button = (act, title, icon) =>
         `<button type="button" class="lg-btn" data-act="${act}" title="${title}" aria-label="${title} ${esc(this.label())}">${icon}</button>`;
@@ -630,6 +955,9 @@
           this.def.collapseHidden ? (this.hidden ? "Bật" : "Tắt") : this.hidden ? "Hiện" : "Ẩn",
           this.hidden ? ICONS.eyeOff : ICONS.eye
         ) +
+        (this.attached
+          ? this.place === "own" ? button("place", "Chồng lên nến", ICONS.over) : button("place", "Tách khung riêng", ICONS.split)
+          : "") +
         button("settings", "Cài đặt", ICONS.gear) +
         (this.def.builtin ? "" : button("remove", "Xóa", ICONS.close)) +
         `</span>` +
@@ -649,16 +977,26 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  /* Danh sách đã lưu (bản cũ là mảng, bản mới là { version, list }); null nếu chưa lưu / hỏng. */
+  const VERSION = 3;
+
+  /* Bản lưu (bản cũ là mảng, bản mới là { version, list }) → danh sách chỉ báo; null nếu chưa lưu / hỏng.
+   * Trước bản 3, chỉ báo vẽ theo giá chưa tách khung được mà vẫn bị ghi kèm chỗ đặt "khung riêng":
+   * bỏ giá trị đó đi, nếu không Ichimoku, MA của người dùng tự nhảy xuống khung dưới. */
+  function readList(value) {
+    const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
+    if (!list || value.version >= VERSION) return list;
+    return list.map((spec) => {
+      const def = spec && Indicators.get(spec.type);
+      return def && def.pane === "price" ? { ...spec, places: undefined } : spec;
+    });
+  }
+
   function loadSaved() {
     try {
-      const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (Array.isArray(value)) return value;
-      if (value && Array.isArray(value.list)) return value.list;
+      return readList(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"));
     } catch (_) {
-      /* hỏng → như chưa lưu */
+      return null; // hỏng → như chưa lưu
     }
-    return null;
   }
 
   /**
@@ -671,10 +1009,10 @@
  *                 Chỉ báo builtin (Khối lượng) luôn có mặt: thiếu trong bản lưu thì tự thêm lại.
    *   loadSymbol(symbol, res) → Promise<candles> (time đã cộng múi giờ như nến chính) – cho Correlation
    *   onChange():   gọi sau mỗi thay đổi (để vẽ lại chú thích)
-   * Trả về { setData(candles, times, res), updateData(candles, times), updateLegend(time), futureBars() }.
+   * Trả về { setData(candles, times, res), updateData(candles, times), updateLegend(time), futureBars(), setFull(on) }.
    */
   function create({ chart, LW, priceSeries, wrap, legendBox, pickerButton, defaults, loadSymbol, onChange }) {
-    const host = { chart, LW, priceSeries, data: { candles: [], axis: makeTimeAxis([], "D"), res: "D" } };
+    const host = { chart, LW, priceSeries, data: { candles: [], axis: makeTimeAxis([], "D"), res: "D" }, full: false };
     const instances = [];
     const byUid = (uid) => instances.find((i) => i.uid === uid);
     let lastTime;
@@ -738,7 +1076,7 @@
 
     function save() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 2, list: instances.map((i) => i.toJSON()) }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, list: instances.map((i) => i.toJSON()) }));
       } catch (_) {
         /* trình duyệt chặn localStorage: chỉ mất phần ghi nhớ */
       }
@@ -766,23 +1104,22 @@
     }
 
     function mountRow(inst) {
-      if (inst.def.pane === "own") {
-        inst.paneBox = document.createElement("div");
-        inst.paneBox.className = "lg-pane";
-        wrap.appendChild(inst.paneBox);
-      }
+      inst.paneBox = document.createElement("div");
+      inst.paneBox.className = "lg-pane";
+      wrap.appendChild(inst.paneBox);
       placeRow(inst);
       inst.renderRow();
     }
 
-    /* Chỉ báo pane riêng: dòng chú thích ở góc pane đó. Đang tắt hẳn (không còn pane) thì đưa lên
-     * chú thích của pane giá, để vẫn bấm bật lại được ngay trên biểu đồ. */
+    /* Dòng chú thích ở góc pane riêng của chỉ báo, hoặc góc dải của nó khi chồng lên nến.
+     * Chỉ báo vẽ theo giá nằm trên nến thì ở chú thích của pane giá. Đang tắt hẳn (không còn pane) hoặc đang ẩn mà chồng lên nến (không còn dải) thì đưa lên chú thích
+     * của pane giá, để vẫn bấm bật lại được ngay trên biểu đồ. */
     function placeRow(inst) {
-      if (inst.paneBox && inst.attached) {
+      if (inst.attached && (inst.place === "own" || (inst.banded && !inst.hidden))) {
         inst.paneBox.hidden = false;
         inst.paneBox.appendChild(inst.row);
       } else {
-        if (inst.paneBox) inst.paneBox.hidden = true;
+        inst.paneBox.hidden = true;
         legendBox.insertBefore(inst.row, collapseBtn);
       }
     }
@@ -792,12 +1129,13 @@
       // pane.getHeight() đọc từ mô hình; chart.paneSize() lỗi ngay sau addPane (pane chưa dựng xong).
       const heights = chart.panes().map((p) => p.getHeight());
       for (const inst of instances) {
-        if (!inst.paneBox || !inst.attached) continue;
+        if (!inst.paneBox || inst.paneBox.hidden) continue;
         const idx = inst.paneIndex();
         if (idx < 0) continue;
-        let top = 0;
+        let top = inst.band ? inst.band.top * heights[0] : 0;
         for (let k = 0; k < idx; k++) top += heights[k] + PANE_SEPARATOR;
         inst.paneBox.style.top = `${top + 4}px`;
+        inst.fitLegend(heights[idx]);
       }
     }
 
@@ -806,20 +1144,60 @@
     const baseHeight = wrap.clientHeight || 560;
     let paneLayout = null;
     function layoutPanes() {
-      const own = instances.filter((i) => i.def.pane === "own" && i.attached);
-      const key = own.map((i) => i.uid).join(",");
+      layoutBands();
+      const own = instances.filter((i) => i.place === "own" && i.attached);
+      const key = [host.full, ...own.map((i) => i.uid)].join(",");
       if (key === paneLayout) return;
       paneLayout = key;
-      const heights = own.map((i) => i.def.paneHeight || 120);
-      wrap.style.height = `${baseHeight + heights.reduce((a, b) => a + b, 0)}px`;
-      // Chiều cao pane theo tỉ lệ (stretch factor): pane giá ≈ khung gốc trừ trục thời gian.
+      let heights = own.map((i) => i.def.paneHeight || (i.ownScale ? 120 : 260)); // đường theo giá cần khung cao mới tách được nhau
+      const sum = heights.reduce((a, b) => a + b, 0);
+      let price = baseHeight - 30; // trừ trục thời gian
+      if (host.full) {
+        // Toàn màn hình: chiều cao do CSS lo, các khung riêng chia nhau tối đa một nửa.
+        wrap.style.height = "";
+        const room = wrap.clientHeight - 30;
+        const shrink = Math.min(1, (room * 0.5) / (sum || 1));
+        heights = heights.map((h) => h * shrink);
+        price = room - sum * shrink;
+      } else {
+        wrap.style.height = `${baseHeight + sum}px`;
+      }
+      // Chiều cao pane theo tỉ lệ (stretch factor).
       const panes = chart.panes();
-      if (panes[0]) panes[0].setStretchFactor(baseHeight - 30);
+      if (panes[0]) panes[0].setStretchFactor(price);
       own.forEach((inst, k) => {
         const idx = inst.paneIndex();
         if (idx > 0 && panes[idx]) panes[idx].setStretchFactor(heights[k]);
       });
       requestAnimationFrame(positionPaneLegends);
+    }
+
+    /* Xếp các chỉ báo chồng lên nến thành từng dải ở đáy khung nến; chỉ báo ghim (Khối lượng) nằm dưới cùng. */
+    function layoutBands() {
+      const over = instances.filter((i) => i.banded && i.attached && !i.hidden);
+      over.sort((a, b) => !!a.def.pinBottom - !!b.def.pinBottom);
+      overlayBands(over.length).forEach((band, k) => over[k].setBand(band));
+    }
+
+    /* Dựng lại các chỉ báo trong `list` sau khi `change` đổi chỗ đặt của chúng. */
+    function rebuild(list, change) {
+      const live = list.filter((i) => i.attached);
+      for (const i of live) i.detach();
+      change();
+      for (const i of live) {
+        i.attach();
+        i.recompute();
+      }
+      repinBottom();
+      for (const i of list) {
+        placeRow(i);
+        i.renderRow();
+      }
+    }
+
+    function setPlace(inst, place) {
+      if (inst.place === place) return;
+      rebuild([inst], () => { inst.places[inst.mode] = place; });
     }
 
     function refresh() {
@@ -839,6 +1217,10 @@
       const act = target.dataset.act;
       if (act === "toggle") {
         toggleHidden(inst);
+      } else if (act === "place") {
+        setPlace(inst, inst.place === "own" ? "over" : "own");
+        save();
+        refresh();
       } else if (act === "settings") {
         openSettings(inst);
       } else if (act === "remove" && !inst.def.builtin) {
@@ -871,7 +1253,7 @@
         inst.recompute();
       }
       mountRow(inst);
-      if (def.pane === "own" && !def.pinBottom) repinBottom();
+      if (inst.place === "own" && !def.pinBottom) repinBottom();
       if (!silent) {
         save();
         refresh();
@@ -884,7 +1266,7 @@
      * chưa có phần hiển thị của pane mới và moveTo báo sai chỉ số. */
     function repinBottom() {
       for (const inst of instances) {
-        if (!inst.def.pinBottom || !inst.attached || inst.paneIndex() === chart.panes().length - 1) continue;
+        if (!inst.def.pinBottom || inst.place !== "own" || !inst.attached || inst.paneIndex() === chart.panes().length - 1) continue;
         inst.detach();
         inst.attach();
         inst.recompute();
@@ -902,7 +1284,7 @@
     function removeInstance(inst) {
       inst.detach();
       inst.row.remove();
-      if (inst.paneBox) inst.paneBox.remove();
+      inst.paneBox.remove();
       instances.splice(instances.indexOf(inst), 1);
       save();
       refresh();
@@ -942,7 +1324,7 @@
           return (
             `<li role="option" class="ip-item${k === active ? " active" : ""}" data-id="${esc(d.id)}" aria-selected="${k === active}">` +
             `<span class="ip-main"><span class="ip-name">${esc(d.name)}</span>` +
-            `<span class="ip-tag">${d.pane === "own" ? "Pane riêng" : "Trên giá"}</span>` +
+            `<span class="ip-tag">${d.pane === "own" ? "Khung riêng / trên nến" : "Trên nến / khung riêng"}</span>` +
             (d.builtin ? `<span class="ip-tag">Mặc định</span>` : "") +
             (count ? `<span class="ip-count">${status}</span>` : "") +
             `</span><span class="ip-desc">${esc(d.desc ? d.desc[0].toUpperCase() + d.desc.slice(1) : "")}</span></li>`
@@ -1030,16 +1412,30 @@
       const color = (attr, value, title) =>
         `<input type="color" ${attr}="${esc(plot.key)}" value="${esc(value)}" title="${esc(title)}" aria-label="${esc(title)}">`;
       const colors =
-        color("data-color", st.color, plot.color2 ? `${name}: màu chính` : `Màu ${name}`) +
+        (plot.color ? color("data-color", st.color, plot.color2 ? `${name}: màu chính` : `Màu ${name}`) : "") +
         (plot.color2 ? color("data-color2", st.color2, `${name}: màu thứ hai`) : "");
+      const levels = Object.entries(WEIGHTS)
+        .map(([level, w]) => `<option value="${level}"${Number(level) === st.weight ? " selected" : ""}>${level} · ${w.name}</option>`)
+        .join("");
+      const weight = st.weight
+        ? `<select data-weight="${esc(plot.key)}" title="Độ đậm nhạt" aria-label="Độ đậm nhạt ${esc(name)}">${levels}</select>`
+        : "";
       return (
         `<div class="is-row"><label class="is-check">` +
         `<input type="checkbox" data-visible="${esc(plot.key)}"${st.visible ? " checked" : ""}> ` +
-        `${esc(name)}</label><span class="is-colors">${colors}</span></div>`
+        `${esc(name)}</label><span class="is-colors">${weight}${colors}</span></div>`
       );
     }
 
-    function renderSettings(params, styles) {
+    function placeRowHtml(inst, place) {
+      const option = (value, text) => `<option value="${value}"${place === value ? " selected" : ""}>${text}</option>`;
+      return (
+        `<label class="is-row"><span>Vị trí (${host.full ? "toàn màn hình" : "trang thường"})</span>` +
+        `<select data-place>${option("over", "Trên khung nến")}${option("own", "Khung riêng bên dưới")}</select></label>`
+      );
+    }
+
+    function renderSettings(params, styles, place) {
       const { inst, tab } = editing;
       const def = inst.def;
       dlg.innerHTML =
@@ -1055,6 +1451,7 @@
           : `<p class="muted">Chỉ báo này không có tham số.</p>`) +
         `</div>` +
         `<div class="is-panel" data-panel="style"${tab === "style" ? "" : " hidden"}>` +
+        placeRowHtml(inst, place) +
         def.plots.map((plot) => styleRow(inst, plot, styles[plot.key], params)).join("") +
         `</div>` +
         `<div class="is-foot"><button type="button" data-act="defaults">Mặc định</button>` +
@@ -1082,13 +1479,15 @@
       dlg.querySelectorAll("[data-visible]").forEach((el) => { styles[el.dataset.visible].visible = el.checked; });
       dlg.querySelectorAll("[data-color]").forEach((el) => { styles[el.dataset.color].color = el.value; });
       dlg.querySelectorAll("[data-color2]").forEach((el) => { styles[el.dataset.color2].color2 = el.value; });
-      return { params, styles, invalid };
+      dlg.querySelectorAll("[data-weight]").forEach((el) => { styles[el.dataset.weight].weight = Number(el.value); });
+      return { params, styles, place: dlg.querySelector("[data-place]").value, invalid };
     }
 
     function validateSettings() {
       const { inst } = editing;
-      const { params, styles, invalid } = readSettings();
+      const { params, styles, place, invalid } = readSettings();
       const changed =
+        place !== inst.place ||
         JSON.stringify(Indicators.normalize(inst.def, params)) !== JSON.stringify(inst.params) ||
         JSON.stringify(styles) !== JSON.stringify(inst.styles);
       dlg.querySelector("[data-act=apply]").disabled = invalid || !changed;
@@ -1099,10 +1498,11 @@
 
     function applySettings() {
       const { inst } = editing;
-      const { params, styles, invalid } = readSettings();
+      const { params, styles, place, invalid } = readSettings();
       if (invalid) return false;
       inst.update(params, styles);
       inst.renderRow();
+      setPlace(inst, place);
       save();
       refresh();
       validateSettings();
@@ -1112,17 +1512,20 @@
     function revertSettings() {
       if (!editing) return;
       const { inst, snapshot } = editing;
-      if (JSON.stringify({ params: inst.params, styles: inst.styles }) !== JSON.stringify(snapshot)) {
+      if (JSON.stringify(settingsOf(inst)) !== JSON.stringify(snapshot)) {
         inst.update(snapshot.params, snapshot.styles);
         inst.renderRow();
+        setPlace(inst, snapshot.place);
         save();
         refresh();
       }
     }
 
+    const settingsOf = (inst) => ({ params: inst.params, styles: inst.styles, place: inst.place });
+
     function openSettings(inst) {
-      editing = { inst, snapshot: JSON.parse(JSON.stringify({ params: inst.params, styles: inst.styles })), tab: "inputs" };
-      renderSettings(inst.params, inst.styles);
+      editing = { inst, snapshot: JSON.parse(JSON.stringify(settingsOf(inst))), tab: "inputs" };
+      renderSettings(inst.params, inst.styles, inst.place);
       dlg.showModal();
       const first = dlg.querySelector("[data-param]");
       if (first) first.focus();
@@ -1150,7 +1553,7 @@
         applySettings();
       } else if (act.dataset.act === "defaults") {
         // Chỉ điền giá trị mặc định vào form; bấm Áp dụng / OK mới vẽ lại.
-        renderSettings(editing.inst.defaultParams(), editing.inst.defaultStyles());
+        renderSettings(editing.inst.defaultParams(), editing.inst.defaultStyles(), PLACES[editing.inst.def.pane][editing.inst.mode]);
       }
     });
     dlg.addEventListener("submit", (e) => {
@@ -1227,12 +1630,19 @@
         for (const i of instances) i.updateValues(time);
         positionPaneLegends();
       },
+      /* Vào / ra toàn màn hình: mỗi chế độ nhớ chỗ đặt riêng của từng chỉ báo. Gọi sau khi khung biểu đồ đã đổi cỡ. */
+      setFull(on) {
+        if (on === host.full) return;
+        // Dựng lại cả chỉ báo ở khung riêng trong hai chế độ, để thứ tự các khung luôn theo danh sách.
+        rebuild(instances.filter((i) => Object.values(i.places).includes("own")), () => { host.full = on; });
+        refresh();
+      },
       futureBars() {
         return Math.max(0, ...instances.map((i) => (i.hidden ? 0 : i.futureBars())));
       },
     };
   }
 
-  root.ChartIndicators = { create, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold };
+  root.ChartIndicators = { create, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, readList, weightOf, mergeStyles, overlayBands, layoutLabels, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);
