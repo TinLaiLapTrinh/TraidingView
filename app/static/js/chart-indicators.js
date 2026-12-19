@@ -3,16 +3,20 @@
  * Mỗi chỉ báo trên biểu đồ là một "instance": định nghĩa + tham số + kiểu vẽ + ẩn/hiện.
  * Thêm được nhiều lần cùng một chỉ báo (ví dụ SMA 20 và SMA 50). Lớp này dựng:
  *   - hộp tìm chỉ báo (nút "ƒx Chỉ báo"): gõ để lọc, bấm để thêm vào biểu đồ;
- *   - chú thích ở góc trái mỗi pane: tên + giá trị; rê chuột vào hiện nút ẩn/hiện, cài đặt, xóa;
- *   - popup cài đặt riêng cho từng chỉ báo: tab Đầu vào (tham số) và Hiển thị (vị trí, đường, độ đậm, màu),
+ *   - chú thích ở góc trái mỗi pane: chỉ có tên; rê chuột vào mới hiện giá trị và nút ẩn/hiện, cài đặt, xóa;
+ *   - nhãn chữ trên đường, vùng giá, mức giá: ẩn, rê chuột vào hình nào thì hiện nhãn của hình đó;
+ *   - ô giải thích khi rê chuột vào một đường: tên, giá trị, cách tính (note của plot);
+ *   - popup cài đặt riêng cho từng chỉ báo: chọn pane ở đầu popup, tab Đầu vào (tham số) và Hiển thị (đường, độ đậm, màu),
  *     Áp dụng / OK mới vẽ lại, Hủy trả về như lúc mở;
  * và lo phần vẽ: series cho đường / histogram / mây, primitive cho hồ sơ khối lượng, các mức giá và hình vẽ tự do,
  * chỗ đặt do người dùng chọn cho mọi chỉ báo (trên khung nến hoặc pane riêng), dịch đường theo offset (sinh phiên tương lai khi cần),
- * tính lại khi dữ liệu đổi, lưu danh sách chỉ báo vào localStorage.
+ * tính lại khi dữ liệu đổi, lưu danh sách chỉ báo vào localStorage (mỗi tab biểu đồ một danh sách, xem chart-tabs.js).
  */
 
 (function (root) {
   "use strict";
+
+  const { tabKey } = root.ChartTabs || require("./chart-tabs.js");
 
   const DAY = 86400;
   const STORAGE_KEY = "stockboard.indicators.v3"; // bản cũ (v1, v2) bỏ qua: bắt đầu lại từ mặc định
@@ -233,6 +237,7 @@
       this.data = null;
       this.options = {};
       this.labels = []; // nhãn của hình vẽ tự do, vẽ ở lớp trên cùng để đường giá không gạch ngang chữ
+      this.hover = null; // hình (mức giá, đường, vùng) đang có con trỏ: chỉ nhãn của nó được hiện, cho biểu đồ đỡ rối
       this.views = [
         { zOrder: () => "normal", renderer: () => ({ draw: (target) => this.draw(target) }) },
         { zOrder: () => "top", renderer: () => ({ draw: (target) => this.drawTop(target) }) },
@@ -272,6 +277,11 @@
     paneViews() {
       return this.views;
     }
+    setHover(shape) {
+      if (shape === this.hover) return;
+      this.hover = shape;
+      if (this.requestUpdate) this.requestUpdate();
+    }
     set(data, options) {
       this.data = data;
       this.options = options;
@@ -305,8 +315,8 @@
     }
   }
 
-  /* Đường giá nằm ngang từ thời điểm `from` (không có → mép trái) tới mép phải, kèm nhãn,
-   * và các điểm mốc (A, B, C của Fibonacci). */
+  /* Đường giá nằm ngang từ thời điểm `from` (không có → mép trái) tới mép phải,
+   * và các điểm mốc (A, B, C của Fibonacci). Rê chuột vào một mức thì hiện nhãn của cả bộ, để so các mức với nhau. */
   function drawLevels({ context: ctx, mediaSize }, prim) {
     const { levels = [], points = [] } = prim.data;
     const { color, weight } = prim.options;
@@ -326,6 +336,7 @@
       ctx.moveTo(x, yy);
       ctx.lineTo(mediaSize.width, yy);
       ctx.stroke();
+      if (!prim.hover) continue;
       ctx.font = font;
       ctx.fillStyle = color;
       ctx.textBaseline = "bottom";
@@ -343,6 +354,7 @@
       ctx.beginPath();
       ctx.arc(x, y, 3, 0, Math.PI * 2);
       ctx.fill();
+      if (!prim.hover) continue;
       ctx.font = "bold 12px -apple-system, 'Segoe UI', Roboto, sans-serif";
       ctx.textBaseline = "middle";
       ctx.fillText(p.label, x + 6, y);
@@ -357,10 +369,11 @@
   }
 
   /* Hình vẽ tự do. Vị trí ngang là chỉ số nến i (i ≥ số nến = nến tương lai), không phải thời gian.
+   * name, note (chuỗi hoặc hàm của số nến kể từ nến cuối): tên và câu giải thích khi rê chuột, dùng được cho cả ba loại.
    *   lines: [{ points: [{ i, price }], ref, dash, bold, arrow, label, fit }]
    *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ);
    *          bold: số điểm đầu vẽ đậm, phần sau vẽ mờ;
-   *          arrow: mũi tên ở cuối; label: nhãn cuối đường, tự kèm giá; fit: tính vào thang giá tự động
+   *          arrow: mũi tên ở cuối; label: nhãn cuối đường, tự kèm giá, chỉ hiện khi rê chuột vào; fit: tính vào thang giá tự động
    *   zones: [{ i, until, from, to, alt, label, detail }] vùng giá from–to, từ nến i tới nến until;
    *          alt: dùng màu thứ hai; detail: phần nhãn bỏ bớt khi biểu đồ hẹp
    *   bands: [{ points: [{ i, from, to }], fit: { from, to } }] dải giá rộng hẹp theo từng nến;
@@ -383,7 +396,7 @@
       ctx.fillStyle = withAlpha(color, 0.18);
       ctx.fillRect(left, top, x1 - left, height);
       const text = z.detail && mediaSize.width >= 600 ? `${z.label}: ${z.detail}` : z.label;
-      if (text) labels.push({ text, color, x: left + 4, y: top + height / 2 });
+      if (text && prim.hover === z) labels.push({ text, color, x: left + 4, y: top + height / 2 });
     }
 
     for (const band of bands) {
@@ -439,13 +452,54 @@
         ctx.closePath();
         ctx.fill();
       }
-      if (line.label) {
+      if (line.label && prim.hover === line) {
         const price = line.points[line.points.length - 1].price;
         labels.push({ text: `${line.label} ${fmt.num(price, price >= 10000 ? 0 : 2)}`, color, x: end.x + 8, y: end.y });
       }
     }
     ctx.setLineDash([]);
     prim.labels = labels;
+  }
+
+  /* ---------- Dò đường dưới con trỏ ---------- */
+
+  const HIT = 6; // px: con trỏ cách đường chừng này trở xuống là đang chỉ vào đường
+
+  /* Giá của đường gấp khúc [{ i, price }] tại nến i, nội suy giữa hai điểm; null khi i nằm ngoài đường. */
+  function priceAt(points, i) {
+    const k = points.findIndex((p) => p.i >= i);
+    if (k < 0 || (k === 0 && points[0].i > i)) return null;
+    if (points[k].i === i) return points[k].price;
+    const [a, b] = [points[k - 1], points[k]];
+    return a.price + ((b.price - a.price) * (i - a.i)) / (b.i - a.i);
+  }
+
+  /* Khoảng cách (px) từ con trỏ tới một đường, xét các đoạn trong vòng `span` nến quanh nến i.
+   * at(k): { x, y } của đường tại nến k, null = chỗ đó không có đường. Không có đoạn nào → Infinity. */
+  function distanceToLine(point, i, span, at) {
+    let best = Infinity;
+    let a = at(i - span);
+    for (let k = i - span + 1; k <= i + span; k++) {
+      const b = at(k);
+      if (a && b) {
+        const [dx, dy] = [b.x - a.x, b.y - a.y];
+        const t = ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1);
+        const s = Math.max(0, Math.min(1, t));
+        best = Math.min(best, Math.hypot(point.x - a.x - s * dx, point.y - a.y - s * dy));
+      }
+      a = b;
+    }
+    return best;
+  }
+
+  /* Tên gọi của nến theo khung; time đã cộng múi giờ như trên trục. */
+  function barLabel(time, res) {
+    const [date, clock] = new Date(time * 1000).toISOString().slice(0, 19).split("T");
+    const day = date.split("-").reverse().join("/");
+    if (res === "D") return day;
+    if (res === "W") return `tuần từ ${day}`;
+    if (res === "M") return `tháng ${day.slice(3)}`;
+    return `${clock.slice(0, /S$/.test(res) ? 8 : 5)} ${day}`;
   }
 
   const LABEL_H = 15; // chiều cao một nhãn (px)
@@ -570,6 +624,16 @@
     own: { page: "own", full: "over" },
     price: { page: "over", full: "over" },
   };
+
+  const PLACE_NAMES = { own: "Tạo pane mới", over: "Ghép vào pane nến" };
+
+  /* Nhóm nút chọn một trong nhiều chỗ đặt: name là tên nhóm radio, options là [[giá trị, chữ]]. */
+  const placeChoice = (name, options, value) =>
+    `<span class="place-choice" role="radiogroup" aria-label="Chỗ đặt chỉ báo">` +
+    options
+      .map(([v, text]) => `<label><input type="radio" name="${name}" value="${v}"${v === value ? " checked" : ""}><span>${text}</span></label>`)
+      .join("") +
+    `</span>`;
 
   function readPlaces(saved, pane) {
     const out = { ...PLACES[pane] };
@@ -824,7 +888,8 @@
 
     /* Khung riêng theo giá: chừa phía trên cho dòng chú thích (Ichimoku dài tới 3 dòng), phía dưới cho nhãn cuối đường. */
     fitLegend(paneHeight) {
-      if (!this.ref || !paneHeight) return;
+      // Đang rê chuột thì dòng chú thích mở rộng tạm thời: chừa chỗ theo nó thì cả khung nhảy dưới con trỏ.
+      if (!this.ref || !paneHeight || this.row.matches(":hover, :focus-within")) return;
       const top = Math.round(Math.min(0.4, (this.row.offsetHeight + 8) / paneHeight) * 100) / 100;
       if (top === this.legendRoom) return;
       this.legendRoom = top;
@@ -956,7 +1021,7 @@
           this.hidden ? ICONS.eyeOff : ICONS.eye
         ) +
         (this.attached
-          ? this.place === "own" ? button("place", "Chồng lên nến", ICONS.over) : button("place", "Tách khung riêng", ICONS.split)
+          ? this.place === "own" ? button("place", PLACE_NAMES.over, ICONS.over) : button("place", PLACE_NAMES.own, ICONS.split)
           : "") +
         button("settings", "Cài đặt", ICONS.gear) +
         (this.def.builtin ? "" : button("remove", "Xóa", ICONS.close)) +
@@ -965,6 +1030,67 @@
         (this.status ? `<span class="lg-status muted">${esc(this.status)}</span>` : "") +
         `</span>`;
       this.valueEls = [...this.row.querySelectorAll("[data-plot]")];
+    }
+
+    /* Những gì rê chuột vào được: { name, color, series, value(i), paths, note(ahead), rough }.
+     * value(i): giá trị tại nến i để ghi ra, số hoặc { from, to }; paths: các nét của nó, mỗi nét là hàm nến → giá;
+     * rough: giá trị ước lượng (hình vẽ), ghi tròn số; fill: rê vào giữa hai nét cũng tính (vùng giá);
+     * prim, shape: primitive và hình trong đó, để bật nhãn của hình. */
+    traces() {
+      const { axis, candles } = this.host.data;
+      const out = [];
+      const line = (series, color, name, at, note, more) => out.push({ series, color, name, value: at, paths: [at], note, ...more });
+      const saved = (key) => (i) => this.values.get(key)?.get(axis.at(i)) ?? null;
+      if (this.hidden || !this.attached) return out;
+      if (this.ref) line(this.ref, REF_COLOR, "Giá", saved(REF), () => "Giá đóng cửa, vẽ kèm để so với các đường.");
+
+      const named = this.def.plots.filter(hasValues).length > 1;
+      const about = this.def.desc ? `Dùng để ${this.def.desc}` : "";
+      for (const plot of this.def.plots) {
+        const handle = this.handles.get(plot.key);
+        if (!this.isShown(plot) || !handle) continue;
+        const type = typeOf(plot);
+        const { color, color2 } = this.styles[plot.key];
+        const label = this.plotLabel(plot);
+        if (type === "line") {
+          const note = plot.note ? (ahead) => plot.note(this.params, ahead) : () => about;
+          line(handle, color, named && !plot.bare ? label : this.label(), saved(plot.key), note);
+          continue;
+        }
+        if (!(handle instanceof OverlayPrimitive) || !handle.data) continue;
+        const noteOf = (shape) => (ahead) => (typeof shape.note === "function" ? shape.note(ahead) : shape.note || about);
+        const { levels = [], lines = [], zones = [], bands = [] } = handle.data;
+        for (const level of levels) {
+          const at = (i) => (i >= 0 && (level.from === undefined || axis.at(i) >= level.from) ? level.price : null);
+          line(handle.series, color, `${label} ${level.label}`, at, noteOf(level), { prim: handle, shape: handle });
+        }
+        for (const shape of lines) {
+          const own = lineStyle(shape, handle.options);
+          if (own) line(handle.series, own, shape.name || shape.label || label, (i) => priceAt(shape.points, i), noteOf(shape), { rough: true, prim: handle, shape });
+        }
+        const area = (shape, shade, from, to, fill) =>
+          out.push({
+            series: handle.series,
+            color: shade,
+            name: shape.name || shape.label || label,
+            value: (i) => (from(i) === null ? null : { from: from(i), to: to(i) }),
+            paths: [from, to],
+            note: noteOf(shape),
+            rough: true,
+            fill,
+            prim: handle,
+            shape,
+          });
+        for (const z of zones) {
+          const edge = (price) => (i) => (i >= z.i && i <= z.until ? price : null);
+          area(z, z.alt ? color2 : color, edge(z.from), edge(z.to), true);
+        }
+        for (const band of bands) {
+          const edge = (key) => (i) => priceAt(band.points.map((p) => ({ i: p.i, price: p[key] })), i);
+          area(band, color, edge("from"), edge("to"));
+        }
+      }
+      return out;
     }
 
     updateValues(time) {
@@ -977,43 +1103,74 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 3;
+  const VERSION = 5;
 
   /* Bản lưu (bản cũ là mảng, bản mới là { version, list }) → danh sách chỉ báo; null nếu chưa lưu / hỏng.
    * Trước bản 3, chỉ báo vẽ theo giá chưa tách khung được mà vẫn bị ghi kèm chỗ đặt "khung riêng":
-   * bỏ giá trị đó đi, nếu không Ichimoku, MA của người dùng tự nhảy xuống khung dưới. */
+   * bỏ giá trị đó đi, nếu không Ichimoku, MA của người dùng tự nhảy xuống khung dưới.
+   * Trước bản 4, Ichimoku dự phóng mặc định 9 – 17 – 26: ai chưa tự đổi số thì chuyển sang mặc định mới. Chỉ một lần,
+   * sau đó đặt lại 9 – 17 – 26 thì vẫn giữ.
+   * Trước bản 5, khoảng giá dự phóng 80% mặc định hiện: nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ. */
   function readList(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
-    if (!list || value.version >= VERSION) return list;
+    const version = list && (value.version || 0);
+    if (!list || version >= VERSION) return list;
     return list.map((spec) => {
       const def = spec && Indicators.get(spec.type);
-      return def && def.pane === "price" ? { ...spec, places: undefined } : spec;
+      if (!def) return spec;
+      const out = { ...spec };
+      if (version < 3 && def.pane === "price") out.places = undefined;
+      if (def.id !== "ichimoku-forecast") return out;
+      const p = spec.params;
+      if (version < 4 && p && p.tenkan === 9 && p.kijun === 17 && p.senkouB === 26) {
+        out.params = { ...p, tenkan: undefined, kijun: undefined, senkouB: undefined };
+      }
+      if (spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
+      return out;
     });
   }
 
-  function loadSaved() {
+  function loadSaved(tab) {
     try {
-      return readList(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"));
+      return readList(JSON.parse(localStorage.getItem(tabKey(STORAGE_KEY, tab)) || "null"));
     } catch (_) {
       return null; // hỏng → như chưa lưu
     }
   }
 
+  /* Danh sách chỉ báo của từng tab, cho chart-tabs.js. Trình duyệt hết chỗ lưu thì ném lỗi. */
+  const store = {
+    /* Tab trống: chỉ còn nến. Khối lượng (builtin) không xóa được nên tắt đi, bấm vào tên là bật lại. */
+    blank(tab) {
+      const list = Indicators.list().filter((d) => d.builtin).map((d) => ({ type: d.id, hidden: true }));
+      localStorage.setItem(tabKey(STORAGE_KEY, tab), JSON.stringify({ version: VERSION, list }));
+    },
+    copy(from, to) {
+      const saved = localStorage.getItem(tabKey(STORAGE_KEY, from));
+      if (saved !== null) localStorage.setItem(tabKey(STORAGE_KEY, to), saved); // chưa lưu: cả hai cùng dùng bộ có sẵn
+    },
+    drop(tab) {
+      localStorage.removeItem(tabKey(STORAGE_KEY, tab));
+    },
+  };
+
   /**
-   * create({ chart, LW, priceSeries, wrap, legendBox, pickerButton, defaults, loadSymbol, onChange })
+   * create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, onChange }) – chưa có chỉ báo nào, open(tab) mới nạp.
    *   priceSeries:  series nến (gắn primitive VPVR, Fibonacci)
    *   wrap:         khung chứa biểu đồ (đặt chú thích của các pane riêng)
    *   legendBox:    chỗ đặt chú thích chỉ báo vẽ trên giá (dưới dòng OHLC)
-   *   pickerButton: nút mở hộp tìm chỉ báo
    *   defaults:     [{ type, base, colors }] – chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu.
  *                 Chỉ báo builtin (Khối lượng) luôn có mặt: thiếu trong bản lưu thì tự thêm lại.
    *   loadSymbol(symbol, res) → Promise<candles> (time đã cộng múi giờ như nến chính) – cho Correlation
+   *   ownSource(khung) → { key, load }: nến khung khác của chính mã đang xem, load() trả như loadSymbol; null nếu chưa có mã.
+   *                 key đổi khi đổi mã hoặc loại giá
    *   onChange():   gọi sau mỗi thay đổi (để vẽ lại chú thích)
-   * Trả về { setData(candles, times, res), updateData(candles, times), updateLegend(time), futureBars(), setFull(on) }.
+   * Trả về { setData(candles, times, res), updateData(candles, times), updateLegend(time), futureBars(), setFull(on), open(tab), openPicker() }.
    */
-  function create({ chart, LW, priceSeries, wrap, legendBox, pickerButton, defaults, loadSymbol, onChange }) {
+  function create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, onChange }) {
     const host = { chart, LW, priceSeries, data: { candles: [], axis: makeTimeAxis([], "D"), res: "D" }, full: false };
     const instances = [];
+    let tab = null; // tab đang hiện, chọn danh sách chỉ báo nào được dùng
     const byUid = (uid) => instances.find((i) => i.uid === uid);
     let lastTime;
 
@@ -1032,8 +1189,46 @@
     const extra = new Map(); // symbol → { state: "loading" | "ok" | "error", candles }
     const dayKey = (t) => (host.data.res === "D" ? Math.floor(t / DAY) : t);
 
+    // Nến khung khác của mã đang xem (Ichimoku dự phóng xét đa khung): tải nền, cũ quá thì tải lại mà vẫn dùng bản
+    // đang có, để hình trên biểu đồ không nhấp nháy mỗi lần nạp lại nến chính.
+    const sources = new Map(); // key của ownSource → { at, busy, candles }
+    const SOURCE_AGE = 5 * 60 * 1000;
+    const MAX_SOURCES = 12;
+
+    function sourceOf(res) {
+      if (res === host.data.res) return host.data.candles;
+      const own = ownSource(res);
+      if (!own) return null;
+      let entry = sources.get(own.key);
+      if (!entry) {
+        if (sources.size >= MAX_SOURCES) sources.delete(sources.keys().next().value);
+        sources.set(own.key, (entry = { at: 0, busy: false, candles: null }));
+      }
+      if (!entry.busy && Date.now() - entry.at > SOURCE_AGE) {
+        entry.busy = true;
+        own.load()
+          .then((candles) => {
+            entry.candles = candles;
+            if (ownSource(res)?.key !== own.key) return; // đã sang mã khác trong lúc tải
+            for (const i of instances) {
+              if (!i.def.frames) continue;
+              i.recompute();
+              i.renderRow();
+            }
+            refresh();
+          })
+          .catch(() => {}) // thiếu khung nào thì xét các khung còn lại, lần sau thử tiếp
+          .finally(() => {
+            entry.at = Date.now();
+            entry.busy = false;
+          });
+      }
+      return entry.candles;
+    }
+
     host.context = (inst) => ({
       res: host.data.res,
+      source: sourceOf,
       closes(symbol) {
         let entry = extra.get(symbol);
         if (!entry) {
@@ -1076,7 +1271,7 @@
 
     function save() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, list: instances.map((i) => i.toJSON()) }));
+        localStorage.setItem(tabKey(STORAGE_KEY, tab), JSON.stringify({ version: VERSION, list: instances.map((i) => i.toJSON()) }));
       } catch (_) {
         /* trình duyệt chặn localStorage: chỉ mất phần ghi nhớ */
       }
@@ -1124,24 +1319,121 @@
       }
     }
 
+    // pane.getHeight() đọc từ mô hình; chart.paneSize() lỗi ngay sau addPane (pane chưa dựng xong).
+    const paneHeights = () => chart.panes().map((p) => p.getHeight());
+    const paneTop = (heights, idx) => heights.slice(0, idx).reduce((sum, h) => sum + h + PANE_SEPARATOR, 0);
+
     /* Đặt chú thích của chỉ báo pane riêng vào góc trên bên trái pane đó. */
     function positionPaneLegends() {
-      // pane.getHeight() đọc từ mô hình; chart.paneSize() lỗi ngay sau addPane (pane chưa dựng xong).
-      const heights = chart.panes().map((p) => p.getHeight());
+      const heights = paneHeights();
       for (const inst of instances) {
         if (!inst.paneBox || inst.paneBox.hidden) continue;
         const idx = inst.paneIndex();
         if (idx < 0) continue;
-        let top = inst.band ? inst.band.top * heights[0] : 0;
-        for (let k = 0; k < idx; k++) top += heights[k] + PANE_SEPARATOR;
+        const top = paneTop(heights, idx) + (inst.band ? inst.band.top * heights[0] : 0);
         inst.paneBox.style.top = `${top + 4}px`;
         inst.fitLegend(heights[idx]);
       }
     }
 
+    /* ---------- Ô giải thích khi rê chuột vào một đường ---------- */
+
+    const tipBox = document.createElement("div");
+    tipBox.className = "line-tip";
+    const tipDot = document.createElement("div"); // chấm đánh dấu đúng chỗ trên đường, vì nhiều đường nằm sát nhau
+    tipDot.className = "line-dot";
+    tipBox.hidden = tipDot.hidden = true;
+    wrap.append(tipDot, tipBox);
+    let pointer = null; // vị trí con trỏ gần nhất; null = ngoài biểu đồ
+
+    /* Đường gần con trỏ nhất trong vòng HIT px: { inst, trace, i, x, y, twins }; null = không có.
+     * twins: các đường khác nằm đè lên nó ở nến đó (Tenkan và Kijun hay trùng nhau khi giá đi ngang). */
+    function lineUnder({ point, paneIndex }) {
+      const ts = chart.timeScale();
+      const bar = ts.coordinateToLogical(point.x);
+      if (bar === null || !host.data.candles.length) return null;
+      const span = Math.ceil(HIT / ts.options().barSpacing) + 1;
+      const found = [];
+      for (const inst of instances) {
+        if (inst.hidden || !inst.attached || inst.paneIndex() !== paneIndex) continue;
+        for (const trace of inst.traces()) {
+          const spot = (path) => (k) => {
+            const price = path(k);
+            const y = price === null ? null : trace.series.priceToCoordinate(price);
+            return y === null ? null : { x: ts.logicalToCoordinate(k), y };
+          };
+          if (trace.fill) {
+            // Trong ruột vùng giá: tính là xa nhất trong tầm, để đường nào chạy ngang qua vùng vẫn được ưu tiên.
+            const edges = trace.paths.map((path) => spot(path)(bar));
+            if (edges.every(Boolean)) {
+              const [a, b] = edges;
+              if (point.y > Math.min(a.y, b.y) && point.y < Math.max(a.y, b.y)) {
+                found.push({ inst, trace, i: bar, distance: HIT, ...(Math.abs(a.y - point.y) < Math.abs(b.y - point.y) ? a : b) });
+              }
+            }
+          }
+          for (const path of trace.paths) {
+            const distance = distanceToLine(point, bar, span, spot(path));
+            if (distance > HIT) continue;
+            // Lấy đúng nến dưới con trỏ để số khớp với chú thích ở góc; con trỏ vừa quá đầu mút thì lấy nến cuối của đường.
+            let i = bar;
+            for (let k = 1; path(i) === null; k++) i = path(bar - k) !== null ? bar - k : bar + k;
+            found.push({ inst, trace, i, distance, ...spot(path)(i) });
+          }
+        }
+      }
+      if (!found.length) return null;
+      const best = found.reduce((a, b) => (b.distance < a.distance ? b : a));
+      const twins = new Set(found.filter((f) => f.trace !== best.trace && f.i === best.i && Math.abs(f.y - best.y) < 1.5).map((f) => f.trace.name));
+      twins.delete(best.trace.name);
+      return { ...best, twins: [...twins] };
+    }
+
+    let lit = null; // primitive đang hiện nhãn vì con trỏ ở trên hình của nó
+    function light(prim, shape) {
+      if (lit && lit !== prim) lit.setHover(null);
+      lit = prim || null;
+      if (lit) lit.setHover(shape);
+    }
+
+    function showTip() {
+      const hit = pointer && !wrap.closest(".drawing") && lineUnder(pointer); // đang cầm công cụ vẽ: đừng che chỗ vẽ
+      light(hit && hit.trace.prim, hit && hit.trace.shape);
+      tipBox.hidden = tipDot.hidden = !hit;
+      if (!hit) return;
+      const { inst, trace, i, x, y, twins } = hit;
+      const { axis, candles, res } = host.data;
+      const value = trace.value(i);
+      const ahead = i - (candles.length - 1);
+      // Hình vẽ (dự phóng, vùng giá) là số ước lượng: giá cổ phiếu tính bằng đồng thì bỏ số lẻ, như nhãn cuối đường.
+      const say = (v) => (trace.rough && v >= 10000 ? fmt.num(v, 0) : inst.formatValue(v));
+      const [from, to] = typeof value === "number" ? [say(value), say(value)] : [say(value.from), say(value.to)];
+      const text = from === to ? from : `${from}–${to}`;
+      const owner = inst.def.short || inst.def.name;
+      const where = [[inst.label(), owner].includes(trace.name) ? "" : owner, barLabel(axis.at(i), res), ahead > 0 ? `${ahead} nến nữa` : ""];
+      tipBox.innerHTML =
+        `<div class="tip-title"><span class="line-key" style="background:${trace.color}"></span>${esc(trace.name)} <b>${esc(text)}</b></div>` +
+        `<div class="muted">${esc(where.filter(Boolean).join(" · "))}</div>` +
+        `<div>${esc(trace.note(ahead))}</div>` +
+        (twins.length ? `<div class="muted">Đang trùng với: ${esc(twins.join(", "))}</div>` : "");
+
+      const top = paneTop(paneHeights(), pointer.paneIndex);
+      tipDot.style.left = `${x}px`;
+      tipDot.style.top = `${top + y}px`;
+      tipDot.style.background = trace.color;
+      // Đặt lệch xuống bên phải con trỏ; sát mép phải hoặc mép dưới thì lật sang phía kia.
+      const place = (at, size, room) => Math.max(0, at + 14 + size > room ? at - 14 - size : at + 14);
+      tipBox.style.left = `${place(pointer.point.x, tipBox.offsetWidth, wrap.clientWidth)}px`;
+      tipBox.style.top = `${place(top + pointer.point.y, tipBox.offsetHeight, wrap.clientHeight)}px`;
+    }
+
+    chart.subscribeCrosshairMove((param) => {
+      pointer = param.point && param.paneIndex !== undefined ? { point: param.point, paneIndex: param.paneIndex } : null;
+      showTip();
+    });
+
     /* Mỗi pane riêng làm khung biểu đồ cao thêm đúng chiều cao của nó, để pane giá không bị ép.
      * Chỉ chạy khi danh sách pane đổi, nên kích thước người dùng kéo tay giữa các pane được giữ. */
-    const baseHeight = wrap.clientHeight || 560;
     let paneLayout = null;
     function layoutPanes() {
       layoutBands();
@@ -1151,11 +1443,12 @@
       paneLayout = key;
       let heights = own.map((i) => i.def.paneHeight || (i.ownScale ? 120 : 260)); // đường theo giá cần khung cao mới tách được nhau
       const sum = heights.reduce((a, b) => a + b, 0);
+      wrap.style.height = ""; // về chiều cao của CSS rồi mới đo
+      const baseHeight = wrap.clientHeight || 560;
       let price = baseHeight - 30; // trừ trục thời gian
       if (host.full) {
-        // Toàn màn hình: chiều cao do CSS lo, các khung riêng chia nhau tối đa một nửa.
-        wrap.style.height = "";
-        const room = wrap.clientHeight - 30;
+        // Toàn màn hình, màn hình chia ô: chiều cao do CSS lo, các khung riêng chia nhau tối đa một nửa.
+        const room = Math.max(100, baseHeight - 30);
         const shrink = Math.min(1, (room * 0.5) / (sum || 1));
         heights = heights.map((h) => h * shrink);
         price = room - sum * shrink;
@@ -1204,6 +1497,7 @@
       layoutPanes();
       positionPaneLegends();
       syncCollapse();
+      showTip(); // con trỏ đứng yên mà nến cuối chạy thì số trong ô giải thích cũng phải đổi
       if (onChange) onChange();
     }
 
@@ -1300,6 +1594,7 @@
       `<button type="button" class="icon-btn" data-act="close" aria-label="Đóng">${ICONS.close}</button></div>` +
       `<div class="ip-search-wrap"><input type="search" class="ip-search" autocomplete="off" spellcheck="false" ` +
       `placeholder="Tìm: ichimoku, trung bình, rsi, fibo…" aria-label="Tìm chỉ báo"></div>` +
+      `<div class="ip-place"><span class="muted">Khi thêm:</span>${placeChoice("ip-place", [["", "Theo mặc định"], ...Object.entries(PLACE_NAMES)], "")}</div>` +
       `<ul class="ip-list" role="listbox" aria-label="Danh sách chỉ báo"></ul>` +
       `<p class="ip-empty muted" hidden>Không có chỉ báo nào khớp.</p>` +
       `<p class="ip-foot muted">Bấm để thêm vào biểu đồ. Rê chuột vào tên chỉ báo ở góc biểu đồ để ẩn, cài đặt hoặc xóa.</p>`;
@@ -1324,7 +1619,7 @@
           return (
             `<li role="option" class="ip-item${k === active ? " active" : ""}" data-id="${esc(d.id)}" aria-selected="${k === active}">` +
             `<span class="ip-main"><span class="ip-name">${esc(d.name)}</span>` +
-            `<span class="ip-tag">${d.pane === "own" ? "Khung riêng / trên nến" : "Trên nến / khung riêng"}</span>` +
+            `<span class="ip-tag" title="Chỗ đặt mặc định ở trang thường">${PLACES[d.pane].page === "own" ? "Pane riêng" : "Pane nến"}</span>` +
             (d.builtin ? `<span class="ip-tag">Mặc định</span>` : "") +
             (count ? `<span class="ip-count">${status}</span>` : "") +
             `</span><span class="ip-desc">${esc(d.desc ? d.desc[0].toUpperCase() + d.desc.slice(1) : "")}</span></li>`
@@ -1339,20 +1634,22 @@
       if (existing) {
         toggleHidden(existing); // chỉ báo mặc định chỉ có một: bấm để bật / tắt
       } else {
-        addInstance({ type: def.id });
+        // Chọn hẳn một chỗ thì dùng cho cả trang thường lẫn toàn màn hình; sau đó mỗi nơi đổi riêng được.
+        const place = picker.querySelector("[name=ip-place]:checked").value;
+        addInstance({ type: def.id, places: place ? { page: place, full: place } : undefined });
       }
       renderPicker();
       const item = list.querySelector(`[data-id="${def.id}"]`);
       if (item) item.classList.add("added");
     }
 
-    pickerButton.addEventListener("click", () => {
+    function openPicker() {
       search.value = "";
       active = 0;
       renderPicker();
       picker.showModal();
       search.focus();
-    });
+    }
     search.addEventListener("input", () => {
       active = 0;
       renderPicker();
@@ -1427,11 +1724,12 @@
       );
     }
 
+    /* Nằm ngoài hai tab: đổi chỗ đặt là việc hay làm, để trong tab Hiển thị thì khó thấy. */
     function placeRowHtml(inst, place) {
-      const option = (value, text) => `<option value="${value}"${place === value ? " selected" : ""}>${text}</option>`;
+      const here = host.full ? "toàn màn hình" : "trang thường";
       return (
-        `<label class="is-row"><span>Vị trí (${host.full ? "toàn màn hình" : "trang thường"})</span>` +
-        `<select data-place>${option("over", "Trên khung nến")}${option("own", "Khung riêng bên dưới")}</select></label>`
+        `<div class="is-place">${placeChoice("is-place", Object.entries(PLACE_NAMES), place)}` +
+        `<span class="muted">Áp dụng khi xem ở ${here}; ${host.full ? "trang thường" : "toàn màn hình"} nhớ riêng.</span></div>`
       );
     }
 
@@ -1442,6 +1740,7 @@
         `<form method="dialog" novalidate>` +
         `<div class="is-head"><h3>${esc(def.name)}</h3>` +
         `<button type="button" class="icon-btn" data-act="cancel" aria-label="Đóng">${ICONS.close}</button></div>` +
+        placeRowHtml(inst, place) +
         `<div class="is-tabs" role="tablist">` +
         `<button type="button" role="tab" data-tab="inputs" aria-selected="${tab === "inputs"}">Đầu vào</button>` +
         `<button type="button" role="tab" data-tab="style" aria-selected="${tab === "style"}">Hiển thị</button></div>` +
@@ -1451,7 +1750,6 @@
           : `<p class="muted">Chỉ báo này không có tham số.</p>`) +
         `</div>` +
         `<div class="is-panel" data-panel="style"${tab === "style" ? "" : " hidden"}>` +
-        placeRowHtml(inst, place) +
         def.plots.map((plot) => styleRow(inst, plot, styles[plot.key], params)).join("") +
         `</div>` +
         `<div class="is-foot"><button type="button" data-act="defaults">Mặc định</button>` +
@@ -1480,7 +1778,7 @@
       dlg.querySelectorAll("[data-color]").forEach((el) => { styles[el.dataset.color].color = el.value; });
       dlg.querySelectorAll("[data-color2]").forEach((el) => { styles[el.dataset.color2].color2 = el.value; });
       dlg.querySelectorAll("[data-weight]").forEach((el) => { styles[el.dataset.weight].weight = Number(el.value); });
-      return { params, styles, place: dlg.querySelector("[data-place]").value, invalid };
+      return { params, styles, place: dlg.querySelector("[name=is-place]:checked").value, invalid };
     }
 
     function validateSettings() {
@@ -1569,13 +1867,15 @@
 
     // Lần đầu: dùng defaults; sau đó: danh sách đã lưu. Chỉ báo builtin (Khối lượng) luôn có mặt:
     // thiếu trong bản lưu (bản cũ, hoặc đã bị xóa trước khi có quy định này) thì thêm lại.
-    const saved = loadSaved();
-    const specs = saved ? [...saved] : [...defaults];
-    const missing = Indicators.list().filter((d) => d.builtin && !specs.some((s) => s.type === d.id));
-    for (const d of missing.reverse()) specs.unshift(defaults.find((s) => s.type === d.id) || { type: d.id });
-    for (const spec of specs) addInstance(spec, true);
-    if (saved && missing.length) save();
-    refresh();
+    function addSaved() {
+      const saved = loadSaved(tab);
+      const specs = saved ? [...saved] : [...defaults];
+      const missing = Indicators.list().filter((d) => d.builtin && !specs.some((s) => s.type === d.id));
+      for (const d of missing.reverse()) specs.unshift(defaults.find((s) => s.type === d.id) || { type: d.id });
+      for (const spec of specs) addInstance(spec, true);
+      if (saved && missing.length) save();
+      refresh();
+    }
 
     // VPVR chỉ tính trên đoạn đang xem: tính lại khi kéo / thu phóng (gộp theo khung hình).
     let rangeQueued = false;
@@ -1630,19 +1930,32 @@
         for (const i of instances) i.updateValues(time);
         positionPaneLegends();
       },
-      /* Vào / ra toàn màn hình: mỗi chế độ nhớ chỗ đặt riêng của từng chỉ báo. Gọi sau khi khung biểu đồ đã đổi cỡ. */
+      /* Vào / ra toàn màn hình hoặc màn hình chia ô: khung biểu đồ cao cố định thay vì dài ra theo số pane. Mỗi chế độ nhớ chỗ đặt riêng của từng chỉ báo. Gọi sau khi khung biểu đồ đã đổi cỡ. */
       setFull(on) {
         if (on === host.full) return;
         // Dựng lại cả chỉ báo ở khung riêng trong hai chế độ, để thứ tự các khung luôn theo danh sách.
         rebuild(instances.filter((i) => Object.values(i.places).includes("own")), () => { host.full = on; });
         refresh();
       },
+      /* Sang tab khác: gỡ hết chỉ báo của tab cũ rồi dựng chỉ báo của tab mới trên nến đang có. Không cần lưu
+       * tab cũ: mỗi thay đổi đã được lưu ngay lúc làm. null: chỉ gỡ, ô biểu đồ đang được cất. */
+      open(next) {
+        for (const d of [picker, dlg]) if (d.open) d.close(); // nút Lùi đổi tab được cả khi hộp thoại đang mở
+        for (const inst of instances.splice(0)) {
+          inst.detach();
+          inst.row.remove();
+          inst.paneBox.remove();
+        }
+        tab = next;
+        if (tab) addSaved();
+      },
+      openPicker,
       futureBars() {
         return Math.max(0, ...instances.map((i) => (i.hidden ? 0 : i.futureBars())));
       },
     };
   }
 
-  root.ChartIndicators = { create, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, readList, weightOf, mergeStyles, overlayBands, layoutLabels, WEIGHTS };
+  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, barLabel, withAlpha, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);

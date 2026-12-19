@@ -1,7 +1,7 @@
 /* Giá khớp lệnh realtime (DNSE) qua Server-Sent Events: /api/stream?symbols=HOSE:FPT,...
  *
  *   Realtime.watch(tickers)   theo dõi đúng danh sách này (mã sàn khác tự bỏ qua)
- *   Realtime.setBars(res)     nhận thêm nến đang chạy khung res (1|5|15|30|60|D, giây 1S|5S|15S|30S; null = tắt)
+ *   Realtime.setBars(list)    nhận thêm nến đang chạy của các cặp [ticker, khung] (1|5|15|30|60|D, giây 1S|5S|15S|30S)
  *   Realtime.onQuote(fn)      fn(quote) mỗi khi có giá mới; quote.ticker = ticker đã gửi
  *   Realtime.onBar(fn)        fn(bar) mỗi khi nến đang chạy đổi (bar.time: unix giây UTC đầu nến)
  *   Realtime.onStatus(fn)     fn(state) khi trạng thái luồng đổi: connected | connecting | idle | error | offline
@@ -20,7 +20,8 @@ const Realtime = (() => {
   let es = null;
   let key = "";
   let watched = [];
-  let bars = null; // khung nến đang nhận (null = không nhận nến)
+  let bars = []; // các cặp "ticker@khung" đang nhận nến
+  let queued = false;
 
   const supports = (ticker) => cfg.enabled && exchanges.has(String(ticker || "").split(":")[0]);
 
@@ -47,19 +48,31 @@ const Realtime = (() => {
   }
 
   function watch(tickers) {
-    watched = [...new Set((tickers || []).filter(supports))].sort();
-    connect();
+    watched = (tickers || []).filter(supports);
+    schedule();
   }
 
-  function setBars(res) {
-    bars = res || null;
-    connect();
+  function setBars(list) {
+    bars = [...new Set(list.filter(([ticker]) => supports(ticker)).map((pair) => pair.join("@")))].sort();
+    schedule();
+  }
+
+  /* Đổi mã hay mở màn hình chia ô gọi watch và setBars nhiều lần liền nhau: gom lại, chỉ mở luồng một lần. */
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      connect();
+    });
   }
 
   function connect() {
-    const params = new URLSearchParams({ symbols: watched.join(",") });
-    if (bars) params.set("bars", bars);
-    const next = watched.length ? params.toString() : "";
+    // Mã có nến cũng là mã có giá: bấm qua lại giữa các ô thì danh sách không đổi, luồng không phải mở lại.
+    const symbols = [...new Set([...watched, ...bars.map((pair) => pair.split("@")[0])])].sort();
+    const params = new URLSearchParams({ symbols: symbols.join(",") });
+    if (bars.length) params.set("bars", bars.join(","));
+    const next = symbols.length ? params.toString() : "";
     if (next === key) return;
     key = next;
     close();

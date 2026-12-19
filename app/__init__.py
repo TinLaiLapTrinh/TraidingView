@@ -84,6 +84,14 @@ def create_app(config_object="app.config.Config"):
         cache_ttl=app.config["HISTORY_CACHE_TTL"],
     )
 
+    from .services.dnse import DnseChartClient
+
+    # Nến 1 giờ của DNSE: không cần key, khác với giá realtime bên dưới.
+    app.extensions["dnse_chart"] = DnseChartClient(
+        timeout=app.config["REQUEST_TIMEOUT"],
+        cache_ttl=app.config["HISTORY_CACHE_TTL"],
+    )
+
     # Giá realtime DNSE: chỉ tạo đối tượng, CHƯA kết nối. WebSocket mở khi có người xem đầu
     # tiên (/api/stream), nên chạy CLI/test không đụng tới DNSE.
     app.extensions["dnse"] = None

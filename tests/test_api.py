@@ -3,6 +3,7 @@
 import pytest
 
 from app import create_app
+from app.services.dnse import DnseError
 from app.services.history import HistoryError
 from app.services.tradingview import TradingViewError
 
@@ -65,12 +66,22 @@ def client():
              "nmVolume": 3580690.0, "ptVolume": 1000.0},
         ]
 
+    hourly_fetches = []
+
+    def fake_hourly(kind, params):  # nến 1 giờ DNSE: mặc định lỗi; test nào cần thì đặt client.hourly
+        hourly_fetches.append((kind, params))
+        if c.hourly is None:
+            raise DnseError("dnse down")
+        return c.hourly
+
+    app.extensions["dnse_chart"]._fetch = fake_hourly
     app.extensions["history"]._fetch = fake_fetch
     app.extensions["history"]._fetch_finfo = fake_finfo
     c = app.test_client()
     c.fake = fake
     c.fetches = fetches
     c.finfo_fetches = finfo_fetches
+    c.hourly, c.hourly_fetches = None, hourly_fetches
     c.app = app
     return c
 
@@ -83,7 +94,7 @@ def test_index_page_renders(client):
 def test_symbol_page_history_mode_for_vietnam_exchanges(client):
     for ticker in ("HOSE:VIC", "HNX:SHS", "UPCOM:HMS"):
         html = client.get(f"/symbol/{ticker}").get_data(as_text=True)
-        assert 'id="hist-chart"' in html, ticker
+        assert 'id="hist-grid"' in html, ticker
         assert 'chartMode: "history"' in html
         assert "lightweight-charts" in html
         assert 'id="tv-chart"' not in html
@@ -93,13 +104,13 @@ def test_symbol_page_widget_mode_for_other_exchanges(client):
     html = client.get("/symbol/NASDAQ:AAPL").get_data(as_text=True)
     assert 'id="tv-chart"' in html
     assert 'chartMode: "widget"' in html
-    assert 'id="hist-chart"' not in html
+    assert 'id="hist-grid"' not in html
 
 
 def test_symbol_page_link_mode_when_widget_blocked_and_no_history(client):
     client.app.config["HISTORY_EXCHANGES"] = set()
     html = client.get("/symbol/HOSE:VIC").get_data(as_text=True)
-    assert 'id="tv-chart"' not in html and 'id="hist-chart"' not in html
+    assert 'id="tv-chart"' not in html and 'id="hist-grid"' not in html
     assert "tradingview.com/chart/?symbol=HOSE%3AVIC" in html
     assert 'chartMode: "link"' in html
 
@@ -182,6 +193,38 @@ def test_history_adjust_flag_is_ignored_for_intraday(client):
     data = client.get("/api/history/HOSE:SAM?resolution=60&adjust=0").get_json()
     assert data["adjusted"] is True and data["adjustable"] is False
     assert client.finfo_fetches == []
+
+
+def test_history_hourly_comes_from_dnse(client):
+    # Nến thật của VIC chiều 02/12/2026: giá mở cửa 238,4 (VNDirect ghi 237,4).
+    client.hourly = {"t": [1796194800, 1796191200], "o": [237.1, 238.4], "h": [237.7, 238.4], "l": [236.6, 236.0],
+                     "c": [237.7, 237.2], "v": [388100, 399900], "nextTime": 0}
+    data = client.get("/api/history/HOSE:VIC?resolution=60").get_json()
+    assert data["source"] == "DNSE" and data["adjusted"] is True and data["adjustable"] is False
+    assert data["candles"][0] == {"time": 1796191200, "open": 238400.0, "high": 238400.0, "low": 236000.0, "close": 237200.0, "volume": 399900}
+    kind, params = client.hourly_fetches[-1]
+    assert (kind, params["symbol"], params["resolution"]) == ("stock", "VIC", "1H")
+    assert round((params["to"] - params["from"]) / 86400) == 365 * 3
+    assert client.fetches == []  # không gọi VNDirect
+
+
+def test_history_hourly_index_keeps_points(client):
+    client.hourly = {"t": [1796191200], "o": [1677.06], "h": [1680], "l": [1670.5], "c": [1675.18], "v": [None]}
+    data = client.get("/api/history/HOSE:VN30?resolution=60&from=1000&to=2000").get_json()
+    assert data["adjusted"] is False and data["candles"][0]["open"] == 1677.06 and data["candles"][0]["volume"] == 0
+    kind, params = client.hourly_fetches[-1]
+    assert kind == "index" and (params["from"], params["to"]) == (1000, 2000)
+
+
+def test_history_hourly_falls_back_to_vndirect(client):
+    for empty in (None, {"t": [], "o": [], "h": [], "l": [], "c": [], "v": []}):  # DNSE lỗi, hoặc không có mã
+        client.hourly = empty
+        client.fetches.clear()
+        symbol = "VIC" if empty is None else "SAM"
+        data = client.get(f"/api/history/HOSE:{symbol}?resolution=60").get_json()
+        assert data["source"] == "VNDirect" and data["count"] == 2
+        assert client.fetches[-1][:2] == (symbol, "60")
+    assert client.get("/api/history/HOSE:VIC?resolution=60&from=2000&to=1000").status_code == 400
 
 
 def test_history_index_keeps_original_scale_and_skips_finfo(client):

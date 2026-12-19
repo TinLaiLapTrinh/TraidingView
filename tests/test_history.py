@@ -176,7 +176,7 @@ def test_default_window_depends_on_resolution():
     client.candles("X", "60")
     (_, _, s1, e1), (_, _, s2, e2) = client.dchart_calls
     assert round((e1 - s1) / 86400) == 5
-    assert round((e2 - s2) / 86400) == 730
+    assert round((e2 - s2) / 86400) == 180  # xa hơn chỉ còn vài phiên lẻ chưa điều chỉnh giá
 
 
 def test_results_are_cached_per_price_mode():
