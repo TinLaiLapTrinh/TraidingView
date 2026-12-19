@@ -3,6 +3,7 @@
     flask refresh-universe                 # danh sách mã -> symbols
     flask refresh-candles [--limit N] [--full]   # nến ngày -> candles
     flask dnse-watch FPT HPG [--seconds N]       # xem giá realtime DNSE trên terminal
+    flask db-info                                # DB đang dùng (MySQL/SQLite) + số dòng mỗi bảng
 
 (Cần FLASK_APP=run.py, ví dụ: `py -m flask --app run.py refresh-universe`.)
 """
@@ -157,7 +158,32 @@ def refresh_groups_cmd():
     click.echo(f"Tổng: {sum(counts.values())} mã, {len(counts)} nhóm")
 
 
+@click.command("db-info")
+@with_appcontext
+def db_info_cmd():
+    """In DB đang dùng (theo DB_BACKEND trong .env, che mật khẩu), revision migration, số dòng mỗi bảng."""
+    from sqlalchemy import func, inspect, select, table, text
+
+    from . import database_label, db
+
+    click.echo(f"DB_BACKEND : {current_app.config.get('DB_BACKEND') or '(trống)'}")
+    click.echo(f"Kết nối    : {database_label(current_app)}")
+    tables = sorted(inspect(db.engine).get_table_names())
+    if not tables:
+        click.echo("Chưa có bảng nào: chạy `flask --app run.py db upgrade`.")
+        return
+    if "alembic_version" in tables:
+        rev = db.session.execute(text("SELECT version_num FROM alembic_version")).scalar()
+        click.echo(f"Migration  : {rev}")
+    for name in tables:
+        if name == "alembic_version":
+            continue
+        n = db.session.scalar(select(func.count()).select_from(table(name)))
+        click.echo(f"  {name:<14} {n:>12,}")
+
+
 def register_cli(app):
+    app.cli.add_command(db_info_cmd)
     app.cli.add_command(refresh_groups_cmd)
     app.cli.add_command(refresh_universe_cmd)
     app.cli.add_command(refresh_fundamentals_cmd)
