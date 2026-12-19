@@ -3,8 +3,10 @@
 Ứng dụng Flask lấy dữ liệu cổ phiếu từ TradingView và hiển thị ngay trong giao diện Flask (Jinja + JS thuần, không cần build).
 
 - **Bảng giá**: chọn thị trường, lọc theo mã, sắp xếp, phân trang, tự làm mới.
+- **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
+- **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
-- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + chỉ báo (MA, RSI, Ichimoku Trịnh Phát) chỉnh được tham số, khung 1p/5p/15p/30p/1g/Ngày. Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
+- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 12 chỉ báo kỹ thuật và Ichimoku dự phóng (khối lượng là chỉ báo mặc định ở pane dưới cùng, ẩn được) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Tự động / Cố định, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
 - **Biểu đồ TradingView nhúng** cho các sàn còn lại (Mỹ, v.v.).
 - **Tìm kiếm mã** toàn cục trên thanh trên cùng.
 
@@ -15,8 +17,9 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 
-copy .env.example .env      # tùy chọn
-python run.py               # http://127.0.0.1:5000
+copy .env.example .env      # rồi chọn DB_BACKEND (mysql | sqlite), xem "Chọn cơ sở dữ liệu"
+flask --app run.py db upgrade   # tạo/cập nhật bảng cho DB đang chọn
+python run.py               # http://127.0.0.1:5000 (dòng " * DB: ..." cho biết đang dùng DB nào)
 ```
 
 Chạy test: `pip install -r requirements-dev.txt` rồi `pytest`. Test phần tính chỉ báo (cần Node 18+, không cài thêm gói): `node --test "tests/js/*.test.js"`.
@@ -29,12 +32,15 @@ app/
   config.py                cấu hình (đọc từ biến môi trường / .env)
   services/tradingview.py  TOÀN BỘ phần gọi TradingView (giá hiện tại, tìm kiếm)
   services/history.py      lịch sử giá OHLCV lấy theo yêu cầu (nguồn VNDirect)
+  services/dnse.py         TOÀN BỘ phần gọi DNSE: WebSocket giá realtime + REST tham chiếu
+  services/vps.py          TOÀN BỘ phần gọi VPS: một kết nối Socket.IO giá toàn thị trường (cho RRG)
+  services/rrg.py          tính RRG (chỉ số ngành, RS-Ratio, RS-Momentum) từ kho nến + giá VPS
   services/cache.py        cache TTL trong bộ nhớ
   routes/api.py            JSON API  (/api/...)
-  routes/pages.py          trang HTML (/, /symbol/<ticker>)
-  templates/               base.html, index.html, symbol.html
+  routes/pages.py          trang HTML (/, /filter, /rrg, /symbol/<ticker>)
+  templates/               base.html, index.html, filter.html, rrg.html, symbol.html
   static/css/style.css
-  static/js/               common, screener, symbol, history-chart, chart-indicators
+  static/js/               common, realtime (SSE giá DNSE), screener, symbol, history-chart (nối các phần của trang biểu đồ), chart-cell (một ô biểu đồ), chart-tabs (các tab), chart-layout (chia màn hình, kéo thả tab), chart-indicators, chart-drawings (thanh công cụ vẽ), filter, rrg (biểu đồ RRG SVG)
   static/js/indicators/    core.js (hàm tính dùng chung + sổ đăng ký) và mỗi chỉ báo một file
   static/vendor/           lightweight-charts (TradingView, Apache-2.0)
 tests/                     test API + lịch sử (không gọi mạng); tests/js: test chỉ báo
@@ -44,22 +50,101 @@ run.py                     entrypoint
 
 ## Chỉ báo kỹ thuật
 
-Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thuat.md). Hiện có MA (SMA/EMA/WMA/RMA), RSI và Ichimoku Trịnh Phát.
+Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thuat.md). Có Khối lượng (Volume) và đủ 12 chỉ báo của tài liệu: Ichimoku Trịnh Phát, Moving Average (SMA/EMA/WMA/RMA), RSI, MACD, Aroon, DMI, RVGI, SuperTrend, Bollinger Bands, VPVR, Correlation Coefficient, Fibonacci.
 
-- **Hộp chọn "Chỉ báo ▾"** gom các đường theo nhóm chỉ báo (Moving Average: SMA 20, SMA 50; RSI; Ichimoku: Tenkan, Kijun, Chikou, Senkou A/B, mây Kumo, DG65, DG129). Tích vào đường nào thì vẽ đường đó; tích tên nhóm để bật/tắt cả nhóm.
-- **Thanh tham số** (dưới thanh công cụ) hiện ô nhập cho mỗi chỉ báo đang vẽ. Sửa xong bấm **Áp dụng** (hoặc Enter) mới tính và vẽ lại; ô đã sửa viền vàng, ô sai viền đỏ (khi đó không áp dụng được). **Hủy** bỏ các thay đổi chưa áp dụng, **↺** điền lại tham số mặc định (vẫn cần bấm Áp dụng).
-- Tham số mặc định của Ichimoku Trịnh Phát: 9 – 17 – 26 – 26 – 26; 65 – 129.
-- Đường đã chọn và tham số đã áp dụng được nhớ trong trình duyệt (localStorage, khóa `stockboard.indicators.v2`), dùng chung cho mọi mã.
+- **Thêm chỉ báo:** nút **ƒx Chỉ báo** mở hộp tìm. Gõ để lọc (không cần dấu: "trung binh", "fibo"), bấm hoặc Enter để thêm. Thêm được nhiều lần cùng một chỉ báo (ví dụ hai đường MA); lần sau tự đổi màu cho dễ phân biệt.
+- **Rê chuột vào một đường** (cách đường không quá 6 px) để xem giải thích: tên đường, giá trị và ngày của nến dưới con trỏ, đường đó tính thế nào. Đường dự phóng còn cho biết đoạn đang chỉ có đáng tin không. Dùng được cho mọi chỉ báo, ở khung nến, khung riêng và toàn màn hình; trên điện thoại thì nhấn giữ vào biểu đồ.
+- **Nhãn chữ trên biểu đồ** (tên đường dự phóng, vùng đỡ / cản, mức Fibonacci, POC…) được ẩn cho đỡ rối: rê chuột vào đường hoặc vùng giá nào thì hiện nhãn của nó.
+- **Chú thích ở góc** pane chứa chỉ báo (chỉ báo trên giá ở góc biểu đồ giá, RSI/MACD… ở góc pane riêng) chỉ ghi tên. Rê chuột vào tên để hiện giá trị ở nến cuối và nút **ẩn/hiện**, **cài đặt**, **xóa** (màn hình cảm ứng thì giá trị luôn hiện); muốn xem giá trị ở nến khác thì rê vào chính đường đó; bấm vào tên cũng mở cài đặt. Nút **⌃** thu gọn chú thích các chỉ báo trên giá.
+- **Popup cài đặt** riêng cho từng chỉ báo: chọn pane ở đầu popup, tab **Đầu vào** (tham số) và **Hiển thị** (hiện/ẩn từng đường, độ đậm nhạt, màu). **Áp dụng** vẽ lại mà vẫn giữ popup, **OK** vẽ lại rồi đóng, **Hủy** (hoặc Esc) trả về như lúc mở, **Mặc định** điền lại tham số gốc (vẫn cần Áp dụng / OK).
+- Mỗi chỉ báo pane riêng làm khung biểu đồ cao thêm đúng phần của nó, nên pane giá không bị ép nhỏ.
+- **Toàn màn hình:** nút ở góc phải thanh công cụ; thanh này thành header với các khung 1m, 5m, 15m, 1h, 4h, Ngày (D), Tuần (W), Tháng (M). Biểu đồ phủ kín phần trang web, vẫn thấy các tab và thanh địa chỉ của trình duyệt; muốn tràn cả màn hình thì bấm thêm F11. Bấm **Thu nhỏ** hoặc Esc để thoát. **Ô tìm mã** và dải tab vẫn có trên header: chọn mã HOSE, HNX, UPCOM là đổi ngay tại chỗ, vẫn toàn màn hình, giữ khung thời gian và chỉ báo đang xem. Mã sàn nước ngoài dùng loại biểu đồ khác nên sẽ mở trang mới và thoát toàn màn hình.
+- **Tạo pane mới hay ghép vào pane nến:** mọi chỉ báo chọn được một trong hai: ngay lúc thêm (dòng **Khi thêm** trong hộp tìm), ở đầu popup cài đặt, hoặc bằng nút trên chú thích. Chỉ báo có thang đo riêng (Khối lượng, RSI, MACD, Aroon, DMI, RVGI, Correlation) đặt trên nến thì nền trong suốt, nằm thành dải ở đáy khung nến. Chỉ báo vẽ theo giá (Ichimoku, MA, Bollinger, SuperTrend, VPVR, Fibonacci) tách xuống khung riêng thì kèm đường giá đóng cửa màu xám để so với giá. Muốn tách vài đường thôi: thêm chỉ báo đó lần nữa, đặt bản thứ hai ở khung riêng rồi ẩn bớt đường ở mỗi bản. Trang thường và toàn màn hình nhớ riêng (chọn lúc thêm thì dùng cho cả hai); mặc định chỉ báo vẽ theo giá nằm trên nến, chỉ báo có thang đo riêng nằm khung riêng ở trang thường và trên nến ở toàn màn hình.
+- **Độ đậm nhạt:** mỗi đường có 4 mức (Nhạt, Vừa, Đậm, Rất đậm) trong tab Hiển thị. Với Ichimoku dự phóng: mục **Đường Ichimoku dự phóng** chỉnh chung cho các đường Ichimoku kéo tới trước, mục **Giá dự phóng** chỉnh riêng đường giá.
+- **Khối lượng** là chỉ báo mặc định, ghim ở pane dưới cùng biểu đồ: cài đặt được (đổi màu cột, bật MA khối lượng trong tab Hiển thị) nhưng không xóa. **Bật / tắt** bằng nút 👁 trên chú thích, hoặc bấm vào nó trong hộp tìm chỉ báo (nhãn "Mặc định"). Tắt là gỡ hẳn pane, biểu đồ co lại; dòng "Khối lượng" gạch ngang lên góc pane giá để bật lại. Bật lại thì pane quay về dưới cùng (dưới cả RSI, MACD… thêm trong lúc tắt). Cột tô theo nến tăng / giảm, nằm ở pane riêng luôn dưới cùng biểu đồ (thêm RSI, MACD… thì các pane đó nằm phía trên).
+- Danh sách chỉ báo, tham số, màu, ẩn/hiện được nhớ trong trình duyệt (localStorage, khóa `stockboard.indicators.v3`), riêng cho từng tab, dùng chung cho mọi mã mở trong tab đó. Lần đầu có sẵn Khối lượng, SMA 20 và SMA 50. Lựa chọn đã lưu nào thiếu Khối lượng (bản cũ hoặc đã lỡ xóa) thì được tự thêm lại khi mở trang.
 - Chỉ báo tự tính lại khi đổi khung thời gian hoặc loại giá.
-- Đường vẽ tới trước (Senkou A/B, mây Kumo) cần thêm phiên tương lai: khung Ngày bỏ thứ Bảy, Chủ nhật nhưng **không biết ngày lễ**; khung phút/giờ lặp lại các mốc giờ giao dịch của 5 ngày gần nhất.
-- Ichimoku dịch Senkou tới trước và Chikou lùi lại đúng 26 phiên như tài liệu. Ichimoku mặc định của TradingView dịch cả hai 25 phiên (26 − 1); muốn khớp thì đặt hai tham số dịch = 25.
+- **Khung 4h:** mỗi phiên hai nến, sáng (từ 9:00) và chiều (từ 13:00), gộp từ nến 1 giờ của DNSE ngay trên trình duyệt vì nguồn không có sẵn. Có khoảng 3 năm.
+- **Khung Tuần, Tháng** gộp từ nến ngày ngay trên trình duyệt (nguồn không có sẵn), nên dùng được cả giá điều chỉnh lẫn giá gốc. Nến cuối là tuần / tháng đang chạy, cập nhật theo nến ngày realtime.
+- **Thang giá:** **Tự động** (mặc định) co giãn theo vùng đang xem. **Cố định** giữ nguyên thang giá: kéo biểu đồ để xem vùng khác theo cả chiều ngang lẫn chiều dọc. Kéo trục giá để co giãn tay cũng chuyển sang Cố định; nhấp đúp trục giá để về Tự động. **⟲** đưa về các phiên gần nhất và vừa thang giá. Lựa chọn được nhớ (khóa `stockboard.priceScale`).
+
+### Các tab biểu đồ
+
+Dải trên cùng của biểu đồ: mỗi đồ thị đang mở là một tab. Mỗi tab nhớ riêng mã, khung thời gian, loại giá, chỉ báo và hình vẽ; tải lại trang hay mở lại trình duyệt vẫn còn.
+
+| Làm gì | Cách làm |
+|---|---|
+| Thêm tab trống | nút **+**: cùng mã, cùng khung, chỉ có nến (Khối lượng đang tắt, bấm vào tên để bật) |
+| Sao chép tab | nút hai ô vuông chồng nhau, hoặc chuột phải vào tab: chép cả chỉ báo và hình vẽ; sửa bản sao không đụng bản gốc |
+| Đổi tên | bấm đúp vào tab; xóa trắng tên thì về hiện mã |
+| Đóng, mở lại | nút ×, rồi **Mở lại** trong 6 giây; trễ hơn thì chuột phải vào tab bất kỳ → **Mở lại tab vừa đóng** (nhớ 20 tab đóng gần nhất) |
+
+- Kéo một tab sang trái, phải trên dải để xếp lại thứ tự.
+- Tìm mã khác ngay trên trang biểu đồ là đổi mã của tab đang mở. Bấm một mã từ bảng giá: đã có tab của mã đó thì vào tab ấy, chưa có thì tab dùng gần nhất đổi sang mã đó.
+- Cùng một mã ở hai tab là hai bộ hình vẽ riêng: vẽ ở tab này, tab kia không thấy. Chỉ báo và hình vẽ có từ trước khi có tab nằm ở tab đầu tiên.
+- Dùng chung cho mọi tab: thang giá Tự động / Cố định, thanh vẽ đóng hay mở, màu và độ dày nét vẽ.
+- Danh sách tab ở khóa `stockboard.tabs.v1`; chỉ báo và hình vẽ của tab thêm sau có `@<id tab>` trong khóa.
+
+### Chia màn hình
+
+Nút ở góc phải dải tab mở bảng 6 kiểu chia: một ô; 2 cột, trái rộng; 3 cột đều nhau; 1 ô lớn và 2 ô xếp chồng; 4 ô; 3 cột, giữa rộng. Mỗi ô hiện một tab.
+
+| Làm gì | Cách làm |
+|---|---|
+| Chọn kiểu chia | bấm một hình trong bảng; bấm đúng vùng nào của hình thì tab đang mở vào vùng đó, ô còn lại tự lấy các tab khác |
+| Đưa tab vào ô | kéo tab từ dải tab thả vào ô; hoặc bấm tab đó: tab vào ô trống, hết ô trống thì thay tab ở ô đang chọn |
+| Đổi chỗ hai ô | kéo tên ô (góc trên bên trái) thả sang ô kia |
+| Vừa kéo vừa chọn kiểu chia | đang kéo tab thì bảng kiểu chia hiện ở giữa phía trên: thả vào một vùng trong bảng |
+| Đổi cỡ ô | kéo vạch ngăn giữa hai ô (nhỏ nhất 180 × 120 px); bấm đúp vạch để về cỡ ban đầu |
+| Phóng to một ô | nút ⤢ ở góc ô, hoặc bấm đúp tên ô; bấm lại hoặc Esc để thu về |
+
+- Ô viền xanh là ô đang chọn: thanh công cụ, ô tìm mã, chỉ báo, thanh vẽ và phần đầu trang đều theo ô này. Bấm vào ô khác để chọn ô đó.
+- Một tab chỉ nằm ở một ô. Muốn xem cùng một mã ở hai khung thời gian thì sao chép tab.
+- Khi chia màn hình, chỉ báo dùng vị trí của chế độ toàn màn hình (RSI, MACD… nằm trên nến) vì ô thấp, không đủ chỗ cho nhiều pane.
+- Đóng tab đang hiện thì ô của nó trống, có sẵn nút chọn tab khác, thêm tab trống hoặc sao chép.
+- Mỗi kiểu chia nhớ riêng tab và cỡ ô trong trình duyệt (khóa `stockboard.layout.v1`).
+- Màn hình từ 720 px trở xuống (điện thoại) chỉ hiện ô đang chọn, không có nút chia. Trên màn hình cảm ứng không kéo tab bằng ngón tay được (vuốt là cuộn dải tab).
+
+### Thanh công cụ vẽ
+
+Nằm dọc bên trái biểu đồ nến, bật / tắt bằng nút **Vẽ** (màn hình hẹp thì đóng sẵn). Có cả khi toàn màn hình.
+
+| Nút | Cách dùng |
+|---|---|
+| Con trỏ | bấm vào hình để chọn, kéo để dời, kéo chấm tròn để sửa từng điểm |
+| Đường xu hướng | bấm hai điểm (hoặc nhấn - kéo - thả); lúc vẽ và lúc chọn có ghi % thay đổi và số nến |
+| Đường ngang | bấm một lần; giá hiện trên trục giá |
+| Fibonacci thoái lui | bấm đầu sóng rồi cuối sóng; mức 0 ở cuối sóng, 1 ở đầu sóng |
+| Đánh sóng | bấm lần lượt đỉnh, đáy; bấm đúp, Enter hoặc chuột phải để kết thúc |
+| Lãi / lỗ | bấm giá vào, rồi giá cắt lỗ; chốt lời tự đặt xa gấp 2 lần cắt lỗ, kéo chấm để đổi |
+| Cọ vẽ, Ghi chú | cọ: giữ chuột và kéo; ghi chú: Enter để xong, Shift+Enter xuống dòng, bấm đúp để sửa |
+| Thước đo | % thay đổi, số nến, số ngày, tổng khối lượng giữa hai điểm; không lưu, bấm chỗ khác là mất |
+| Nam châm | hút điểm vẽ vào giá mở, cao, thấp, đóng của nến ở gần con trỏ |
+| ⋯ | tia, đường dọc, hình chữ nhật; ẩn hình, khóa hình, hoàn tác |
+| Thùng rác | đang chọn hình nào thì xóa hình đó, không chọn thì xóa hết của mã đang xem (có nút Hoàn tác) |
+
+- Phím: **Delete** xóa hình đang chọn, **Ctrl+Z** hoàn tác, **Esc** hoặc chuột phải để thôi vẽ (Esc lần lượt: thôi vẽ, thu ô đang phóng to, rồi mới thoát toàn màn hình).
+- Hình vẽ nhớ theo từng mã ở từng tab, trong trình duyệt này (khóa `stockboard.drawings.v1.<mã>`), máy khác không thấy. Đổi khung thời gian thì hình vẫn ở đúng ngày; xem khung nhỏ chỉ có vài tháng thì điểm nằm trước đó được ước vị trí, độ dốc chỉ gần đúng.
+- Số của Fibonacci và của khung lãi / lỗ chỉ hiện khi rê chuột vào hoặc đang chọn hình; ghi chú và số thứ tự sóng luôn hiện.
+- Chỉ vẽ được trên pane nến, không vẽ được lên pane RSI, MACD.
+- Hình nằm theo mức giá đang hiện. Chuyển Điều chỉnh / Gốc, hoặc sau khi cổ phiếu chia cổ tức (giá điều chỉnh quá khứ đổi) thì hình cũ lệch khỏi nến.
+
+Những điểm tài liệu không nói rõ, đang làm như sau:
+
+- **Ichimoku** dịch Senkou tới trước và Chikou lùi lại đúng 26 phiên như tài liệu. Ichimoku mặc định của TradingView dịch 25 phiên (26 − 1); muốn khớp thì đặt hai tham số dịch = 25. Phiên tương lai: khung Ngày bỏ thứ Bảy, Chủ nhật nhưng **không biết ngày lễ**; khung phút/giờ lặp lại các mốc giờ giao dịch của 5 ngày gần nhất; khung giây cách đều một khung.
+- **Ichimoku dự phóng** (không có trong tài liệu gốc): gồm cả Ichimoku Trịnh Phát nên không cần thêm hai chỉ báo, nhưng bộ số mặc định là 17 – 26 – 52 (dễ đoán hơn 9 – 17 – 26, đổi lại chậm hơn vài nến). Vẽ thêm **kịch bản giá** 26 nến tới (hai đường trắng: đậm là kịch bản chính, mảnh là kịch bản ngược): giá dễ chạm vùng nào trước, xác suất bao nhiêu, trong khoảng mấy nến. Vùng đích ưu tiên Kijun, khe mây, mây mỏng của 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng, sau đó mới tới dao găm, Senkou B của mây dày, đỉnh đáy cũ, vùng phân phối giá và hai dải Bollinger (20, 2). Khoảng chứa 80% kịch bản mặc định ẩn hình, số vẫn ghi ở ô chú thích. Kèm đường Ichimoku dự phóng (nét đứt; Tenkan, Kijun đậm 10 nến đầu, đường khác đậm ở đoạn đáng tin), mây dự phóng 10 nến, khả năng xuyên mây và vượt dao găm, mây mỏng, khe mây, vai trò hỗ trợ / kháng cự của dao găm, vùng đỡ / vùng cản và trendline; ẩn từng phần trong tab Hiển thị. Kịch bản chính đúng khoảng 57% số lần, và chỉ nói vùng nào bị chạm trước, không nói giá cuối cùng tăng hay giảm. Cách đọc: [Kịch bản giá](docs/ly-thuyet-duong-gia-du-phong.md). Công thức và số đo độ tin cậy: [phụ lục](docs/cong-thuc-chi-bao-ky-thuat.md#phụ-lục-ichimoku-dự-phóng).
+- **RMA** (dùng trong RSI, DMI, ATR, SuperTrend) lấy giá trị đầu bằng SMA n phiên đầu, như TradingView.
+- **SuperTrend:** phiên đầu tiên có ATR coi là xu hướng giảm (như TradingView).
+- **Aroon:** nhiều phiên cùng là đỉnh (đáy) thì lấy phiên gần nhất.
+- **VPVR** chỉ tính trên các nến đang hiện trên màn hình, tính lại mỗi khi kéo / thu phóng. Value Area: hai hàng kề bằng nhau thì lấy hàng trên.
+- **Correlation** tải thêm lịch sử mã so sánh (mặc định `HOSE:VNINDEX`, đổi trong cài đặt; phải là sàn có lịch sử giá), ghép với nến chính theo phiên.
+- **Fibonacci:** tài liệu không nói cách chọn A, B, C nên tự tìm sóng gần nhất trong n phiên (mặc định 120): đáy thấp nhất và đỉnh cao nhất trong khoảng đó, cái nào trước là A, cái sau là B; C là điểm ngược chiều xa nhất sau B. B nằm ở phiên cuối thì chưa có C, chưa vẽ phần mở rộng.
 
 Thêm một chỉ báo mới:
 
-1. Tạo `app/static/js/indicators/<ten>.js`, gọi `Indicators.register({...})` với `params` (tham số, mặc định, min/max, `short` = nhãn trên thanh tham số), `plots` (các đường; `offset` để dịch tới trước/lùi lại; `type: "cloud"` để tô vùng giữa hai đường), `pane` (`"price"` hoặc `"own"` cho pane riêng) và `compute(candles, params)` trả về mảng giá trị cho từng đường. Các trường được mô tả ở đầu `indicators/core.js`, xem `ichimoku.js` làm mẫu.
-2. Thêm thẻ `<script>` vào `templates/symbol.html` (sau `core.js`, trước `chart-indicators.js`).
-3. Thêm một dòng vào `presets` trong `history-chart.js` để nó hiện trong hộp chọn chỉ báo.
-4. Viết test cho `compute` trong `tests/js/`.
+1. Tạo `app/static/js/indicators/<ten>.js`, gọi `Indicators.register({...})` với `name`, `desc` ("Dùng để"), `params` (mặc định, min/max), `plots` (đường, histogram, mây, …; `offset` để dịch tới trước/lùi lại), `pane` (`"price"` hoặc `"own"`) và `compute(candles, params)`. Các trường được mô tả ở đầu `indicators/core.js`; xem `ichimoku.js`, `macd.js` làm mẫu.
+2. Thêm thẻ `<script>` vào `templates/symbol.html` (sau `core.js`, trước `chart-indicators.js`). Chỉ báo tự xuất hiện trong hộp tìm.
+3. Viết test cho `compute` trong `tests/js/`.
 
 ## API nội bộ
 
@@ -71,14 +156,18 @@ Thêm một chỉ báo mới:
 | `GET /api/symbol/<ticker>` | `/api/symbol/HOSE:FPT` |
 | `GET /api/history/<ticker>` | `/api/history/HOSE:VIC?resolution=D` (xem bên dưới) |
 | `GET /api/search` | `?q=vnm` |
+| `GET /api/stream` | `?symbols=HOSE:FPT,HNX:SHS[&bars=HOSE:FPT@5,HNX:SHS@D]` — Server-Sent Events, giá và nến realtime DNSE (xem bên dưới) |
+| `GET /api/realtime` | realtime có bật không, trạng thái kết nối DNSE, các mã đang theo dõi |
+| `GET /api/rrg` | `?group=sector` hoặc `?group=stock&sector=Banks,Securities` (một hoặc nhiều ngành), `&tf=D\|W&window=14&tail=10&limit=20` — RRG so với VNINDEX (xem bên dưới) |
+| `GET /api/rrg/stream` | cùng tham số `/api/rrg` — Server-Sent Events, đẩy RRG mới mỗi khi có giá VPS mới (tối đa 1 lần/giây) |
 
 `sort` nhận: `symbol`, `price`, `change_pct`, `volume`, `market_cap`.
-Lỗi trả về JSON `{"error": "..."}` — 400 (tham số sai), 404 (không có mã), 502 (nguồn dữ liệu lỗi/timeout).
+Lỗi trả về JSON `{"error": "..."}` — 400 (tham số sai), 404 (không có mã), 502 (nguồn dữ liệu lỗi/timeout), 503 (RRG chưa đủ dữ liệu, ví dụ kho nến trống).
 
 ### `/api/history/<ticker>`
-- `resolution`: `1`, `5`, `15`, `30`, `60` (phút) hoặc `D` (ngày). Không có tuần/tháng.
+- `resolution`: `1`, `5`, `15`, `30`, `60` (phút) hoặc `D` (ngày). Không có tuần/tháng. Thêm `1S`, `5S`, `15S`, `30S` (giây, xem "Nến giây" bên dưới).
 - `adjust`: `1` (mặc định) = giá điều chỉnh, `0` = giá gốc. Chỉ có hiệu lực với khung `D` của cổ phiếu/ETF.
-- `from`, `to` (tùy chọn): unix giây. Bỏ trống thì lấy khoảng mặc định: 1p = 5 ngày, 5p = 30 ngày, 15p = 90 ngày, 30p = 180 ngày, 1g = 2 năm, Ngày = toàn bộ (~từ 2013).
+- `from`, `to` (tùy chọn): unix giây. Bỏ trống thì lấy khoảng mặc định: 1m = 5 ngày, 5m = 30 ngày, 15m = 90 ngày, 30m = 180 ngày, 1h = 3 năm, Ngày = toàn bộ (~từ 2013).
 - Trả về `candles: [{time, open, high, low, close, volume}]` tăng dần theo thời gian; `time` là unix giây UTC, giá theo đơn vị đầy đủ (VIC = 237000, cùng đơn vị với TradingView).
 - Kèm hai cờ cho biết loại giá **thực sự** được trả về: `adjusted` (giá đã điều chỉnh?) và `adjustable` (người dùng có chuyển đổi được không). Ví dụ yêu cầu `adjust=0` cho khung phút sẽ nhận `adjusted: true, adjustable: false`.
 - Chỉ áp dụng cho sàn trong `HISTORY_EXCHANGES` (mặc định HOSE, HNX, UPCOM).
@@ -86,17 +175,82 @@ Lỗi trả về JSON `{"error": "..."}` — 400 (tham số sai), 404 (không c�
 | Trường hợp | `adjusted` | `adjustable` | Nguồn |
 |---|---|---|---|
 | Khung Ngày, cổ phiếu/ETF | theo `adjust` | `true` | VNDirect finfo |
-| Khung phút/giờ | `true` | `false` | VNDirect dchart |
+| Khung phút | `true` | `false` | VNDirect dchart |
+| Khung 1 giờ (và 4 giờ gộp từ đó) | `true`, chỉ số `false` | `false` | DNSE (`services.entrade.com.vn`, công khai, không chính thức); lỗi thì lùi về VNDirect. Trường `source` cho biết nguồn thực sự dùng |
 | Chỉ số (VN30, VNINDEX...) | `false` | `false` | VNDirect dchart |
+| Khung giây (cổ phiếu/ETF) | `false` | `false` | DNSE, nhật ký lệnh khớp |
+
+### Giá realtime DNSE (`/api/stream`)
+
+Server giữ **một** kết nối WebSocket tới DNSE (`wss://ws-openapi.dnse.com.vn`, xác thực HMAC-SHA256 bằng `DNSE_API_KEY`/`DNSE_API_SECRET`) dùng chung cho mọi người xem, rồi đẩy giá xuống trình duyệt bằng Server-Sent Events.
+
+- Kết nối chỉ mở khi có người xem đầu tiên, tự kết nối lại khi rớt mạng (chờ 1, 2, 4… tối đa 60 giây), tự đóng khi không còn ai xem quá 2 phút. Mã được đăng ký/hủy theo trang đang mở (bảng giá: các mã của trang hiện tại; chi tiết: mã ở các ô đang hiện, tối đa 4).
+- Kênh `tick.G1` (khớp lệnh, bảng lô chẵn) cho giá; kênh `ohlc.<khung>` cho nến của biểu đồ. Khi bắt đầu theo dõi một mã, server gọi REST `/price/<mã>/secdef` (tham chiếu/trần/sàn) và `/price/<mã>/trades/latest` để có giá ngay, không phải chờ lệnh khớp kế tiếp.
+- Sự kiện `quote`: `{ticker, symbol, price, change, change_pct, open, high, low, volume, value, ref, ceiling, floor, time}`; giá theo **đồng** (cùng đơn vị TradingView/lịch sử), `time` là unix mili giây. Sự kiện `status`: `{state: idle|connecting|connected|error, error, limited}`.
+- Sự kiện `bar` (khi gửi `bars`: danh sách `ticker@khung`, khung là `1|5|15|30|60|D` hoặc khung giây; chỉ ghi khung, ví dụ `bars=5`, thì áp dụng cho mọi mã trong `symbols`; tối đa 5 cặp mã và khung): nến đang `{ticker, symbol, resolution, time, open, high, low, close, volume}`, cùng quy ước `/api/history` (`time` = unix giây UTC đầu nến; nến ngày DNSE đặt 09:00 giờ VN được đưa về 00:00 UTC; chỉ số giữ nguyên điểm). Trang chi tiết dùng nó để thay nến cuối hoặc thêm nến mới khi sang phút/phiên mới, rồi tính lại mọi chỉ báo (vẽ tối đa ~4 lần/giây). Đổi khung thời gian thì đăng ký lại khung mới.
+- Dấu hiệu realtime trên biểu đồ nến: chấm nhấp nháy ở giá cuối mỗi lần có lệnh khớp (xanh/đỏ theo hướng giá; tắt nếu hệ điều hành bật "giảm chuyển động"), chú thích ghi "Realtime · khớp hh:mm:ss" và giá C nháy khi đổi.
+- **Tự lấp nến thiếu:** biểu đồ tải lại lịch sử khung đang xem (tối đa một lần mỗi 30 giây, giữ nguyên vùng đang xem) khi luồng realtime nối lại sau lúc mất kết nối (rớt mạng, máy ngủ, server khởi động lại), khi quay lại tab sau hơn 1 phút ẩn, hoặc khi nến phút mới cách nến trước hơn một khung (nguồn lịch sử trễ, lỡ mất vài phút). Khối lượng nến ngày giữ số lớn hơn giữa lịch sử (có thỏa thuận) và DNSE (chỉ khớp lệnh).
+- Mỗi trình duyệt chỉ nhận giá **mới nhất** của mỗi mã (gộp các lệnh khớp dồn dập), không dồn hàng đợi.
+- **Chỉ theo dõi đúng mã đang xem:** DNSE đăng ký theo từng mã (danh sách mã của mỗi kênh), nên trang chi tiết chỉ nhận lệnh khớp và nến của các mã đang hiện trong ô.
+
+#### Nến giây (1s/5s/15s/30s)
+
+DNSE **không có kênh nến giây** (kênh `ohlc` nhỏ nhất là 1 phút), nên app tự gom từng lệnh khớp thành nến:
+
+- **Lịch sử:** `/api/history/<ticker>?resolution=5S` tải nhật ký lệnh khớp lô chẵn của **phiên gần nhất có giao dịch** qua REST `/price/<mã>/trades` (1000 lệnh/trang, lật trang tự động; cả phiên của một mã sôi động ~3 trang, ~0,6 giây) rồi gom theo khung. Lần sau chỉ tải phần còn thiếu (~0,03 giây). Trước giờ mở cửa hoặc cuối tuần thì hiện phiên trước.
+- **Realtime:** `/api/stream?...&bars=5S` dùng kênh `tick.G1` (không cần kênh riêng); mỗi lệnh khớp cập nhật nến giây đang chạy. Sự kiện `bar` của nến giây kèm `prev` (nến liền trước, đã đóng) để trình duyệt không lỡ lệnh khớp cuối của nến đó; biểu đồ giữ hàng đợi mọi lần cập nhật nên tab ẩn lâu cũng không mất nến.
+- Hai nguồn chồng lấn được ghép bằng tổng khối lượng lũy kế (`totalVolumeTraded` tăng đúng bằng `matchQtty` mỗi lệnh — đã đối chiếu toàn phiên VIC, SHB 14/12/2026: không sót lệnh nào), nên không trùng, không sót; WebSocket rớt mạng thì lần tải sau lấp đúng đoạn thiếu.
+- Giá gốc (không điều chỉnh), giờ Việt Nam, **chỉ có nến ở những giây có khớp lệnh** (như nến giây của TradingView). Không có cho chỉ số (chỉ số không có lệnh khớp). Nút 1s/5s/15s/30s chỉ hiện với mã có giá realtime.
+- Giao diện đè giá realtime lên dữ liệu TradingView; lần tự làm mới 15 giây sau vẫn giữ giá realtime. Vốn hóa, P/E, EPS, ngành… vẫn từ TradingView.
+- Xem nhanh trên terminal, không cần mở web: `flask --app run.py dnse-watch FPT HPG` (Ctrl+C để dừng).
+
+### RRG ngành (`/rrg`, `/api/rrg`)
+
+Trang **RRG ngành** vẽ mỗi nhóm ngành thành một "đuôi" trên mặt phẳng RS-Ratio (ngang) × RS-Momentum (dọc), tâm (100, 100) chia bốn góc: **Dẫn dắt** (mạnh hơn VNINDEX và đang mạnh lên), **Suy yếu**, **Tụt hậu**, **Cải thiện**. Các nhóm thường quay theo chiều kim đồng hồ. Bấm một ngành để xem RRG các cổ phiếu vốn hóa lớn nhất trong ngành; bấm một mã để mở trang chi tiết. Bảng bên dưới có đủ số liệu của biểu đồ.
+
+**Hiển thị:**
+- **Màu theo nhóm ngành:** mỗi nhóm ngành một màu cố định (màu đi theo ngành, không đổi khi lọc hay khi thứ hạng đổi). Ở chế độ Cổ phiếu, mỗi mã mang màu ngành của nó; danh sách lọc, bảng và tooltip cùng dùng màu đó. Màu luôn đi kèm tên (nhãn trên biểu đồ, danh sách, bảng): khi hiện nhiều ngành cùng lúc vẫn có vài cặp màu gần nhau, nhất là với người mù màu — rê chuột lên một ngành trong danh sách để làm nổi nó, hoặc bỏ bớt ngành.
+- **Danh sách lọc bên phải:** tích chọn nhóm ngành hiện trên biểu đồ và bảng (có "Tất cả" / "Bỏ chọn"); trục tự co theo các ngành đang hiện. Lựa chọn được nhớ trong trình duyệt. Ở chế độ **Cổ phiếu**, danh sách chọn các ngành cần xem cổ phiếu — xem được nhiều ngành cùng lúc để so sánh (mỗi ngành tối đa 20 mã vốn hóa lớn nhất; từ 4 ngành trở lên thì bớt còn ~60 mã chia đều, tối thiểu 5 mã mỗi ngành).
+- **Đuôi** (thanh kéo 1–20 điểm) và **Độ dày nét** (1–6 px): chỉ vẽ lại, không tải lại dữ liệu (server luôn gửi 20 điểm). Mỗi điểm gãy trên đuôi là một chấm viền màu nền (đoạn và chấm cũ nhạt dần), chấm lớn là điểm mới nhất; rê chuột lên chấm nào cũng xem được số liệu của phiên/tuần đó.
+
+**Chạy realtime:** trang mở một luồng Server-Sent Events (`/api/rrg/stream`). Server tính lại RRG và đẩy xuống mỗi khi nguồn VPS có giá mới, tối đa 1 lần/giây (mỗi lần tính ~50 ms, kết quả dùng chung cho mọi người xem cùng tham số). Trên biểu đồ, các điểm trượt mượt từ vị trí cũ sang vị trí mới (tắt nếu hệ điều hành bật "giảm chuyển động"); ô RS-Ratio, RS-Momentum, % và giá VNINDEX nháy xanh/đỏ khi đổi. Tab ẩn thì đóng luồng; thị trường im thì server chỉ gửi keep-alive, không tính lại. Mỗi tab RRG đang mở giữ một luồng của server (như `/api/stream`).
+
+- **Công thức** (xấp xỉ JdK; bản gốc không công bố): `rs = 100·giá/VNINDEX`; `RS-Ratio = 100 + (rs − SMA(rs, n)) / STD(rs, n)`; `roc = 100·(ratio/ratio_trước − 1)`; `RS-Momentum = 100 + (roc − SMA(roc, n)) / STD(roc, n)`, STD tổng thể, `n` = tham số "Chu kỳ" (mặc định 14). Khung Tuần lấy phiên cuối mỗi tuần (tuần đang chạy lấy phiên mới nhất).
+- **Chỉ số ngành**: lợi suất ngày bình quân gia quyền theo vốn hóa của các mã đủ thanh khoản (giá trị giao dịch bình quân 20 phiên ≥ `RRG_MIN_VALUE`, mặc định 1 tỷ đồng), nối từ 100. Ngành theo phân loại của TradingView (bảng `fundamentals`), riêng "Finance" được tách theo industry thành Ngân hàng, Chứng khoán, Bất động sản, Bảo hiểm, Tài chính khác. Ngành có dưới 3 mã đủ thanh khoản bị bỏ qua.
+- **Dữ liệu**: nến ngày cổ phiếu từ kho `candles` (nạp bằng `flask refresh-candles`); VNINDEX từ lịch sử VNDirect. Phiên hiện tại dùng giá realtime VPS cho cả cổ phiếu và VNINDEX. Không có giá realtime (VPS tắt, chưa kết nối) thì RRG dừng ở phiên cuối của kho nến, không ghép giá cổ phiếu cũ với VNINDEX mới. Nếu kho nến thiếu phiên trước phiên hiện tại, trang cảnh báo kèm số phiên thiếu.
+- **Kết nối VPS** (`services/vps.py`): `wss://bgdatafeed.vps.com.vn` (Socket.IO / Engine.IO v4) là API **nội bộ** của bảng giá VPS, không công bố, và VPS chặn theo IP (khoảng 5–10 kết nối, hoặc kết nối lại dồn dập → HTTP 429/timeout trong 5–15 phút). App vì vậy:
+  - chỉ mở **một** kết nối cho cả server, và chỉ khi có người mở RRG;
+  - đăng ký mã bằng `regs` theo cụm 300 mã, cách nhau 0,4 giây, chỉ lúc vừa kết nối;
+  - chờ 3 → 6 → 15 → 30 → 60 giây giữa các lần kết nối lại (chỉ reset khi kết nối đã sống ≥ 60 giây). Bị từ chối 429/403 thì chờ hẳn 10 phút;
+  - lấy ảnh chụp REST (`/getliststockdata`, 100 mã/lần) tối đa 5 phút một lần, để có giá ngay cả giờ nghỉ trưa hay sau phiên;
+  - tự đóng khi không ai xem RRG quá 15 phút.
+  
+  Giá VPS theo nghìn đồng, app quy đổi về đồng. Đặt `VPS_ENABLED=0` để tắt hẳn (RRG chỉ dùng kho nến).
 
 ## Cấu hình (`.env`)
 
-Xem [.env.example](.env.example): `DEFAULT_MARKET`, `CACHE_TTL`, `REFRESH_INTERVAL`, `REQUEST_TIMEOUT`, `HISTORY_EXCHANGES`, `HISTORY_CACHE_TTL`, `WIDGET_UNSUPPORTED_EXCHANGES`, `SECRET_KEY`, `PORT`...
+### Chọn cơ sở dữ liệu (MySQL ↔ SQLite)
+
+Đặt `DB_BACKEND` trong `.env`:
+
+| `DB_BACKEND` | Dùng DB |
+|---|---|
+| `mysql` | `DATABASE_URL` (bắt buộc, phải là MySQL). Thiếu, sai hoặc không kết nối được thì app báo lỗi và dừng, **không** tự lùi về SQLite. |
+| `sqlite` | File `SQLITE_PATH` (mặc định `instance/stockboard.db`; đường dẫn tương đối tính từ thư mục dự án). Bỏ qua `DATABASE_URL`. |
+| để trống | Cách cũ: có `DATABASE_URL` thì dùng, không thì SQLite. |
+
+- Đổi tạm cho một lần chạy, không sửa `.env` (biến đặt trong shell được ưu tiên hơn `.env`): `$env:DB_BACKEND='sqlite'; python run.py`. Bỏ đặt: `Remove-Item Env:DB_BACKEND`.
+- Xem đang dùng DB nào, migration nào, bao nhiêu dòng mỗi bảng: `flask --app run.py db-info`. `python run.py` cũng in dòng ` * DB: ...` (đã che mật khẩu) khi khởi động.
+- Hai DB **không** tự đồng bộ dữ liệu. Lần đầu dùng một DB (hoặc sau khi có migration mới) chạy `flask --app run.py db upgrade`, rồi nạp dữ liệu bằng `flask refresh-universe`, `flask refresh-candles`...
+
+### Các biến khác
+
+Xem [.env.example](.env.example): `DNSE_API_KEY`, `DNSE_API_SECRET` (bật giá realtime), `DNSE_WS_URL`, `DNSE_REST_URL`, `DNSE_MAX_SYMBOLS`, `REALTIME_EXCHANGES`, `VPS_ENABLED`, `RRG_EXCHANGES`, `RRG_MIN_VALUE`, `DEFAULT_MARKET`, `CACHE_TTL`, `REFRESH_INTERVAL`, `REQUEST_TIMEOUT`, `HISTORY_EXCHANGES`, `HISTORY_CACHE_TTL`, `WIDGET_UNSUPPORTED_EXCHANGES`, `SECRET_KEY`, `PORT`...
 
 ## Lưu ý quan trọng
 
 - Giá hiện tại lấy từ endpoint **không chính thức** của TradingView (`scanner.tradingview.com`, `symbol-search.tradingview.com`). TradingView có thể đổi hoặc chặn bất kỳ lúc nào; mọi chỗ gọi nằm trong một file nên dễ sửa. Dữ liệu **chậm khoảng 15 phút** với hầu hết các sàn (HOSE/HNX/UPCOM, NASDAQ, NYSE...). Việc dùng cho mục đích thương mại cần xem điều khoản của TradingView.
-- **Lịch sử giá** lấy từ hai API công khai của VNDirect (`api-finfo.vndirect.com.vn` cho khung Ngày, `dchart-api.vndirect.com.vn` cho khung phút/giờ và chỉ số), đều **không chính thức** và chưa kiểm tra điều khoản sử dụng — cân nhắc trước khi dùng thương mại. Điểm cần biết:
+- **Lịch sử giá** lấy từ hai API công khai của VNDirect (`api-finfo.vndirect.com.vn` cho khung Ngày, `dchart-api.vndirect.com.vn` cho khung phút và chỉ số; khung 1 giờ lấy từ DNSE), đều **không chính thức** và chưa kiểm tra điều khoản sử dụng — cân nhắc trước khi dùng thương mại. Điểm cần biết:
   - **Giá điều chỉnh và giá gốc.** Khung Ngày có nút chuyển. *Điều chỉnh* (mặc định) đã trừ các đợt thưởng/chia tách/cổ tức bằng cổ phiếu nên liền mạch qua các đợt đó, nhưng giá quá khứ thấp hơn giá giao dịch thực tế (SAM 02/01/2013: gốc 7.600, điều chỉnh 2.959). *Gốc* khớp bảng giá/sao kê nhưng có khoảng nhảy giá vào ngày không hưởng quyền, làm SMA/RSI méo. Khung phút/giờ chỉ có giá điều chỉnh.
   - **Không khớp TradingView.** TradingView dùng hệ số điều chỉnh riêng (không công bố), nên giá quá khứ của cùng một mã có thể lệch ~vài–chục % so với biểu đồ trên TradingView, và hiện tại vẫn khớp. Đây là khác biệt về phương pháp, không phải lỗi dữ liệu.
   - **Khối lượng khung Ngày** = khớp lệnh + thỏa thuận (cùng cách tính với ô "Khối lượng" ở đầu trang). Ở chế độ giá điều chỉnh, khối lượng được nhân theo hệ số `close/adClose` của ngày đó; khung phút/giờ chỉ gồm khớp lệnh và không điều chỉnh.
@@ -105,6 +259,14 @@ Xem [.env.example](.env.example): `DEFAULT_MARKET`, `CACHE_TTL`, `REFRESH_INTERV
   - Mỗi lần mở trang/đổi khung/đổi loại giá là một lần gọi nguồn ngoài (có cache `HISTORY_CACHE_TTL`, mặc định 60 giây). finfo (khung Ngày) ổn định, thường dưới 2 giây. **dchart đôi lúc chậm 10–25 giây hoặc timeout** (đã gặp khi kiểm thử); khi đó giao diện hiện thông báo lỗi và bạn bấm lại khung để thử lại.
   - Nếu finfo lỗi, giá điều chỉnh khung Ngày tự lùi về dchart (khi đó khối lượng không nhân hệ số và không chuyển sang giá gốc được).
 - Biểu đồ nhúng của TradingView không hiển thị được sàn **HOSE** ("Mã giao dịch này chỉ có trên TradingView", rồi tự đổi sang Apple) — vì vậy mã Việt Nam dùng biểu đồ lịch sử ở trên. Nếu bạn tắt `HISTORY_EXCHANGES`, HOSE sẽ hiện nút mở biểu đồ trên TradingView. Các sàn ngoài Việt Nam chưa kiểm tra; nếu gặp lỗi tương tự, thêm sàn đó vào `WIDGET_UNSUPPORTED_EXCHANGES`.
+- **Giá realtime DNSE** dùng API chính thức (DNSE OpenAPI) với key của bạn. Điểm cần biết:
+  - Đơn vị gốc của DNSE (đã đối chiếu dữ liệu thật 14/12/2026): giá theo **nghìn đồng**, khối lượng theo **lô 10 cổ phiếu**, giá trị theo **tỷ đồng**; server quy đổi hết về đồng/cổ phiếu.
+  - DNSE giới hạn **100 subscription** mỗi kết nối và 100 tin/giây. Quá 100 mã cùng lúc thì các mã thêm sau không có realtime (huy hiệu "Realtime" ghi chú điều này). Chỉnh bằng `DNSE_MAX_SYMBOLS`.
+  - Thay đổi (+/−, %) tính theo giá tham chiếu của DNSE. Buổi tối (~20h45) DNSE đã công bố tham chiếu cho phiên **sau**, lúc đó giao diện giữ số thay đổi của TradingView.
+  - Khối lượng realtime là **khớp lệnh lô chẵn** (không gồm thỏa thuận), có thể thấp hơn ô khối lượng của TradingView.
+  - Giữ bí mật `DNSE_API_SECRET` (chỉ nằm trong `.env`, không commit; code không ghi key/secret ra log). Dữ liệu giá realtime của sở có bản quyền: dùng cá nhân/nội bộ; công khai lại cần xem điều khoản DNSE.
+  - Mỗi tab đang mở giữ một kết nối SSE (một luồng của server). Server phát triển (`python run.py`) chạy đa luồng nên không sao; khi triển khai bằng gunicorn hãy dùng worker có luồng (`--threads`) hoặc gevent, nếu không mỗi tab sẽ chiếm trọn một worker.
+- **Giá VPS cho RRG** dùng API nội bộ của bảng giá VPS, **không chính thức**, có thể đổi hoặc chặn bất cứ lúc nào. Đừng chạy nhiều tiến trình app (nhiều worker gunicorn, nhiều máy sau cùng một IP) cùng bật `VPS_ENABLED`: mỗi tiến trình mở một kết nối riêng và cộng dồn vào giới hạn theo IP. Khi triển khai nhiều worker, chỉ bật ở một nơi hoặc tắt hẳn.
 - `python run.py` dùng server phát triển của Flask. Khi triển khai thật, dùng WSGI server (ví dụ `waitress-serve --call app:create_app` trên Windows, `gunicorn "app:create_app()"` trên Linux).
 
 ## Ghi nhận
