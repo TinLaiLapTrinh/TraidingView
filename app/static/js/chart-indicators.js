@@ -1103,17 +1103,30 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 3;
+  const VERSION = 5;
 
   /* Bản lưu (bản cũ là mảng, bản mới là { version, list }) → danh sách chỉ báo; null nếu chưa lưu / hỏng.
    * Trước bản 3, chỉ báo vẽ theo giá chưa tách khung được mà vẫn bị ghi kèm chỗ đặt "khung riêng":
-   * bỏ giá trị đó đi, nếu không Ichimoku, MA của người dùng tự nhảy xuống khung dưới. */
+   * bỏ giá trị đó đi, nếu không Ichimoku, MA của người dùng tự nhảy xuống khung dưới.
+   * Trước bản 4, Ichimoku dự phóng mặc định 9 – 17 – 26: ai chưa tự đổi số thì chuyển sang mặc định mới. Chỉ một lần,
+   * sau đó đặt lại 9 – 17 – 26 thì vẫn giữ.
+   * Trước bản 5, khoảng giá dự phóng 80% mặc định hiện: nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ. */
   function readList(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
-    if (!list || value.version >= VERSION) return list;
+    const version = list && (value.version || 0);
+    if (!list || version >= VERSION) return list;
     return list.map((spec) => {
       const def = spec && Indicators.get(spec.type);
-      return def && def.pane === "price" ? { ...spec, places: undefined } : spec;
+      if (!def) return spec;
+      const out = { ...spec };
+      if (version < 3 && def.pane === "price") out.places = undefined;
+      if (def.id !== "ichimoku-forecast") return out;
+      const p = spec.params;
+      if (version < 4 && p && p.tenkan === 9 && p.kijun === 17 && p.senkouB === 26) {
+        out.params = { ...p, tenkan: undefined, kijun: undefined, senkouB: undefined };
+      }
+      if (spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
+      return out;
     });
   }
 
@@ -1142,17 +1155,19 @@
   };
 
   /**
-   * create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, onChange }) – chưa có chỉ báo nào, open(tab) mới nạp.
+   * create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, onChange }) – chưa có chỉ báo nào, open(tab) mới nạp.
    *   priceSeries:  series nến (gắn primitive VPVR, Fibonacci)
    *   wrap:         khung chứa biểu đồ (đặt chú thích của các pane riêng)
    *   legendBox:    chỗ đặt chú thích chỉ báo vẽ trên giá (dưới dòng OHLC)
    *   defaults:     [{ type, base, colors }] – chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu.
  *                 Chỉ báo builtin (Khối lượng) luôn có mặt: thiếu trong bản lưu thì tự thêm lại.
    *   loadSymbol(symbol, res) → Promise<candles> (time đã cộng múi giờ như nến chính) – cho Correlation
+   *   ownSource(khung) → { key, load }: nến khung khác của chính mã đang xem, load() trả như loadSymbol; null nếu chưa có mã.
+   *                 key đổi khi đổi mã hoặc loại giá
    *   onChange():   gọi sau mỗi thay đổi (để vẽ lại chú thích)
    * Trả về { setData(candles, times, res), updateData(candles, times), updateLegend(time), futureBars(), setFull(on), open(tab), openPicker() }.
    */
-  function create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, onChange }) {
+  function create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, onChange }) {
     const host = { chart, LW, priceSeries, data: { candles: [], axis: makeTimeAxis([], "D"), res: "D" }, full: false };
     const instances = [];
     let tab = null; // tab đang hiện, chọn danh sách chỉ báo nào được dùng
@@ -1174,8 +1189,46 @@
     const extra = new Map(); // symbol → { state: "loading" | "ok" | "error", candles }
     const dayKey = (t) => (host.data.res === "D" ? Math.floor(t / DAY) : t);
 
+    // Nến khung khác của mã đang xem (Ichimoku dự phóng xét đa khung): tải nền, cũ quá thì tải lại mà vẫn dùng bản
+    // đang có, để hình trên biểu đồ không nhấp nháy mỗi lần nạp lại nến chính.
+    const sources = new Map(); // key của ownSource → { at, busy, candles }
+    const SOURCE_AGE = 5 * 60 * 1000;
+    const MAX_SOURCES = 12;
+
+    function sourceOf(res) {
+      if (res === host.data.res) return host.data.candles;
+      const own = ownSource(res);
+      if (!own) return null;
+      let entry = sources.get(own.key);
+      if (!entry) {
+        if (sources.size >= MAX_SOURCES) sources.delete(sources.keys().next().value);
+        sources.set(own.key, (entry = { at: 0, busy: false, candles: null }));
+      }
+      if (!entry.busy && Date.now() - entry.at > SOURCE_AGE) {
+        entry.busy = true;
+        own.load()
+          .then((candles) => {
+            entry.candles = candles;
+            if (ownSource(res)?.key !== own.key) return; // đã sang mã khác trong lúc tải
+            for (const i of instances) {
+              if (!i.def.frames) continue;
+              i.recompute();
+              i.renderRow();
+            }
+            refresh();
+          })
+          .catch(() => {}) // thiếu khung nào thì xét các khung còn lại, lần sau thử tiếp
+          .finally(() => {
+            entry.at = Date.now();
+            entry.busy = false;
+          });
+      }
+      return entry.candles;
+    }
+
     host.context = (inst) => ({
       res: host.data.res,
+      source: sourceOf,
       closes(symbol) {
         let entry = extra.get(symbol);
         if (!entry) {

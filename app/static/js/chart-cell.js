@@ -202,7 +202,7 @@
       return api("history/" + encodeURIComponent(symbol), params);
     }
 
-    // Mã so sánh cho Correlation: cùng khung thời gian và loại giá với nến chính.
+    // Mã so sánh cho Correlation, hoặc khung khác của chính mã đang xem: cùng loại giá với nến chính.
     async function loadSymbol(symbol, res) {
       const data = await fetchHistory(symbol, res);
       const candles = isGrouped(res) ? Indicators.TA.group(data.candles, res) : data.candles;
@@ -219,6 +219,8 @@
       legendBox: $("lg-inds"),
       defaults,
       loadSymbol,
+      // Giá gốc và giá điều chỉnh là hai bộ nến khác nhau, nên loại giá nằm trong key.
+      ownSource: (res) => ticker && { key: `${ticker}|${res}|${isDaily(res) && state.wantRaw}`, load: () => loadSymbol(ticker, res) },
       onChange: refreshLegend,
     });
 
