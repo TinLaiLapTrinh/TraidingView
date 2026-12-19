@@ -10,8 +10,11 @@ class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-me")
     JSON_AS_ASCII = False  # giữ nguyên tiếng Việt trong JSON
 
-    # Cơ sở dữ liệu (SQLAlchemy). Để trống -> SQLite trong instance/ (xem app/__init__.py).
+    # Cơ sở dữ liệu (SQLAlchemy). DB_BACKEND chọn DB (xem resolve_database_uri trong
+    # app/__init__.py): mysql -> DATABASE_URL | sqlite -> SQLITE_PATH | trống -> như cũ.
+    DB_BACKEND = os.getenv("DB_BACKEND", "")
     DATABASE_URL = os.getenv("DATABASE_URL")
+    SQLITE_PATH = os.getenv("SQLITE_PATH", "")  # trống -> instance/stockboard.db
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     # TradingView

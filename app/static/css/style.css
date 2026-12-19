@@ -193,6 +193,29 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .chart-toolbar .ext { margin-left: auto; font-size: 12px; }
 .chart-toolbar .ext:hover { color: var(--text); }
 
+.full-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
+.full-btn .shrink, .full-btn[aria-pressed="true"] .grow { display: none; }
+.full-btn[aria-pressed="true"] .shrink { display: inline; }
+
+/* Toàn màn hình: thẻ biểu đồ phủ kín cửa sổ, thanh công cụ thành header, biểu đồ chiếm phần còn lại */
+.hist-card.full {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+}
+.hist-card.full .hist-wrap { flex: 1; min-height: 0; height: auto; }
+.hist-card.full .chart-toolbar { padding: 6px 12px; gap: 6px 12px; }
+.hist-card.full .full-btn { margin-left: auto; }
+.hist-card.full .hist-note, .hist-card.full .ext { display: none; }
+/* Khung giây quá nhỏ cho màn lớn: ẩn, trừ khi đang xem chính khung đó */
+.hist-card.full #tf-group [data-res$="S"]:not(.active) { display: none; }
+body.chart-full { overflow: hidden; }
+@media (max-width: 900px) { .hist-card.full .full-btn .label { display: none; } } /* header còn một hàng */
+
 .hist-wrap { position: relative; height: 560px; }
 #hist-chart { position: absolute; inset: 0; }
 .hist-legend {
@@ -265,6 +288,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+.lg-pane .lg-ind { max-width: calc(100% + 6px); } /* bù lề trái -6px, nếu không tên và giá trị luôn bị tách hai dòng */
 
 /* Hộp tìm chỉ báo + popup cài đặt */
 .ind-picker, .ind-settings {
@@ -314,7 +338,9 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .is-row input.invalid { border-color: var(--down); }
 .is-check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .is-check input { padding: 0; accent-color: var(--accent); }
-.is-colors { display: inline-flex; gap: 4px; }
+.is-colors { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.is-colors select { width: 104px; padding: 3px 6px; font-size: 12px; }
+.is-row select[data-place] { width: 168px; }
 .is-colors input[type="color"] { width: 32px; height: 24px; padding: 1px 2px; cursor: pointer; }
 .is-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
 .is-foot button { padding: 6px 12px; }

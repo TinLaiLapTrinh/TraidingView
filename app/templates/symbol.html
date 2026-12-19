@@ -29,12 +29,14 @@
       <button type="button" data-res="5S" hidden title="Nến 5 giây, gom từ từng lệnh khớp (DNSE)">5s</button>
       <button type="button" data-res="15S" hidden title="Nến 15 giây, gom từ từng lệnh khớp (DNSE)">15s</button>
       <button type="button" data-res="30S" hidden title="Nến 30 giây, gom từ từng lệnh khớp (DNSE)">30s</button>
-      <button type="button" data-res="1">1p</button>
-      <button type="button" data-res="5">5p</button>
-      <button type="button" data-res="15">15p</button>
-      <button type="button" data-res="30">30p</button>
-      <button type="button" data-res="60">1g</button>
+      <button type="button" data-res="1">1m</button>
+      <button type="button" data-res="5">5m</button>
+      <button type="button" data-res="15">15m</button>
+      <button type="button" data-res="30">30m</button>
+      <button type="button" data-res="60">1h</button>
       <button type="button" data-res="D" class="active">Ngày</button>
+      <button type="button" data-res="W">Tuần</button>
+      <button type="button" data-res="M">Tháng</button>
     </div>
     <div class="seg" id="adj-group" role="group" aria-label="Loại giá">
       <button type="button" data-adj="1" class="active">Điều chỉnh</button>
@@ -50,6 +52,14 @@
     </div>
     <a class="ext muted" href="https://www.tradingview.com/chart/?symbol={{ ticker | urlencode }}"
        target="_blank" rel="noopener noreferrer">Mở trên TradingView ↗</a>
+    <button type="button" class="full-btn" id="full-btn" aria-pressed="false" title="Mở rộng / thu nhỏ biểu đồ (Esc để thu nhỏ)">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path class="grow" d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6"/>
+        <path class="shrink" d="M3 9h6V3M21 9h-6V3M3 15h6v6M21 15h-6v6"/>
+      </svg>
+      <span class="label">Toàn màn hình</span>
+    </button>
   </div>
   <div class="hist-wrap">
     <div id="hist-legend" class="hist-legend">
@@ -91,6 +101,7 @@
 {# Thứ tự trong hộp tìm chỉ báo: Khối lượng, rồi theo docs/cong-thuc-chi-bao-ky-thuat.md #}
 <script src="{{ url_for('static', filename='js/indicators/volume.js') }}"></script>
 <script src="{{ url_for('static', filename='js/indicators/ichimoku.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/ichimoku-forecast.js') }}"></script>
 <script src="{{ url_for('static', filename='js/indicators/ma.js') }}"></script>
 <script src="{{ url_for('static', filename='js/indicators/rsi.js') }}"></script>
 <script src="{{ url_for('static', filename='js/indicators/macd.js') }}"></script>
