@@ -94,7 +94,7 @@ def test_index_page_renders(client):
 def test_symbol_page_history_mode_for_vietnam_exchanges(client):
     for ticker in ("HOSE:VIC", "HNX:SHS", "UPCOM:HMS"):
         html = client.get(f"/symbol/{ticker}").get_data(as_text=True)
-        assert 'id="hist-chart"' in html, ticker
+        assert 'id="hist-grid"' in html, ticker
         assert 'chartMode: "history"' in html
         assert "lightweight-charts" in html
         assert 'id="tv-chart"' not in html
@@ -104,13 +104,13 @@ def test_symbol_page_widget_mode_for_other_exchanges(client):
     html = client.get("/symbol/NASDAQ:AAPL").get_data(as_text=True)
     assert 'id="tv-chart"' in html
     assert 'chartMode: "widget"' in html
-    assert 'id="hist-chart"' not in html
+    assert 'id="hist-grid"' not in html
 
 
 def test_symbol_page_link_mode_when_widget_blocked_and_no_history(client):
     client.app.config["HISTORY_EXCHANGES"] = set()
     html = client.get("/symbol/HOSE:VIC").get_data(as_text=True)
-    assert 'id="tv-chart"' not in html and 'id="hist-chart"' not in html
+    assert 'id="tv-chart"' not in html and 'id="hist-grid"' not in html
     assert "tradingview.com/chart/?symbol=HOSE%3AVIC" in html
     assert 'chartMode: "link"' in html
 

@@ -2,7 +2,7 @@
 
 (function () {
   const { refreshInterval } = window.APP;
-  let { ticker } = window.APP; // đổi được khi chọn mã khác ngay trong biểu đồ toàn màn hình
+  let { ticker } = window.APP; // đổi được khi chọn mã khác hoặc sang tab khác ngay trên biểu đồ
   const $ = (id) => document.getElementById(id);
   let seq = 0;
 
@@ -118,8 +118,8 @@
     document.title = `${ticker} · StockBoard`;
     $("sym-title").textContent = ticker;
     $("sym-desc").textContent = "Đang tải…";
-    $("sym-price").textContent = "—";
-    $("sym-change").textContent = $("stats").innerHTML = "";
+    // Thay số bằng "—" chứ không xóa trắng: đầu trang co lại thì cả biểu đồ bên dưới nhảy mỗi lần đổi tab.
+    for (const el of [$("sym-price"), $("sym-change"), ...$("stats").querySelectorAll(".v")]) el.textContent = "—";
     $("sym-live").hidden = true;
     showError("");
     Realtime.watch([ticker]);

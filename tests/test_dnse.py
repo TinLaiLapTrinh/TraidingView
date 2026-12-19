@@ -620,6 +620,20 @@ def test_stream_bars(app):
     resp.close()
 
 
+def test_stream_bars_per_symbol(app):
+    """Màn hình chia ô: mỗi mã một khung, cùng mã cũng có thể mở ở hai khung."""
+    fake = FakeStream()
+    app.extensions["dnse"] = fake
+    c = app.test_client()
+    url = "/api/stream?symbols=HOSE:FPT,HNX:SHS,NASDAQ:AAPL&bars="
+    resp = c.get(url + "HOSE:FPT@D,HNX:SHS@60,HOSE:FPT@5,HOSE:FPT@D,NASDAQ:AAPL@D,HOSE:VIC@D", buffered=False)
+    # Trùng, sàn không có realtime, hoặc không nằm trong symbols: bỏ qua.
+    assert fake.subs[-1].bars == [("FPT", "D"), ("SHS", "60"), ("FPT", "5")]
+    resp.close()
+    for bad in ("HOSE:FPT@W", "HOSE:FPT@", "HOSE:FPT", "khong hop le@D", "1,5,15"):  # 2 mã x 3 khung = 6 cặp
+        assert c.get(url + bad).status_code == 400, bad
+
+
 def test_pages_expose_realtime_config(app):
     app.extensions["dnse"] = FakeStream()
     html = app.test_client().get("/").get_data(as_text=True)

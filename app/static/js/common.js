@@ -75,13 +75,24 @@ function debounce(fn, ms) {
 
   let seq = 0;
   let listed = null; // từ khóa của danh sách đang có
+  let asking = null; // { q, done }: từ khóa đang chờ server trả lời
   const hide = () => { list.hidden = true; };
 
-  async function search() {
+  function search() {
     const q = input.value.trim();
+    // Phím Enter và lần tìm tự động hỏi cùng một từ khóa: chờ chung một câu trả lời. Hỏi hai lần thì lần sau
+    // làm lần trước thành "cũ", và cú Enter bị bỏ rơi khi mạng chậm.
+    if (asking && asking.q === q) return asking.done;
+    const mine = ++seq; // bỏ kết quả của từ khóa trước còn đang trên đường về
+    asking = null;
     if (!q) return hide();
-    const mine = ++seq;
     if (q === listed) { list.hidden = false; return; }
+    const done = ask(q, mine);
+    asking = { q, done };
+    return done;
+  }
+
+  async function ask(q, mine) {
     try {
       const { items } = await api("search", { q });
       if (mine !== seq) return; // đã có truy vấn mới hơn
@@ -100,6 +111,7 @@ function debounce(fn, ms) {
       list.innerHTML = `<li class="sr-empty">${esc(e.message)}</li>`;
       listed = null; // lỗi: lần sau hỏi lại
     }
+    asking = null;
     list.hidden = false;
   }
   const run = debounce(search, 250);
@@ -110,13 +122,16 @@ function debounce(fn, ms) {
     if (!e.target.closest(".search")) hide();
   });
   input.addEventListener("keydown", async (e) => {
-    if (e.key === "Escape") hide();
+    if (e.key === "Escape" && !list.hidden) {
+      hide();
+      e.stopPropagation(); // Esc này chỉ đóng danh sách, chưa thu nhỏ biểu đồ toàn màn hình
+    }
     if (e.key === "Enter") {
       // Gõ xong bấm Enter ngay thì danh sách còn là của từ khóa trước: chờ kết quả đúng rồi mới mở.
       const q = input.value.trim();
       if (q !== listed) await search();
       const first = q && q === listed && list.querySelector("a");
-      if (first) first.click(); // bấm thay vì đổi địa chỉ: biểu đồ toàn màn hình bắt cú bấm này để đổi mã tại chỗ
+      if (first) first.click(); // bấm thay vì đổi địa chỉ: trang biểu đồ bắt cú bấm này để đổi mã tại chỗ
     }
   });
 })();

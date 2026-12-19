@@ -1,12 +1,13 @@
 /* Thanh công cụ vẽ bên trái biểu đồ nến: đường xu hướng, đường ngang, Fibonacci, đánh sóng, lãi/lỗ, cọ, ghi chú, thước đo...
  *
+ * Một thanh dùng chung cho mọi ô biểu đồ: mỗi ô gọi create() một lần, nút và phím chỉ tác động tới ô đang chọn (isActive).
  * Nút nằm trong symbol.html (#draw-bar): data-tool là công cụ, data-act là việc khác (nam châm, thêm, xóa).
  * Mọi hình vẽ bằng MỘT primitive gắn vào series nến, nên tự chạy theo khi kéo, thu phóng và chỉ có trên pane nến.
  *
  * Một hình: { tool, points: [{ t, p, f }], color, width, text, res }
  *   t: thời điểm của nến đúng như trục đang hiện (đã cộng múi giờ), không lưu số thứ tự nến: đổi khung hay thêm nến
  *      mới thì hình vẫn ở đúng ngày. p: giá. f: phần lẻ của nến (nét cọ), chỉ dùng ở đúng khung `res` đã vẽ.
- * Lưu trong trình duyệt, mỗi mã một khóa (STORE + mã).
+ * Lưu trong trình duyệt, mỗi tab biểu đồ và mỗi mã một khóa (keyOf): cùng mã ở hai tab là hai bộ hình riêng.
  *
  * Chuột: nghe ở pha capture trên khung biểu đồ. Bấm trúng hình hoặc đang cầm công cụ thì chặn mousedown/touchstart
  * lại, thư viện không kéo biểu đồ; còn lại để thư viện làm như thường.
@@ -16,9 +17,10 @@
   "use strict";
 
   const { makeTimeAxis, withAlpha } = root.ChartIndicators || require("./chart-indicators.js");
+  const { tabKey } = root.ChartTabs || require("./chart-tabs.js");
 
   const DAY = 86400;
-  const STORE = "stockboard.drawings.v1.";
+  const STORE = "stockboard.drawings.v1";
   const PREFS = "stockboard.drawTools";
   const HEX = /^#[0-9a-f]{6}$/i;
   const HIT = 6; // px: bấm cách hình chừng này trở xuống là trúng
@@ -51,6 +53,7 @@
     rect: { name: "Hình chữ nhật", count: 2, stored: [2, 2], hint: "Bấm hai góc đối nhau của vùng giá" },
   };
   const MORE = ["ray", "vline", "rect"]; // nằm trong bảng "Thêm"
+  const QUIET = ["fib", "position"]; // số đi kèm chỉ hiện khi rê chuột vào hoặc đang chọn; ghi chú, số thứ tự sóng thì luôn hiện
 
   const finite = (v) => typeof v === "number" && Number.isFinite(v);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -265,6 +268,10 @@
     return shape.lines.some((l) => l.pts.some((p, k) => k && distanceToSegment(x, y, l.pts[k - 1], p) <= tolerance));
   }
 
+  /* Con trỏ có nằm trên hình không, kể cả trong ruột ô tô màu: chỉ để hiện số, không phải để kéo. */
+  const overShape = (shape, x, y, tolerance) =>
+    hitShape(shape, x, y, tolerance) || shape.fills.some((f) => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h);
+
   /* ---------- Vẽ lên canvas ---------- */
 
   function drawText(ctx, t, color, v) {
@@ -395,21 +402,46 @@
     try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (_) { return null; }
   };
 
+  const keyOf = (tab, ticker) => `${tabKey(STORE, tab)}.${ticker}`;
+
+  /* Hình vẽ của từng tab, mọi mã, cho chart-tabs.js. Trình duyệt hết chỗ lưu thì ném lỗi. */
+  const store = {
+    keys(tab) {
+      const all = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+      return all.filter((key) => key.startsWith(keyOf(tab, "")));
+    },
+    blank() { /* tab mới chưa có khóa nào nên đã trống */ },
+    copy(from, to) {
+      for (const key of store.keys(from)) {
+        localStorage.setItem(keyOf(to, key.slice(keyOf(from, "").length)), localStorage.getItem(key));
+      }
+    },
+    drop(tab) {
+      for (const key of store.keys(tab)) localStorage.removeItem(key);
+    },
+  };
+
   /**
-   * create({ chart, series, wrap, surface, body, bar, toggle, ticker })
+   * create({ chart, series, wrap, surface, body, bar, toggle, isActive }) – chưa có hình nào, open(tab, ticker) mới nạp.
    *   series:  series nến (gắn hình vẽ, đổi giá ↔ tọa độ)
    *   wrap:    khung chứa biểu đồ và chú thích;  surface: phần tử thư viện vẽ vào
    *   body:    khung chứa cả thanh công cụ lẫn biểu đồ (đặt bảng "Thêm")
    *   bar:     thanh công cụ;  toggle: nút "Vẽ" bật / tắt thanh
-   * Trả về { setData(candles, times, res), setSymbol(ticker) }.
+   *   isActive: ô biểu đồ này có đang được chọn không
+   * Trả về { setData(candles, times, res), open(tab, ticker), release(), take(tool) }.
    */
-  function create({ chart, series, wrap, surface, body, bar, toggle, ticker }) {
-    const prefs = readPrefs(load(PREFS), innerWidth > 720);
+  let prefs = null; // màu, nam châm, khóa...: chung cho mọi ô biểu đồ trên trang
+
+  function create({ chart, series, wrap, surface, body, bar, toggle, isActive }) {
+    prefs = prefs || readPrefs(load(PREFS), innerWidth > 720);
+    let tab = null; // tab và mã đang hiện, chọn bộ hình nào được dùng
+    let ticker = "";
     const ruleCtx = document.createElement("canvas").getContext("2d"); // chỉ để đo bề rộng chữ
     let data = { candles: [], axis: makeTimeAxis([], "D"), res: "D" };
-    let list = []; // các hình của mã đang xem
+    let list = []; // các hình của mã đang xem, ở tab đang mở
     let undo = []; // bản chụp `list` trước mỗi thay đổi
     let selected = null;
+    let hovered = null; // hình đang có con trỏ: hiện số đi kèm
     let tool = null; // công cụ đang cầm; null = con trỏ
     let draft = null; // hình đang vẽ dở, điểm cuối chạy theo con trỏ
     let ruler = null; // kết quả đo, chỉ hiện tới lần bấm kế tiếp
@@ -423,8 +455,8 @@
 
     function save() {
       try {
-        if (list.length) localStorage.setItem(STORE + ticker, JSON.stringify(list));
-        else localStorage.removeItem(STORE + ticker);
+        if (list.length) localStorage.setItem(keyOf(tab, ticker), JSON.stringify(list));
+        else localStorage.removeItem(keyOf(tab, ticker));
       } catch (_) {
         toast("Trình duyệt không cho lưu: hình vẽ sẽ mất khi đóng trang.");
       }
@@ -566,6 +598,7 @@
               if (!v) return;
               const draw = (d, active) => {
                 const shape = place(d, v, active);
+                if (shape && !active && d !== hovered && QUIET.includes(d.tool)) shape.texts = [];
                 if (shape) drawShape(context, shape, d, active && d.tool !== "ruler", v);
               };
               for (const d of shown()) if (d !== selected) draw(d, false);
@@ -590,7 +623,7 @@
     const hintBox = add(wrap, "div", "draw-hint");
     const editBox = add(wrap, "div", "draw-edit");
     const toastBox = add(wrap, "div", "draw-toast");
-    const menu = add(body, "div", "draw-menu");
+    const menu = document.getElementById("draw-menu") || add(body, "div", "draw-menu"); // ô nào tạo trước thì các ô sau dùng chung
     toastBox.setAttribute("role", "status");
     menu.id = "draw-menu";
 
@@ -618,10 +651,16 @@
 
     /* Đồng bộ nút, gợi ý và thanh sửa hình với trạng thái hiện tại, rồi vẽ lại. */
     function sync() {
+      if (isActive()) syncBar();
+      syncBoxes();
+      layer.redraw();
+    }
+
+    function syncBar() {
       bar.hidden = !prefs.open;
       toggle.setAttribute("aria-pressed", String(prefs.open));
       toggle.classList.toggle("active", prefs.open);
-      wrap.classList.toggle("drawing", !!tool);
+      body.classList.toggle("drawing", !!tool); // cả trang: sang ô nào cũng thấy đang cầm công cụ
       const mark = (node, on) => node.setAttribute("aria-pressed", String(on));
       bar.querySelectorAll("[data-tool]").forEach((b) => mark(b, (b.dataset.tool || null) === tool));
       mark(bar.querySelector("[data-act=magnet]"), prefs.magnet);
@@ -632,7 +671,9 @@
       const trash = bar.querySelector("[data-act=trash]");
       trash.disabled = !list.length;
       trash.title = selected ? "Xóa hình đang chọn (phím Delete)" : `Xóa tất cả hình vẽ của mã này${list.length ? ` (${list.length})` : ""}`;
+    }
 
+    function syncBoxes() {
       hintBox.hidden = !tool;
       if (tool) hintBox.textContent = `${TOOLS[tool].hint} · chuột phải để ${tool === "wave" ? "kết thúc" : "thôi"}`;
 
@@ -646,7 +687,6 @@
         widthInput.value = String(selected.width);
         editBox.querySelector("[data-act=retext]").hidden = selected.tool !== "text";
       }
-      layer.redraw();
     }
 
     function select(d) {
@@ -875,6 +915,14 @@
         const pos = overChart && !tool ? locate(e) : null;
         const hit = pos && pos.inside ? hitTest(pos, false) : null;
         wrap.classList.toggle("on-shape", !!hit);
+        const over = pos && pos.inside ? shown().findLast((d) => {
+          const shape = QUIET.includes(d.tool) && place(d, pos.v);
+          return shape && overShape(shape, pos.x, pos.y, HIT);
+        }) || null : null;
+        if (over !== hovered) {
+          hovered = over;
+          layer.redraw();
+        }
         return;
       }
       const pos = locate(e);
@@ -948,7 +996,7 @@
     }
 
     document.addEventListener("keydown", (e) => {
-      if (document.querySelector("dialog[open]")) return;
+      if (!isActive() || document.querySelector("dialog[open]")) return;
       if (e.target instanceof Element && e.target.closest("input:not([type=color]), textarea, select")) return;
       if (e.key === "Escape") {
         if (!dismiss()) return;
@@ -990,7 +1038,7 @@
 
     bar.addEventListener("click", (e) => {
       const button = e.target.closest("button");
-      if (!button) return;
+      if (!button || !isActive()) return;
       const { act } = button.dataset;
       if (act === "more") return menu.hidden ? openMenu(button) : closeMenu();
       menu.hidden = true;
@@ -1009,7 +1057,7 @@
 
     menu.addEventListener("click", (e) => {
       const button = e.target.closest("button");
-      if (!button) return;
+      if (!button || !isActive()) return;
       menu.hidden = true;
       const { act } = button.dataset;
       if (button.dataset.tool) return setTool(button.dataset.tool);
@@ -1023,10 +1071,11 @@
       sync();
     });
     document.addEventListener("pointerdown", (e) => {
-      if (!menu.hidden && !menu.contains(e.target) && !bar.contains(e.target)) closeMenu();
+      if (isActive() && !menu.hidden && !menu.contains(e.target) && !bar.contains(e.target)) closeMenu();
     });
 
     toggle.addEventListener("click", () => {
+      if (!isActive()) return;
       prefs.open = !prefs.open;
       savePrefs();
       menu.hidden = true;
@@ -1059,16 +1108,13 @@
       else openEditor(selected, false);
     });
 
-    // Cùng mã đang mở ở thẻ khác và vừa vẽ bên đó: lấy theo, nếu không lần lưu sau ở đây sẽ đè mất.
+    // Cùng tab, cùng mã đang mở ở cửa sổ khác và vừa vẽ bên đó: lấy theo, nếu không lần lưu sau ở đây sẽ đè mất.
     addEventListener("storage", (e) => {
-      if (e.key !== STORE + ticker || drag) return;
+      if (!tab || e.key !== keyOf(tab, ticker) || drag) return;
       list = readDrawings(load(e.key));
       selected = null;
       sync();
     });
-
-    list = readDrawings(load(STORE + ticker));
-    sync();
 
     return {
       /* times: thời điểm hiển thị của từng nến (đã cộng múi giờ nếu có). Gọi lại mỗi khi nến đổi. */
@@ -1076,18 +1122,33 @@
         data = { candles, axis: makeTimeAxis(times, res), res };
         layer.redraw();
       },
-      setSymbol(next) {
-        closeEditor(true); // lưu cho mã cũ trước
-        ticker = next;
-        list = readDrawings(load(STORE + ticker));
+      /* Sang tab khác hoặc mã khác. null: ô biểu đồ đang được cất. */
+      open(nextTab, nextTicker) {
+        closeEditor(true); // lưu cho tab cũ, mã cũ trước
+        tab = nextTab;
+        ticker = nextTicker;
+        list = tab ? readDrawings(load(keyOf(tab, ticker))) : [];
         undo = [];
-        drag = ruler = selected = null;
+        drag = ruler = selected = hovered = null;
         toastBox.hidden = true;
         setTool(null);
+      },
+      /* Ô khác vừa được chọn: bỏ chọn hình, cất công cụ và đưa nó cho ô kia. */
+      release() {
+        const held = tool;
+        closeEditor(true);
+        selected = ruler = null;
+        setTool(null);
+        return held;
+      },
+      /* Ô này vừa được chọn: nhận công cụ đang cầm, thanh công cụ theo hình vẽ của ô này. */
+      take(held) {
+        if (held) setTool(held);
+        else sync();
       },
     };
   }
 
-  root.ChartDrawings = { create, TOOLS, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, distanceToSegment, simplify, rayEnd, shapeOf, hitShape, readDrawings, readPrefs };
+  root.ChartDrawings = { create, store, TOOLS, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, distanceToSegment, simplify, rayEnd, shapeOf, hitShape, overShape, readDrawings, readPrefs };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartDrawings;
 })(globalThis);
