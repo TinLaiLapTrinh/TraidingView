@@ -24,6 +24,7 @@
   const widthBox = document.getElementById("rrg-width");
   const periodSel = document.getElementById("rrg-period");
   const strongEl = document.getElementById("rrg-strong");
+  const leadersOnlyEl = document.getElementById("rrg-leaders-only");
   const statusEl = document.getElementById("rrg-status");
   const benchEl = document.getElementById("rrg-bench");
   const warnEl = document.getElementById("rrg-warn");
@@ -41,11 +42,11 @@
   const QUAD_ORDER = ["leading", "improving", "weakening", "lagging"];
   // Chu kỳ = độ dài cửa sổ chuẩn hóa RS-Ratio/RS-Momentum, kèm khung nến tương ứng.
   const PERIODS = {
-    "1D": { tf: "H", window: 5 }, // 1 ngày = 5 nến giờ giao dịch
+    "1D": { tf: "H", window: 12 }, // 1 ngày: nến giờ, cửa sổ 12 giờ (~2,5 phiên) để bớt nhạy theo từng giờ
     "1W": { tf: "D", window: 5 }, // 1 tuần = 5 phiên
     "1M": { tf: "D", window: 22 }, // 1 tháng = 22 phiên
   };
-  const STRONG_COLOR = "#c43cf5"; // tím (gần màu giá trần bảng giá) cho 5 mã khỏe nhất thị trường
+  const STRONG_COLOR = "#c43cf5"; // tím (gần màu giá trần bảng giá) cho cổ phiếu leader của từng ngành
 
   // Màu cố định cho từng nhóm ngành (khóa ngành của server). 8 màu đầu là bảng màu phân loại chuẩn
   // cho nền tối; phần còn lại chọn tham lam cho xa nhau nhất (mọi cặp ΔE OKLab ≥ 9,6; mọi màu tương
@@ -83,7 +84,7 @@
     Banks: "#d28e05",
   };
   const sectorOf = (it) => it.sector || it.key;
-  const isStrong = (it) => state.view === "stock" && !!it.strong_rank;
+  const isStrong = (it) => state.view === "stock" && !!it.leader_rank; // leader của chính ngành nó
   const colorOfItem = (it) => (isStrong(it) ? STRONG_COLOR : colorOf(sectorOf(it)));
   const colorOf = (key) => {
     if (SECTOR_COLORS[key]) return SECTOR_COLORS[key];
@@ -94,20 +95,33 @@
 
   // ---------- Lựa chọn hiển thị nhớ trong trình duyệt ----------
   const PREFS_KEY = "stockboard.rrg";
-  const prefs = { width: 2, hidden: new Set() }; // hidden: ngành bỏ tích ở chế độ Nhóm ngành
+  // hidden: ngành bỏ tích ở chế độ Nhóm ngành; leadersOnly: chế độ Cổ phiếu chỉ vẽ mã leader.
+  const prefs = { width: 2, hidden: new Set(), leadersOnly: false };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
     if (isNum(saved.width)) prefs.width = Math.min(4, Math.max(1, Math.round(saved.width)));
     if (Array.isArray(saved.hidden)) prefs.hidden = new Set(saved.hidden.map(String));
+    prefs.leadersOnly = saved.leadersOnly === true;
   } catch (_) { /* không có localStorage hoặc dữ liệu hỏng */ }
 
   function savePrefs() {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ width: prefs.width, hidden: [...prefs.hidden] }));
+      localStorage.setItem(
+        PREFS_KEY,
+        JSON.stringify({ width: prefs.width, hidden: [...prefs.hidden], leadersOnly: prefs.leadersOnly })
+      );
     } catch (_) { /* bỏ qua */ }
   }
 
   const state = readUrl();
+  // Công tắc "Chỉ hiện leader" (chế độ Cổ phiếu) nằm ngoài phần được vẽ lại mỗi giây.
+  leadersOnlyEl.querySelector("input").checked = prefs.leadersOnly;
+  leadersOnlyEl.querySelector("input").addEventListener("change", (e) => {
+    prefs.leadersOnly = e.target.checked;
+    savePrefs();
+    labelPos.clear();
+    render(null);
+  });
   let data = null;
   let seq = 0;
   let es = null; // EventSource đang mở
@@ -207,12 +221,26 @@
     listEl.querySelectorAll("input[type=checkbox]").forEach((box) => {
       box.checked = isPicked(box.value);
     });
-    const top = stock && data && data.group === "stock" ? data.strongest || [] : [];
-    strongEl.hidden = !top.length;
-    if (top.length) {
+    // Leader của từng ngành đang chọn (chỉ xét mã của chính ngành đó) + công tắc "Chỉ hiện leader".
+    const leaders = stock && data && data.group === "stock" ? data.leaders || {} : {};
+    const picked = state.sectors.filter((k) => k in leaders);
+    strongEl.hidden = !picked.length;
+    leadersOnlyEl.hidden = !stock;
+    if (picked.length) {
       const sw = span("rrg-color", "");
       sw.style.background = STRONG_COLOR;
-      strongEl.replaceChildren(sw, span("", `Top ${top.length} mã khỏe nhất thị trường (vượt VNINDEX nhiều nhất trong chu kỳ, luôn hiện màu tím): `), strongText(top.join(", ")));
+      const nameOf = (k) => {
+        const it = (data.items || []).find((x) => x.sector === k);
+        return (it && it.sector_name) || k;
+      };
+      const rows = picked.map((k) =>
+        line(span("muted", `${nameOf(k)}: `), leaders[k].length ? strongText(leaders[k].join(", ")) : span("muted", "chưa có mã đạt"))
+      );
+      strongEl.replaceChildren(
+        line(sw, span("", `Leader ngành (tô tím, tối đa ${data.leader_max || 3} mã mỗi ngành):`)),
+        ...rows,
+        line(span("muted", "Leader = mã của chính ngành, ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ và đủ thanh khoản."))
+      );
     }
   }
 
@@ -304,7 +332,11 @@
     if (stockView !== (d.group === "stock")) return []; // dữ liệu của chế độ kia, đang chờ server
     return (d.items || [])
       // Chế độ Cổ phiếu: mã của các ngành đã tích, cộng 5 mã khỏe nhất thị trường (luôn hiện).
-      .filter((it) => (stockView ? it.extra || state.sectors.includes(sectorOf(it)) : !prefs.hidden.has(it.key)))
+      .filter((it) =>
+        stockView
+          ? state.sectors.includes(sectorOf(it)) && (!prefs.leadersOnly || !!it.leader_rank)
+          : !prefs.hidden.has(it.key)
+      )
       .map((it) => ({ ...it, points: it.points.slice(-state.tail) }));
   }
 
@@ -490,6 +522,10 @@
       el("line", { class: "rrg-center", x1: cx, x2: cx, y1: m.top, y2: bottom }),
       el("line", { class: "rrg-center", x1: m.left, x2: right, y1: cy, y2: cy }),
       el("rect", { class: "rrg-frame", x: m.left, y: m.top, width: pw, height: ph }),
+      el("ellipse", {
+        class: "rrg-neutral-zone", cx, cy,
+        rx: Math.max(0, sx(100 + neutralR()) - cx).toFixed(1), ry: Math.max(0, cy - sy(100 + neutralR())).toFixed(1),
+      }),
       txt("RS-Ratio →", right, H - 6, "end", "rrg-axis-title")
     );
     const yTitle = txt("RS-Momentum →", 0, 0, "end", "rrg-axis-title");
@@ -507,7 +543,9 @@
       const color = colorOfItem(it);
       const pts = it.points.map((p) => [sx(p.x), sy(p.y)]);
       const n = pts.length;
-      const g = el("g", { class: "rrg-item" + (isStrong(it) ? " rrg-strong" : "") });
+      const g = el("g", {
+        class: "rrg-item" + (isStrong(it) ? " rrg-strong" : "") + (it.narrow ? " rrg-narrow" : "") + (it.neutral ? " rrg-neutral" : ""),
+      });
       g.style.setProperty("--c", color);
       const segs = [];
       const dots = [];
@@ -539,6 +577,10 @@
   }
 
   const xy = (p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+  const neutralR = () => (data && isNum(data.neutral) ? data.neutral : 0);
+  // Nhãn phụ sau góc phần tư: trung tính / dẫn dắt hẹp.
+  const flagText = (it) => (it.neutral ? "trung tính" : it.narrow ? "hẹp" : "");
+  const breadthText = (it) => (isNum(it.breadth) ? `${it.up}/${it.counted} mã (${it.breadth}%)` : "—");
 
   // Điểm điều khiển Bézier của đoạn p1 -> p2 theo spline Catmull-Rom hướng tâm (alpha = 0,5): cong
   // mượt nhưng không vòng xoắn hay vượt quá khi các điểm cách nhau không đều.
@@ -695,7 +737,8 @@
         : "Bấm vào một ngành để xem cổ phiếu trong ngành.";
     }
     const extra = document.getElementById("rrg-col-extra");
-    extra.textContent = stock ? "Ngành · Công ty" : "Số mã";
+    extra.textContent = stock ? "Ngành · Công ty" : "Độ rộng";
+    extra.title = stock ? "" : "Số mã trong nhóm vượt VNINDEX trong chu kỳ / số mã tính";
     extra.classList.toggle("num", !stock);
 
     const lastOf = (it) => it.points[it.points.length - 1];
@@ -712,16 +755,19 @@
       .map((it) => {
         const p = lastOf(it);
         const sw = `<span class="rrg-color" style="background:${colorOfItem(it)}" aria-hidden="true"></span>`;
-        const badge = isStrong(it) ? ` <span class="rrg-topbadge" title="Khỏe thứ ${it.strong_rank} thị trường">Top ${it.strong_rank}</span>` : "";
+        const badge = isStrong(it)
+          ? ` <span class="rrg-topbadge" title="Leader thứ ${it.leader_rank} của ngành ${esc(it.sector_name || it.sector || "")}">Leader ${it.leader_rank}</span>`
+          : "";
         const name = stock
           ? `${sw}<a class="sym-link" href="/symbol/${encodeURIComponent(it.ticker)}">${esc(it.name)}</a>${badge}`
           : `${sw}<span class="sym">${esc(it.name)}</span>`;
         const extraCell = stock
-          ? `<td class="desc ellipsis">${esc(it.sector_name || it.sector || "")} · ${esc(it.title)}</td>`
-          : `<td class="num">${esc(it.members)}</td>`;
+          ? `<td class="desc ellipsis"><span class="${changeClass(it.vs_sector_pct)}" title="Vượt/kém chỉ số ngành trong chu kỳ">${isNum(it.vs_sector_pct) ? fmt.pct(it.vs_sector_pct) + " vs ngành" : ""}</span> ${esc(it.sector_name || it.sector || "")} · ${esc(it.title)}</td>`
+          : `<td class="num" title="Đóng góp nhiều nhất: ${esc(it.lead || "—")}${isNum(it.lead_share) ? ` (${it.lead_share}%)` : ""}">${esc(breadthText(it))}</td>`;
+        const flag = flagText(it) ? `<span class="rrg-flag">(${flagText(it)})</span>` : "";
         return `<tr tabindex="0" data-key="${esc(it.key)}">
           <td>${name}</td>
-          <td><span class="rrg-sw rrg-sw-${esc(it.quadrant)}"></span>${esc(QUAD[it.quadrant])}</td>
+          <td><span class="rrg-sw rrg-sw-${esc(it.quadrant)}"></span>${esc(QUAD[it.quadrant])}${flag}</td>
           <td class="num" data-f="x">${num2(p.x)}</td>
           <td class="num" data-f="y">${num2(p.y)}</td>
           <td class="num ${changeClass(it.change_pct)}" data-f="pct">${fmt.pct(it.change_pct)}</td>
@@ -830,8 +876,17 @@
     const parts = [
       title,
       sub ? line(span("muted", sub)) : null,
-      isStrong(it) ? line(span("rrg-topbadge", `Top ${it.strong_rank}`), span("muted", " khỏe nhất thị trường")) : null,
-      line(span(`rrg-sw rrg-sw-${q}`, ""), QUAD[q]),
+      isStrong(it) ? line(span("rrg-topbadge", `Leader ${it.leader_rank}`), span("muted", ` của ngành ${it.sector_name || it.sector}`)) : null,
+      head && isNum(it.vs_sector_pct)
+        ? line(span(changeClass(it.vs_sector_pct), fmt.pct(it.vs_sector_pct)), span("muted", " so với chỉ số ngành trong chu kỳ"))
+        : null,
+      line(span(`rrg-sw rrg-sw-${q}`, ""), QUAD[q], head && flagText(it) ? span("muted", ` (${flagText(it)})`) : ""),
+      head && isNum(it.breadth)
+        ? line(strongText(breadthText(it)), span("muted", " vượt VNINDEX trong chu kỳ"))
+        : null,
+      head && it.lead
+        ? line(span("muted", "Đóng góp nhiều nhất: "), strongText(it.lead), span("muted", isNum(it.lead_share) ? ` (${it.lead_share}%)` : ""))
+        : null,
       line(strongText(num2(p.x)), span("muted", " RS-Ratio")),
       line(strongText(num2(p.y)), span("muted", " RS-Momentum")),
       head ? line(span(changeClass(it.change_pct), fmt.pct(it.change_pct)), span("muted", " phiên này")) : null,

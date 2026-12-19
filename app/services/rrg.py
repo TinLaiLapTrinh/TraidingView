@@ -1,13 +1,21 @@
 """RRG (Relative Rotation Graph): ngành / cổ phiếu so với VNINDEX, điểm cuối chạy theo giá realtime.
 
-Công thức — xấp xỉ JdK RS-Ratio / RS-Momentum (bản gốc của J. de Kempenaer không công bố):
+Công thức — xấp xỉ JdK RS-Ratio / RS-Momentum (bản gốc của J. de Kempenaer không công bố), giữ
+độ lớn (vượt VNINDEX 4% nằm xa tâm hơn vượt 1%) thay vì z-score riêng từng mã:
     rs        = 100 * giá / benchmark
-    ratio     = 100 + (rs - SMA(rs, n)) / STD(rs, n)            # sức mạnh tương đối, chuẩn hóa
-    roc       = 100 * (ratio / ratio[trước] - 1)
-    momentum  = 100 + (roc - SMA(roc, n)) / STD(roc, n)         # đà thay đổi của ratio
-STD là độ lệch chuẩn tổng thể (chia n). Tâm (100, 100) chia bốn góc:
+    ratio_raw = 100 * (EMA(rs, f) / EMA(rs, n) - 1)        # % RS đang ở trên/dưới xu hướng n kỳ
+    mom_raw   = ratio_raw - EMA(ratio_raw, f)               # ratio đang tăng hay giảm
+    f = max(2, round(n / 3)) — làm mượt ngắn để bớt nhiễu từng nến.
+Chuẩn hóa CHUNG cho cả biểu đồ (không chia cho độ biến động của từng mã):
+    ratio = 100 + soft(ratio_raw / S_x),  momentum = 100 + soft(mom_raw / S_y)
+    S = trung vị (qua các đuôi trên biểu đồ) của RMS giá trị raw gần đây -> một nhóm "điển hình" lệch ~1;
+    soft() nén dần phần xa tâm (asinh) để vài nhóm biến động mạnh không ép cả biểu đồ.
+Tâm (100, 100) chia bốn góc:
     Dẫn dắt (ratio ≥ 100, momentum ≥ 100) → Suy yếu (≥ 100, < 100) → Tụt hậu (< 100, < 100)
     → Cải thiện (< 100, ≥ 100) → Dẫn dắt ... (vòng quay theo chiều kim đồng hồ).
+Điểm cách tâm dưới NEUTRAL coi là trung tính (chưa rõ). Nhóm ngành có thêm độ rộng: % mã trong nhóm
+vượt VNINDEX trong chu kỳ; nhóm ở bên phải (ratio ≥ 100) mà độ rộng < 50%, hoặc một mã gánh từ
+NARROW_LEAD% biến động của nhóm (nhóm ≥ 3 mã), là "dẫn dắt hẹp".
 
 Dữ liệu:
 - Nến ngày cổ phiếu: kho `candles` (giá điều chỉnh, nạp bằng `flask refresh-candles`).
@@ -15,7 +23,8 @@ Dữ liệu:
   nên nến cuối của nó cho biết "phiên hiện tại" (kể cả ngày lễ: không có nến mới).
 - Phiên hiện tại: thay/thêm giá đóng cửa bằng giá realtime VPS (cổ phiếu và VNINDEX).
 - Chỉ số ngành: chuỗi lợi suất ngày bình quân gia quyền theo vốn hóa hiện tại (bảng fundamentals)
-  của các mã đủ thanh khoản, nối từ 100.
+  của các mã đủ thanh khoản, mỗi mã tối đa WEIGHT_CAP tỉ trọng (FPT không chiếm 83% nhóm Công nghệ),
+  nối từ 100.
 """
 
 import math
@@ -33,8 +42,13 @@ BENCHMARK = "VNINDEX"
 QUADRANTS = ("leading", "weakening", "lagging", "improving")
 TIMEFRAMES = ("H", "D", "W")  # H: nến giờ (5 nến/phiên), D: ngày, W: tuần
 HOURLY_DAYS = 30  # số ngày lịch nến giờ lấy về (~100 nến) — đủ cho chu kỳ 5 + đuôi 20
-TOP_STRONG = 5  # chế độ Cổ phiếu: đánh dấu N mã RS-Ratio cao nhất toàn thị trường
+LEADERS = 3  # chế độ Cổ phiếu: tối đa N mã leader mỗi ngành (chỉ xét mã của chính ngành đó)
 MIN_GROUP = 2  # nhóm ngành cần ít nhất chừng này mã để có chỉ số
+WEIGHT_CAP = 0.35  # tỉ trọng tối đa của một mã trong chỉ số nhóm (nhóm 2 mã: 50%)
+NARROW_LEAD = 50  # % biến động nhóm do một mã gánh -> nhóm "hẹp" (VD CMG tím kéo cả nhóm Công nghệ)
+SOFT_KNEE = 2.0  # ngoài ~2 đơn vị (gấp đôi một nhóm điển hình) khoảng cách được nén dần
+NEUTRAL = 0.5  # điểm cách tâm (100, 100) dưới chừng này coi là trung tính
+SCALE_SPAN = 5  # thang chuẩn hóa lấy từ ~SCALE_SPAN x window điểm gần nhất (tối thiểu 20)
 
 # Ngành theo phân loại của TradingView (cột sector) -> tên tiếng Việt hiển thị.
 SECTOR_NAMES = {
@@ -93,33 +107,92 @@ class RrgError(Exception):
 
 
 # ---------- Toán ----------
-def _rolling_z(values, n):
-    """(v - SMA(n)) / STD(n) trên cửa sổ trượt; None khi chưa đủ n giá trị hoặc STD = 0."""
-    out = [None] * len(values)
-    window = []
-    for i, v in enumerate(values):
+def _ema(values, n):
+    """EMA chu kỳ n (alpha = 2/(n+1)), khởi tạo bằng giá trị đầu; gặp None thì bắt đầu lại.
+
+    Trả (giá trị, số điểm đã tích lũy) tại mỗi vị trí; None ở chỗ dữ liệu thiếu."""
+    a = 2 / (n + 1)
+    out, cur, cnt = [], None, 0
+    for v in values:
         if v is None:
-            window = []
+            cur, cnt = None, 0
+            out.append(None)
             continue
-        window.append(v)
-        if len(window) > n:
-            window.pop(0)
-        if len(window) == n:
-            mean = sum(window) / n
-            std = math.sqrt(sum((x - mean) ** 2 for x in window) / n)
-            out[i] = (v - mean) / std if std > 0 else None
+        cur = v if cur is None else cur + a * (v - cur)
+        cnt += 1
+        out.append((cur, cnt))
     return out
 
 
+def fast_of(n):
+    return max(2, round(n / 3))
+
+
 def rrg_series(prices, bench, n=14):
-    """Hai chuỗi cùng độ dài -> [(ratio, momentum) | None] tại mỗi điểm."""
+    """Hai chuỗi cùng độ dài -> [(ratio_raw, mom_raw) | None] tại mỗi điểm (chưa chuẩn hóa, tâm 0).
+
+    Cần n điểm liên tục cho ratio rồi thêm f điểm cho momentum mới trả giá trị."""
+    f = fast_of(n)
     rs = [100 * p / b if p and b else None for p, b in zip(prices, bench)]
-    ratio = [100 + z if z is not None else None for z in _rolling_z(rs, n)]
-    roc = [None] + [
-        100 * (cur / prev - 1) if cur is not None and prev else None for prev, cur in zip(ratio, ratio[1:])
+    fast, slow = _ema(rs, f), _ema(rs, n)
+    ratio = [
+        100 * (a[0] / b[0] - 1) if a is not None and b is not None and b[1] >= n and b[0] else None
+        for a, b in zip(fast, slow)
     ]
-    mom = [100 + z if z is not None else None for z in _rolling_z(roc, n)]
-    return [(r, m) if r is not None and m is not None else None for r, m in zip(ratio, mom)]
+    sig = _ema(ratio, f)
+    return [
+        (r, r - g[0]) if r is not None and g is not None and g[1] > f else None
+        for r, g in zip(ratio, sig)
+    ]
+
+
+def _rms(values):
+    return math.sqrt(sum(v * v for v in values) / len(values)) if values else 0.0
+
+
+def chart_scale(raw_series, window):
+    """(S_x, S_y): trung vị qua các chuỗi của RMS ratio_raw / mom_raw trên các điểm gần đây."""
+    k = max(20, SCALE_SPAN * window)
+    rx, ry = [], []
+    for pts in raw_series:
+        recent = [p for p in pts if p is not None][-k:]
+        if len(recent) >= 3:
+            rx.append(_rms([p[0] for p in recent]))
+            ry.append(_rms([p[1] for p in recent]))
+
+    def med(v):
+        v = sorted(x for x in v if x > 0)
+        return v[len(v) // 2] if v else 1.0
+
+    return med(rx), med(ry)
+
+
+def soft(v, k=SOFT_KNEE):
+    """Nén mềm phần đuôi: gần như tuyến tính khi |v| < k, tăng chậm dần (logarit) khi xa hơn.
+
+    Giữ thứ tự và độ lớn tương đối, nhưng một nhóm nhỏ biến động mạnh (VD 3 mã du lịch) không ép mọi
+    nhóm khác dồn vào giữa biểu đồ."""
+    return k * math.asinh(v / k)
+
+
+def capped_weights(weights, cap=WEIGHT_CAP):
+    """Chuẩn hóa trọng số về tổng 1, không mã nào quá `cap` (phần dư chia cho mã còn lại theo tỉ lệ)."""
+    total = sum(weights.values())
+    if not weights or total <= 0:
+        return {k: 1 / len(weights) for k in weights} if weights else {}
+    cap = max(cap, 1 / len(weights))
+    w = {k: v / total for k, v in weights.items()}
+    fixed = {}
+    while True:
+        free = {k: v for k, v in w.items() if k not in fixed}
+        room = 1 - cap * len(fixed)
+        ftotal = sum(free.values())
+        scaled = {k: v * room / ftotal for k, v in free.items()} if ftotal > 0 else {}
+        over = [k for k, v in scaled.items() if v > cap + 1e-12]
+        if not over:
+            return {**{k: cap for k in fixed}, **scaled}
+        for k in over:
+            fixed[k] = True
 
 
 def quadrant(x, y):
@@ -375,13 +448,12 @@ class RrgService:
             cache.clear()
             cache["base"] = self._base
         recent = {h for _, h, _ in slots[-2:]}
-        span = 3 * window + 2
         out = {}
         for it in items:
             key = it["key"]
             prices = it["prices"]
             syms = [key] if "ticker" in it else sectors.get(it["sector"], [])
-            weights = {s: float(uni[s]["cap"] or 0) or 1.0 for s in syms}
+            weights = self._weights(syms, uni)
             pts = []
             for k, h, j in slots:
                 ck = (key, window, h)
@@ -398,16 +470,99 @@ class RrgService:
                             den += w
                     p = None
                     if den and prices[j - 1] and h_bench[k]:
-                        seq = prices[max(0, j - span):j] + [prices[j - 1] * (1 + num / den)]
-                        bseq = b_closes[max(0, j - span):j] + [h_bench[k]]
+                        # Cả lịch sử đến phiên trước + giá lúc h: EMA giống hệt khi tính theo ngày.
+                        seq = prices[:j] + [prices[j - 1] * (1 + num / den)]
+                        bseq = b_closes[:j] + [h_bench[k]]
                         last = rrg_series(seq, bseq, window)[-1]
                         if last is not None:
-                            p = {"time": h, "x": round(last[0], 3), "y": round(last[1], 3)}
+                            p = {"time": h, "raw": last}
                     cache[ck] = p
                 if p:
                     pts.append(p)
             out[key] = pts
         return out
+
+    @staticmethod
+    def _breadth(weights, series, idx, bench, window):
+        """Độ rộng của nhóm trong chu kỳ: số mã vượt VNINDEX, mã đóng góp nhiều nhất và tỉ phần đóng góp."""
+        if len(idx) <= window:
+            return {}
+        b0, b1 = bench[-1 - window], bench[-1]
+        if not (b0 and b1):
+            return {}
+        up = total = 0
+        contrib = {}
+        for sym, w in weights.items():
+            prices = series.get(sym)
+            p0, p1 = (prices[idx[-1 - window]], prices[idx[-1]]) if prices else (None, None)
+            if not (p0 and p1):
+                continue
+            rel = (p1 / p0) / (b1 / b0) - 1
+            total += 1
+            up += rel > 0
+            contrib[sym] = w * rel
+        if not total:
+            return {}
+        lead = max(contrib, key=lambda k: abs(contrib[k]))
+        mass = sum(abs(v) for v in contrib.values())
+        return {
+            "breadth": round(100 * up / total), "up": up, "counted": total,
+            "lead": lead, "lead_share": round(100 * abs(contrib[lead]) / mass) if mass else None,
+        }
+
+    def _pick_leaders(self, items, known, sectors, uni, series, idx, window, per, liq, sx, sy):
+        """Chọn leader của TỪNG ngành, chỉ trong các mã của ngành đó, rồi lọc mã hiển thị.
+
+        Leader của ngành = mã thỏa đồng thời:
+          1. thanh khoản 20 phiên ≥ min_value;
+          2. điểm RRG mới nhất ở góc Dẫn dắt so với VNINDEX (RS-Ratio ≥ 100, RS-Momentum ≥ 100) và
+             ngoài vùng trung tính;
+          3. vượt chính chỉ số ngành (cùng cách tính với RRG nhóm ngành) trong chu kỳ.
+        Xếp hạng theo RS-Ratio (rồi RS-Momentum), lấy tối đa LEADERS mã. Mã hiển thị của mỗi ngành =
+        `per` mã vốn hóa lớn nhất + các leader (leader luôn hiện dù vốn hóa nhỏ).
+        """
+        by_key = {it["key"]: it for it in items}
+        leaders, keep = {}, []
+        for sec in known:
+            syms = sectors[sec]
+            sidx = composite_index({s: series[s] for s in syms}, self._weights(syms, uni))
+            s0 = sidx[idx[-1 - window]] if len(idx) > window else None
+            s1 = sidx[idx[-1]] if sidx else None
+            cands = []
+            for sym in syms:
+                it = by_key[sym]
+                prices = it["prices"]
+                rel = None
+                if s0 and s1 and len(idx) > window:
+                    p0, p1 = prices[idx[-1 - window]], prices[idx[-1]]
+                    if p0 and p1:
+                        rel = (p1 / p0) / (s1 / s0) - 1
+                        it["vs_sector_pct"] = round(100 * rel, 2)
+                last = it["_full"][-1] if it["_full"] else None
+                if last is None or rel is None or liq.get(sym, 0) < self.min_value:
+                    continue
+                x, y = soft(last[0] / sx), soft(last[1] / sy)
+                if x >= 0 and y >= 0 and math.hypot(x, y) >= NEUTRAL and rel > 0:
+                    cands.append((x, y, sym))
+            ranked = [sym for _, _, sym in sorted(cands, reverse=True)[:LEADERS]]
+            leaders[sec] = ranked
+            for r, sym in enumerate(ranked, 1):
+                by_key[sym]["leader_rank"] = r
+            shown = sorted(syms, key=lambda s: -(uni[s]["cap"] or 0))[:per]
+            keep += shown + [s for s in ranked if s not in shown]
+        return [by_key[s] for s in keep], leaders
+
+    @staticmethod
+    def _is_narrow(b):
+        """Nhóm "hẹp": dưới một nửa số mã vượt VNINDEX, hoặc một mã gánh từ NARROW_LEAD% biến động nhóm."""
+        if b.get("breadth") is None:
+            return False
+        return b["breadth"] < 50 or (b["counted"] >= 3 and (b.get("lead_share") or 0) >= NARROW_LEAD)
+
+    @staticmethod
+    def _weights(syms, uni):
+        """Trọng số chỉ số nhóm: vốn hóa (thiếu thì 1), mỗi mã tối đa WEIGHT_CAP."""
+        return capped_weights({s: float(uni[s]["cap"] or 0) or 1.0 for s in syms})
 
     @staticmethod
     def _stock_item(sym, uni, series, daily):
@@ -513,12 +668,12 @@ class RrgService:
             for sec, syms in sectors.items():
                 if len(syms) < MIN_GROUP:
                     continue  # ngành quá ít mã đủ thanh khoản: chỉ số dễ méo
-                weights = {s: float(uni[s]["cap"] or 0) or 1.0 for s in syms}
+                weights = self._weights(syms, uni)
                 prices = composite_index({s: series[s] for s in syms}, weights)
                 dprices = composite_index({s: daily[s] for s in syms}, weights)
                 items.append({
                     "key": sec, "name": SECTOR_NAMES.get(sec, sec), "sector": sec,
-                    "members": len(syms), "prices": prices, "daily": dprices,
+                    "members": len(syms), "prices": prices, "daily": dprices, "weights": weights,
                 })
         else:
             known = [sec for sec in picked if sectors.get(sec)]
@@ -527,8 +682,10 @@ class RrgService:
             # Mỗi ngành lấy các mã vốn hóa lớn nhất; xem nhiều ngành một lúc thì bớt mã mỗi ngành
             # (tổng ~3 x limit) để biểu đồ còn đọc được và gói dữ liệu đẩy mỗi giây không quá nặng.
             per = limit if len(known) <= 3 else max(5, 3 * limit // len(known))
+            # Ứng viên = MỌI mã đủ thanh khoản của ngành (để không sót leader nằm ngoài top vốn hóa);
+            # chỉ mã hiển thị mới tính đuôi theo giờ.
             for sec in known:
-                for s in sorted(sectors[sec], key=lambda s: -(uni[s]["cap"] or 0))[:per]:
+                for s in sectors[sec]:
                     items.append(self._stock_item(s, uni, series, daily))
 
         # Khung tuần: lấy phiên cuối mỗi tuần.
@@ -536,24 +693,14 @@ class RrgService:
         times = [b_times[i] for i in idx]
         bench = [b_closes[i] for i in idx]
 
-        strongest = []
+        # Chuỗi RRG đầy đủ (raw) của mọi đuôi/ứng viên -> một thang chuẩn hóa chung cho cả biểu đồ.
+        for it in items:
+            it["_full"] = rrg_series([it["prices"][i] for i in idx], bench, window)
+        sx, sy = chart_scale([it["_full"] for it in items], window)
+
+        leaders = {}
         if group == "stock":
-            # 5 mã khỏe nhất toàn thị trường: vượt trội VNINDEX nhiều nhất trong chu kỳ (giá/VNINDEX lúc
-            # này so với `window` nến trước), chỉ xét mã đạt ngưỡng thanh khoản. Luôn có mặt trên biểu
-            # đồ: mã không thuộc ngành đang chọn được thêm vào (cờ `extra`).
-            scored = []
-            if len(idx) > window:
-                b0, b1 = bench[-1 - window], bench[-1]
-                for sym, prices in series.items():
-                    p0, p1 = prices[idx[-1 - window]], prices[idx[-1]]
-                    if liq.get(sym, 0) >= self.min_value and p0 and p1 and b0 and b1:
-                        scored.append(((p1 / p0) / (b1 / b0), sym))
-            strongest = [sym for _, sym in sorted(scored, reverse=True)[:TOP_STRONG]]
-            shown = {it["key"] for it in items}
-            items += [dict(self._stock_item(sym, uni, series, daily), extra=True) for sym in strongest if sym not in shown]
-            for it in items:
-                if it["key"] in strongest:
-                    it["strong_rank"] = strongest.index(it["key"]) + 1
+            items, leaders = self._pick_leaders(items, known, sectors, uni, series, idx, window, per, liq, sx, sy)
 
         # Chu kỳ theo ngày: đuôi gồm các điểm theo từng giờ giao dịch (5 điểm một phiên) thay vì một
         # điểm mỗi phiên, để thấy đường đi mượt và hướng đang quay trong ngày.
@@ -566,25 +713,37 @@ class RrgService:
             except RrgError:
                 ipoints = {}  # thiếu nến giờ: quay về một điểm mỗi phiên
 
+        # Điểm raw (chưa chuẩn hóa) của mọi đuôi, chuẩn hóa theo thang chung ở trên.
+        raw = {}
+        for it in items:
+            if ipoints.get(it["key"]):
+                raw[it["key"]] = [(p["time"], p["raw"]) for p in ipoints[it["key"]]][-tail:]
+            else:
+                raw[it["key"]] = [(t, p) for t, p in zip(times, it["_full"]) if p is not None][-tail:]
+
         out_items = []
         for it in items:
             prices = it.pop("prices")
             dprices = it.pop("daily")
+            it.pop("_full")
+            weights = it.pop("weights", None)
             change = None
             if len(dprices) >= 2 and dprices[-1] and dprices[-2]:
                 change = round((dprices[-1] / dprices[-2] - 1) * 100, 2)  # % so với phiên trước (luôn theo ngày)
-            if ipoints.get(it["key"]):
-                points = ipoints[it["key"]][-tail:]
-            else:
-                pts = rrg_series([prices[i] for i in idx], bench, window)
-                points = [
-                    {"time": t, "x": round(p[0], 3), "y": round(p[1], 3)}
-                    for t, p in zip(times, pts) if p is not None
-                ][-tail:]
+            points = [
+                {"time": t, "x": round(100 + soft(r[0] / sx), 3), "y": round(100 + soft(r[1] / sy), 3)}
+                for t, r in raw[it["key"]]
+            ]
             if not points:
                 continue
             last = points[-1]
-            out_items.append(dict(it, points=points, quadrant=quadrant(last["x"], last["y"]), change_pct=change))
+            extra = {"neutral": math.hypot(last["x"] - 100, last["y"] - 100) < NEUTRAL}
+            if weights:
+                extra.update(self._breadth(weights, series, idx, bench, window))
+                extra["narrow"] = last["x"] >= 100 and self._is_narrow(extra)
+            out_items.append(
+                dict(it, points=points, quadrant=quadrant(last["x"], last["y"]), change_pct=change, **extra)
+            )
 
         db_last = base["last_time"]
         stale = sum(1 for t in b_times if db_last is not None and db_last < t < session) if tf != "H" else 0
@@ -603,8 +762,10 @@ class RrgService:
             "stale_sessions": stale,  # số phiên kho nến bị thiếu trước phiên hiện tại
             "feed": feed_status,
             "computed_at": int(time.time()),
-            "strongest": strongest,
-            "point_tf": "H" if tf == "H" or ipoints else tf,  # mỗi điểm trên đuôi là một giờ hay một phiên
+            "leaders": leaders,  # chế độ Cổ phiếu: {ngành: [mã leader theo thứ hạng]}
+            "leader_max": LEADERS,
+            "point_tf": "H" if tf == "H" or ipoints else tf,
+            "neutral": NEUTRAL,  # mỗi điểm trên đuôi là một giờ hay một phiên
             "sectors": sorted(
                 ({"key": k, "name": SECTOR_NAMES.get(k, k), "members": len(v)} for k, v in sectors.items() if len(v) >= MIN_GROUP),
                 key=lambda s: -s["members"],

@@ -17,7 +17,7 @@
 
     <label class="cond-label" for="rrg-period">Chu kỳ</label>
     <select id="rrg-period" class="cond-select" title="Độ dài cửa sổ tính RS-Ratio / RS-Momentum">
-      <option value="1D">1 ngày (5 tiếng giao dịch)</option>
+      <option value="1D">1 ngày (12 nến giờ ≈ 2,5 phiên)</option>
       <option value="1W" selected>1 tuần (5 phiên)</option>
       <option value="1M">1 tháng (22 phiên)</option>
     </select>
@@ -53,8 +53,11 @@
     <div class="rrg-chart" id="rrg-chart"></div>
     <div class="rrg-tip" id="rrg-tip" role="tooltip" hidden></div>
     <figcaption class="muted rrg-caption">
-      Trục ngang: RS-Ratio (sức mạnh tương đối so với VNINDEX, chuẩn hóa quanh 100). Trục dọc: RS-Momentum (đà thay đổi của RS-Ratio).
-      Mỗi nhóm ngành một màu (cổ phiếu mang màu ngành của nó; ở chế độ Cổ phiếu, 5 mã khỏe nhất thị trường — vượt VNINDEX nhiều nhất trong chu kỳ — luôn hiện và tô tím).
+      Trục ngang: RS-Ratio (sức mạnh tương đối so với VNINDEX, chuẩn hóa chung quanh 100: càng xa tâm càng vượt/kém nhiều). Trục dọc: RS-Momentum (đà thay đổi của RS-Ratio).
+      Chỉ số nhóm gia quyền vốn hóa, mỗi mã tối đa 35%. Vòng nét đứt giữa tâm là vùng trung tính (mũi tên mờ: chưa rõ xu hướng);
+      mũi tên rỗng là nhóm "dẫn dắt hẹp" — RS-Ratio trên 100 nhưng dưới một nửa số mã trong nhóm vượt VNINDEX, hoặc một mã gánh từ một nửa biến động của nhóm.
+      Mỗi nhóm ngành một màu (cổ phiếu mang màu ngành của nó; ở chế độ Cổ phiếu chỉ hiện mã của các ngành đã chọn, tối đa 3 leader mỗi ngành tô tím —
+      mã ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ và đủ thanh khoản).
       Đuôi nối các điểm trước, mỗi chấm nhỏ cách nhau một giờ giao dịch (5 chấm là một phiên),
       mũi tên là điểm mới nhất và chỉ hướng đang đi; các nhóm thường quay theo chiều kim đồng hồ:
       Cải thiện → Dẫn dắt → Suy yếu → Tụt hậu. <span id="rrg-hint">Bấm vào một ngành để xem cổ phiếu trong ngành.</span>
@@ -68,6 +71,7 @@
       <button type="button" class="rrg-link" id="rrg-none">Bỏ chọn</button>
     </div>
     <p class="muted rrg-side-hint" id="rrg-side-hint">Tích chọn nhóm ngành hiện trên biểu đồ.</p>
+    <label class="rrg-leader-toggle" id="rrg-leaders-only" hidden><input type="checkbox"> Chỉ hiện leader của ngành</label>
     <p class="rrg-strong-note" id="rrg-strong" hidden></p>
     <ul class="rrg-list" id="rrg-list" aria-label="Lọc nhóm ngành"></ul>
   </aside>

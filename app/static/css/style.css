@@ -514,6 +514,12 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .rrg-grid { stroke: var(--border); stroke-width: 1; }
 .rrg-center { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .rrg-frame { fill: none; stroke: var(--border); }
+/* Vùng trung tính quanh tâm; đuôi có mũi tên trong vùng này vẽ mờ. */
+.rrg-neutral-zone { fill: var(--muted); fill-opacity: .08; stroke: var(--muted); stroke-dasharray: 3 3; }
+.rrg-neutral:not(.hl) { opacity: .5; }
+/* "Dẫn dắt hẹp": mũi tên rỗng (viền màu nhóm). */
+.rrg-narrow .rrg-head { fill: var(--panel); stroke: var(--c, var(--text)); stroke-width: 2; }
+.rrg-flag { color: var(--muted); font-size: 11px; margin-left: 4px; }
 .rrg-tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .rrg-axis-title { fill: var(--muted); font-size: 12px; }
 
@@ -535,6 +541,8 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .rrg-strong-note { margin: 0 0 8px; padding: 6px 8px; border-radius: 4px; background: var(--panel-2); font-size: 12px; line-height: 1.5; }
 .rrg-strong-note .rrg-color { margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }
 .rrg-strong-note[hidden] { display: none; }
+.rrg-leader-toggle { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 13px; cursor: pointer; }
+.rrg-leader-toggle[hidden] { display: none; }
 .rrg-label {
   fill: var(--text);
   font-size: 12px;

@@ -13,7 +13,10 @@ from app.models import Candle, Fundamental, Symbol
 from app.services.rrg import (
     RrgError,
     RrgService,
-    _rolling_z,
+    _ema,
+    capped_weights,
+    chart_scale,
+    soft,
     composite_index,
     forward_fill,
     group_of,
@@ -26,15 +29,30 @@ DAY = 86400
 
 
 # ---------- Toán ----------
-def test_rolling_z_window_reset_and_flat():
-    z = _rolling_z([1, 2, 3, 4], 3)
-    assert z[:2] == [None, None]
-    assert z[2] == pytest.approx(1 / math.sqrt(2 / 3))
-    assert z[3] == pytest.approx(z[2])
-    # None làm đứt cửa sổ: phải gom lại đủ n giá trị liên tiếp.
-    assert _rolling_z([1, 2, None, 3, 4, 5], 3) == [None] * 5 + [pytest.approx(1 / math.sqrt(2 / 3))]
-    # Độ lệch chuẩn 0 -> không chuẩn hóa được.
-    assert _rolling_z([5, 5, 5, 5], 3) == [None] * 4
+def test_ema_seeds_and_resets_on_gap():
+    e = _ema([1, 3, None, 4], 3)  # alpha = 0,5
+    assert e[0] == (1, 1)
+    assert e[1] == (2, 2)
+    assert e[2] is None
+    assert e[3] == (4, 1)  # bắt đầu lại sau chỗ thiếu
+
+
+def test_capped_weights():
+    w = capped_weights({"FPT": 83, "CTR": 7, "CMG": 4, "ELC": 6})
+    assert sum(w.values()) == pytest.approx(1)
+    assert w["FPT"] == pytest.approx(0.35)
+    assert max(w.values()) <= 0.35 + 1e-9
+    assert w["CTR"] / w["CMG"] == pytest.approx(7 / 4)  # mã nhỏ giữ tỉ lệ với nhau
+    assert capped_weights({"A": 9, "B": 1}) == {"A": pytest.approx(0.5), "B": pytest.approx(0.5)}  # 2 mã: trần 50%
+    assert capped_weights({"A": 0.2, "B": 0.3, "C": 0.5}, cap=0.6)["C"] == pytest.approx(0.5)  # dưới trần: giữ nguyên
+
+
+def test_chart_scale_is_shared_median():
+    a = [(1.0, 0.5)] * 30
+    b = [(3.0, 1.5)] * 30
+    c = [(2.0, 1.0)] * 30 + [None]
+    assert chart_scale([a, b, c], 5) == (pytest.approx(2.0), pytest.approx(1.0))
+    assert chart_scale([], 5) == (1.0, 1.0)
 
 
 def _bench(n):
@@ -55,14 +73,27 @@ def test_rrg_series_breakout_leads_and_breakdown_lags():
 
     up_pts = rrg_series(rel(up), bench, 14)
     down_pts = rrg_series(rel(down), bench, 14)
-    assert up_pts[:27] == [None] * 27  # cần n điểm cho ratio, rồi thêm n điểm roc cho momentum
-    assert quadrant(*up_pts[-1]) == "leading"
-    assert quadrant(*down_pts[-1]) == "lagging"
+    f = 5  # round(14 / 3)
+    assert up_pts[: 13 + f] == [None] * (13 + f)  # n điểm cho ratio, thêm f điểm cho momentum
+    assert up_pts[13 + f] is not None
+    assert quadrant(100 + up_pts[-1][0], 100 + up_pts[-1][1]) == "leading"
+    assert quadrant(100 + down_pts[-1][0], 100 + down_pts[-1][1]) == "lagging"
 
 
-def test_rrg_series_identical_series_has_no_points():
+def test_rrg_series_keeps_magnitude():
+    """Vượt VNINDEX 4% phải nằm xa tâm hơn vượt 1% (z-score cũ cho hai trường hợp gần như bằng nhau)."""
+    n = 60
+    bench = _bench(n)
+    small = rrg_series([b * (1.01 if i == n - 1 else 1) for i, b in enumerate(bench)], bench, 5)[-1]
+    big = rrg_series([b * (1.04 if i == n - 1 else 1) for i, b in enumerate(bench)], bench, 5)[-1]
+    assert big[0] > 3 * small[0] > 0
+    assert big[1] > 3 * small[1] > 0
+
+
+def test_rrg_series_identical_series_is_centered():
     bench = _bench(40)
-    assert rrg_series(bench, bench, 14) == [None] * 40  # rs không đổi -> STD 0
+    pts = [p for p in rrg_series(bench, bench, 14) if p is not None]
+    assert pts and all(abs(x) < 1e-9 and abs(y) < 1e-9 for x, y in pts)
 
 
 def test_quadrant_boundaries():
@@ -235,7 +266,7 @@ def test_service_live_prices_extend_to_current_session(store):
     assert banks["points"][-1]["time"] == TIMES[N - 1]
 
     stocks = _service(feed).compute(group="stock", sector="Banks", limit=2)
-    assert [it["key"] for it in stocks["items"] if not it.get("extra")] == ["VCB", "BID"]  # vốn hóa lớn nhất trước
+    assert [it["key"] for it in stocks["items"]][:2] == ["VCB", "BID"]  # vốn hóa lớn nhất trước
     vcb = stocks["items"][0]
     assert vcb["ticker"] == "HOSE:VCB" and vcb["title"] == "Công ty VCB"
     assert vcb["change_pct"] == pytest.approx(5.0)
@@ -247,12 +278,13 @@ def test_service_stock_view_of_several_sectors(store):
     svc = _service()
     res = svc.compute(group="stock", sector=" Banks, Technology Services ,Banks", limit=2)
     assert res["sector"] == "Banks,Technology Services"  # bỏ khoảng trắng, bỏ trùng, giữ thứ tự
-    assert [(it["key"], it["sector"]) for it in res["items"] if not it.get("extra")] == [
-        ("VCB", "Banks"), ("BID", "Banks"), ("FPT", "Technology Services"), ("CMG", "Technology Services"),
-    ]
+    expected = []
+    for sec, top in (("Banks", ["VCB", "BID"]), ("Technology Services", ["FPT", "CMG"])):
+        expected += [(s, sec) for s in top + [x for x in res["leaders"][sec] if x not in top]]
+    assert [(it["key"], it["sector"]) for it in res["items"]] == expected  # chỉ mã của các ngành đã chọn
     # Ngành không có mã đủ thanh khoản bị bỏ qua nếu còn ngành khác; toàn ngành lạ thì báo lỗi.
     one = svc.compute(group="stock", sector="Nope,Banks", limit=1)["items"]
-    assert [it["key"] for it in one if not it.get("extra")] == ["VCB"]
+    assert [it["key"] for it in one][0] == "VCB" and {it["sector"] for it in one} == {"Banks"}
     with pytest.raises(ValueError):
         svc.compute(group="stock", sector="Nope,Nada")
 
@@ -327,16 +359,39 @@ def test_service_daily_period_samples_tail_hourly(store):
         assert it["points"][-1]["y"] == pytest.approx(d["y"], abs=1e-3)
 
 
-def test_service_stock_view_marks_market_strongest(store):
+def test_service_stock_view_leaders_only_from_own_sector(store):
     res = _service().compute(group="stock", sector="Banks", window=5)
-    assert len(res["strongest"]) == 5  # 6 mã đủ thanh khoản (bỏ ILL), lấy 5
-    assert "ILL" not in res["strongest"]
-    keys = {it["key"] for it in res["items"]}
-    assert set(res["strongest"]) <= keys  # mã ngoài ngành đang chọn vẫn được thêm vào
+    assert "strongest" not in res and set(res["leaders"]) == {"Banks"}
+    assert {it["sector"] for it in res["items"]} == {"Banks"}  # không còn mã ngành khác chen vào
+    assert len(res["leaders"]["Banks"]) <= 3
     for it in res["items"]:
-        assert it.get("strong_rank") == (res["strongest"].index(it["key"]) + 1 if it["key"] in res["strongest"] else None)
-        assert it.get("extra", False) == (it["sector"] != "Banks")
-    assert _service().compute()["strongest"] == []  # chế độ Nhóm ngành không cần
+        assert "extra" not in it
+        if it["key"] in res["leaders"]["Banks"]:
+            assert it["leader_rank"] == res["leaders"]["Banks"].index(it["key"]) + 1
+            assert it["quadrant"] == "leading" and not it["neutral"] and it["vs_sector_pct"] > 0
+        else:
+            assert "leader_rank" not in it
+    assert _service().compute()["leaders"] == {}  # chế độ Nhóm ngành không cần
+
+
+def test_pick_leaders_rules():
+    """Leader: thanh khoản đủ, góc Dẫn dắt ngoài vùng trung tính, vượt chỉ số ngành; mã nhỏ vẫn hiện."""
+    svc = RrgService(None, None, min_value=1e9)
+    uni = {s: {"cap": c} for s, c in (("BIG", 100), ("MID", 50), ("SMALL", 1), ("ILLQ", 2), ("FLAT", 3))}
+    # 3 phiên; chỉ số ngành (vốn hóa, trần 35%) tăng nhẹ. SMALL tăng mạnh nhất.
+    series = {
+        "BIG": [10, 10, 10.1], "MID": [10, 10, 10.1], "SMALL": [10, 10, 11], "ILLQ": [10, 10, 12], "FLAT": [10, 10, 10],
+    }
+    full = {"BIG": [(0.1, 0.1)], "MID": [(-1, 1)], "SMALL": [(3, 2)], "ILLQ": [(5, 5)], "FLAT": [(0.05, 0.05)]}
+    items = [{"key": s, "prices": series[s], "_full": full[s]} for s in series]
+    liq = {"BIG": 1e10, "MID": 1e10, "SMALL": 2e9, "ILLQ": 1e8, "FLAT": 1e10}
+    shown, leaders = svc._pick_leaders(
+        items, ["Sec"], {"Sec": list(series)}, uni, series, [0, 1, 2], 1, 2, liq, 1.0, 1.0
+    )
+    # ILLQ: kém thanh khoản; MID: RS-Ratio dưới 100 (góc Cải thiện); BIG, FLAT: trong vùng trung tính.
+    assert leaders == {"Sec": ["SMALL"]}
+    assert [it["key"] for it in shown] == ["BIG", "MID", "SMALL"]  # top 2 vốn hóa + leader
+    assert shown[2]["leader_rank"] == 1 and shown[2]["vs_sector_pct"] > 0
 
 
 def test_service_validation_and_empty_store(store):
@@ -473,3 +528,25 @@ def test_rrg_stream_keepalive_touches_feed(app, monkeypatch):
     resp.close()
     assert text.count("event: rrg") == 1  # chỉ bản đầu tiên, không tính lại khi không có giá mới
     assert fake.touched >= 2 and len(fake.calls) == 1
+
+
+def test_service_sector_breadth_and_flags(store):
+    res = _service().compute(window=5, tail=5)
+    assert res["neutral"] > 0
+    for it in res["items"]:
+        assert 0 <= it["breadth"] <= 100
+        assert it["up"] <= it["counted"] <= it["members"]
+        assert it["lead"] and 0 <= it["lead_share"] <= 100
+        assert isinstance(it["neutral"], bool) and isinstance(it["narrow"], bool)
+        last = it["points"][-1]
+        concentrated = it["counted"] >= 3 and it["lead_share"] >= 50
+        assert it["narrow"] == (last["x"] >= 100 and (it["breadth"] < 50 or concentrated))
+    stock = _service().compute(group="stock", sector="Banks", window=5)
+    assert all("breadth" not in it and "neutral" in it for it in stock["items"])
+
+
+def test_soft_keeps_order_and_compresses_outliers():
+    assert soft(0) == 0
+    assert soft(0.5) == pytest.approx(0.5, abs=0.02)  # gần tâm: gần như không đổi
+    assert soft(-3) == pytest.approx(-soft(3))
+    assert soft(1) < soft(4) < soft(12) < 5  # vẫn đúng thứ tự, nhưng 12 bị nén còn < 5
