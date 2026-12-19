@@ -34,7 +34,7 @@ DEFAULT_LOOKBACK_DAYS = {
     "5": 30,
     "15": 90,
     "30": 180,
-    "60": 730,
+    "60": 180,  # xa hơn chỉ còn vài phiên lẻ, giá chưa điều chỉnh
     "D": 365 * 30,  # toàn bộ lịch sử có sẵn (~từ 2013)
 }
 RESOLUTIONS = tuple(DEFAULT_LOOKBACK_DAYS)

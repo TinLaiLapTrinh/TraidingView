@@ -2,20 +2,21 @@
  * Dùng để: xem các đường Ichimoku có thể đi tới đâu và giá đang có chỗ đỡ, chỗ cản nào.
  * Công thức: docs/cong-thuc-chi-bao-ky-thuat.md#phụ-lục-ichimoku-dự-phóng
  *
- *   Dự phóng: giả định đường giá tương lai rồi tính lại MID(n) trên nến cũ nối với đường giá đó.
- *     flat  = giá đứng yên ở giá đóng cửa cuối (đường vẫn đổi vì đỉnh/đáy cũ rơi khỏi cửa sổ n nến)
- *     trend = giá đi tiếp theo độ dốc 20 nến, mỗi nến yếu đi còn 90%
- *     both  = trung bình hai cách trên
- *     Đoạn đậm = đoạn đáng tin theo backtest, đoạn mờ = chỉ để tham khảo.
- *   Giá dự phóng: chính là đường giá `trend` ở trên, kèm khoảng chứa 80% kết quả thật đã đo được.
- *     Đường này KHÔNG đoán giỏi hơn giá đứng yên (đúng hướng 51% sau 26 phiên): đọc khoảng 80%, đừng đọc mình đường.
+ *   Dự phóng (cách N, "nới đỉnh/đáy"): không đoán giá lên hay xuống, chỉ tính hai việc chắc chắn xảy ra:
+ *     đỉnh/đáy cũ rơi dần khỏi cửa sổ n nến, và giá dao động nên lập đỉnh, đáy mới ở cả hai phía,
+ *     cách giá một đoạn nửa chuẩn bề rộng 0,4·ATR·√h sau h nến. MID(n) = trung điểm hai mức kỳ vọng đó.
+ *     Senkou B và dao găm cộng thêm một nửa phần do đà: giá đi tiếp theo độ dốc 20 nến, mỗi nến yếu đi còn 90%.
+ *     Tenkan, Kijun vẽ đậm 10 nến đầu; đường khác đậm ở đoạn đáng tin theo backtest. Phần sau mảnh và mờ.
+ *   Giá dự phóng: đi nửa quãng về Kijun trong đúng một chu kỳ Kijun rồi đi ngang, kèm khoảng chứa 80% kết quả thật.
+ *     Đường này KHÔNG đoán đúng hướng hơn tung đồng xu (48% sau 26 phiên): đọc khoảng 80%, đừng đọc mình đường.
+ *   Mây mỏng: chỗ mây dày dưới 1 ATR hoặc đổi màu trong các nến tới, ở khung đang xem và các khung lớn hơn.
  *   Khe mây:  giá vừa vượt mây, mây phía trước đổi màu ở chỗ mỏng → giá có thể hướng về chỗ đó.
  *   Dao găm:  DG dưới giá = hỗ trợ, trên giá = kháng cự.
  *   Vùng đỡ / vùng cản: từ 2 mốc trở lên (dao găm, Kijun, mép mây, đỉnh/đáy cũ) nằm sát nhau dưới / trên giá.
  *
  * Cùng công thức với ichimoku_forecast/mo_phong_backtest.py (bản có backtest). Bản này bỏ cách C (Ridge):
  * nó phải học trên nhiều mã cùng lúc nên không chạy được ở trình duyệt, và backtest cho thấy gần như không giúp thêm.
- * Khe mây và trendline KHÔNG làm đổi đường dự phóng: backtest chưa thấy chúng đoán đúng hơn tung đồng xu.
+ * Mây mỏng, khe mây và trendline KHÔNG làm đổi đường dự phóng: backtest chưa thấy chúng đoán đúng hơn tung đồng xu.
  */
 
 (function (I) {
@@ -32,29 +33,32 @@
   const MAX_ZONES = 2; // chỉ vẽ 2 vùng gần giá nhất ở mỗi phía
   const DAY = 86400;
 
-  // Cách dự phóng ít sai nhất của từng đường theo backtest.
-  const METHOD = { tenkan: "flat", kijun: "both", senkouB: "both", dg1: "trend", dg2: "trend" };
+  // Chọn trên nến ngày trước 2023 của 99 mã rồi kiểm từ 2023: ít sai hơn cách cũ ở mọi năm 2014-2026.
+  const WIDE = 0.4; // sau h nến, đỉnh/đáy mới cách giá cỡ WIDE·ATR·√h
+  const LEAN = { tenkan: 0, kijun: 0, senkouB: 0.5, dg1: 0.5, dg2: 0.5 }; // phần đà cộng thêm của từng đường
+  const PULL = 0.5; // đường giá đi nửa quãng về Kijun, vì trong lúc đó Kijun cũng đi về phía giá
+  const BOLD = 10; // Tenkan, Kijun vẽ đậm 10 nến đầu, dù TRUST bên dưới ngắn hơn
 
-  // Đường MID(n) giữ được ≥ 75% số lần lệch dưới 1 ATR tới nến thứ mấy: [n, nến]. Đo trên tối đa 96 mã HOSE, HNX.
+  // Đường MID(n) giữ được ≥ 75% số lần lệch dưới 1 ATR tới nến thứ mấy: [n, nến]. Đo trên tối đa 100 mã HOSE, HNX từ 2013.
   // Khung phút/giờ dùng số của khung Ngày.
   const TRUST = {
-    D: [[1, 1], [9, 6], [17, 8], [26, 10], [65, 16], [129, 23]],
-    W: [[1, 1], [9, 6], [17, 8], [26, 9], [65, 15], [129, 21]],
-    M: [[1, 1], [9, 5], [17, 7], [26, 9], [65, 13], [129, 20]],
+    D: [[1, 1], [9, 6], [17, 9], [26, 11], [65, 18], [129, 25]],
+    W: [[1, 1], [9, 6], [17, 8], [26, 10], [65, 16], [129, 22]],
+    M: [[1, 1], [9, 5], [17, 6], [26, 8], [65, 12], [129, 19]],
   };
 
   // Giá thật lệch khỏi giá dự phóng bao nhiêu ATR: [nến thứ, mức 10%, mức 90%], tức 80% số lần nằm giữa hai mức.
   // Cùng mẫu đo với TRUST. Lệch lên nhiều hơn lệch xuống vì mẫu là các mã còn niêm yết, giá dài hạn đã tăng.
   const PRICE_RANGE = {
-    D: [[1, -0.81, 0.86], [2, -1.2, 1.26], [3, -1.5, 1.59], [5, -1.95, 2.15], [10, -2.85, 3.26], [15, -3.44, 4.12], [20, -3.93, 4.91], [26, -4.35, 5.79]],
-    W: [[1, -0.78, 0.84], [2, -1.14, 1.28], [3, -1.43, 1.67], [5, -1.91, 2.3], [10, -2.73, 3.7], [15, -3.19, 4.91], [20, -3.5, 6.01], [26, -3.85, 7.41]],
-    M: [[1, -0.91, 1], [2, -1.31, 1.53], [3, -1.57, 2.03], [5, -2.15, 3.05], [10, -3.17, 5.91], [15, -3.74, 8.51], [20, -3.92, 10.84], [26, -3.92, 12.7]],
+    D: [[1, -0.77, 0.87], [2, -1.09, 1.27], [3, -1.34, 1.59], [5, -1.73, 2.13], [10, -2.48, 3.24], [15, -3.05, 4.22], [20, -3.49, 5.12], [26, -3.91, 6.07]],
+    W: [[1, -0.69, 0.88], [2, -1, 1.33], [3, -1.22, 1.74], [5, -1.56, 2.47], [10, -2.13, 4.09], [15, -2.52, 5.66], [20, -2.86, 6.95], [26, -3.17, 8.36]],
+    M: [[1, -0.74, 1.09], [2, -1.01, 1.74], [3, -1.18, 2.38], [5, -1.47, 3.51], [10, -1.91, 6.43], [15, -2.03, 8.69], [20, -2, 10.74], [26, -1.9, 12.05]],
   };
   const FIT = 5; // khoảng 80% chỉ được nới thang giá tối đa 5 ATR mỗi phía: khung Tháng rộng tới 13 ATR, nới hết thì nến bị ép dẹt
 
   /* ---------- Dự phóng ---------- */
 
-  /* Số nến dự phóng đáng tin của đường chu kỳ n (nội suy từ TRUST), vẽ đậm; phần sau vẽ mờ. */
+  /* Số nến dự phóng đáng tin của đường chu kỳ n (nội suy từ TRUST). */
   function trusted(n, res) {
     const table = TRUST[res] || TRUST.D;
     const k = table.findIndex(([period]) => period >= n);
@@ -97,6 +101,38 @@
     });
   }
 
+  /* Hàm sai số, xấp xỉ Abramowitz–Stegun 7.1.26 (lệch dưới 2 phần 10 triệu), x ≥ 0. JS không có sẵn. */
+  function erf(x) {
+    const t = 1 / (1 + 0.3275911 * x);
+    return 1 - t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-x * x);
+  }
+
+  /* Trung bình của max(a, s·|Z|), Z chuẩn tắc: đỉnh cũ cách giá a, đỉnh mới cách giá một đoạn ngẫu nhiên cỡ s. */
+  const expectedMax = (a, s) => a * erf(a / (s * Math.SQRT2)) + s * Math.sqrt(2 / Math.PI) * Math.exp(-((a / s) ** 2) / 2);
+
+  /* MID(n) ở `count` nến tới khi giá dao động quanh mức hiện tại, không nghiêng về phía nào.
+   * Hết n nến thì cửa sổ không còn nến cũ: giá trị khả dĩ nhất là chính giá hiện tại. */
+  function projectWide(high, low, price, atr, n, count) {
+    const last = high.length - 1;
+    return Array.from({ length: count }, (_, k) => {
+      if (n <= k + 1) return price;
+      let up = 0;
+      let down = 0;
+      for (let m = 0; m < n - k - 1; m++) {
+        up = Math.max(up, high[last - m] - price);
+        down = Math.max(down, price - low[last - m]);
+      }
+      const s = WIDE * atr * Math.sqrt(k + 1);
+      return price + (expectedMax(up, s) - expectedMax(down, s)) / 2;
+    });
+  }
+
+  /* Đường giá về vùng cân bằng Kijun: đi đều trong `bars` nến (chu kỳ Kijun), rồi đi ngang. */
+  function balancePath(price, kijun, bars, count) {
+    const step = kijun === null ? 0 : PULL * (kijun - price);
+    return Array.from({ length: count }, (_, k) => price + step * Math.min(1, (k + 1) / bars));
+  }
+
   /* Khoảng chứa 80% kết quả quanh đường giá dự phóng: [{ from, to }] cho từng nến tới. */
   function priceRange(path, atr, res) {
     const table = [[0, 0, 0], ...(PRICE_RANGE[res] || PRICE_RANGE.D)];
@@ -114,20 +150,30 @@
 
   const average = (a, b) => a.map((v, k) => (v + b[k]) / 2);
 
-  /* { tenkan, kijun, senkouA, senkouB, dg1, dg2, price } → p.ahead giá trị tới; null nếu đường chưa đủ nến. */
+  /* { tenkan, kijun, dg1, dg2, price } → p.ahead giá trị tới; { senkouA, senkouB } → p.kumo giá trị; null nếu đường chưa đủ nến. */
   function forecast(s, p) {
-    const price = s.close[s.close.length - 1];
-    const flat = new Array(p.ahead).fill(price);
-    const trend = trendPath(s.close, p.ahead);
+    const last = s.close.length - 1;
+    const price = s.close[last];
+    const count = Math.max(p.ahead, p.kumo);
+    const flat = new Array(count).fill(price);
+    const trend = trendPath(s.close, count);
     const out = {};
-    for (const [key, method] of Object.entries(METHOD)) {
+    for (const [key, lean] of Object.entries(LEAN)) {
       const n = p[key];
-      if (s.close.length < n) out[key] = null;
-      else if (method === "both") out[key] = average(project(s.high, s.low, flat, n), project(s.high, s.low, trend, n));
-      else out[key] = project(s.high, s.low, method === "flat" ? flat : trend, n);
+      if (s.close.length < n) {
+        out[key] = null;
+        continue;
+      }
+      out[key] = projectWide(s.high, s.low, price, s.atr[last], n, count);
+      if (!lean) continue;
+      const [still, moving] = [flat, trend].map((path) => project(s.high, s.low, path, n));
+      out[key] = out[key].map((v, k) => v + lean * (moving[k] - still[k]));
     }
     out.senkouA = out.tenkan && out.kijun ? average(out.tenkan, out.kijun) : null;
-    out.price = trend;
+    out.price = balancePath(price, s.kijun[last], p.kijun, count);
+    for (const key of Object.keys(out)) {
+      if (out[key]) out[key] = out[key].slice(0, key === "senkouA" || key === "senkouB" ? p.kumo : p.ahead);
+    }
     return out;
   }
 
@@ -170,6 +216,33 @@
     return null;
   }
 
+  /* Chỗ mây mỏng trong p.shift nến tới: khe đổi màu gần nhất, không có thì chỗ mỏng nhất.
+   * Trả { k: số nến nữa, from, to: hai mép mây ở đó, twist: có đổi màu không }; null = không có hoặc chưa đủ nến.
+   * Khác cloudGap: không đòi giá vừa vượt mây. */
+  function thinCloud(s, p) {
+    const { senkouA: a, senkouB: b } = s;
+    const last = s.close.length - 1;
+    const H = p.shift;
+    const limit = p.thin * s.atr[last];
+    if (H < 1 || last < H || a[last - H] === null || b[last - H] === null || !limit) return null;
+    const width = (k) => a[last - H + k] - b[last - H + k];
+    const thick = (k) => Math.abs(width(k));
+    let spot = 1;
+    for (let k = 2; k <= H; k++) if (thick(k) < thick(spot)) spot = k;
+    let twist = false;
+    let color = width(0);
+    for (let k = 1; k <= H && !twist; k++) {
+      if (width(k) * color < 0) {
+        const near = thick(k) <= thick(k - 1) || k === 1 ? k : k - 1;
+        if (thick(near) < limit) [spot, twist] = [near, true];
+      }
+      color = width(k) || color;
+    }
+    if (thick(spot) >= limit) return null;
+    const edges = [a[last - H + spot], b[last - H + spot]];
+    return { k: spot, from: Math.min(...edges), to: Math.max(...edges), twist };
+  }
+
   /* ---------- Đa khung: gộp nến đang xem thành nến khung lớn hơn ---------- */
 
   const HOUR = (t) => Math.floor((t % DAY) / 3600);
@@ -191,6 +264,7 @@
     "15": ["60", "240", "D"],
     "30": ["60", "240", "D"],
     "60": ["240", "D"],
+    "240": ["D"],
     D: ["W", "M"],
   };
 
@@ -227,18 +301,24 @@
     };
   }
 
-  /* Khe mây ở khung đang xem và các khung lớn hơn, kèm hướng được nhiều khung chọn nhất (hòa = 0).
-   * Khung chưa đủ nến thì không có tên trong danh sách. */
-  function multiFrame(candles, res, gap, p) {
+  /* Khe mây ở khung đang xem và các khung lớn hơn, kèm hướng được nhiều khung chọn nhất (hòa = 0);
+   * thin: chỗ mây mỏng của từng khung. Khung chưa đủ nến thì không có tên trong danh sách. */
+  function multiFrame(candles, res, s, gap, p) {
     const frames = [];
-    if (gap !== undefined) frames.push({ label: FRAMES[res] ? FRAMES[res].label : "Khung này", gap });
+    const thin = [];
+    const own = FRAMES[res] ? FRAMES[res].label : "Khung này";
+    const addThin = (label, spot) => spot && thin.push({ label, ...spot });
+    if (gap !== undefined) frames.push({ label: own, gap });
+    addThin(own, thinCloud(s, p));
     const most = 2 * p.shift + Math.max(p.kijun, p.senkouB) + 150; // dư 150 nến cho ATR ổn định
     for (const key of LARGER[res] || []) {
-      const found = cloudGap(cloudOf(merge(candles, FRAMES[key].key, most), p), p);
+      const larger = cloudOf(merge(candles, FRAMES[key].key, most), p);
+      const found = cloudGap(larger, p);
       if (found !== undefined) frames.push({ label: FRAMES[key].label, gap: found });
+      addThin(FRAMES[key].label, thinCloud(larger, p));
     }
     const sum = frames.reduce((acc, f) => acc + (f.gap ? f.gap.dir : 0), 0);
-    return { frames, dir: Math.sign(sum) };
+    return { frames, dir: Math.sign(sum), thin };
   }
 
   /* ---------- Đỉnh, đáy, trendline ---------- */
@@ -334,6 +414,20 @@
 
   const arrow = (dir) => (dir > 0 ? "↑" : dir < 0 ? "↓" : "–");
 
+  /* Câu giải thích khi rê chuột: đường dự phóng tính với giả định nào về giá... */
+  const guessOf = (key) =>
+    key === "senkouA"
+      ? "Trung bình của Tenkan dự phóng và Kijun dự phóng."
+      : "Tính với giả định giá dao động quanh mức hiện tại, biên nới dần theo biến động gần đây" +
+        (LEAN[key] ? ", cộng một nửa đà 20 nến qua." : ".");
+
+  /* ...và ở nến dự phóng thứ h còn đáng tin không. TRUST: ít nhất 75% số lần lệch dưới 1 ATR. */
+  function trustNote(h, sure, atr, price) {
+    if (h > sure) return `Chỉ để tham khảo: đường này chỉ đáng tin trong ${sure} nến đầu, càng xa sai số càng tăng nhanh.`;
+    const size = atr.toLocaleString("vi-VN", { maximumFractionDigits: price >= 10000 ? 0 : 2 });
+    return `Đoạn đáng tin: trong quá khứ, ít nhất 3 trên 4 lần lệch không quá ${size} (1 ATR).`;
+  }
+
   function compute(candles, p, ctx) {
     const out = base.compute(candles, p, ctx);
     const n = candles.length;
@@ -363,11 +457,14 @@
       if (!values) continue;
       const i0 = start[key] ?? last;
       const role = key === "dg1" || key === "dg2" ? ` ${roles(out[key][last], values[values.length - 1], price)}` : "";
+      const sure = key === "senkouA" ? Math.floor((trusted(p.tenkan, res) + trusted(p.kijun, res)) / 2) : trusted(p[key], res);
       lines.push({
         ref: key,
         points: [out[key][last], ...values].map((v, h) => ({ i: i0 + h, price: v })),
         label: label[key] + role,
-        bold: key === "senkouA" ? Math.round((trusted(p.tenkan, res) + trusted(p.kijun, res)) / 2) : trusted(p[key], res),
+        name: `${label[key]} dự phóng`,
+        note: (ahead) => `${guessOf(key)} ${trustNote(ahead - (i0 - last), sure, atr, price)}`,
+        bold: Math.min(key === "tenkan" || key === "kijun" ? BOLD : sure, values.length),
         dash: true,
         arrow: true,
         fit: true,
@@ -381,6 +478,7 @@
         {
           points: [price, ...ahead.price].map((v, h) => ({ i: last + h, price: v })),
           label: "Giá dự phóng",
+          note: `Giá đi nửa quãng về Kijun trong ${p.kijun} nến (bằng chu kỳ Kijun), rồi đi ngang. Trong quá khứ giá không về phía Kijun nhiều hơn đi ra xa, nên xem khoảng 80% quanh đường này.`,
           bold: trusted(1, res),
           dash: true,
           arrow: true,
@@ -393,15 +491,17 @@
         {
           points: [{ from: price, to: price }, ...range].map((r, h) => ({ i: last + h, ...r })),
           fit: { from: price - FIT * atr, to: price + FIT * atr },
+          name: "Khoảng giá dự phóng",
+          note: "Trong quá khứ, 8 trên 10 lần giá thật nằm giữa hai mép của khoảng này.",
         },
       ],
     };
 
-    /* Mây dự phóng: đặt p.ahead + 1 giá trị ở cuối mảng, vẽ lệch tới p.shift + p.ahead nến. */
-    if (ahead.senkouA && ahead.senkouB && n > p.ahead) {
+    /* Mây dự phóng: đặt p.kumo + 1 giá trị ở cuối mảng, vẽ lệch tới p.shift + p.kumo nến. */
+    if (ahead.senkouA && ahead.senkouB && n > p.kumo) {
       for (const key of ["senkouA", "senkouB"]) {
         const row = new Array(n).fill(null);
-        [out[key][last], ...ahead[key]].forEach((v, h) => (row[last - p.ahead + h] = v));
+        [out[key][last], ...ahead[key]].forEach((v, h) => (row[last - p.kumo + h] = v));
         out[`${key}Ahead`] = row;
       }
     }
@@ -413,6 +513,8 @@
             {
               points: [{ i: last, price }, { i: last + gap.k, price: gap.level }],
               label: `Khe mây ${arrow(gap.dir)}`,
+              name: "Đường tới khe mây",
+              note: `Giá vừa vượt mây, mây phía trước mỏng và đổi màu sau ${gap.k} nến. Đo trên quá khứ, giá đi về khe không nhiều hơn đi hướng ngược lại.`,
               dash: true,
               arrow: true,
               fit: true,
@@ -420,6 +522,18 @@
           ],
         }
       : null;
+
+    const multi = multiFrame(candles, res, s, gap, p);
+    out.thinClouds = {
+      zones: multi.thin.map((z) => ({
+        i: last,
+        until: last + p.ahead,
+        from: z.from,
+        to: z.to,
+        label: `${z.twist ? "Khe mây" : "Mây mỏng"} ${z.label}`,
+        note: `Khung ${z.label}: ${z.k} nến nữa mây ${z.twist ? "đổi màu" : "chỉ còn rất mỏng"} ở vùng giá này. Đo trên quá khứ, giá không tìm về đây nhiều hơn đi hướng ngược lại.`,
+      })),
+    };
 
     const old = Math.max(0, n - p.dg2); // đỉnh/đáy cũ: trong chiều dài dao găm dài hạn
     const tops = swings(s.high, 1, 0);
@@ -437,15 +551,22 @@
         alt: z.dir > 0,
         label: z.dir > 0 ? "Vùng cản" : "Vùng đỡ",
         detail: z.names,
+        note: `Các mốc nằm sát nhau: ${z.names}.`,
       })),
     };
 
     const trend = trendOf(s, tops, bottoms);
     out.trendlines = trend
-      ? { lines: trend.lines.map((l) => ({ points: [l.from, last + p.ahead].map((i) => ({ i, price: l.at(i) })) })) }
+      ? {
+          lines: trend.lines.map((l, k) => ({
+            points: [l.from, last + p.ahead].map((i) => ({ i, price: l.at(i) })),
+            name: k ? "Trendline đáy" : "Trendline đỉnh",
+            note: `Nối hai ${k ? "đáy" : "đỉnh"} gần nhất rồi kéo dài.`,
+          })),
+        }
       : null;
 
-    out.info = { price, atr, ahead, range, gap, support, resistance, trend, multi: multiFrame(candles, res, gap, p) };
+    out.info = { price, atr, ahead, range, gap, support, resistance, trend, multi };
     return out;
   }
 
@@ -467,6 +588,11 @@
       const votes = multi.frames.filter((f) => f.gap && f.gap.dir === multi.dir).length;
       rows.push({ label: "Đa khung", text: `${multi.dir ? `${arrow(multi.dir)} ${votes}/${multi.frames.length} khung` : "trái chiều"} (${each})` });
     }
+    if (multi.thin.length) {
+      const price = out.info.price;
+      const each = multi.thin.map((z) => `${z.label} ${arrow((z.from + z.to) / 2 - price)}`).join(", ");
+      rows.push({ label: "Mây mỏng", text: each });
+    }
     for (const [label, list] of [["Vùng đỡ", support], ["Vùng cản", resistance]]) {
       if (!list.length) continue;
       const [from, to] = [round(list[0].from), round(list[0].to)];
@@ -485,14 +611,15 @@
     name: "Ichimoku dự phóng",
     short: "Ichimoku dự phóng",
     desc:
-      "Ichimoku Trịnh Phát kèm đường dự phóng và giá dự phóng 26 nến tới, khe mây (có xét đa khung), dao găm và vùng đỡ / vùng cản. " +
+      "Ichimoku Trịnh Phát kèm đường dự phóng và giá dự phóng 26 nến tới, mây mỏng và khe mây (có xét đa khung), dao găm và vùng đỡ / vùng cản. " +
       "Để tham khảo, không phải tín hiệu mua bán.",
     keywords:
-      "tenkan kijun senkou chikou kumo may khe may dao gam dg65 dg129 ho tro khang cu vung do vung can trendline xu huong du bao du doan gia tuong lai forecast",
+      "tenkan kijun senkou chikou kumo may khe may may mong dao gam can bang dg65 dg129 ho tro khang cu vung do vung can trendline xu huong du bao du doan gia tuong lai forecast",
     pane: "price",
     params: [
       ...base.params,
       { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 26, min: 1, max: 26 },
+      { key: "kumo", short: "Mây tới", label: "Mây dự phóng, nối sau phần mây đã biết (nến)", type: "int", default: 10, min: 1, max: 26 },
       { key: "thin", short: "Mây mỏng", label: "Mây mỏng khi dày dưới (ATR)", type: "number", default: 1, min: 0.1, max: 5, step: 0.1 },
       { key: "zone", short: "Vùng", label: "Vùng đỡ/cản: các mốc cách nhau tối đa (ATR)", type: "number", default: 0.5, min: 0.1, max: 3, step: 0.1 },
     ],
@@ -510,8 +637,9 @@
         color: "#43a047",
         color2: "#f44336",
         alpha: 0.09,
-        offset: (p) => p.shift + p.ahead,
+        offset: (p) => p.shift + p.kumo,
       },
+      { key: "thinClouds", label: "Mây mỏng đa khung", type: "draw", color: "#9ccc65", reach: (p) => p.ahead },
       { key: "gap", label: "Khe mây", type: "draw", weight: 2, color: "#ffb300" },
       { key: "zones", label: "Vùng đỡ / vùng cản", type: "draw", color: "#26a69a", color2: "#ef5350", reach: (p) => p.ahead },
       { key: "trendlines", label: "Trendline (2 đỉnh, 2 đáy)", type: "draw", weight: 2, color: "#78909c" },

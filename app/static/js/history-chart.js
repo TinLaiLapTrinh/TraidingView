@@ -1,12 +1,13 @@
 /* Biểu đồ lịch sử giá (nến + khối lượng + chỉ báo) bằng TradingView Lightweight Charts v5.
  * Dữ liệu được lấy theo yêu cầu từ /api/history mỗi khi mở trang hoặc đổi khung thời gian.
  * Khung giây (1S, 5S, 15S, 30S) gom từ lệnh khớp DNSE, chỉ có với mã có giá realtime.
- * Khung Tuần, Tháng (W, M): nguồn không có, gộp từ nến ngày ngay tại đây (TA.group); nến cuối là kỳ đang chạy.
- * Chỉ báo: định nghĩa ở js/indicators/*.js, vẽ và cài đặt ở js/chart-indicators.js. */
+ * Khung 4 giờ, Tuần, Tháng (240, W, M): nguồn không có, gộp từ nến nhỏ hơn ngay tại đây (TA.group); nến cuối là kỳ đang chạy.
+ * Chỉ báo: định nghĩa ở js/indicators/*.js, vẽ và cài đặt ở js/chart-indicators.js. Thanh công cụ vẽ: js/chart-drawings.js.
+ * Đang toàn màn hình thì chọn mã khác là đổi tại chỗ (switchSymbol): tải trang mới sẽ làm trình duyệt thoát toàn màn hình. */
 
 (function () {
   const LW = window.LightweightCharts;
-  const { ticker } = window.APP;
+  let { ticker } = window.APP;
   const $ = (id) => document.getElementById(id);
 
   const UP = "#26a69a";
@@ -17,26 +18,31 @@
 
   // wantRaw: lựa chọn của người dùng (nhớ lại khi quay về khung Ngày);
   // adjusted/adjustable: loại giá server THỰC SỰ trả về và có chuyển đổi được không.
+  // provider: nguồn server thực sự dùng (khung giờ lấy từ DNSE, lỗi thì lùi về VNDirect).
   // loaded: khung của nến đang vẽ (null khi chưa có), để nến realtime không lọt vào khung khác
   // trong lúc đang tải lịch sử khung mới.
-  // source: nến lấy từ server. Khung Tuần/Tháng là nến ngày, còn lại chính là candles.
-  const state = { res: "D", loaded: null, source: [], candles: [], index: new Map(), wantRaw: false, adjusted: true, adjustable: false };
+  // source: nến lấy từ server. Khung phải gộp (xem GROUPED) là nến nhỏ hơn, còn lại chính là candles.
+  const state = { res: "D", loaded: null, source: [], candles: [], index: new Map(), wantRaw: false, adjusted: true, adjustable: false, provider: "VNDirect" };
   let seq = 0;
   let hover = null; // thời điểm dưới con trỏ (null = con trỏ ngoài biểu đồ)
 
   // Nến đang chạy từ DNSE (realtime.js). Chỉ mã sàn VN có key DNSE mới có.
-  const LIVE = typeof Realtime !== "undefined" && Realtime.supports(ticker);
+  const REALTIME = typeof Realtime !== "undefined" && Realtime.enabled;
+  let live = REALTIME && Realtime.supports(ticker); // đổi theo mã
   const LIVE_THROTTLE = 250; // ms: gom các lệnh khớp dồn dập, vẽ tối đa ~4 lần/giây
   const BACKFILL_EVERY = 30000; // ms: lấp nến thiếu (tải lại lịch sử) tối đa một lần mỗi 30 giây
   const LIVE_QUEUE_MAX = 5000; // nến realtime chờ vẽ tối đa (tab ẩn lâu: trình duyệt giãn nhịp hẹn giờ)
   const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const isSeconds = (res) => /^\d+S$/.test(res);
-  const isGrouped = (res) => res === "W" || res === "M";
-  const sourceRes = (res) => (isGrouped(res) ? "D" : res); // khung hỏi server và luồng realtime
+  // Khung nguồn không có → khung nến nhỏ hơn để gộp. 4 giờ gộp từ 1 giờ, không từ 30 phút: nến 30 phút của DNSE
+  // (cả nến realtime cũng từ DNSE) mất gần hết buổi sáng ở phần lớn các phiên.
+  const GROUPED = { "240": "60", W: "D", M: "D" };
+  const isGrouped = (res) => res in GROUPED;
+  const sourceRes = (res) => GROUPED[res] || res; // khung hỏi server và luồng realtime
   const isDaily = (res) => sourceRes(res) === "D"; // Ngày, Tuần, Tháng: không cộng giờ, chọn được giá gốc
-  const NAMES = { D: "Ngày", W: "Tuần", M: "Tháng" };
-  const resLabel = (res) => (NAMES[res] ? NAMES[res] : res === "60" ? "1h" : isSeconds(res) ? parseInt(res, 10) + "s" : res + "m");
+  const NAMES = { "60": "1h", "240": "4h", D: "Ngày", W: "Tuần", M: "Tháng" };
+  const resLabel = (res) => (NAMES[res] ? NAMES[res] : isSeconds(res) ? parseInt(res, 10) + "s" : res + "m");
 
   /* ---------- Khởi tạo biểu đồ ---------- */
   const chart = LW.createChart($("hist-chart"), {
@@ -62,7 +68,7 @@
 
   // Chấm nhấp nháy ở giá cuối mỗi lần có lệnh khớp (như TradingView): một series đường chỉ có đúng
   // một điểm (nến cuối) nên không vẽ đường, chỉ có hiệu ứng; không tham gia co giãn thang giá.
-  const pulse = LIVE
+  const pulse = REALTIME
     ? chart.addSeries(LW.LineSeries, {
         color: UP,
         lineWidth: 2,
@@ -89,7 +95,7 @@
       "Giá gốc theo từng phiên (khớp bảng giá, sao kê). Có khoảng nhảy giá vào ngày giao dịch không hưởng quyền " +
       "nên SMA/RSI có thể bị méo. Khối lượng gồm khớp lệnh + thỏa thuận. Nguồn: VNDirect.",
     intraday:
-      "Khung phút/giờ: giá điều chỉnh (nguồn không có bản gốc), hiển thị giờ Việt Nam. Nguồn: VNDirect.",
+      "Khung phút/giờ: giá điều chỉnh (nguồn không có bản gốc), hiển thị giờ Việt Nam.",
     index: "Chỉ số không có cổ tức/chia tách nên không cần điều chỉnh. Nguồn: VNDirect.",
     seconds:
       "Khung giây: gom từ từng lệnh khớp lô chẵn của phiên gần nhất, giá gốc, giờ Việt Nam; chỉ có nến ở những " +
@@ -108,8 +114,10 @@
     noteEl.textContent = NOTES[
       isSeconds(state.res) ? "seconds"
         : isIntraday ? "intraday" : !state.adjustable && !state.adjusted ? "index" : state.adjusted ? "adjusted" : "raw"
-    ] + (isGrouped(state.res) ? ` Nến ${period} gộp từ nến ngày; nến cuối là ${period} đang chạy.` : "")
-      + (LIVE ? " Nến cuối chạy realtime theo lệnh khớp (DNSE)." : "");
+    ] + (isIntraday && !isSeconds(state.res) ? ` Nguồn: ${state.provider}.` : "")
+      + (state.res === "240" ? " Mỗi phiên hai nến 4h, sáng và chiều, gộp từ nến 1 giờ; nến cuối là buổi đang chạy."
+      : isGrouped(state.res) ? ` Nến ${period} gộp từ nến ngày; nến cuối là ${period} đang chạy.` : "")
+      + (live ? " Nến cuối chạy realtime theo lệnh khớp (DNSE)." : "");
   }
 
   function overlay(message, isError) {
@@ -136,7 +144,7 @@
       `<span class="lg-name">${esc(ticker)} · ${tf}${mode}</span>` +
       ` O ${v(c.open)} H ${v(c.high)} L ${v(c.low)} C ${v(c.close, "c")}` +
       ` <span class="${cls}">${diff > 0 ? "+" : ""}${fmt.num(diff, 2)} (${fmt.pct((diff / base) * 100)})</span>` +
-      (LIVE && i === state.candles.length - 1 ? liveTag() : "");
+      (live && i === state.candles.length - 1 ? liveTag() : "");
     indicators.updateLegend(time !== undefined ? time : timeOf(c));
   }
 
@@ -175,8 +183,8 @@
 
   // Mã so sánh cho Correlation: cùng khung thời gian và loại giá với nến chính.
   async function loadSymbol(symbol, res) {
-    const { candles } = await fetchHistory(symbol, res);
-    if (isGrouped(res)) return Indicators.TA.group(candles, res);
+    const data = await fetchHistory(symbol, res);
+    const candles = isGrouped(res) ? Indicators.TA.group(data.candles, res) : data.candles;
     const offset = isDaily(res) ? 0 : VN_OFFSET;
     return candles.map((c) => ({ ...c, time: c.time + offset }));
   }
@@ -197,6 +205,18 @@
     ],
     loadSymbol,
     onChange: refreshLegend,
+  });
+
+  // Hình vẽ tay (đường xu hướng, Fibonacci, thước đo...), nhớ riêng từng mã.
+  const drawings = ChartDrawings.create({
+    chart,
+    series: candleSeries,
+    wrap: document.querySelector(".hist-wrap"),
+    surface: $("hist-chart"),
+    body: $("hist-body"),
+    bar: $("draw-bar"),
+    toggle: $("draw-toggle"),
+    ticker,
   });
 
   /* ---------- Thang giá: Tự động / Cố định ---------- */
@@ -262,6 +282,7 @@
     candleSeries.setData([]);
     if (pulse) pulse.setData([]);
     indicators.setData([], [], state.res);
+    drawings.setData([], [], state.res);
     showLegend(-1);
   }
 
@@ -278,6 +299,7 @@
     const last = candles[candles.length - 1];
     if (pulse) pulse.setData(last ? [{ time: timeOf(last), value: last.close }] : []);
     indicators.setData(candles, times, state.res);
+    drawings.setData(candles, times, state.res);
   }
 
   function render(candles) {
@@ -319,7 +341,7 @@
 
   /* Ghép các nến đang chạy (theo thứ tự nhận) vào cuối dữ liệu: cùng mốc thì thay nến cuối, mốc mới thì
    * thêm nến, cũ hơn nến cuối thì bỏ. Chỉ báo tính lại một lần cho cả lượt.
-   * Khung Tuần/Tháng: ghép vào nến ngày trước rồi gộp lại kỳ cuối, để đỉnh, đáy, khối lượng cả kỳ vẫn đúng. */
+   * Khung phải gộp (4 giờ, Tuần, Tháng): ghép vào nến nhỏ trước rồi gộp lại kỳ cuối, để đỉnh, đáy, khối lượng cả kỳ vẫn đúng. */
   function mergeBars(list) {
     const { candles, source } = state;
     const grouped = isGrouped(state.res);
@@ -343,7 +365,7 @@
       } else {
         // Nến phút/giờ mới cách nến trước hơn một khung (mất kết nối, nguồn lịch sử trễ...): cần lấp.
         // Nến giây vốn chỉ có ở giây có khớp lệnh nên khoảng trống là bình thường.
-        if (!isDaily(state.res) && !isSeconds(state.res) && b.time - last.time > Number(state.res) * 60) gap = true;
+        if (!isDaily(state.res) && !isSeconds(state.res) && b.time - last.time > Number(sourceRes(state.res)) * 60) gap = true;
         source.push(bar);
         if (!grouped) {
           state.index.set(timeOf(bar), candles.length - 1);
@@ -351,15 +373,16 @@
         }
       }
       if (grouped) {
-        const start = Indicators.TA.periodStart(b.time, state.res);
+        const startOf = (c) => Indicators.TA.periodStart(c.time, state.res);
+        const start = startOf(b);
         let from = source.length - 1;
-        while (from > 0 && source[from - 1].time >= start) from--;
+        while (from > 0 && startOf(source[from - 1]) === start) from--;
         const period = Indicators.TA.group(source.slice(from), state.res)[0];
         if (candles[candles.length - 1].time === start) {
           candles[candles.length - 1] = period;
         } else {
           candles.push(period);
-          state.index.set(start, candles.length - 1);
+          state.index.set(timeOf(period), candles.length - 1);
           appended = true;
         }
       }
@@ -370,7 +393,9 @@
     if (!changed) return;
     const c = candles[candles.length - 1];
     const t = timeOf(c);
-    indicators.updateData(candles, candles.map(timeOf)); // tính lại chỉ báo (SMA, RSI, khối lượng…), vẽ lại chú thích
+    const times = candles.map(timeOf);
+    indicators.updateData(candles, times); // tính lại chỉ báo (SMA, RSI, khối lượng…), vẽ lại chú thích
+    drawings.setData(candles, times, state.res);
 
     // Dấu hiệu có lệnh khớp: chấm nhấp nháy ở giá cuối (màu theo hướng giá), giá C trên chú thích nháy.
     const dir = c.close > prevClose ? 1 : c.close < prevClose ? -1 : 0;
@@ -410,6 +435,8 @@
     const oldLast = state.candles.length - 1;
     const followEdge = range && range.to >= oldLast;
     setCandles(data.candles);
+    state.provider = data.source;
+    syncPriceMode();
     // Nến realtime về trong lúc chờ lịch sử đã vẽ vào dữ liệu cũ: ghép lại vào dữ liệu mới.
     mergeBars([...drawn, ...withPrev(liveBars.get(sourceRes(res)))]);
     const newLast = state.candles.length - 1;
@@ -418,7 +445,7 @@
     refreshLegend();
   }
 
-  if (LIVE) {
+  if (REALTIME) {
     Realtime.onBar(onLiveBar);
     // Luồng realtime nối lại sau khi mất (rớt mạng, máy ngủ, server khởi động lại): lấp nến lỡ mất.
     let seenConnected = false;
@@ -445,7 +472,7 @@
     state.res = res;
     state.loaded = null; // nến realtime khung mới xếp hàng chờ, render() ghép sau khi có lịch sử
     liveQueue = [];
-    if (LIVE) Realtime.setBars(sourceRes(res)); // đổi khung: nhận nến realtime của khung mới
+    if (live) Realtime.setBars(sourceRes(res)); // đổi khung: nhận nến realtime của khung mới
     document.querySelectorAll("#tf-group button").forEach((b) => b.classList.toggle("active", b.dataset.res === res));
     overlay("Đang tải lịch sử giá…");
     try {
@@ -453,6 +480,7 @@
       if (mine !== seq) return; // bỏ kết quả cũ nếu người dùng đã đổi khung thời gian
       state.adjusted = data.adjusted;
       state.adjustable = data.adjustable;
+      state.provider = data.source;
       // Nến ngày trả về loại giá: chỉ số = không điều chỉnh và không chuyển được (xem NOTES.index).
       if (isDaily(res)) showSecondButtons(data.adjusted || data.adjustable);
       syncPriceMode();
@@ -474,7 +502,7 @@
   // Nến giây gom từ lệnh khớp DNSE: chỉ cổ phiếu/ETF có giá realtime (chỉ số không có lệnh khớp).
   function showSecondButtons(isStock) {
     document.querySelectorAll("#tf-group button").forEach((b) => {
-      if (isSeconds(b.dataset.res)) b.hidden = !(LIVE && isStock);
+      if (isSeconds(b.dataset.res)) b.hidden = !(live && isStock);
     });
   }
 
@@ -497,6 +525,26 @@
   );
   $("view-reset").addEventListener("click", resetView);
 
+  /* ---------- Đổi mã tại chỗ ---------- */
+  const tickerOf = (path) => decodeURIComponent(path.split("/symbol/")[1] || "").toUpperCase();
+
+  /* Sang mã khác mà không tải lại trang, giữ khung thời gian, loại giá và chỉ báo đang xem. */
+  function switchSymbol(next) {
+    if (!next || next === ticker) return;
+    ticker = window.APP.ticker = next;
+    live = REALTIME && Realtime.supports(ticker);
+    liveBars.clear();
+    replay = null;
+    clearAll(); // trước khi đổi hình vẽ: hình của mã mới không được nằm trên nến của mã cũ
+    drawings.setSymbol(ticker);
+    $("tv-link").href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(ticker);
+    document.dispatchEvent(new CustomEvent("symbolchange", { detail: ticker })); // symbol.js: đầu trang, giá realtime
+    load(state.res);
+  }
+
+  // Nút Lùi / Tiến của trình duyệt sau khi đã đổi mã tại chỗ.
+  addEventListener("popstate", () => switchSymbol(tickerOf(location.pathname)));
+
   /* ---------- Toàn màn hình ---------- */
   // Lớp "full" phủ thẻ biểu đồ kín cửa sổ, rồi xin trình duyệt mở toàn màn hình. Trình duyệt không cho
   // (iPhone, trang nhúng) thì vẫn còn bản phủ kín cửa sổ.
@@ -505,11 +553,33 @@
   let backTo = 0; // vị trí cuộn trang trước khi mở: thẻ rời khỏi trang làm trang ngắn lại
   const isFull = () => card.classList.contains("full");
 
+  // Thanh trên cùng nằm ngoài thẻ biểu đồ nên không hiện khi toàn màn hình: mang ô tìm mã vào thanh công cụ.
+  const topbar = document.querySelector(".topbar");
+  const searchBox = topbar.querySelector(".search");
+  const searchHome = searchBox.nextSibling;
+
+  searchBox.addEventListener("click", (e) => {
+    const link = e.target.closest("a");
+    if (!isFull() || !link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const next = tickerOf(link.pathname);
+    if (!window.APP.historyExchanges.includes(next.split(":")[0])) return; // sàn nước ngoài dùng biểu đồ khác: mở trang như thường
+    e.preventDefault();
+    const input = searchBox.querySelector("input");
+    input.value = "";
+    input.blur();
+    searchBox.querySelector("ul").hidden = true;
+    if (next === ticker) return;
+    history.pushState(null, "", link.href);
+    switchSymbol(next);
+  });
+
   function setFull(on) {
     if (on === isFull()) return;
     if (on) backTo = scrollY;
     card.classList.toggle("full", on);
     document.body.classList.toggle("chart-full", on);
+    if (on) card.querySelector(".chart-toolbar").prepend(searchBox);
+    else topbar.insertBefore(searchBox, searchHome);
     fullBtn.setAttribute("aria-pressed", String(on));
     fullBtn.querySelector(".label").textContent = on ? "Thu nhỏ" : "Toàn màn hình";
     indicators.setFull(on);

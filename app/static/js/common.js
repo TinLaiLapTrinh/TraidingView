@@ -74,12 +74,14 @@ function debounce(fn, ms) {
   if (!input || !list) return;
 
   let seq = 0;
+  let listed = null; // từ khóa của danh sách đang có
   const hide = () => { list.hidden = true; };
 
-  const run = debounce(async () => {
+  async function search() {
     const q = input.value.trim();
     if (!q) return hide();
     const mine = ++seq;
+    if (q === listed) { list.hidden = false; return; }
     try {
       const { items } = await api("search", { q });
       if (mine !== seq) return; // đã có truy vấn mới hơn
@@ -92,23 +94,29 @@ function debounce(fn, ms) {
             )
             .join("")
         : `<li class="sr-empty">Không có kết quả</li>`;
+      listed = q;
     } catch (e) {
       if (mine !== seq) return;
       list.innerHTML = `<li class="sr-empty">${esc(e.message)}</li>`;
+      listed = null; // lỗi: lần sau hỏi lại
     }
     list.hidden = false;
-  }, 250);
+  }
+  const run = debounce(search, 250);
 
   input.addEventListener("input", run);
   input.addEventListener("focus", () => { if (list.children.length) list.hidden = false; });
   document.addEventListener("click", (e) => {
     if (!e.target.closest(".search")) hide();
   });
-  input.addEventListener("keydown", (e) => {
+  input.addEventListener("keydown", async (e) => {
     if (e.key === "Escape") hide();
     if (e.key === "Enter") {
-      const first = list.querySelector("a");
-      if (first) location.href = first.href;
+      // Gõ xong bấm Enter ngay thì danh sách còn là của từ khóa trước: chờ kết quả đúng rồi mới mở.
+      const q = input.value.trim();
+      if (q !== listed) await search();
+      const first = q && q === listed && list.querySelector("a");
+      if (first) first.click(); // bấm thay vì đổi địa chỉ: biểu đồ toàn màn hình bắt cú bấm này để đổi mã tại chỗ
     }
   });
 })();

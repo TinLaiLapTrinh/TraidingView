@@ -12,10 +12,17 @@ Kết quả: một trang HTML tự chứa (mở bằng trình duyệt, không c�
 Tại mỗi ngày, trang vẽ đường dự phóng 26 phiên tính bằng dữ liệu TỚI NGÀY ĐÓ, đặt cạnh giá và các
 đường Ichimoku đã thực sự diễn ra sau đó.
 
+Nút "Thử đoán 10 phiên": lùi về 10 nến trước, che hết những gì xảy ra sau mốc, người xem đoán tăng hay giảm
+rồi kéo thanh tiến độ để mở từng nến và so với đường dự phóng.
+
 Sáu khung: 15 phút, 1 giờ, 4 giờ, ngày, tuần, tháng. Mỗi khung tính riêng, "26 phiên" ở khung nào là
 26 nến của khung đó.
 
-Kèm hai thứ đọc từ biểu đồ, KHÔNG dùng để vẽ đường dự phóng, chỉ hiện và chấm điểm trên quá khứ:
+Đường giá đi nửa quãng về Kijun trong 17 nến (project_balance). Đây là cách người dùng chọn: ít sai hơn đường
+theo đà 20 nến, nhưng KHÔNG đoán đúng hướng hơn tung đồng xu và vẫn sai hơn một chút so với coi giá đứng yên.
+
+Kèm ba thứ đọc từ biểu đồ, KHÔNG dùng để vẽ đường dự phóng, chỉ hiện ra (kéo giá theo chúng thì sai số tăng):
+    mây mỏng    chỗ mây mỏng hoặc đổi màu trong 26 nến tới của các khung 1 giờ tới 1 tháng (thin_cloud)
     khe mây     giá vừa vượt mây, mây phía trước xoắn ở chỗ mỏng: hướng từ giá tới khe đó (cloud_gap);
                 nhiều khung cùng có khe thì lấy hướng được nhiều khung nhất (vote)
     xu hướng    đỉnh và đáy cao dần / thấp dần, hai trendline nối 2 đỉnh và 2 đáy gần nhất (trend)
@@ -32,6 +39,8 @@ Công thức (CONTEXT_CLAUDE_CODE.md mục 5), cho mỗi đường chu kỳ N, d
                        rồi tính lại đường Ichimoku trên đoạn giá đó
     C  mô hình học     A + ATR·λ·(b + Σ w·z), hồi quy Ridge, λ thuộc [0, 1] đo trên 30% dữ liệu gần nhất
     B  kết hợp         (C + T) / 2
+    N  nới đỉnh/đáy    như A, nhưng tính cả việc giá sẽ dao động ra hai phía: đỉnh (đáy) cao nhất của h nến tới
+                       cách giá một đoạn nửa chuẩn bề rộng 0,4·ATR·√h; Senkou B và dao găm cộng thêm nửa phần T − A
 Mỗi đường dùng cách có sai số thấp nhất TÍNH TỚI LÚC ĐÓ.
 
 Khác bản cuối mô tả trong CONTEXT: mô hình C ở đây dùng bộ tín hiệu rút gọn tính từ nến ngày
@@ -74,13 +83,21 @@ PHI = 0.9
 SLOPE_N = 20
 # Mẫu 1: Tenkan 9, Kijun 17, Senkou B 26, hai "dao găm" 65 và 129.
 LINES = (("tenkan", 9), ("kijun", 17), ("spanB", 26), ("dg65", 65), ("dg129", 129))
-METHODS = "ATCB"
+METHODS = "ATCBN"
+# Cách N, chọn trên nến ngày trước 2023 của 99 mã rồi kiểm từ 2023: ít sai hơn cách cũ ở mọi năm 2014-2026.
+WIDE = 0.4  # đỉnh/đáy của h nến tới nới ra WIDE·ATR·√h
+LEAN = {"tenkan": 0, "kijun": 0, "spanB": 0.5, "dg65": 0.5, "dg129": 0.5}  # phần đà cộng thêm
+# Đường giá: đi PULL quãng đường về Kijun trong PULL_BARS nến (bằng chu kỳ Kijun), sau đó đi ngang.
+PULL, PULL_BARS = 0.5, 17
+CLOUD = 10  # mây chỉ vẽ dự phóng 10 nến, nối sau 26 nến mây đã biết
+BOLD = 10  # Tenkan, Kijun: nét đứt đậm 10 nến đầu, sau đó nét đứt mảnh
 
 START = 200  # phiên đầu tiên đủ dữ liệu cho mọi đường và tín hiệu
 WARM = 250  # số mốc chạy trước đoạn backtest, chỉ để việc chọn cách tính có cơ sở
 REFIT = 20  # học lại và chọn lại cách tính mỗi 20 phiên
 RIDGE = 0.3  # độ co của Ridge, đặt cố định từ đầu (không dò theo kết quả backtest)
 CONTEXT_BARS = 150  # số nến vẽ thêm trước mốc backtest đầu tiên
+TRY = 10  # số nến của một lượt "Thử đoán" trên trang kết quả
 
 # Khung: (khóa, tên, đơn vị của một nến, 26 nến dài bao lâu)
 FRAMES = (
@@ -96,7 +113,8 @@ INTRADAY = ("15m", "1h", "4h")
 LOW = 40
 MIN_BARS = 60
 # Cách tính dùng khi chưa có kết quả nào để so (Tenkan, Kijun, Senkou B, DG65, DG129): lấy từ backtest khung ngày.
-DEFAULT_PICK = "ABBTT"
+DEFAULT_PICK = "NNNNN"
+ZONE_FRAMES = ("1h", "4h", "D", "W", "M")  # các khung được xét mây mỏng
 # Quy tắc khe mây (xem cloud_gap) và trendline.
 THIN = 1.0  # mây mỏng: dày dưới 1 ATR
 NEAR = 0.25  # khe cách giá dưới chừng này ATR thì coi như đã tới nơi, không còn hướng
@@ -202,6 +220,35 @@ def project_trend(high, low, close, i, n, path):
             hi, lo = max(hi, top[m - 1]), min(lo, bot[m - 1])
         out.append((hi + lo) / 2)
     return out
+
+
+def expected_max(a, s):
+    """Trung bình của max(a, s·|Z|), Z chuẩn tắc: đỉnh cũ cách giá a, đỉnh mới cách giá một đoạn ngẫu nhiên cỡ s."""
+    if s <= 0:
+        return a
+    return a * math.erf(a / (s * math.sqrt(2))) + s * math.sqrt(2 / math.pi) * math.exp(-((a / s) ** 2) / 2)
+
+
+def project_wide(high, low, close, i, n, atr):
+    """Cách N khi không có đà: không đoán giá lên hay xuống, chỉ tính việc nó sẽ lập đỉnh, đáy mới ở cả hai phía.
+
+    Nhờ vậy bên nào đỉnh/đáy cũ đang nằm sát giá thì bên đó bị đẩy ra nhiều hơn. Cách A bỏ qua việc này.
+    """
+    c = close[i]
+    top = list(accumulate(reversed(high[i - n + 1 : i + 1]), max))
+    bot = list(accumulate(reversed(low[i - n + 1 : i + 1]), min))
+    out = []
+    for h in range(1, H + 1):
+        m = n - h
+        s = WIDE * atr * math.sqrt(h)
+        out.append(c + (expected_max(max(top[m - 1] - c, 0), s) - expected_max(max(c - bot[m - 1], 0), s)) / 2 if m > 0 else c)
+    return out
+
+
+def project_balance(price, kijun):
+    """Đường giá về vùng cân bằng Kijun. Đi nửa quãng vì trong lúc đó Kijun cũng đi về phía giá."""
+    step = 0 if kijun is None else PULL * (kijun - price)
+    return [price + step * min(1, h / PULL_BARS) for h in range(1, H + 1)]
 
 
 # ---------- Dữ liệu một mã ----------
@@ -350,7 +397,7 @@ def fit(now, snapshots):
 
 # ---------- Chạy tiến theo thời gian ----------
 def forecast_at(s, i, model):
-    """Mọi cách dự phóng tại phiên i: ({cách: [đường][h-1]}, đường giá của cách T). Đường chưa đủ nến là None."""
+    """Mọi cách dự phóng tại phiên i: ({cách: [đường][h-1]}, đường giá về Kijun). Đường chưa đủ nến là None."""
     path = project_price(s.close, i)
     flat = s.flat[i]
     trend = [project_trend(s.high, s.low, s.close, i, n, path) if f else None for f, (_, n) in zip(flat, LINES)]
@@ -362,7 +409,11 @@ def forecast_at(s, i, model):
             row = model[li * H : (li + 1) * H]
             learned.append([f + atr * (b + sum(u * v for u, v in zip(w, x))) for f, (b, w) in zip(flat[li], row)])
     both = [[(c + t) / 2 for c, t in zip(cr, tr)] if cr else None for cr, tr in zip(learned, trend)]
-    return {"A": flat, "T": trend, "C": learned, "B": both}, path
+    wide = []
+    for (key, n), f, t in zip(LINES, flat, trend):
+        w = project_wide(s.high, s.low, s.close, i, n, s.atr[i]) if f else None
+        wide.append([v + LEAN[key] * (b - a) for v, a, b in zip(w, f, t)] if f else None)
+    return {"A": flat, "T": trend, "C": learned, "B": both, "N": wide}, project_balance(s.close[i], s.line["kijun"][i])
 
 
 def walk_forward(series, first_day, begin=START):
@@ -440,6 +491,30 @@ def cloud_gap(s, i):
             return {"k": k, "level": level, "dir": 1 if level > close[i] else -1}
         color = width[k] or color
     return None
+
+
+def thin_cloud(s, i):
+    """Chỗ mây mỏng trong 26 nến tới, nhìn từ nến i: khe đổi màu gần nhất, không có thì chỗ mỏng nhất.
+
+    Trả {"k": số nến nữa, "from", "to": hai mép mây ở đó, "twist": có đổi màu không}, hoặc None.
+    Khác cloud_gap: không đòi giá vừa vượt mây, nên khung nào có mây mỏng phía trước đều thấy.
+    """
+    a, b, atr = s.line["spanA"], s.line["spanB"], s.atr[i]
+    if i < H or a[i - H] is None or b[i - H] is None or not atr:
+        return None
+    width = [a[j] - b[j] for j in range(i - H, i + 1)]
+    spot, twist, color = min(range(1, H + 1), key=lambda k: abs(width[k])), False, width[0]
+    for k in range(1, H + 1):
+        if width[k] * color < 0:
+            near = k if abs(width[k]) <= abs(width[k - 1]) or k == 1 else k - 1
+            if abs(width[near]) < THIN * atr:
+                spot, twist = near, True
+                break
+        color = width[k] or color
+    if abs(width[spot]) >= THIN * atr:
+        return None
+    edges = a[i - H + spot], b[i - H + spot]
+    return {"k": spot, "from": min(edges), "to": max(edges), "twist": twist}
 
 
 def swings(s):
@@ -634,7 +709,23 @@ def future_keys(frame, keys, count):
     return out[:count]
 
 
-def pack(frame, s, cuts, first, score, gaps, trends):
+def closed_at(frame, candle):
+    """Lúc nến đóng cửa (unix giây), để biết ở một mốc của khung này thì khung kia đã có những nến nào."""
+    return candle["time"] + (900 if frame in INTRADAY else 8 * 3600)  # nến ngày ghi 0 giờ UTC, đóng lúc 15 giờ VN
+
+
+def pack_zones(s, ends):
+    """Mây mỏng của một khung tại từng nến: [lúc nến đóng, số nến nữa, giá dưới, giá trên, đổi màu], hoặc [lúc đóng] khi không có."""
+    scale, out = 100 if s.name in INDEXES else 1, []
+    for i in range(H, len(s.close)):
+        if s.line["spanB"][i - H] is None:
+            continue
+        z = thin_cloud(s, i)
+        out.append([ends[i], z["k"], round(z["from"] * scale), round(z["to"] * scale), int(z["twist"])] if z else [ends[i]])
+    return out
+
+
+def pack(frame, s, cuts, first, score, gaps, trends, ends):
     """Dữ liệu một mã cho trang: số nguyên (giá × scale), dự phóng lưu dạng chênh lệch so với giá đóng cửa."""
     scale = 100 if s.name in INDEXES else 1
     start = max(0, first - CONTEXT_BARS)
@@ -648,7 +739,7 @@ def pack(frame, s, cuts, first, score, gaps, trends):
         "scale": scale,
         "from": s.day[0], "bars": len(s.day),
         "days": s.day[start:] + future_keys(frame, s.day, 2 * H),
-        "first": first - start,
+        "first": first - start, "end": ends[start:],
         "o": [r(v) for v in s.open[start:]], "h": [r(v) for v in s.high[start:]],
         "l": [r(v) for v in s.low[start:]], "c": [r(v) for v in s.close[start:]],
         "atr": [r(v) for v in s.atr[start:]],
@@ -893,19 +984,26 @@ def run_frame(frame, group, bars):
     first = {s.name: max(START + WARM if frame == "D" else LOW, len(s.close) - bars) for s in series}
     first_day = min(s.day[max(begin, first[s.name] - WARM)] for s in series)
     cuts = walk_forward(series, first_day, begin)
-    total, packed, now, gap_total, seen = new_score(), {}, {}, [0] * 8, {}
+    total, packed, now, gap_total, seen, zones = new_score(), {}, {}, [0] * 8, {}, {}
     for s in series:
         score = new_score()
         add_scores(score, s, cuts[s.name], first[s.name])
         add_scores(total, s, cuts[s.name], first[s.name])
         gaps, trends = scan(s, first[s.name])
         score_gaps(gap_total, s, gaps, first[s.name])
-        packed[s.name] = pack(frame, s, cuts[s.name], first[s.name], score, gaps, trends)
+        ends = [closed_at(frame, c) for c in group[s.name]]
+        packed[s.name] = pack(frame, s, cuts[s.name], first[s.name], score, gaps, trends, ends)
+        if frame in ZONE_FRAMES:
+            zones[s.name] = pack_zones(s, ends)
         now[s.name] = snapshot(s, cuts[s.name], gaps[-1], trends[-1])
         seen[s.name] = [(utc_day(c["time"]).isoformat(), g.get("dir", 0)) for c, g in zip(group[s.name], gaps) if g is not None]
-    text = json.dumps(packed, ensure_ascii=False, separators=(",", ":"))
-    # Nén vì sáu khung cộng lại hàng chục MB; trang chỉ giải nén khung đang xem.
-    return {"all": summarize(total), "now": now, "gap": gap_total, "seen": seen, "data": base64.b64encode(gzip.compress(text.encode(), 6)).decode()}
+    return {"all": summarize(total), "now": now, "gap": gap_total, "seen": seen, "zones": zones, "data": squeeze(packed)}
+
+
+def squeeze(data):
+    """Nén vì sáu khung cộng lại hàng chục MB; trang chỉ giải nén khung đang xem."""
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return base64.b64encode(gzip.compress(text.encode(), 6)).decode()
 
 
 def main():
@@ -938,7 +1036,7 @@ def main():
         results = {frame: job.result() for frame, job in jobs.items()}
 
     meta = {
-        "H": H, "names": list(daily), "rank": rank,
+        "H": H, "try": TRY, "cloud": CLOUD, "bold": BOLD, "pull": [PULL, PULL_BARS], "names": list(daily), "rank": rank,
         "frames": {k: {"name": name, "unit": unit, "long": long} for k, name, unit, long in FRAMES if k in results},
         "all": {k: r["all"] for k, r in results.items()}, "now": {k: r["now"] for k, r in results.items()},
         "gap": {k: r["gap"] for k, r in results.items()},
@@ -946,7 +1044,9 @@ def main():
     }
     html = TEMPLATE.replace("__LIB__", CHART_LIB.read_text(encoding="utf-8").replace("</script", "<\\/script"))
     html = html.replace("__META__", json.dumps(meta, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
-    html = html.replace("__FRAMES__", "\n".join(f'<script type="text/plain" id="data-{k}">{r["data"]}</script>' for k, r in results.items()))
+    blocks = {k: r["data"] for k, r in results.items()}
+    blocks["zones"] = squeeze({n: {k: r["zones"][n] for k, r in results.items() if n in r["zones"]} for n in daily})
+    html = html.replace("__FRAMES__", "\n".join(f'<script type="text/plain" id="data-{k}">{text}</script>' for k, text in blocks.items()))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(html, encoding="utf-8")
 
@@ -969,7 +1069,7 @@ TEMPLATE = r"""<!doctype html>
     --bg: #131722; --panel: #1e222d; --panel-2: #262b38; --border: #2a2e39; --grid: #2a2e39;
     --text: #d1d4dc; --muted: #9598a1; --accent: #2962ff; --up: #26a69a; --down: #ef5350;
     --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
-    --tenkan: #3d8bff; --kijun: #e5544f; --spanA: #8a93a6; --spanB: #d28e05; --dg65: #cf54e8; --dg129: #00a79d; --price: #d1d4dc; --gap: #ffe566; --trend: #9fb4d8;
+    --tenkan: #3d8bff; --kijun: #e5544f; --spanA: #8a93a6; --spanB: #d28e05; --dg65: #cf54e8; --dg129: #00a79d; --price: #d1d4dc; --gap: #ffe566; --trend: #9fb4d8; --thin: #9ccc65;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
@@ -992,13 +1092,18 @@ TEMPLATE = r"""<!doctype html>
   .time span { white-space: nowrap; }
   .time input { flex: 1; min-width: 60px; accent-color: var(--accent); }
   .time output { min-width: 92px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #trial output { white-space: nowrap; }
+  main.trial .spoil { display: none; }
   .chips { margin: 0 0 10px; }
   .chip { display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px; }
   .chip[aria-pressed="true"] { background: var(--panel-2); border-color: var(--muted); color: var(--text); }
   .chip[aria-pressed="false"] { opacity: .5; }
   .key { width: 18px; height: 0; border-top: 3px solid var(--c); }
   .key.dash { border-top-style: dashed; }
-  #chart { height: 560px; }
+  #chart { position: relative; height: 560px; }
+  #line-tip { position: absolute; z-index: 5; pointer-events: none; width: max-content; max-width: 320px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12px; font-variant-numeric: tabular-nums; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+  #line-tip .t { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  #line-dot { position: absolute; z-index: 4; width: 9px; height: 9px; border: 2px solid var(--panel); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
   #read { display: flex; flex-wrap: wrap; gap: 2px 20px; align-content: flex-start; min-height: 58px; margin-bottom: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
   #read .d { flex-basis: 100%; }
   #read .r { display: inline-flex; gap: 7px; align-items: center; }
@@ -1034,7 +1139,7 @@ TEMPLATE = r"""<!doctype html>
   <h1>Dự phóng Ichimoku: chạy lại quá khứ</h1>
   <p class="muted" id="sub"></p>
 
-  <section class="card" id="rank-card" hidden>
+  <section class="card spoil" id="rank-card" hidden>
     <h2>Mã mạnh và được đánh giá cao</h2>
     <p class="muted" id="rank-sub"></p>
     <div class="scroll"><table id="rank"></table></div>
@@ -1057,25 +1162,55 @@ TEMPLATE = r"""<!doctype html>
       <button type="button" id="play">Chạy lần lượt</button>
       <button type="button" id="back26"></button>
       <button type="button" id="today">Mới nhất</button>
+      <button type="button" id="try" aria-pressed="false"></button>
     </div>
   </div>
+
+  <section class="card" id="trial" hidden>
+    <div class="row">
+      <span id="guess-ask"></span>
+      <div class="seg" id="guess" role="group" aria-labelledby="guess-ask">
+        <button type="button" data-v="1">▲ Tăng</button>
+        <button type="button" data-v="-1">▼ Giảm</button>
+      </div>
+      <div class="time">
+        <span id="open-label">Mở giá thật</span>
+        <button type="button" id="open-prev" aria-label="Che lại một nến">◀</button>
+        <input type="range" id="open" min="0" aria-labelledby="open-label">
+        <button type="button" id="open-next" aria-label="Mở thêm một nến">▶</button>
+        <output id="open-day"></output>
+      </div>
+      <button type="button" id="reveal">Mở dần</button>
+    </div>
+    <p class="verdict" id="trial-say" role="status" style="margin-top:10px"></p>
+    <p class="how muted" id="trial-note"></p>
+  </section>
 
   <section class="card">
     <div class="row chips" id="chips" role="group" aria-label="Ẩn hoặc hiện từng đường"></div>
     <div id="read"></div>
     <div id="chart"></div>
-    <p class="how muted">Nét đứt có mũi tên: dự phóng tính tại mốc dự báo. Nét liền mờ và nến mờ bên phải vạch: những gì đã thực sự xảy ra sau đó. Cuộn để phóng to, kéo để xem vùng khác.</p>
+    <p class="how muted">Nét đứt có mũi tên: dự phóng tính tại mốc dự báo. Tenkan và Kijun đậm trong 10 nến đầu, sau đó mảnh; các đường khác đậm ở đoạn đáng tin (từ 75% số lần lệch dưới 1 ATR). Nét liền mờ và nến mờ bên phải vạch: những gì đã thực sự xảy ra sau đó. Mây trong 26 nến đầu sau vạch đã biết sẵn từ giá cũ nên luôn khớp, không phải dự báo; phần dự báo của mây là 10 nến tiếp theo (nến thứ 27 tới 36). Dải xanh lá: chỗ mây mỏng của từng khung, vẽ ngang theo mức giá. Rê chuột vào một đường để xem giải thích. Cuộn để phóng to, kéo để xem vùng khác.</p>
     <p class="how muted" id="tf-note"></p>
   </section>
 
   <section class="card">
+    <h2 id="balance-title"></h2>
+    <p class="verdict" id="balance-say" style="margin-top:8px"></p>
+    <p class="muted" id="balance-thin"></p>
+    <div class="scroll"><table id="balance-table"></table></div>
+    <p class="how muted">Mây mỏng: chỗ mây dày dưới 1 ATR trong 26 nến tới của mỗi khung; “đổi màu” là khe mây, nơi hai mép mây cắt nhau. Chỉ dùng nến đã đóng tại mốc dự báo. “Trùng Kijun”: giữa vùng cách Kijun không quá 1 ATR.</p>
+    <p class="how"><b>Đo trên 99 mã, nến ngày 2013 tới 12/2026:</b> trong 17 phiên, giá chạm Kijun 57–59% số lần, nhưng chạm mức đối xứng ở phía ngược lại còn nhiều hơn, 61–62%. Khi giá cách xa Kijun, thường là Kijun đi về phía giá chứ không phải giá đi về Kijun. Kéo đường giá theo mây mỏng đa khung thì sai số tăng, nên mây mỏng chỉ được vẽ ra.</p>
+  </section>
+
+  <section class="card spoil">
     <h2 id="frames-title"></h2>
     <p class="muted">Tính tại nến mới nhất đã đóng của từng khung. Bấm vào khung để xem biểu đồ.</p>
     <div class="scroll"><table id="frames-table"></table></div>
     <p class="how muted">Dao găm nằm dưới giá là hỗ trợ, trên giá là kháng cự. “Đáng tin tới”: số nến mà từ 75% số lần dự phóng lệch không quá 1 ATR, đo trên mọi mã. Dấu * là có dưới 5 giai đoạn tách rời để kiểm, chỉ nên tham khảo.</p>
   </section>
 
-  <section class="card">
+  <section class="card spoil">
     <h2 id="gap-title"></h2>
     <p class="verdict" id="gap-say" style="margin-top:8px"></p>
     <p class="muted" id="gap-trend"></p>
@@ -1108,8 +1243,9 @@ TEMPLATE = r"""<!doctype html>
     <h2>Đọc kết quả thế nào cho đúng</h2>
     <ul>
       <li><b>Đường Ichimoku dễ đoán hơn giá.</b> Mỗi đường là trung điểm đỉnh và đáy của nhiều nến cũ, nên phần lớn giá trị 26 nến tới đã nằm sẵn trong quá khứ. Trúng đường không có nghĩa là trúng giá.</li>
+      <li><b>Tenkan, Kijun đã gần hết mức có thể chính xác hơn.</b> Sau 9 nến, cửa sổ của Tenkan không còn nến cũ nào (Kijun là 17 nến), nên đường chỉ còn phụ thuộc giá tương lai. Thử một mô hình học máy với 71 tín hiệu cũng không làm tốt hơn công thức đang dùng.</li>
       <li><b>Các mốc liền nhau chồng lên nhau.</b> <span id="eff"></span> giai đoạn 26 nến tách rời, nên chênh lệch vài % giữa các đường chưa chắc có ý nghĩa.</li>
-      <li><b>Đường dự phóng dùng bộ tín hiệu rút gọn:</b> chưa có Wyckoff, số thời gian và mục tiêu N/V/E/NT. Khe mây và trendline chỉ được vẽ và chấm điểm, không làm đổi đường dự phóng. Mỗi khung tính độc lập, chưa dùng khung này để dự phóng khung kia.</li>
+      <li><b>Đường dự phóng dùng bộ tín hiệu rút gọn:</b> chưa có Wyckoff, số thời gian và mục tiêu N/V/E/NT. Mây mỏng, khe mây và trendline chỉ được vẽ ra, không làm đổi đường dự phóng. Mỗi khung tính độc lập, chưa dùng khung này để dự phóng khung kia.</li>
       <li><b>Khung nhỏ chỉ kiểm được vài tháng gần đây,</b> vì nguồn VNDirect không còn nến 15 phút liền mạch xa hơn. Kết quả đó chỉ đúng với kiểu thị trường của giai đoạn này.</li>
       <li><b>Khung tháng có rất ít mẫu.</b> Mỗi mã chỉ có khoảng 14 năm dữ liệu, mà riêng dao găm 129 đã cần 129 tháng mới tính được.</li>
       <li><b>Ngày của các nến tương lai là tạm tính:</b> nghỉ Tết 2027 lấy theo lịch hành chính dự kiến (4–10/02), HOSE chưa công bố.</li>
@@ -1128,6 +1264,7 @@ __FRAMES__
   const M = JSON.parse(document.getElementById("meta").textContent);
   const LW = LightweightCharts;
   const H = M.H;
+  const TRY = M.try;
   const $ = (id) => document.getElementById(id);
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -1135,9 +1272,10 @@ __FRAMES__
   const FC = ["tenkan", "kijun", "spanB", "dg65", "dg129", "price"];
   const NAME = { tenkan: "Tenkan 9", kijun: "Kijun 17", spanA: "Senkou A", spanB: "Senkou B 26", dg65: "Dao găm 65", dg129: "Dao găm 129", price: "Giá" };
   const ROWS = ["tenkan", "kijun", "spanA", "spanB", "dg65", "dg129", "price"];
-  const METHOD = { A: "Giá đi ngang", T: "Xu hướng", C: "Mô hình học", B: "Kết hợp" };
-  const COLOR = Object.fromEntries([...ROWS, "gap", "trend"].map((k) => [k, css("--" + k)]));
+  const METHOD = { A: "Giá đi ngang", T: "Xu hướng", C: "Mô hình học", B: "Kết hợp", N: "Nới đỉnh/đáy" };
+  const COLOR = Object.fromEntries([...ROWS, "gap", "trend", "thin"].map((k) => [k, css("--" + k)]));
   const SHIFT = { spanA: H, spanB: H }; // mây vẽ dịch tới 26 nến
+  const AHEAD = (key) => (SHIFT[key] ? M.cloud : H); // mây chỉ dự phóng vài nến
   const fade = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, "0");
 
   const CHIPS = [
@@ -1147,13 +1285,14 @@ __FRAMES__
     { id: "cloud", label: "Mây (Senkou A, B)", keys: ["spanA", "spanB"] },
     { id: "dg65", label: "Dao găm 65", keys: ["dg65"] },
     { id: "dg129", label: "Dao găm 129", keys: ["dg129"] },
+    { id: "thin", label: "Mây mỏng đa khung", keys: ["thin"] },
     { id: "gap", label: "Khe mây", keys: ["gap"] },
     { id: "trend", label: "Trendline", keys: ["trend"] },
   ];
 
   const names = M.names;
   const START_TF = M.frames.D ? "D" : Object.keys(M.frames)[0];
-  const state = { tf: "", sym: names[0], cut: 0, on: new Set(CHIPS.map((c) => c.id)), old: false, scope: "all", tol: 1 };
+  const state = { tf: "", sym: names[0], cut: 0, on: new Set(CHIPS.map((c) => c.id)), old: false, scope: "all", tol: 1, trial: null };
   let F = null; // {mã: dữ liệu} của khung đang xem
   let S = null; // dữ liệu mã đang xem
   const unit = () => M.frames[state.tf].unit;
@@ -1168,7 +1307,26 @@ __FRAMES__
     }
     return opened[tf];
   }
+
+  /* Mây mỏng của từng khung tại mốc `cut`: lấy nến cuối mà khung đó đã đóng lúc ấy. Thiếu khung = lúc ấy chưa đủ nến. */
+  let Z = {};
+  const ZONE_TF = ["1h", "4h", "D", "W", "M"].filter((tf) => M.frames[tf]);
+  function zonesAt(cut) {
+    const out = [], now = S.end[cut];
+    for (const tf of ZONE_TF) {
+      const list = (Z[state.sym] || {})[tf] || [];
+      let from = 0, to = list.length;
+      while (from < to) { const mid = (from + to) >> 1; if (list[mid][0] <= now) from = mid + 1; else to = mid; }
+      if (!from) continue;
+      const [, k, low, high, twist] = list[from - 1];
+      out.push(k ? { tf, k, low, high, twist } : { tf });
+    }
+    return out;
+  }
+
   const last = () => S.c.length - 1;
+  /* Nến cuối được phép hiện. Đang thử đoán thì mọi chỗ vẽ và đọc kết quả phải dừng ở phần đã mở. */
+  const seen = () => (state.trial ? state.cut + state.trial.open : last());
   const shown = (key) => CHIPS.some((c) => state.on.has(c.id) && c.keys.includes(key));
 
   const num = (v, d = 0) => v.toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -1221,19 +1379,33 @@ __FRAMES__
     upColor: css("--up"), downColor: css("--down"), borderVisible: false, priceFormat, priceLineVisible: false, lastValueVisible: false,
   });
   const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat };
-  const real = {}, dash = {};
+  const real = {}, dash = {}, tail = {}; // dash: đoạn dự phóng đậm, tail: đoạn mảnh nối sau
   for (const key of ROWS) {
     if (key !== "price") real[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: COLOR[key], lineWidth: key.startsWith("span") ? 1 : 2 });
-    dash[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: COLOR[key], lineWidth: 2, lineStyle: LW.LineStyle.Dashed });
+    dash[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: COLOR[key], lineWidth: 3, lineStyle: LW.LineStyle.Dashed });
+    tail[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: fade(COLOR[key], 0.6), lineWidth: 2, lineStyle: LW.LineStyle.Dashed });
   }
 
   /* Lớp vẽ thêm: mây, vạch ngày dự báo, mũi tên, nhãn, các dự phóng cũ. */
   const X = (i) => chart.timeScale().logicalToCoordinate(i);
   const Y = (v) => candles.priceToCoordinate(v);
 
-  function drawUnder({ context: ctx }) {
-    if (!S || !state.on.has("cloud")) return;
+  /* Số nến đầu vẽ đậm: Tenkan, Kijun cố định theo M.bold, đường khác theo đoạn đáng tin. */
+  const trusted = (key) => reach(M.all[state.tf][key].slice(0, AHEAD(key)), (cell) => cell[3]);
+  const boldOf = (key) => (key === "tenkan" || key === "kijun" ? M.bold : trusted(key));
+
+  function drawUnder({ context: ctx, mediaSize }) {
+    if (!S) return;
     const { cut } = state;
+    if (state.on.has("thin")) {
+      for (const z of zonesAt(cut)) {
+        if (!z.k) continue;
+        const y0 = Y(z.high), y1 = Y(z.low), h = Math.max(3, y1 - y0);
+        ctx.fillStyle = fade(COLOR.thin, 0.16);
+        ctx.fillRect(X(cut), (y0 + y1 - h) / 2, mediaSize.width - X(cut), h);
+      }
+    }
+    if (!state.on.has("cloud")) return;
     const band = (from, to, at, alpha) => {
       for (let i = from; i < to; i++) {
         const [a0, b0] = at(i), [a1, b1] = at(i + 1);
@@ -1250,7 +1422,7 @@ __FRAMES__
       const h = i - cut - H;
       return h === 0 ? [S.line.spanA[cut], S.line.spanB[cut]] : [forecast(cut, "spanA", h), forecast(cut, "spanB", h)];
     };
-    band(cut + H, cut + 2 * H, ahead, 0.1);
+    band(cut + H, cut + H + M.cloud, ahead, 0.1);
   }
 
   function drawOver({ context: ctx, mediaSize }) {
@@ -1259,7 +1431,7 @@ __FRAMES__
 
     if (state.old) { // các dự phóng cũ, cách nhau 26 nến
       ctx.lineWidth = 1.5;
-      for (let c = cut % H; c <= last(); c += H) {
+      for (let c = cut % H; c <= seen(); c += H) {
         if (c < S.first || c === cut) continue;
         for (const key of ROWS) {
           if (!shown(key) || forecast(c, key, H) === null) continue;
@@ -1268,7 +1440,7 @@ __FRAMES__
           ctx.setLineDash([4, 3]);
           ctx.beginPath();
           ctx.moveTo(X(c + sh), Y(actual(key, c)));
-          for (let h = 1; h <= H; h++) ctx.lineTo(X(c + sh + h), Y(forecast(c, key, h)));
+          for (let h = 1; h <= AHEAD(key); h++) ctx.lineTo(X(c + sh + h), Y(forecast(c, key, h)));
           ctx.stroke();
           ctx.setLineDash([]);
           ctx.beginPath();
@@ -1322,19 +1494,29 @@ __FRAMES__
     const tags = [];
     for (const key of ROWS) {
       if (!shown(key) || forecast(cut, key, H) === null) continue;
-      const end = cut + H + (SHIFT[key] || 0);
-      const x1 = X(end), y1 = Y(forecast(cut, key, H)), x0 = X(end - 4), y0 = Y(forecast(cut, key, H - 4));
+      const n = AHEAD(key), end = cut + n + (SHIFT[key] || 0);
+      const x1 = X(end), y1 = Y(forecast(cut, key, n)), x0 = X(end - 4), y0 = Y(forecast(cut, key, n - 4));
       const angle = Math.atan2(y1 - y0, x1 - x0);
       ctx.save();
       ctx.translate(x1, y1);
       ctx.rotate(angle);
-      ctx.fillStyle = COLOR[key];
+      ctx.fillStyle = fade(COLOR[key], boldOf(key) < n ? 0.75 : 1);
       ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-2, -6); ctx.lineTo(-2, 6); ctx.fill();
       ctx.restore();
-      tags.push({ key, x: x1, y: y1, at: y1, text: `${NAME[key]}  ${money(forecast(cut, key, H))}` });
+      tags.push({ key, x: x1, y: y1, at: y1, text: `${NAME[key]}  ${money(forecast(cut, key, n))}` });
+    }
+    // Nhãn mây mỏng: một cột sát mép phải. Màn hình hẹp thì bỏ, đã có bảng bên dưới.
+    if (state.on.has("thin") && mediaSize.width >= 700) {
+      for (const z of zonesAt(cut)) {
+        const y = z.k ? Y((z.low + z.high) / 2) : -1;
+        if (y < 0 || y > mediaSize.height) continue;
+        const text = `${M.frames[z.tf].name}: ${z.twist ? "khe" : "mỏng"}`;
+        tags.push({ key: "thin", x: mediaSize.width - ctx.measureText(text).width - 50, y, at: y, text });
+      }
     }
     // Nhãn cuối đường: cùng cột thì giãn ra cho khỏi đè, nối về đầu mũi tên bằng một nét mảnh.
-    for (const col of [tags.filter((t) => !SHIFT[t.key]), tags.filter((t) => SHIFT[t.key])]) {
+    let edge = 0; // mép phải của cột nhãn đầu: nhãn mây phải đứng sau nó, vì mây chỉ dài hơn 10 nến
+    for (const col of [tags.filter((t) => t.key !== "thin" && !SHIFT[t.key]), tags.filter((t) => SHIFT[t.key]), tags.filter((t) => t.key === "thin")]) {
       col.sort((a, b) => a.y - b.y);
       for (let pass = 0; pass < 60; pass++) {
         for (let k = 1; k < col.length; k++) {
@@ -1344,7 +1526,8 @@ __FRAMES__
       }
       for (const t of col) {
         const w = ctx.measureText(t.text).width;
-        const left = t.x + 24;
+        const left = SHIFT[t.key] ? Math.max(t.x + 24, edge + 8) : t.x + 24;
+        if (t.key !== "thin" && !SHIFT[t.key]) edge = Math.max(edge, left + w + 16);
         ctx.strokeStyle = fade(COLOR[t.key], 0.7);
         ctx.beginPath(); ctx.moveTo(t.x + 10, t.y); ctx.lineTo(left, t.at); ctx.stroke();
         ctx.fillStyle = "rgba(30,34,45,.9)";
@@ -1370,7 +1553,7 @@ __FRAMES__
     const { cut } = state;
     const t = S.days;
     candles.setData(t.map((time, i) => {
-      if (i > last()) return { time };
+      if (i > seen()) return { time };
       const bar = { time, open: S.o[i], high: S.h[i], low: S.l[i], close: S.c[i] };
       if (i > cut) bar.color = bar.wickColor = fade(bar.close >= bar.open ? css("--up") : css("--down"), 0.45);
       return bar;
@@ -1381,22 +1564,128 @@ __FRAMES__
       if (real[key]) {
         real[key].applyOptions({ visible });
         // Tới ngày dự báo là đường đã biết (mây biết trước 26 nến); sau đó là kết quả thật, vẽ mờ.
-        real[key].setData(!visible ? [] : S.line[key].map((value, i) => value === null ? { time: t[i + sh] } : ({ time: t[i + sh], value, color: i > cut ? fade(COLOR[key], 0.55) : COLOR[key] })));
+        real[key].setData(!visible ? [] : S.line[key].map((value, i) => value === null || i > seen() ? { time: t[i + sh] } : ({ time: t[i + sh], value, color: i > cut ? fade(COLOR[key], 0.55) : COLOR[key] })));
       }
       const ready = visible && forecast(cut, key, H) !== null;
       const points = [{ time: t[cut + sh], value: actual(key, cut) }];
-      for (let h = 1; h <= H; h++) points.push({ time: t[cut + sh + h], value: forecast(cut, key, h) });
-      dash[key].applyOptions({ visible });
-      dash[key].setData(ready ? points : []);
+      for (let h = 1; h <= AHEAD(key); h++) points.push({ time: t[cut + sh + h], value: forecast(cut, key, h) });
+      const bold = boldOf(key);
+      for (const line of [dash[key], tail[key]]) line.applyOptions({ visible });
+      dash[key].setData(ready && bold ? points.slice(0, bold + 1) : []);
+      tail[key].setData(ready && bold < AHEAD(key) ? points.slice(bold) : []);
     }
     repaint();
+    showTip(); // đổi mốc dự báo mà con trỏ đứng yên thì nội dung cũng phải đổi
   }
+
+  /* ---------- Ô giải thích khi rê chuột vào một đường ---------- */
+  const MIDDLE = (n) => `Giữa đỉnh cao nhất và đáy thấp nhất của ${n} nến gần nhất.`;
+  const DAGGER = " Nằm dưới giá là hỗ trợ, nằm trên giá là kháng cự.";
+  const ABOUT = {
+    tenkan: MIDDLE(9), kijun: MIDDLE(17), dg65: MIDDLE(65) + DAGGER, dg129: MIDDLE(129) + DAGGER,
+    spanA: "Trung bình của Tenkan và Kijun. Là một mép của mây, vẽ tới trước 26 nến.",
+    spanB: MIDDLE(26) + " Là một mép của mây, vẽ tới trước 26 nến.",
+    price: `Giá đi nửa quãng về Kijun trong ${M.pull[1]} nến (bằng chu kỳ Kijun), rồi đi ngang. Không đoán đúng hướng hơn tung đồng xu.`,
+  };
+  const HIT = 6; // px: con trỏ cách đường chừng này trở xuống là đang chỉ vào đường
+
+  /* Đường dự phóng `key` tính tại mốc `cut`: so với kết quả thật (nếu đã có) và cho biết còn đáng tin không. */
+  function guessTrace(key, cut) {
+    const start = cut + (SHIFT[key] || 0);
+    const sure = trusted(key);
+    const at = (i) => (i < start || i > start + AHEAD(key) ? null : i === start ? actual(key, cut) : forecast(cut, key, i - start));
+    const notes = (i) => {
+      const h = i - start, j = cut + h, out = [];
+      if (h && j <= seen()) {
+        const off = at(i) - actual(key, j);
+        out.push(`Thật: ${money(actual(key, j))}` + (off ? `. Dự phóng ${off < 0 ? "thấp" : "cao"} hơn ${money(Math.abs(off))} (${num(Math.abs(off) / S.atr[cut], 1)} ATR).` : ", đúng bằng dự phóng."));
+      } else if (h) out.push("Chưa có kết quả thật để so.");
+      out.push(h <= sure ? "Đoạn đáng tin: trong quá khứ, ít nhất 3 trên 4 lần lệch không quá 1 ATR." : `Chỉ để tham khảo: đường này chỉ đáng tin trong ${sure} ${unit()} đầu${h <= boldOf(key) ? ", càng xa sai số càng tăng nhanh" : ""}.`);
+      if (key === "price") out.push(ABOUT.price);
+      return out;
+    };
+    return { name: `${NAME[key]} dự phóng`, color: COLOR[key], at, notes, when: `tính tại ${dmy(S.days[cut])}` };
+  }
+
+  /* Những đường đang vẽ: at(i) = giá tại nến i, null = không có. */
+  function traces() {
+    const { cut } = state, out = [];
+    for (const key of ROWS) {
+      if (!shown(key)) continue;
+      const sh = SHIFT[key] || 0;
+      if (key !== "price") {
+        out.push({
+          name: NAME[key], color: COLOR[key],
+          at: (i) => (i < sh || i - sh > seen() ? null : actual(key, i - sh)),
+          notes: (i) => [i > cut + sh ? "Kết quả thật, lúc dự báo chưa biết." : i > cut ? "Đã biết sẵn lúc dự báo vì tính từ giá cũ, không phải dự báo." : "", ABOUT[key]].filter(Boolean),
+        });
+      }
+      if (forecast(cut, key, H) !== null) out.push(guessTrace(key, cut));
+      if (state.old) for (let c = cut % H; c <= seen(); c += H) if (c >= S.first && c !== cut && forecast(c, key, H) !== null) out.push(guessTrace(key, c));
+    }
+    const straight = (name, color, i0, v0, i1, v1, end, notes) =>
+      out.push({ name, color, at: (i) => (i < i0 || i > end ? null : v0 + ((v1 - v0) * (i - i0)) / (i1 - i0)), notes: () => notes });
+    const t = state.on.has("trend") && S.trend[cut - S.first];
+    if (t && t[2] >= 0) straight("Trendline đỉnh", COLOR.trend, t[2], S.h[t[2]], t[3], S.h[t[3]], cut + H, ["Nối hai đỉnh gần nhất rồi kéo dài."]);
+    if (t && t[4] >= 0) straight("Trendline đáy", COLOR.trend, t[4], S.l[t[4]], t[5], S.l[t[5]], cut + H, ["Nối hai đáy gần nhất rồi kéo dài."]);
+    const g = state.on.has("gap") && S.gap[cut - S.first];
+    if (g) straight("Đường tới khe mây", COLOR.gap, cut, S.c[cut], cut + g[0], g[1], cut + g[0], [`Giá vừa vượt mây, mây phía trước mỏng và đổi màu sau ${g[0]} ${unit()}.`]);
+    return out;
+  }
+
+  /* Khoảng cách (px) từ con trỏ tới các đoạn của đường trong vòng `span` nến quanh nến i. */
+  function distance(point, i, span, at) {
+    const spot = (k) => { const v = at(k); return v === null ? null : { x: X(k), y: Y(v) }; };
+    let best = Infinity, a = spot(i - span);
+    for (let k = i - span + 1; k <= i + span; k++) {
+      const b = spot(k);
+      if (a && b) {
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const s = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        best = Math.min(best, Math.hypot(point.x - a.x - s * dx, point.y - a.y - s * dy));
+      }
+      a = b;
+    }
+    return best;
+  }
+
+  const lineTip = el("div", { id: "line-tip" }), lineDot = el("div", { id: "line-dot" });
+  lineTip.hidden = lineDot.hidden = true;
+  $("chart").append(lineDot, lineTip);
+  let pointer = null; // vị trí con trỏ trên biểu đồ; null = ngoài biểu đồ
+
+  function showTip() {
+    let best = null;
+    if (S && pointer) {
+      const bar = chart.timeScale().coordinateToLogical(pointer.x);
+      const span = Math.ceil(HIT / chart.timeScale().options().barSpacing) + 1;
+      for (const line of traces()) {
+        const d = distance(pointer, bar, span, line.at);
+        if (d > HIT || (best && d >= best.d)) continue;
+        let i = bar; // đúng nến dưới con trỏ; con trỏ vừa quá đầu mút thì lấy nến cuối của đường
+        for (let k = 1; line.at(i) === null; k++) i = line.at(bar - k) !== null ? bar - k : bar + k;
+        best = { line, d, i };
+      }
+    }
+    lineTip.hidden = lineDot.hidden = !best;
+    if (!best) return;
+    const { line, i } = best, v = line.at(i), x = X(i), y = Y(v), after = i - state.cut;
+    lineTip.replaceChildren(
+      el("div", { class: "t" }, el("span", { class: "key", style: `--c:${line.color}` }), line.name, el("b", {}, money(v))),
+      el("div", { class: "muted" }, [dmy(S.days[i]), after > 0 ? `${after} ${unit()} sau mốc dự báo` : "", line.when && after !== 0 ? line.when : ""].filter(Boolean).join(" · ")),
+      ...line.notes(i).map((text) => el("div", {}, text)));
+    Object.assign(lineDot.style, { left: x + "px", top: y + "px", background: line.color });
+    const place = (at, size, room) => Math.max(0, at + 14 + size > room ? at - 14 - size : at + 14) + "px";
+    lineTip.style.left = place(pointer.x, lineTip.offsetWidth, $("chart").clientWidth);
+    lineTip.style.top = place(pointer.y, lineTip.offsetHeight, $("chart").clientHeight);
+  }
+  chart.subscribeCrosshairMove((p) => { pointer = p.point || null; showTip(); });
 
   /* Ô đọc số ở góc biểu đồ: ngày dưới con trỏ, dự phóng và giá trị thật của từng đường. */
   function readout(i) {
     const { cut } = state;
     const box = $("read");
-    if (i === undefined || i < 0 || i >= S.days.length) i = Math.min(cut + H, S.days.length - 1);
+    if (i === undefined || i < 0 || i >= S.days.length) i = Math.min(cut + (state.trial ? state.trial.open || TRY : H), S.days.length - 1);
     const head = el("div", { class: "d" }, el("b", {}, dmy(S.days[i])));
     if (i > cut) head.append(` · ${i - cut} ${unit()} sau mốc dự báo`);
     const kids = [head];
@@ -1404,9 +1693,9 @@ __FRAMES__
       if (!shown(key)) continue;
       const j = i - (SHIFT[key] || 0);
       const h = j - cut;
-      const guess = h >= 1 && h <= H ? forecast(cut, key, h) : null;
+      const guess = h >= 1 && h <= AHEAD(key) ? forecast(cut, key, h) : null;
       const f = guess === null ? "" : money(guess);
-      const a = j >= 0 && j <= last() && actual(key, j) !== null ? money(actual(key, j)) : "chưa có";
+      const a = j >= 0 && j <= seen() && actual(key, j) !== null ? money(actual(key, j)) : "chưa có";
       if (!f && a === "chưa có") continue;
       kids.push(el("div", { class: "r" }, keyMark(key), NAME[key], el("span", {}, "thật ", el("b", {}, a)), f ? el("span", {}, "dự phóng ", el("b", {}, f)) : ""));
     }
@@ -1423,18 +1712,18 @@ __FRAMES__
   function drawNow() {
     const { cut } = state;
     const c = S.c[cut], atr = S.atr[cut];
-    const known = last() - cut; // số nến đã có kết quả
+    const known = seen() - cut; // số nến đã có kết quả
     $("now-title").textContent = `Khung ${M.frames[state.tf].name}, đứng ở ${dmy(S.days[cut])}: ${state.sym} giá ${money(c)}`;
     const say = $("verdict");
     if (known === 0) {
-      say.textContent = `Đây là dự phóng cho 26 ${unit()} tới (${M.frames[state.tf].long}), chưa có kết quả để so.`;
+      say.textContent = `Đây là dự phóng cho 26 ${unit()} tới (${M.frames[state.tf].long}), ${state.trial ? "kết quả đang được che" : "chưa có kết quả để so"}.`;
     } else {
       const h = Math.min(H, known);
       const f = forecast(cut, "price", h), a = S.c[cut + h];
-      const when = h === known ? `tới nến mới nhất (${dmy(S.days[cut + h])}, ${h} ${unit()})` : `${h} ${unit()} sau`;
+      const when = h === known && !state.trial ? `tới nến mới nhất (${dmy(S.days[cut + h])}, ${h} ${unit()})` : `${h} ${unit()} sau`;
       say.textContent = `${when[0].toUpperCase() + when.slice(1)}: giá thật ${money(a)} (${signed((a / c - 1) * 100, 1)}%), công thức dự phóng ${money(f)} (${signed((f / c - 1) * 100, 1)}%).`;
     }
-    const hs = [5, 10, 26];
+    const hs = state.trial ? [3, 5, TRY] : [5, 10, 26];
     const top = el("tr", {}, el("th", { rowspan: 2 }, "Đường"), el("th", { rowspan: 2 }, "Cách tính"), el("th", { rowspan: 2 }, "Lúc đó"));
     const sub = el("tr");
     for (const h of hs) {
@@ -1449,9 +1738,10 @@ __FRAMES__
         body.append(el("tr", {}, el("td", {}, keyMark(key), NAME[key]), el("td", { class: "muted", colspan: 2 + 3 * hs.length }, "Chưa đủ nến để tính đường này")));
         continue;
       }
-      const how = key === "price" ? "T" : key === "spanA" ? null : picks[at];
-      const tr = el("tr", {}, el("td", {}, keyMark(key), NAME[key]), el("td", { class: "muted" }, how ? METHOD[how] : "(Tenkan + Kijun) ÷ 2"), el("td", {}, money(actual(key, cut))));
+      const how = key === "price" ? "Về cân bằng Kijun" : key === "spanA" ? "(Tenkan + Kijun) ÷ 2" : METHOD[picks[at]];
+      const tr = el("tr", {}, el("td", {}, keyMark(key), NAME[key]), el("td", { class: "muted" }, how), el("td", {}, money(actual(key, cut))));
       for (const h of hs) {
+        if (h > AHEAD(key)) { tr.append(el("td", { class: "gs muted", colspan: 3 }, `mây chỉ dự phóng ${M.cloud} ${unit()}`)); continue; }
         const f = forecast(cut, key, h);
         tr.append(el("td", { class: "gs" }, money(f)));
         if (h <= known) {
@@ -1465,17 +1755,55 @@ __FRAMES__
     $("now-note").textContent = `Trúng: lệch không quá 0,5 ATR. Gần: không quá 1 ATR. ATR là mức dao động trung bình của một nến, lúc đó bằng ${money(atr)} (${num((atr / c) * 100, 1)}% giá).`;
   }
 
+  /* ---------- Vùng cân bằng: Kijun và mây mỏng của các khung, nhìn từ mốc dự báo ---------- */
+  function drawBalance() {
+    const { cut } = state;
+    const c = S.c[cut], k = S.line.kijun[cut], atr = S.atr[cut];
+    const far = (v) => `${signed((v / c - 1) * 100, 1)}%`;
+    $("balance-title").textContent = `${state.sym}: vùng cân bằng và mây mỏng các khung, đứng ở ${dmy(S.days[cut])}`;
+    $("balance-say").textContent = `Kijun ${money(k)} (${far(k)} so với giá). Đường giá dự phóng đi nửa quãng về đó trong ${M.pull[1]} ${unit()}, tới ${money(forecast(cut, "price", H))}.`;
+    const rows = zonesAt(cut), some = rows.filter((z) => z.k);
+    const mid = (z) => (z.low + z.high) / 2, names = (list) => list.map((z) => M.frames[z.tf].name).join(", ");
+    const same = some.filter((z) => Math.abs(mid(z) - k) <= atr);
+    const up = some.filter((z) => mid(z) > c), down = some.filter((z) => mid(z) <= c);
+    $("balance-thin").textContent = [
+      same.length ? `Mây mỏng trùng Kijun: ${names(same)}.` : "Không khung nào có mây mỏng trùng Kijun.",
+      up.length ? `Trên giá: ${names(up)}.` : "", down.length ? `Dưới giá: ${names(down)}.` : "",
+    ].filter(Boolean).join(" ");
+    const head = el("tr");
+    for (const t of ["Khung", "Mây phía trước", "Vùng giá", "Cách giá", "Tới chỗ đó sau", "Trùng Kijun"]) head.append(el("th", {}, t));
+    const body = el("tbody");
+    for (const tf of ZONE_TF) {
+      const z = rows.find((r) => r.tf === tf), tr = el("tr", {}, el("td", {}, M.frames[tf].name));
+      if (!z || !z.k) tr.append(el("td", { class: "muted", colspan: 5 }, z ? "không có chỗ mỏng" : "lúc đó chưa đủ nến"));
+      else tr.append(
+        el("td", {}, z.twist ? "Khe, đổi màu" : "Mỏng"), el("td", {}, `${money(z.low)} – ${money(z.high)}`),
+        el("td", { class: mid(z) > c ? "up" : "down" }, far(mid(z))), el("td", {}, `${z.k} ${M.frames[tf].unit}`),
+        el("td", {}, same.includes(z) ? "✓" : ""));
+      body.append(tr);
+    }
+    $("balance-table").replaceChildren(el("thead", {}, head), body);
+  }
+
   /* ---------- Độ tin cậy ---------- */
   const REL = ["tenkan", "kijun", "spanB", "dg65", "dg129", "price"];
-  const stats = () => (state.scope === "all" ? M.all[state.tf] : S.stats);
+  const stats = () => {
+    const all = state.scope === "all" ? M.all[state.tf] : S.stats;
+    return Object.fromEntries(ROWS.map((key) => [key, all[key].slice(0, AHEAD(key))]));
+  };
   const hitOf = (cell) => cell[state.tol === 1 ? 3 : 2];
   const TARGET = 75;
   const thin = (cell) => cell[6] < 5; // ít hơn 5 giai đoạn 26 nến (hoặc h nến) tách rời theo thời gian
 
-  /* Số nến liên tiếp giữ được TARGET% ; kèm dấu * khi nến cuối của đoạn đó có quá ít mẫu. */
+  /* Số nến liên tiếp, tính từ nến đầu, giữ được TARGET%. */
+  function reach(cells, hit) {
+    const n = cells.findIndex((cell) => !cell || hit(cell) < TARGET);
+    return n < 0 ? cells.length : n;
+  }
+
+  /* Như reach, thành chữ; kèm dấu * khi nến cuối của đoạn đó có quá ít mẫu. */
   function reachText(cells, hit, word) {
-    let n = cells.findIndex((cell) => !cell || hit(cell) < TARGET);
-    if (n < 0) n = H;
+    const n = reach(cells, hit);
     if (!cells[0]) return "—";
     return n ? `${n} ${word}${thin(cells[n - 1]) ? " *" : ""}` : "không đạt";
   }
@@ -1659,9 +1987,67 @@ __FRAMES__
 
   const home = () => ({ from: state.cut - 75, to: state.cut + 72 });
 
+  /* ---------- Thử đoán: che phần sau mốc, mở dần từng nến ---------- */
+  const newTrial = () => ({ open: 0, guess: 0, peeked: false }); // guess: 1 tăng, -1 giảm, 0 chưa chọn
+
+  function setOpen(open) {
+    const t = state.trial;
+    t.open = Math.max(0, Math.min(TRY, open));
+    t.peeked = t.peeked || t.open > 0; // đã thấy kết quả thì không cho chọn lại
+    drawChart();
+    drawNow();
+    readout();
+    drawTrial();
+  }
+
+  function drawTrial() {
+    const { trial, cut } = state;
+    document.querySelector("main").classList.toggle("trial", Boolean(trial));
+    $("trial").hidden = !trial;
+    $("try").setAttribute("aria-pressed", String(Boolean(trial)));
+    $("play").disabled = $("today").disabled = Boolean(trial); // hai nút này đi tới chỗ đang che
+    if (!trial) return;
+    const { open, guess } = trial;
+    const c = S.c[cut], aim = forecast(cut, "price", TRY);
+    const WORD = { 1: "tăng", 0: "đứng yên", "-1": "giảm" };
+    const way = (v) => Math.sign(v - c);
+    const worth = (v) => `${money(v)} (${signed((v / c - 1) * 100, 1)}%)`;
+
+    $("guess-ask").textContent = `${state.sym} đang ${money(c)}. Sau ${TRY} ${unit()} giá sẽ:`;
+    $("guess").querySelectorAll("button").forEach((b) => { b.disabled = trial.peeked && Number(b.dataset.v) !== guess; });
+    press($("guess"), (v) => Number(v) === guess);
+    $("open").value = open;
+    $("open-prev").disabled = open === 0;
+    $("open-next").disabled = open === TRY;
+    $("open-day").textContent = `${open}/${TRY} ${unit()}` + (open ? ` · ${dmy(S.days[cut + open])}` : "");
+    $("open").setAttribute("aria-valuetext", $("open-day").textContent);
+
+    const parts = [];
+    if (open === 0) {
+      parts.push(`Công thức đoán ${WORD[way(aim)]}, tới ${worth(aim)}.`);
+      if (!trial.peeked) parts.push(guess ? `Bạn đoán ${WORD[guess]}. Kéo thanh để mở từng ${unit()}.` : `Chọn Tăng hoặc Giảm trước, rồi kéo thanh để mở từng ${unit()}.`);
+    } else {
+      const a = S.c[cut + open], f = forecast(cut, "price", open), off = `lệch ${num(Math.abs(f - a) / S.atr[cut], 1)} ATR`;
+      if (open < TRY) parts.push(`Sau ${open} ${unit()}: giá thật ${worth(a)}, công thức dự phóng ${worth(f)}, ${off}.`);
+      else {
+        const judge = (g) => (way(a) === 0 ? "hòa" : g === way(a) ? "ĐÚNG" : "SAI");
+        parts.push(`Kết quả sau ${TRY} ${unit()}: giá ${WORD[way(a)]}, ${worth(a)}.`);
+        if (guess) parts.push(`Bạn đoán ${WORD[guess]}: ${judge(guess)}.`);
+        parts.push(`Công thức đoán ${WORD[way(f)]}, tới ${worth(f)}: ${judge(way(f))}, ${off}.`);
+      }
+    }
+    $("trial-say").textContent = parts.join(" ");
+    const cell = M.all[state.tf].price[TRY - 1];
+    $("trial-note").textContent = `Kéo “Mốc dự báo” ở trên để thử lượt khác.` + (cell && cell[4] !== null
+      ? ` Trên ${num(cell[0])} mốc quá khứ của khung này, công thức đoán đúng hướng giá sau ${TRY} ${unit()} ${num(cell[4])}% số lần (tung đồng xu là 50%), nên một lượt đúng hay sai chưa nói lên điều gì.` : "");
+  }
+
   function setCut(cut, keepView) {
     const before = state.cut;
-    state.cut = Math.max(S.first, Math.min(last(), cut));
+    if (state.trial) state.trial = newTrial(); // đổi mốc, đổi mã, đổi khung: bắt đầu lượt mới
+    const end = last() - (state.trial ? TRY : 0);
+    $("cut").max = end;
+    state.cut = Math.max(S.first, Math.min(end, cut));
     const range = keepView ? chart.timeScale().getVisibleLogicalRange() : null;
     $("cut").value = state.cut;
     $("cut-day").textContent = dmy(S.days[state.cut]);
@@ -1670,7 +2056,9 @@ __FRAMES__
     const move = state.cut - before;
     chart.timeScale().setVisibleLogicalRange(range ? { from: range.from + move, to: range.to + move } : home());
     drawNow();
+    drawBalance();
     readout();
+    drawTrial();
   }
 
   /* back: số nến lùi từ nến cuối; giữ nguyên khi đổi mã hoặc đổi khung. */
@@ -1679,7 +2067,8 @@ __FRAMES__
     state.sym = sym;
     S = F[sym];
     $("cut").min = S.first;
-    $("cut").max = last();
+    $("try").disabled = last() - TRY < S.first; // chạy với --phien quá nhỏ thì không đủ nến để che
+    if ($("try").disabled) state.trial = null;
     press($("syms"), (v) => v === sym);
     press($("rank"), (v) => v === sym);
     $("sub").textContent = `Giá điều chỉnh, VNDirect. Khung ${M.frames[state.tf].name}: chạy lại ${num(S.fc.length)} nến, từ ${dmy(S.days[S.first])} tới ${dmy(S.days[last()])}.`;
@@ -1697,12 +2086,13 @@ __FRAMES__
 
   async function setFrame(tf) {
     const data = await openFrame(tf);
-    for (const series of [candles, ...Object.values(real), ...Object.values(dash)]) series.setData([]); // hai khung có kiểu mốc thời gian khác nhau
+    for (const series of [candles, ...Object.values(real), ...Object.values(dash), ...Object.values(tail)]) series.setData([]); // hai khung có kiểu mốc thời gian khác nhau
     const back = S ? last() - state.cut : H;
     state.tf = tf;
     F = data;
     S = null;
     $("back26").textContent = `26 ${unit()} trước`;
+    $("try").textContent = `Thử đoán ${TRY} ${unit()}`;
     press($("tfs"), (v) => v === tf);
     chart.applyOptions({ timeScale: { timeVisible: typeof Object.values(F)[0].days[0] === "number", secondsVisible: false } });
     setSym(F[state.sym] ? state.sym : Object.keys(F)[0], back);
@@ -1738,6 +2128,7 @@ __FRAMES__
     clearInterval(timer);
     timer = 0;
     $("play").textContent = "Chạy lần lượt";
+    $("reveal").textContent = "Mở dần";
   }
   $("play").addEventListener("click", () => {
     if (timer) return stop();
@@ -1757,6 +2148,30 @@ __FRAMES__
   $("next").addEventListener("click", go(() => state.cut + 1, true));
   $("back26").addEventListener("click", go(() => last() - H, false));
   $("today").addEventListener("click", go(() => last(), false));
+
+  $("open").max = TRY;
+  $("try").addEventListener("click", () => {
+    stop();
+    state.trial = state.trial ? null : newTrial();
+    setCut(state.trial ? last() - TRY : state.cut, false);
+  });
+  $("guess").addEventListener("click", (e) => {
+    if (!e.target.dataset.v) return;
+    state.trial.guess = Number(e.target.dataset.v);
+    drawTrial();
+  });
+  $("open").addEventListener("input", () => { stop(); setOpen(Number($("open").value)); });
+  $("open-prev").addEventListener("click", () => { stop(); setOpen(state.trial.open - 1); });
+  $("open-next").addEventListener("click", () => { stop(); setOpen(state.trial.open + 1); });
+  $("reveal").addEventListener("click", () => {
+    if (timer) return stop();
+    if (state.trial.open >= TRY) setOpen(0);
+    $("reveal").textContent = "Dừng";
+    timer = setInterval(() => {
+      setOpen(state.trial.open + 1);
+      if (state.trial.open >= TRY) stop();
+    }, 600);
+  });
   new ResizeObserver(() => S && drawRel()).observe($("rel"));
   // Thư viện giữ mép phải khi đổi bề rộng, nên thu hẹp cửa sổ là ngày dự báo trôi khỏi khung.
   let chartWidth = $("chart").clientWidth;
@@ -1767,7 +2182,7 @@ __FRAMES__
   }).observe($("chart"));
 
   if (M.rank) drawRank();
-  setFrame(START_TF).then(syncRel);
+  openFrame("zones").then((data) => { Z = data; return setFrame(START_TF); }).then(syncRel);
 })();
 </script>
 </body>

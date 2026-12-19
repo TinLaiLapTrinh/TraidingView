@@ -29,6 +29,8 @@
  *             gaps: ngắt đường ở chỗ không có giá trị (SuperTrend)
  *             colorBy: tô histogram theo dấu của chuỗi khác (Khối lượng: hướng nến)
  *             bare: chú thích chỉ ghi số; visible: false = mặc định ẩn
+ *             note(p, ahead): câu giải thích hiện khi rê chuột vào đường, ahead = số nến kể từ nến cuối (> 0 là tương lai).
+ *                     Không khai báo thì hiện `desc` của chỉ báo. Đường trong hình "draw" tự mang name, note
  *             reach(p): số phiên tương lai mà hình "draw" chiếm (để chừa chỗ bên phải biểu đồ)
  *   levels    [số] – đường ngang tham chiếu cho chỉ báo pane riêng (ví dụ RSI 70/30)
  *   scope     "visible" = chỉ tính trên các nến đang hiện (VPVR), tính lại khi kéo biểu đồ
@@ -53,17 +55,21 @@
   }
 
   const DAY = 86400;
+  const HOUR = 3600;
 
   const TA = {
-    /* Đầu tuần (thứ Hai, "W") hoặc đầu tháng (mùng 1, "M") chứa thời điểm t, unix giây. */
+    /* Đầu tuần (thứ Hai, "W"), đầu tháng (mùng 1, "M") hoặc đầu buổi giao dịch ("240") chứa thời điểm t, unix giây UTC.
+     * Khung 4 giờ: mỗi phiên hai nến, sáng từ 9:00 và chiều từ 13:00 giờ Việt Nam (2:00 và 6:00 UTC). Mốc chia là
+     * 12:00 chứ không phải 13:00 vì chỉ số có nến mở lúc 12:45. */
     periodStart(t, res) {
       const day = Math.floor(t / DAY);
+      if (res === "240") return day * DAY + (t % DAY < 5 * HOUR ? 2 : 6) * HOUR;
       if (res === "W") return (day - ((day + 3) % 7)) * DAY; // 01/01/1970 là thứ Năm
       const d = new Date(day * DAY * 1000);
       return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;
     },
 
-    /* Nến ngày → nến tuần ("W") / tháng ("M"). Thời điểm của nến là đầu kỳ, để hai mã luôn ghép được với nhau
+    /* Nến ngày → nến tuần ("W") / tháng ("M"); nến phút/giờ → nến 4 giờ ("240"). Thời điểm của nến là đầu kỳ, để hai mã luôn ghép được với nhau
      * kể cả khi một mã nghỉ giao dịch phiên đầu kỳ. Nến cuối là kỳ đang chạy. */
     group(candles, res) {
       const out = [];

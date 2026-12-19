@@ -4,7 +4,8 @@
  * Thêm được nhiều lần cùng một chỉ báo (ví dụ SMA 20 và SMA 50). Lớp này dựng:
  *   - hộp tìm chỉ báo (nút "ƒx Chỉ báo"): gõ để lọc, bấm để thêm vào biểu đồ;
  *   - chú thích ở góc trái mỗi pane: tên + giá trị; rê chuột vào hiện nút ẩn/hiện, cài đặt, xóa;
- *   - popup cài đặt riêng cho từng chỉ báo: tab Đầu vào (tham số) và Hiển thị (vị trí, đường, độ đậm, màu),
+ *   - ô giải thích khi rê chuột vào một đường: tên, giá trị, cách tính (note của plot);
+ *   - popup cài đặt riêng cho từng chỉ báo: chọn pane ở đầu popup, tab Đầu vào (tham số) và Hiển thị (đường, độ đậm, màu),
  *     Áp dụng / OK mới vẽ lại, Hủy trả về như lúc mở;
  * và lo phần vẽ: series cho đường / histogram / mây, primitive cho hồ sơ khối lượng, các mức giá và hình vẽ tự do,
  * chỗ đặt do người dùng chọn cho mọi chỉ báo (trên khung nến hoặc pane riêng), dịch đường theo offset (sinh phiên tương lai khi cần),
@@ -357,6 +358,7 @@
   }
 
   /* Hình vẽ tự do. Vị trí ngang là chỉ số nến i (i ≥ số nến = nến tương lai), không phải thời gian.
+   * name, note (chuỗi hoặc hàm của số nến kể từ nến cuối): tên và câu giải thích khi rê chuột, dùng được cho cả ba loại.
    *   lines: [{ points: [{ i, price }], ref, dash, bold, arrow, label, fit }]
    *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ);
    *          bold: số điểm đầu vẽ đậm, phần sau vẽ mờ;
@@ -446,6 +448,47 @@
     }
     ctx.setLineDash([]);
     prim.labels = labels;
+  }
+
+  /* ---------- Dò đường dưới con trỏ ---------- */
+
+  const HIT = 6; // px: con trỏ cách đường chừng này trở xuống là đang chỉ vào đường
+
+  /* Giá của đường gấp khúc [{ i, price }] tại nến i, nội suy giữa hai điểm; null khi i nằm ngoài đường. */
+  function priceAt(points, i) {
+    const k = points.findIndex((p) => p.i >= i);
+    if (k < 0 || (k === 0 && points[0].i > i)) return null;
+    if (points[k].i === i) return points[k].price;
+    const [a, b] = [points[k - 1], points[k]];
+    return a.price + ((b.price - a.price) * (i - a.i)) / (b.i - a.i);
+  }
+
+  /* Khoảng cách (px) từ con trỏ tới một đường, xét các đoạn trong vòng `span` nến quanh nến i.
+   * at(k): { x, y } của đường tại nến k, null = chỗ đó không có đường. Không có đoạn nào → Infinity. */
+  function distanceToLine(point, i, span, at) {
+    let best = Infinity;
+    let a = at(i - span);
+    for (let k = i - span + 1; k <= i + span; k++) {
+      const b = at(k);
+      if (a && b) {
+        const [dx, dy] = [b.x - a.x, b.y - a.y];
+        const t = ((point.x - a.x) * dx + (point.y - a.y) * dy) / (dx * dx + dy * dy || 1);
+        const s = Math.max(0, Math.min(1, t));
+        best = Math.min(best, Math.hypot(point.x - a.x - s * dx, point.y - a.y - s * dy));
+      }
+      a = b;
+    }
+    return best;
+  }
+
+  /* Tên gọi của nến theo khung; time đã cộng múi giờ như trên trục. */
+  function barLabel(time, res) {
+    const [date, clock] = new Date(time * 1000).toISOString().slice(0, 19).split("T");
+    const day = date.split("-").reverse().join("/");
+    if (res === "D") return day;
+    if (res === "W") return `tuần từ ${day}`;
+    if (res === "M") return `tháng ${day.slice(3)}`;
+    return `${clock.slice(0, /S$/.test(res) ? 8 : 5)} ${day}`;
   }
 
   const LABEL_H = 15; // chiều cao một nhãn (px)
@@ -570,6 +613,16 @@
     own: { page: "own", full: "over" },
     price: { page: "over", full: "over" },
   };
+
+  const PLACE_NAMES = { own: "Tạo pane mới", over: "Ghép vào pane nến" };
+
+  /* Nhóm nút chọn một trong nhiều chỗ đặt: name là tên nhóm radio, options là [[giá trị, chữ]]. */
+  const placeChoice = (name, options, value) =>
+    `<span class="place-choice" role="radiogroup" aria-label="Chỗ đặt chỉ báo">` +
+    options
+      .map(([v, text]) => `<label><input type="radio" name="${name}" value="${v}"${v === value ? " checked" : ""}><span>${text}</span></label>`)
+      .join("") +
+    `</span>`;
 
   function readPlaces(saved, pane) {
     const out = { ...PLACES[pane] };
@@ -956,7 +1009,7 @@
           this.hidden ? ICONS.eyeOff : ICONS.eye
         ) +
         (this.attached
-          ? this.place === "own" ? button("place", "Chồng lên nến", ICONS.over) : button("place", "Tách khung riêng", ICONS.split)
+          ? this.place === "own" ? button("place", PLACE_NAMES.over, ICONS.over) : button("place", PLACE_NAMES.own, ICONS.split)
           : "") +
         button("settings", "Cài đặt", ICONS.gear) +
         (this.def.builtin ? "" : button("remove", "Xóa", ICONS.close)) +
@@ -965,6 +1018,63 @@
         (this.status ? `<span class="lg-status muted">${esc(this.status)}</span>` : "") +
         `</span>`;
       this.valueEls = [...this.row.querySelectorAll("[data-plot]")];
+    }
+
+    /* Những gì rê chuột vào được: { name, color, series, value(i), paths, note(ahead), rough }.
+     * value(i): giá trị tại nến i để ghi ra, số hoặc { from, to }; paths: các nét của nó, mỗi nét là hàm nến → giá;
+     * rough: giá trị ước lượng (hình vẽ), ghi tròn số. */
+    traces() {
+      const { axis, candles } = this.host.data;
+      const out = [];
+      const line = (series, color, name, at, note, rough) => out.push({ series, color, name, value: at, paths: [at], note, rough });
+      const saved = (key) => (i) => this.values.get(key)?.get(axis.at(i)) ?? null;
+      if (this.hidden || !this.attached) return out;
+      if (this.ref) line(this.ref, REF_COLOR, "Giá", saved(REF), () => "Giá đóng cửa, vẽ kèm để so với các đường.");
+
+      const named = this.def.plots.filter(hasValues).length > 1;
+      const about = this.def.desc ? `Dùng để ${this.def.desc}` : "";
+      for (const plot of this.def.plots) {
+        const handle = this.handles.get(plot.key);
+        if (!this.isShown(plot) || !handle) continue;
+        const type = typeOf(plot);
+        const { color, color2 } = this.styles[plot.key];
+        const label = this.plotLabel(plot);
+        if (type === "line") {
+          const note = plot.note ? (ahead) => plot.note(this.params, ahead) : () => about;
+          line(handle, color, named && !plot.bare ? label : this.label(), saved(plot.key), note);
+          continue;
+        }
+        if (!(handle instanceof OverlayPrimitive) || !handle.data) continue;
+        const noteOf = (shape) => (ahead) => (typeof shape.note === "function" ? shape.note(ahead) : shape.note || about);
+        const { levels = [], lines = [], zones = [], bands = [] } = handle.data;
+        for (const level of levels) {
+          const at = (i) => (i >= 0 && (level.from === undefined || axis.at(i) >= level.from) ? level.price : null);
+          line(handle.series, color, `${label} ${level.label}`, at, noteOf(level));
+        }
+        for (const shape of lines) {
+          const own = lineStyle(shape, handle.options);
+          if (own) line(handle.series, own, shape.name || shape.label || label, (i) => priceAt(shape.points, i), noteOf(shape), true);
+        }
+        const area = (shape, shade, from, to) =>
+          out.push({
+            series: handle.series,
+            color: shade,
+            name: shape.name || shape.label || label,
+            value: (i) => (from(i) === null ? null : { from: from(i), to: to(i) }),
+            paths: [from, to],
+            note: noteOf(shape),
+            rough: true,
+          });
+        for (const z of zones) {
+          const edge = (price) => (i) => (i >= z.i && i <= z.until ? price : null);
+          area(z, z.alt ? color2 : color, edge(z.from), edge(z.to));
+        }
+        for (const band of bands) {
+          const edge = (key) => (i) => priceAt(band.points.map((p) => ({ i: p.i, price: p[key] })), i);
+          area(band, color, edge("from"), edge("to"));
+        }
+      }
+      return out;
     }
 
     updateValues(time) {
@@ -1124,20 +1234,100 @@
       }
     }
 
+    // pane.getHeight() đọc từ mô hình; chart.paneSize() lỗi ngay sau addPane (pane chưa dựng xong).
+    const paneHeights = () => chart.panes().map((p) => p.getHeight());
+    const paneTop = (heights, idx) => heights.slice(0, idx).reduce((sum, h) => sum + h + PANE_SEPARATOR, 0);
+
     /* Đặt chú thích của chỉ báo pane riêng vào góc trên bên trái pane đó. */
     function positionPaneLegends() {
-      // pane.getHeight() đọc từ mô hình; chart.paneSize() lỗi ngay sau addPane (pane chưa dựng xong).
-      const heights = chart.panes().map((p) => p.getHeight());
+      const heights = paneHeights();
       for (const inst of instances) {
         if (!inst.paneBox || inst.paneBox.hidden) continue;
         const idx = inst.paneIndex();
         if (idx < 0) continue;
-        let top = inst.band ? inst.band.top * heights[0] : 0;
-        for (let k = 0; k < idx; k++) top += heights[k] + PANE_SEPARATOR;
+        const top = paneTop(heights, idx) + (inst.band ? inst.band.top * heights[0] : 0);
         inst.paneBox.style.top = `${top + 4}px`;
         inst.fitLegend(heights[idx]);
       }
     }
+
+    /* ---------- Ô giải thích khi rê chuột vào một đường ---------- */
+
+    const tipBox = document.createElement("div");
+    tipBox.className = "line-tip";
+    const tipDot = document.createElement("div"); // chấm đánh dấu đúng chỗ trên đường, vì nhiều đường nằm sát nhau
+    tipDot.className = "line-dot";
+    tipBox.hidden = tipDot.hidden = true;
+    wrap.append(tipDot, tipBox);
+    let pointer = null; // vị trí con trỏ gần nhất; null = ngoài biểu đồ
+
+    /* Đường gần con trỏ nhất trong vòng HIT px: { inst, trace, i, x, y, twins }; null = không có.
+     * twins: các đường khác nằm đè lên nó ở nến đó (Tenkan và Kijun hay trùng nhau khi giá đi ngang). */
+    function lineUnder({ point, paneIndex }) {
+      const ts = chart.timeScale();
+      const bar = ts.coordinateToLogical(point.x);
+      if (bar === null || !host.data.candles.length) return null;
+      const span = Math.ceil(HIT / ts.options().barSpacing) + 1;
+      const found = [];
+      for (const inst of instances) {
+        if (inst.hidden || !inst.attached || inst.paneIndex() !== paneIndex) continue;
+        for (const trace of inst.traces()) {
+          const spot = (path) => (k) => {
+            const price = path(k);
+            const y = price === null ? null : trace.series.priceToCoordinate(price);
+            return y === null ? null : { x: ts.logicalToCoordinate(k), y };
+          };
+          for (const path of trace.paths) {
+            const distance = distanceToLine(point, bar, span, spot(path));
+            if (distance > HIT) continue;
+            // Lấy đúng nến dưới con trỏ để số khớp với chú thích ở góc; con trỏ vừa quá đầu mút thì lấy nến cuối của đường.
+            let i = bar;
+            for (let k = 1; path(i) === null; k++) i = path(bar - k) !== null ? bar - k : bar + k;
+            found.push({ inst, trace, i, distance, ...spot(path)(i) });
+          }
+        }
+      }
+      if (!found.length) return null;
+      const best = found.reduce((a, b) => (b.distance < a.distance ? b : a));
+      const twins = new Set(found.filter((f) => f.trace !== best.trace && f.i === best.i && Math.abs(f.y - best.y) < 1.5).map((f) => f.trace.name));
+      twins.delete(best.trace.name);
+      return { ...best, twins: [...twins] };
+    }
+
+    function showTip() {
+      const hit = pointer && lineUnder(pointer);
+      tipBox.hidden = tipDot.hidden = !hit;
+      if (!hit) return;
+      const { inst, trace, i, x, y, twins } = hit;
+      const { axis, candles, res } = host.data;
+      const value = trace.value(i);
+      const ahead = i - (candles.length - 1);
+      // Hình vẽ (dự phóng, vùng giá) là số ước lượng: giá cổ phiếu tính bằng đồng thì bỏ số lẻ, như nhãn cuối đường.
+      const say = (v) => (trace.rough && v >= 10000 ? fmt.num(v, 0) : inst.formatValue(v));
+      const [from, to] = typeof value === "number" ? [say(value), say(value)] : [say(value.from), say(value.to)];
+      const text = from === to ? from : `${from}–${to}`;
+      const owner = inst.def.short || inst.def.name;
+      const where = [[inst.label(), owner].includes(trace.name) ? "" : owner, barLabel(axis.at(i), res), ahead > 0 ? `${ahead} nến nữa` : ""];
+      tipBox.innerHTML =
+        `<div class="tip-title"><span class="line-key" style="background:${trace.color}"></span>${esc(trace.name)} <b>${esc(text)}</b></div>` +
+        `<div class="muted">${esc(where.filter(Boolean).join(" · "))}</div>` +
+        `<div>${esc(trace.note(ahead))}</div>` +
+        (twins.length ? `<div class="muted">Đang trùng với: ${esc(twins.join(", "))}</div>` : "");
+
+      const top = paneTop(paneHeights(), pointer.paneIndex);
+      tipDot.style.left = `${x}px`;
+      tipDot.style.top = `${top + y}px`;
+      tipDot.style.background = trace.color;
+      // Đặt lệch xuống bên phải con trỏ; sát mép phải hoặc mép dưới thì lật sang phía kia.
+      const place = (at, size, room) => Math.max(0, at + 14 + size > room ? at - 14 - size : at + 14);
+      tipBox.style.left = `${place(pointer.point.x, tipBox.offsetWidth, wrap.clientWidth)}px`;
+      tipBox.style.top = `${place(top + pointer.point.y, tipBox.offsetHeight, wrap.clientHeight)}px`;
+    }
+
+    chart.subscribeCrosshairMove((param) => {
+      pointer = param.point && param.paneIndex !== undefined ? { point: param.point, paneIndex: param.paneIndex } : null;
+      showTip();
+    });
 
     /* Mỗi pane riêng làm khung biểu đồ cao thêm đúng chiều cao của nó, để pane giá không bị ép.
      * Chỉ chạy khi danh sách pane đổi, nên kích thước người dùng kéo tay giữa các pane được giữ. */
@@ -1204,6 +1394,7 @@
       layoutPanes();
       positionPaneLegends();
       syncCollapse();
+      showTip(); // con trỏ đứng yên mà nến cuối chạy thì số trong ô giải thích cũng phải đổi
       if (onChange) onChange();
     }
 
@@ -1300,6 +1491,7 @@
       `<button type="button" class="icon-btn" data-act="close" aria-label="Đóng">${ICONS.close}</button></div>` +
       `<div class="ip-search-wrap"><input type="search" class="ip-search" autocomplete="off" spellcheck="false" ` +
       `placeholder="Tìm: ichimoku, trung bình, rsi, fibo…" aria-label="Tìm chỉ báo"></div>` +
+      `<div class="ip-place"><span class="muted">Khi thêm:</span>${placeChoice("ip-place", [["", "Theo mặc định"], ...Object.entries(PLACE_NAMES)], "")}</div>` +
       `<ul class="ip-list" role="listbox" aria-label="Danh sách chỉ báo"></ul>` +
       `<p class="ip-empty muted" hidden>Không có chỉ báo nào khớp.</p>` +
       `<p class="ip-foot muted">Bấm để thêm vào biểu đồ. Rê chuột vào tên chỉ báo ở góc biểu đồ để ẩn, cài đặt hoặc xóa.</p>`;
@@ -1324,7 +1516,7 @@
           return (
             `<li role="option" class="ip-item${k === active ? " active" : ""}" data-id="${esc(d.id)}" aria-selected="${k === active}">` +
             `<span class="ip-main"><span class="ip-name">${esc(d.name)}</span>` +
-            `<span class="ip-tag">${d.pane === "own" ? "Khung riêng / trên nến" : "Trên nến / khung riêng"}</span>` +
+            `<span class="ip-tag" title="Chỗ đặt mặc định ở trang thường">${PLACES[d.pane].page === "own" ? "Pane riêng" : "Pane nến"}</span>` +
             (d.builtin ? `<span class="ip-tag">Mặc định</span>` : "") +
             (count ? `<span class="ip-count">${status}</span>` : "") +
             `</span><span class="ip-desc">${esc(d.desc ? d.desc[0].toUpperCase() + d.desc.slice(1) : "")}</span></li>`
@@ -1339,7 +1531,9 @@
       if (existing) {
         toggleHidden(existing); // chỉ báo mặc định chỉ có một: bấm để bật / tắt
       } else {
-        addInstance({ type: def.id });
+        // Chọn hẳn một chỗ thì dùng cho cả trang thường lẫn toàn màn hình; sau đó mỗi nơi đổi riêng được.
+        const place = picker.querySelector("[name=ip-place]:checked").value;
+        addInstance({ type: def.id, places: place ? { page: place, full: place } : undefined });
       }
       renderPicker();
       const item = list.querySelector(`[data-id="${def.id}"]`);
@@ -1427,11 +1621,12 @@
       );
     }
 
+    /* Nằm ngoài hai tab: đổi chỗ đặt là việc hay làm, để trong tab Hiển thị thì khó thấy. */
     function placeRowHtml(inst, place) {
-      const option = (value, text) => `<option value="${value}"${place === value ? " selected" : ""}>${text}</option>`;
+      const here = host.full ? "toàn màn hình" : "trang thường";
       return (
-        `<label class="is-row"><span>Vị trí (${host.full ? "toàn màn hình" : "trang thường"})</span>` +
-        `<select data-place>${option("over", "Trên khung nến")}${option("own", "Khung riêng bên dưới")}</select></label>`
+        `<div class="is-place">${placeChoice("is-place", Object.entries(PLACE_NAMES), place)}` +
+        `<span class="muted">Áp dụng khi xem ở ${here}; ${host.full ? "trang thường" : "toàn màn hình"} nhớ riêng.</span></div>`
       );
     }
 
@@ -1442,6 +1637,7 @@
         `<form method="dialog" novalidate>` +
         `<div class="is-head"><h3>${esc(def.name)}</h3>` +
         `<button type="button" class="icon-btn" data-act="cancel" aria-label="Đóng">${ICONS.close}</button></div>` +
+        placeRowHtml(inst, place) +
         `<div class="is-tabs" role="tablist">` +
         `<button type="button" role="tab" data-tab="inputs" aria-selected="${tab === "inputs"}">Đầu vào</button>` +
         `<button type="button" role="tab" data-tab="style" aria-selected="${tab === "style"}">Hiển thị</button></div>` +
@@ -1451,7 +1647,6 @@
           : `<p class="muted">Chỉ báo này không có tham số.</p>`) +
         `</div>` +
         `<div class="is-panel" data-panel="style"${tab === "style" ? "" : " hidden"}>` +
-        placeRowHtml(inst, place) +
         def.plots.map((plot) => styleRow(inst, plot, styles[plot.key], params)).join("") +
         `</div>` +
         `<div class="is-foot"><button type="button" data-act="defaults">Mặc định</button>` +
@@ -1480,7 +1675,7 @@
       dlg.querySelectorAll("[data-color]").forEach((el) => { styles[el.dataset.color].color = el.value; });
       dlg.querySelectorAll("[data-color2]").forEach((el) => { styles[el.dataset.color2].color2 = el.value; });
       dlg.querySelectorAll("[data-weight]").forEach((el) => { styles[el.dataset.weight].weight = Number(el.value); });
-      return { params, styles, place: dlg.querySelector("[data-place]").value, invalid };
+      return { params, styles, place: dlg.querySelector("[name=is-place]:checked").value, invalid };
     }
 
     function validateSettings() {
@@ -1643,6 +1838,6 @@
     };
   }
 
-  root.ChartIndicators = { create, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, readList, weightOf, mergeStyles, overlayBands, layoutLabels, WEIGHTS };
+  root.ChartIndicators = { create, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, barLabel, withAlpha, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);

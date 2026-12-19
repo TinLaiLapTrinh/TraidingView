@@ -17,7 +17,7 @@ import pytest
 
 from app import create_app
 from app.services import dnse
-from app.services.dnse import DnseError, DnseStream, Subscriber
+from app.services.dnse import DnseChartClient, DnseError, DnseStream, Subscriber
 
 # Gói khớp lệnh thật (tick.G1) và secdef thật của FPT.
 TICK_FPT = {
@@ -628,3 +628,23 @@ def test_pages_expose_realtime_config(app):
     app.extensions["dnse"] = None
     html = app.test_client().get("/").get_data(as_text=True)
     assert 'window.REALTIME = {"enabled": false' in html
+
+
+# ---------- Nến 1 giờ trong quá khứ ----------
+def test_hourly_candles_rename_indexes_cache_and_reject_bad_payloads():
+    client, calls = DnseChartClient(), []
+    payload = {"t": [1796191200, 1796194800], "o": [300.1, None], "h": [301, 1], "l": [299, 1], "c": [300, 1], "v": [5, 5]}
+
+    def fetch(kind, params):
+        calls.append((kind, params["symbol"]))
+        return payload
+
+    client._fetch = fetch
+    first = client.hourly("HNXINDEX", is_index=True)
+    assert [c["open"] for c in first] == [300.1]  # nến thiếu giá thì bỏ
+    assert client.hourly("HNXINDEX", is_index=True) is first and calls == [("index", "HNX")]
+    client.hourly("VIC")
+    assert calls[-1] == ("stock", "VIC")
+    client._fetch = lambda kind, params: ["lạ"]
+    with pytest.raises(DnseError):
+        client.hourly("FPT")

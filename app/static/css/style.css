@@ -185,8 +185,9 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .seg button { padding: 4px 10px; border-color: transparent; background: transparent; color: var(--muted); }
 .seg button:hover:not(:disabled) { color: var(--text); border-color: transparent; background: var(--panel-2); }
 .seg button.active { color: var(--text); background: var(--panel-2); border-color: var(--border); }
-/* Nút mở hộp tìm chỉ báo */
-.ind-picker-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
+/* Nút mở hộp tìm chỉ báo, nút bật thanh công cụ vẽ */
+.ind-picker-btn, .draw-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
+.draw-toggle.active { color: #fff; border-color: var(--accent); background: rgba(41, 98, 255, .25); }
 .ind-picker-btn .fx { font-style: italic; font-weight: 600; font-family: Georgia, "Times New Roman", serif; }
 #scale-group #view-reset { font-size: 15px; line-height: 1; }
 
@@ -207,7 +208,12 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   border: 0;
   border-radius: 0;
 }
-.hist-card.full .hist-wrap { flex: 1; min-height: 0; height: auto; }
+.hist-card.full .hist-body { flex: 1; min-height: 0; }
+.hist-card.full .hist-wrap { height: auto; }
+/* Ô tìm mã được mang từ thanh trên cùng vào đây (history-chart.js) */
+.hist-card.full .search { flex: 0 1 240px; min-width: 150px; z-index: 6; }
+.hist-card.full .search input { padding: 4px 10px; }
+.hist-card.full .search-results { top: 34px; width: max(100%, min(360px, calc(100vw - 24px))); right: auto; }
 .hist-card.full .chart-toolbar { padding: 6px 12px; gap: 6px 12px; }
 .hist-card.full .full-btn { margin-left: auto; }
 .hist-card.full .hist-note, .hist-card.full .ext { display: none; }
@@ -216,7 +222,8 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 body.chart-full { overflow: hidden; }
 @media (max-width: 900px) { .hist-card.full .full-btn .label { display: none; } } /* header còn một hàng */
 
-.hist-wrap { position: relative; height: 560px; }
+.hist-body { position: relative; display: flex; }
+.hist-wrap { position: relative; flex: 1; min-width: 0; height: 560px; }
 #hist-chart { position: absolute; inset: 0; }
 .hist-legend {
   position: absolute;
@@ -290,6 +297,102 @@ body.chart-full { overflow: hidden; }
 }
 .lg-pane .lg-ind { max-width: calc(100% + 6px); } /* bù lề trái -6px, nếu không tên và giá trị luôn bị tách hai dòng */
 
+/* ---------- Thanh công cụ vẽ (chart-drawings.js) ---------- */
+.draw-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 44px;
+  padding: 8px 0;
+  overflow: hidden auto; /* cửa sổ thấp: cuộn trong thanh */
+  scrollbar-width: none;
+  border-right: 1px solid var(--border);
+}
+.draw-bar[hidden] { display: none; }
+.draw-bar button {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+.draw-bar button:hover:not(:disabled) { background: var(--panel-2); border-color: transparent; }
+.draw-bar button:focus-visible { border-color: var(--accent); }
+.draw-bar button[aria-pressed="true"] { color: #8fb4ff; background: rgba(41, 98, 255, .25); }
+.draw-bar button.flag::after { /* đang ẩn hoặc đang khóa hình vẽ */
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--flat);
+}
+.draw-bar hr, .draw-menu hr { width: 24px; margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+.draw-menu {
+  position: absolute;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  min-width: 210px;
+  padding: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+}
+.draw-menu hr { width: auto; }
+.draw-menu button { padding: 7px 10px; text-align: left; background: transparent; border-color: transparent; }
+.draw-menu button:hover:not(:disabled) { background: var(--border); border-color: transparent; }
+.draw-menu [aria-checked="true"]::after { content: "✓"; float: right; color: var(--up); }
+
+/* Cầm công cụ: con trỏ chữ thập, chú thích không chắn chuột, không hiện ô giải thích đường chỉ báo */
+.hist-wrap.drawing #hist-chart * { cursor: crosshair !important; }
+.hist-wrap.drawing .lg-ind, .hist-wrap.drawing .lg-collapse { pointer-events: none; }
+.hist-wrap.drawing .line-tip, .hist-wrap.drawing .line-dot { display: none; }
+.hist-wrap.on-shape #hist-chart * { cursor: pointer !important; }
+
+.draw-hint, .draw-edit, .draw-toast {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+}
+.draw-hint { top: 8px; right: 84px; pointer-events: none; }
+.draw-edit { top: 8px; right: 84px; padding: 4px 6px 4px 10px; }
+.draw-toast { bottom: 40px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); }
+.draw-menu[hidden], .draw-hint[hidden], .draw-edit[hidden], .draw-toast[hidden], .draw-edit [hidden] { display: none; }
+.draw-edit input[type="color"] { width: 30px; height: 24px; padding: 1px 2px; cursor: pointer; }
+.draw-edit select { padding: 2px 6px; font-size: 12px; }
+.draw-edit button, .draw-toast button { padding: 2px 8px; font-size: 12px; background: var(--panel); }
+.draw-text {
+  position: absolute;
+  z-index: 5;
+  width: 220px;
+  padding: 4px 6px;
+  font: 13px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  resize: none;
+}
+
 /* Hộp tìm chỉ báo + popup cài đặt */
 .ind-picker, .ind-settings {
   padding: 0;
@@ -340,7 +443,17 @@ body.chart-full { overflow: hidden; }
 .is-check input { padding: 0; accent-color: var(--accent); }
 .is-colors { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .is-colors select { width: 104px; padding: 3px 6px; font-size: 12px; }
-.is-row select[data-place] { width: 168px; }
+/* Chọn pane cho chỉ báo: nhóm nút liền nhau */
+.place-choice { display: inline-flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+.place-choice label { position: relative; cursor: pointer; }
+.place-choice input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.place-choice span { display: block; padding: 4px 12px; font-size: 13px; color: var(--muted); border-radius: 6px; white-space: nowrap; }
+.place-choice label:hover span { color: var(--text); }
+.place-choice input:checked + span { color: #fff; background: var(--accent); }
+.place-choice input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 1px; }
+.ip-place { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 16px 10px; font-size: 13px; }
+.is-place { display: flex; flex-direction: column; gap: 6px; padding: 0 16px 12px; font-size: 12px; }
+.is-place .place-choice label { flex: 1; text-align: center; }
 .is-colors input[type="color"] { width: 32px; height: 24px; padding: 1px 2px; cursor: pointer; }
 .is-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
 .is-foot button { padding: 6px 12px; }
@@ -647,7 +760,7 @@ body.chart-full { overflow: hidden; }
 .rrg-color { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 3px; }
 .grid td .rrg-color, .tip-title .rrg-color { margin-right: 8px; vertical-align: -1px; }
 
-.rrg-tip {
+.rrg-tip, .line-tip {
   position: absolute;
   z-index: 5;
   pointer-events: none;
@@ -662,8 +775,25 @@ body.chart-full { overflow: hidden; }
   line-height: 1.6;
   font-variant-numeric: tabular-nums;
 }
-.rrg-tip[hidden] { display: none; }
-.rrg-tip .tip-title { font-size: 13px; font-weight: 600; }
+.rrg-tip[hidden], .line-tip[hidden] { display: none; }
+.rrg-tip .tip-title, .line-tip .tip-title { font-size: 13px; font-weight: 600; }
+
+/* Ô giải thích khi rê chuột vào một đường chỉ báo, và chấm đánh dấu chỗ đang xem trên đường */
+.line-tip { width: max-content; line-height: 1.5; }
+.line-tip .tip-title { white-space: nowrap; }
+.line-tip b { margin-left: 6px; }
+.line-key { display: inline-block; width: 14px; height: 4px; margin-right: 8px; border-radius: 2px; vertical-align: middle; }
+.line-dot {
+  position: absolute;
+  z-index: 4;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.line-dot[hidden] { display: none; }
 
 /* Ô màu góc phần tư — luôn đi kèm tên góc, không dùng màu một mình */
 .rrg-sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }

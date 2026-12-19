@@ -187,6 +187,7 @@ def history(ticker):
     adjust: 1 (mặc định) = giá điều chỉnh theo cổ tức/thưởng/chia tách; 0 = giá gốc.
         Chỉ có hiệu lực với khung D của cổ phiếu/ETF. Phản hồi có `adjusted` (loại giá thực
         sự trả về) và `adjustable` (có chuyển đổi được hay không).
+    Khung 60 lấy từ DNSE, lỗi hoặc không có mã thì lùi về VNDirect; `source` cho biết nguồn thực sự dùng.
     """
     ticker = _valid_ticker(ticker)
     exchange, symbol = ticker.split(":", 1)
@@ -201,22 +202,33 @@ def history(ticker):
     resolution = request.args.get("resolution", "D")
     if resolution in SECOND_RESOLUTIONS:
         return _second_history(ticker, exchange, symbol, info, resolution)
-    result = history_client().candles(
-        symbol,
-        resolution,
-        start=_optional_int_arg("from"),
-        end=_optional_int_arg("to"),
-        is_index=info.get("type") == "index",
-        adjusted=_bool_arg("adjust", True),
-    )
+    start, end = _optional_int_arg("from"), _optional_int_arg("to")
+    is_index = info.get("type") == "index"
+    adjusted = _bool_arg("adjust", True)
+    source = "DNSE"
+    result = _hourly_history(symbol, start, end, is_index) if resolution == "60" else None
+    if result is None:
+        source = "VNDirect"
+        result = history_client().candles(symbol, resolution, start=start, end=end, is_index=is_index, adjusted=adjusted)
     return jsonify(
         ticker=ticker,
         resolution=resolution,
         adjusted=result["adjusted"],
         adjustable=result["adjustable"],
+        source=source,
         count=len(result["candles"]),
         candles=result["candles"],
     )
+
+
+def _hourly_history(symbol, start, end, is_index):
+    """Nến 1 giờ từ DNSE, hoặc None nếu phải lùi về VNDirect."""
+    try:
+        candles = current_app.extensions["dnse_chart"].hourly(symbol, start, end, is_index=is_index)
+    except DnseError as exc:
+        log.warning("Nến 1 giờ %s: lùi về VNDirect (%s)", symbol, exc)
+        return None
+    return {"candles": candles, "adjusted": not is_index, "adjustable": False} if candles else None
 
 
 def _second_history(ticker, exchange, symbol, info, resolution):
@@ -240,6 +252,7 @@ def _second_history(ticker, exchange, symbol, info, resolution):
         resolution=resolution,
         adjusted=False,
         adjustable=False,
+        source="DNSE",
         count=len(candles),
         candles=candles,
     )

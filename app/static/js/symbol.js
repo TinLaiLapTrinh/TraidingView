@@ -1,7 +1,8 @@
 /* Trang chi tiết mã: thông số từ API + biểu đồ nhúng của TradingView */
 
 (function () {
-  const { ticker, refreshInterval } = window.APP;
+  const { refreshInterval } = window.APP;
+  let { ticker } = window.APP; // đổi được khi chọn mã khác ngay trong biểu đồ toàn màn hình
   const $ = (id) => document.getElementById(id);
   let seq = 0;
 
@@ -109,6 +110,21 @@
     });
     box.appendChild(script);
   }
+
+  /* Biểu đồ đổi sang mã khác mà không tải lại trang (history-chart.js): đầu trang và bảng thông số đổi theo. */
+  document.addEventListener("symbolchange", (e) => {
+    ticker = e.detail;
+    tvData = shownPrice = null;
+    document.title = `${ticker} · StockBoard`;
+    $("sym-title").textContent = ticker;
+    $("sym-desc").textContent = "Đang tải…";
+    $("sym-price").textContent = "—";
+    $("sym-change").textContent = $("stats").innerHTML = "";
+    $("sym-live").hidden = true;
+    showError("");
+    Realtime.watch([ticker]);
+    load();
+  });
 
   if (window.APP.chartMode === "widget") mountChart();
   Realtime.onQuote((q) => {

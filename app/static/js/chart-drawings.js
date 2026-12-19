@@ -1,0 +1,1093 @@
+/* Thanh công cụ vẽ bên trái biểu đồ nến: đường xu hướng, đường ngang, Fibonacci, đánh sóng, lãi/lỗ, cọ, ghi chú, thước đo...
+ *
+ * Nút nằm trong symbol.html (#draw-bar): data-tool là công cụ, data-act là việc khác (nam châm, thêm, xóa).
+ * Mọi hình vẽ bằng MỘT primitive gắn vào series nến, nên tự chạy theo khi kéo, thu phóng và chỉ có trên pane nến.
+ *
+ * Một hình: { tool, points: [{ t, p, f }], color, width, text, res }
+ *   t: thời điểm của nến đúng như trục đang hiện (đã cộng múi giờ), không lưu số thứ tự nến: đổi khung hay thêm nến
+ *      mới thì hình vẫn ở đúng ngày. p: giá. f: phần lẻ của nến (nét cọ), chỉ dùng ở đúng khung `res` đã vẽ.
+ * Lưu trong trình duyệt, mỗi mã một khóa (STORE + mã).
+ *
+ * Chuột: nghe ở pha capture trên khung biểu đồ. Bấm trúng hình hoặc đang cầm công cụ thì chặn mousedown/touchstart
+ * lại, thư viện không kéo biểu đồ; còn lại để thư viện làm như thường.
+ */
+
+(function (root) {
+  "use strict";
+
+  const { makeTimeAxis, withAlpha } = root.ChartIndicators || require("./chart-indicators.js");
+
+  const DAY = 86400;
+  const STORE = "stockboard.drawings.v1.";
+  const PREFS = "stockboard.drawTools";
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const HIT = 6; // px: bấm cách hình chừng này trở xuống là trúng
+  const HIT_TOUCH = 14; // ngón tay to hơn con trỏ
+  const DRAG = 4; // px: nhích quá chừng này mới tính là kéo
+  const MAGNET = 20; // px: nam châm hút khi con trỏ cách giá mở/cao/thấp/đóng chừng này
+  const FUTURE = 500; // số nến tương lai tối đa có thể vẽ tới
+  const UNDO_MAX = 50;
+  const TEXT_MAX = 500;
+  const UP = "#26a69a";
+  const DOWN = "#ef5350";
+  const PANEL = "#1e222d";
+  const FONT = "-apple-system, 'Segoe UI', Roboto, sans-serif";
+  const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]; // giống chỉ báo Fibonacci
+  const REWARD = 2; // chốt lời mặc định xa gấp mấy lần cắt lỗ
+  const BOX_BARS = 12; // bề ngang tối thiểu của khung lãi/lỗ (số nến)
+
+  /* count: số điểm phải bấm (bỏ trống: tự kết thúc); stored: số điểm được lưu [ít nhất, nhiều nhất]. */
+  const TOOLS = {
+    trend: { name: "Đường xu hướng", count: 2, stored: [2, 2], hint: "Bấm điểm đầu, rồi bấm điểm cuối" },
+    hline: { name: "Đường ngang", count: 1, stored: [1, 1], hint: "Bấm vào mức giá cần đánh dấu" },
+    fib: { name: "Fibonacci thoái lui", count: 2, stored: [2, 2], hint: "Bấm điểm đầu sóng, rồi bấm điểm cuối sóng" },
+    wave: { name: "Đánh sóng", stored: [2, 100], hint: "Bấm lần lượt từng đỉnh, đáy; bấm đúp để kết thúc" },
+    position: { name: "Lãi / lỗ", count: 2, stored: [3, 3], hint: "Bấm giá vào, rồi bấm giá cắt lỗ" },
+    brush: { name: "Cọ vẽ", stored: [2, 1000], hint: "Giữ chuột và kéo để vẽ" },
+    text: { name: "Ghi chú", count: 1, stored: [1, 1], hint: "Bấm vào chỗ cần ghi chú" },
+    ruler: { name: "Thước đo", count: 2, temp: true, hint: "Bấm điểm đầu, rồi bấm điểm cuối để đo" },
+    ray: { name: "Tia", count: 2, stored: [2, 2], hint: "Bấm điểm gốc, rồi bấm hướng của tia" },
+    vline: { name: "Đường dọc", count: 1, stored: [1, 1], hint: "Bấm vào nến cần đánh dấu" },
+    rect: { name: "Hình chữ nhật", count: 2, stored: [2, 2], hint: "Bấm hai góc đối nhau của vùng giá" },
+  };
+  const MORE = ["ray", "vline", "rect"]; // nằm trong bảng "Thêm"
+
+  const finite = (v) => typeof v === "number" && Number.isFinite(v);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const say = (price) => fmt.num(price, price >= 10000 ? 0 : 2); // giá cổ phiếu tính bằng đồng: bỏ số lẻ
+
+  /* Màu chữ đọc được trên nền `hex` (nhãn ở trục giá, trục thời gian). */
+  function textOn(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255) > 140 ? "#131722" : "#ffffff";
+  }
+
+  /* ---------- Thời điểm ↔ số thứ tự nến ---------- */
+
+  /* Nến của thời điểm t ở khung đang xem; t có thể được vẽ từ khung khác.
+   *   Đúng mốc của một nến → nến đó.
+   *   Vẽ ở khung Ngày trở lên (t là 0 giờ) mà đang xem khung nhỏ hơn → nến đầu tiên của ngày đó.
+   *   Còn lại (vẽ 15 phút, đang xem 4 giờ hay Ngày) → nến đang chứa t.
+   * Trước nến đầu tiên thì ước theo khoảng cách trung bình giữa hai nến: khung nhỏ chỉ có vài tháng, đường kẻ từ
+   * xa hơn vẫn phải đi ngang qua đúng hướng. */
+  function toIndex(t, axis, res) {
+    const n = axis.length;
+    if (!n) return null;
+    const first = axis.at(0);
+    const ceil = t % DAY === 0 && res !== "W" && res !== "M";
+    if (t < first) return ceil && first - t < DAY ? 0 : (t - first) / spacing(axis);
+    let lo = 0;
+    let hi = n - 1;
+    if (t >= axis.at(n - 1)) {
+      lo = n - 1;
+      while (lo < n - 1 + FUTURE && axis.at(lo + 1) <= t) lo++;
+    } else {
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (axis.at(mid) <= t) lo = mid;
+        else hi = mid;
+      }
+    }
+    return axis.at(lo) === t || !ceil ? lo : lo + 1;
+  }
+
+  function spacing(axis) {
+    const n = axis.length;
+    return n > 1 ? (axis.at(n - 1) - axis.at(0)) / (n - 1) : DAY;
+  }
+
+  function toTime(i, axis) {
+    if (i < 0) return Math.round(axis.at(0) + i * spacing(axis));
+    return axis.at(Math.min(Math.round(i), axis.length - 1 + FUTURE));
+  }
+
+  /* ---------- Giá ---------- */
+
+  /* Làm tròn giá theo độ mịn đang nhìn thấy: mỗi điểm ảnh 30 đồng thì tròn tới 10 đồng. */
+  function roundPrice(price, perPixel) {
+    if (!(perPixel > 0)) return price;
+    const step = 10 ** Math.floor(Math.log10(perPixel));
+    return Number((Math.round(price / step) * step).toPrecision(12));
+  }
+
+  /* Nam châm: giá mở/cao/thấp/đóng của nến gần con trỏ nhất; null nếu không giá nào đủ gần. */
+  function magnetPrice(candle, y, yOf) {
+    let best = null;
+    let distance = MAGNET;
+    for (const key of ["high", "low", "close", "open"]) {
+      const at = candle ? yOf(candle[key]) : null;
+      if (!finite(at) || Math.abs(at - y) >= distance) continue;
+      best = candle[key];
+      distance = Math.abs(at - y);
+    }
+    return best;
+  }
+
+  /* Khoảng cách từ nến a tới nến b (số thứ tự nến, giá): đổi bao nhiêu, mấy nến, mấy ngày lịch, tổng khối lượng. */
+  function measure(a, b, candles, axis) {
+    const [from, to] = [Math.min(a.i, b.i), Math.max(a.i, b.i)];
+    let volume = 0;
+    for (let i = Math.max(0, Math.ceil(from)); i <= Math.min(to, candles.length - 1); i++) volume += candles[i].volume || 0;
+    return {
+      change: b.p - a.p,
+      pct: a.p ? ((b.p - a.p) / a.p) * 100 : null,
+      bars: Math.round(b.i - a.i),
+      days: Math.round((toTime(to, axis) - toTime(from, axis)) / DAY),
+      volume,
+    };
+  }
+
+  /* Lãi/lỗ so với giá vào (%), và lãi gấp mấy lần lỗ (null khi cắt lỗ trùng giá vào). */
+  function positionStats(entry, stop, target) {
+    const pct = (p) => (entry ? ((p - entry) / entry) * 100 : null);
+    const risk = Math.abs(entry - stop);
+    return { stop: pct(stop), target: pct(target), ratio: risk > 0 ? Math.abs(target - entry) / risk : null };
+  }
+
+  /* Giữ chốt lời và cắt lỗ ở hai phía của giá vào khi kéo chấm thứ k tới giá p. prices = [vào, cắt lỗ, chốt lời]. */
+  function keepSides(prices, k, p) {
+    const [entry, stop, target] = prices;
+    if (k === 0) return clamp(p, Math.min(stop, target), Math.max(stop, target));
+    const other = k === 1 ? target : stop;
+    return other >= entry ? Math.min(p, entry) : Math.max(p, entry);
+  }
+
+  /* ---------- Hình học trên màn hình ---------- */
+
+  function distanceToSegment(x, y, a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = dx * dx + dy * dy;
+    const k = len ? clamp(((x - a.x) * dx + (y - a.y) * dy) / len, 0, 1) : 0;
+    return Math.hypot(x - a.x - k * dx, y - a.y - k * dy);
+  }
+
+  /* Bỏ bớt điểm của nét cọ mà hình dáng lệch không quá `tolerance` px (Douglas–Peucker). */
+  function simplify(points, tolerance) {
+    if (points.length < 3) return points;
+    const last = points.length - 1;
+    let far = 0;
+    let at = 0;
+    for (let k = 1; k < last; k++) {
+      const distance = distanceToSegment(points[k].x, points[k].y, points[0], points[last]);
+      if (distance > far) [far, at] = [distance, k];
+    }
+    if (far <= tolerance) return [points[0], points[last]];
+    return [...simplify(points.slice(0, at + 1), tolerance).slice(0, -1), ...simplify(points.slice(at), tolerance)];
+  }
+
+  /* Điểm cuối của tia từ a qua b, kéo tới mép khung. */
+  function rayEnd(a, b, v) {
+    const dx = b.x - a.x;
+    if (Math.abs(dx) < 0.5) return { x: b.x, y: b.y >= a.y ? Math.max(b.y, v.height) : Math.min(b.y, 0) };
+    const x = dx > 0 ? Math.max(b.x, v.width) : Math.min(b.x, 0);
+    return { x, y: a.y + ((b.y - a.y) / dx) * (x - a.x) };
+  }
+
+  /* Hình → nét, ô tô màu, chữ, chấm kéo được; dùng chung cho vẽ và dò chuột để thấy gì bấm được nấy.
+   * pts: các điểm đã đổi ra { x, y, i, p }; v: { width, height, y(giá), textWidth(chữ) }; note: dòng số đo kèm theo. */
+  function shapeOf(d, pts, v, note) {
+    const [a, b, c] = pts;
+    const out = { lines: [], fills: [], texts: [], handles: pts, area: null };
+    const line = (points, more) => out.lines.push({ pts: points, ...more });
+    const label = (text, x, y, more) => out.texts.push({ text, x, y, ...more });
+    const box = (p, q, color, alpha) =>
+      out.fills.push({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(p.x - q.x), h: Math.abs(p.y - q.y), color, alpha });
+
+    if (d.tool === "trend" || d.tool === "ray") {
+      line([a, d.tool === "ray" ? rayEnd(a, b, v) : b]);
+      if (note) label(note, b.x + (b.x >= a.x ? 10 : -10), b.y, { align: b.x >= a.x ? "left" : "right", keep: true });
+    } else if (d.tool === "hline") {
+      line([{ x: 0, y: a.y }, { x: v.width, y: a.y }]);
+    } else if (d.tool === "vline") {
+      line([{ x: a.x, y: 0 }, { x: a.x, y: v.height }]);
+    } else if (d.tool === "rect") {
+      box(a, b, undefined, 0.14);
+      line([a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }, a]);
+    } else if (d.tool === "fib") {
+      const left = Math.max(0, Math.min(a.x, b.x));
+      line([a, b], { dash: true, alpha: 0.6 });
+      let last = null;
+      for (const ratio of FIB) {
+        const price = b.p - ratio * (b.p - a.p);
+        const y = v.y(price);
+        if (!finite(y)) continue;
+        if (left < v.width) line([{ x: left, y }, { x: v.width, y }], { alpha: ratio % 1 ? 0.7 : 1 });
+        if (last !== null && Math.abs(y - last) < 14) continue; // sóng ngắn: bỏ bớt nhãn cho khỏi đè nhau
+        last = y;
+        label(`${fmt.num(ratio, 3)} (${say(price)})`, left + 4, y, { side: "above", size: 11, plain: true });
+      }
+    } else if (d.tool === "wave") {
+      line(pts);
+      pts.slice(1).forEach((p, k) => {
+        label(String(k + 1), p.x, p.y, { align: "center", side: p.y <= pts[k].y ? "above" : "below", size: 13, bold: true, plain: true, gap: 6 });
+      });
+    } else if (d.tool === "brush") {
+      line(pts, { smooth: true });
+      out.handles = [];
+    } else if (d.tool === "position") {
+      const right = Math.max(b.x, c.x);
+      const stats = positionStats(a.p, b.p, c.p);
+      const row = (p, color) => line([{ x: a.x, y: p.y }, { x: right, y: p.y }], { color });
+      box(a, { x: right, y: c.y }, UP, 0.16);
+      box(a, { x: right, y: b.y }, DOWN, 0.16);
+      row(c, UP);
+      row(b, DOWN);
+      row(a, "#d1d4dc");
+      const [win, lose] = c.p >= a.p ? ["above", "below"] : ["below", "above"];
+      label(`Chốt lời ${say(c.p)} (${fmt.pct(stats.target)})`, a.x, c.y, { side: win, color: UP });
+      label(`Cắt lỗ ${say(b.p)} (${fmt.pct(stats.stop)})`, a.x, b.y, { side: lose, color: DOWN });
+      label(`Vào ${say(a.p)} · Lãi/lỗ ${stats.ratio === null ? "—" : fmt.num(stats.ratio, 2)}`, a.x + 4, a.y, { side: win, color: "#d1d4dc", plain: true });
+      out.handles = [a, { ...b, x: right }, { ...c, x: right }];
+    } else if (d.tool === "text") {
+      const rows = String(d.text || "").split("\n");
+      const w = Math.max(...rows.map((r) => v.textWidth(r))) + 12;
+      out.area = { x: a.x, y: a.y, w, h: rows.length * 18 + 6 };
+      out.handles = [];
+      label(rows, a.x, a.y, { side: "box", size: 13 });
+    } else if (d.tool === "ruler") {
+      const color = b.p >= a.p ? UP : DOWN;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      box(a, b, color, 0.16);
+      line([{ x: mid.x, y: a.y }, { x: mid.x, y: b.y }], { color, arrow: true });
+      line([{ x: a.x, y: mid.y }, { x: b.x, y: mid.y }], { color, arrow: true });
+      if (note) label(note, mid.x, b.y, { align: "center", side: b.y <= a.y ? "above" : "below", color, keep: true, gap: 6 });
+      out.handles = [];
+    }
+    return out;
+  }
+
+  /* Con trỏ có trúng hình không. Chỉ tính đường viền, không tính phần ruột của khung tô màu: khung lớn mà ruột cũng
+   * bắt chuột thì không kéo biểu đồ được nữa. */
+  function hitShape(shape, x, y, tolerance) {
+    const { area } = shape;
+    if (area && x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h) return true;
+    return shape.lines.some((l) => l.pts.some((p, k) => k && distanceToSegment(x, y, l.pts[k - 1], p) <= tolerance));
+  }
+
+  /* ---------- Vẽ lên canvas ---------- */
+
+  function drawText(ctx, t, color, v) {
+    const rows = Array.isArray(t.text) ? t.text : [t.text];
+    const size = t.size || 12;
+    const lineH = size + 5;
+    const [padX, padY] = t.plain ? [0, 0] : [6, 3];
+    ctx.font = `${t.bold ? "bold " : ""}${size}px ${FONT}`;
+    const w = Math.max(...rows.map((r) => ctx.measureText(r).width)) + padX * 2;
+    const h = rows.length * lineH + padY * 2;
+    const gap = t.gap ?? (t.plain ? 1 : 4);
+    let x = t.align === "center" ? t.x - w / 2 : t.align === "right" ? t.x - w : t.x;
+    let y = t.side === "above" ? t.y - h - gap : t.side === "below" ? t.y + gap : t.side === "box" ? t.y : t.y - h / 2;
+    if (t.keep) {
+      x = clamp(x, 2, Math.max(2, v.width - w - 2));
+      y = clamp(y, 2, Math.max(2, v.height - h - 2));
+    }
+    if (!t.plain) {
+      ctx.fillStyle = withAlpha(PANEL, 0.88);
+      ctx.fillRect(x, y, w, h);
+    }
+    ctx.fillStyle = t.color || color;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    rows.forEach((r, k) => ctx.fillText(r, x + padX, y + padY + lineH * (k + 0.5)));
+  }
+
+  function trace(ctx, { pts, smooth }) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let k = 1; k < pts.length; k++) {
+      if (smooth && k < pts.length - 1) {
+        ctx.quadraticCurveTo(pts[k].x, pts[k].y, (pts[k].x + pts[k + 1].x) / 2, (pts[k].y + pts[k + 1].y) / 2);
+      } else {
+        ctx.lineTo(pts[k].x, pts[k].y);
+      }
+    }
+  }
+
+  function drawShape(ctx, shape, d, active, v) {
+    ctx.lineJoin = ctx.lineCap = "round";
+    for (const f of shape.fills) {
+      ctx.fillStyle = withAlpha(f.color || d.color, f.alpha);
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+    }
+    for (const l of shape.lines) {
+      if (active) { // quầng sáng: biết hình nào đang được chọn, kể cả nét cọ không có chấm
+        ctx.setLineDash([]);
+        ctx.lineWidth = d.width + 6;
+        ctx.strokeStyle = withAlpha(l.color || d.color, 0.18);
+        trace(ctx, l);
+        ctx.stroke();
+      }
+      ctx.setLineDash(l.dash ? [5, 4] : []);
+      ctx.lineWidth = l.color ? 1 : d.width;
+      ctx.strokeStyle = withAlpha(l.color || d.color, l.alpha ?? 1);
+      trace(ctx, l);
+      ctx.stroke();
+      if (l.arrow) {
+        const [from, to] = [l.pts[0], l.pts[1]];
+        if (Math.hypot(to.x - from.x, to.y - from.y) < 10) continue;
+        const angle = Math.atan2(to.y - from.y, to.x - from.x);
+        ctx.beginPath();
+        for (const turn of [2.6, -2.6]) {
+          ctx.moveTo(to.x, to.y);
+          ctx.lineTo(to.x + 8 * Math.cos(angle + turn), to.y + 8 * Math.sin(angle + turn));
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
+    for (const t of shape.texts) drawText(ctx, t, d.color, v);
+    if (!active) return;
+    if (shape.area) {
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = withAlpha(d.color, 0.7);
+      ctx.strokeRect(shape.area.x - 0.5, shape.area.y - 0.5, shape.area.w + 1, shape.area.h + 1);
+    }
+    for (const h of shape.handles) {
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = PANEL;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = d.color;
+      ctx.stroke();
+    }
+  }
+
+  /* ---------- Bản lưu ---------- */
+
+  /* Đọc danh sách hình đã lưu; hình nào hỏng thì bỏ riêng hình đó. */
+  function readDrawings(value) {
+    if (!Array.isArray(value)) return [];
+    const out = [];
+    for (const d of value) {
+      const tool = d && typeof d === "object" && Object.hasOwn(TOOLS, d.tool) ? TOOLS[d.tool] : null;
+      if (!tool || tool.temp || !Array.isArray(d.points)) continue;
+      if (d.points.length < tool.stored[0] || d.points.length > tool.stored[1]) continue;
+      if (!d.points.every((p) => p && finite(p.t) && finite(p.p))) continue;
+      if (d.tool === "text" && !(typeof d.text === "string" && d.text.trim())) continue;
+      const clean = {
+        tool: d.tool,
+        points: d.points.map((p) => (finite(p.f) ? { t: p.t, p: p.p, f: p.f } : { t: p.t, p: p.p })),
+        color: HEX.test(d.color) ? d.color : "#64b5f6",
+        width: [1, 2, 3, 4].includes(d.width) ? d.width : 2,
+        res: typeof d.res === "string" ? d.res : "D",
+      };
+      if (d.tool === "text") clean.text = d.text.slice(0, TEXT_MAX);
+      out.push(clean);
+    }
+    return out;
+  }
+
+  function readPrefs(value, wide) {
+    const v = value && typeof value === "object" ? value : {};
+    const flag = (key, fallback) => (typeof v[key] === "boolean" ? v[key] : fallback);
+    return {
+      open: flag("open", wide), // màn hình hẹp: mở sẵn thì mất một phần mười bề ngang biểu đồ
+      magnet: flag("magnet", true),
+      locked: flag("locked", false),
+      color: HEX.test(v.color) ? v.color : "#64b5f6",
+      width: [1, 2, 3, 4].includes(v.width) ? v.width : 2,
+    };
+  }
+
+  const load = (key) => {
+    try { return JSON.parse(localStorage.getItem(key) || "null"); } catch (_) { return null; }
+  };
+
+  /**
+   * create({ chart, series, wrap, surface, body, bar, toggle, ticker })
+   *   series:  series nến (gắn hình vẽ, đổi giá ↔ tọa độ)
+   *   wrap:    khung chứa biểu đồ và chú thích;  surface: phần tử thư viện vẽ vào
+   *   body:    khung chứa cả thanh công cụ lẫn biểu đồ (đặt bảng "Thêm")
+   *   bar:     thanh công cụ;  toggle: nút "Vẽ" bật / tắt thanh
+   * Trả về { setData(candles, times, res), setSymbol(ticker) }.
+   */
+  function create({ chart, series, wrap, surface, body, bar, toggle, ticker }) {
+    const prefs = readPrefs(load(PREFS), innerWidth > 720);
+    const ruleCtx = document.createElement("canvas").getContext("2d"); // chỉ để đo bề rộng chữ
+    let data = { candles: [], axis: makeTimeAxis([], "D"), res: "D" };
+    let list = []; // các hình của mã đang xem
+    let undo = []; // bản chụp `list` trước mỗi thay đổi
+    let selected = null;
+    let tool = null; // công cụ đang cầm; null = con trỏ
+    let draft = null; // hình đang vẽ dở, điểm cuối chạy theo con trỏ
+    let ruler = null; // kết quả đo, chỉ hiện tới lần bấm kế tiếp
+    let press = null; // chỗ vừa nhấn xuống khi đang vẽ: nhấn - kéo - thả cũng là hai điểm
+    let drag = null; // đang kéo hình hoặc kéo chấm
+    let hidden = false; // không nhớ qua lần mở sau: quên mất là tưởng hình đã bị xóa
+
+    const savePrefs = () => {
+      try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch (_) { /* không nhớ được thì thôi */ }
+    };
+
+    function save() {
+      try {
+        if (list.length) localStorage.setItem(STORE + ticker, JSON.stringify(list));
+        else localStorage.removeItem(STORE + ticker);
+      } catch (_) {
+        toast("Trình duyệt không cho lưu: hình vẽ sẽ mất khi đóng trang.");
+      }
+    }
+
+    /* Mọi thay đổi đi qua đây: chụp lại để hoàn tác, sửa, rồi lưu. */
+    function change(fn) {
+      undo.push(JSON.stringify(list));
+      if (undo.length > UNDO_MAX) undo.shift();
+      fn();
+      save();
+      sync();
+    }
+
+    function undoLast() {
+      if (!undo.length) return;
+      list = readDrawings(JSON.parse(undo.pop()));
+      selected = null;
+      save();
+      sync();
+    }
+
+    /* ---------- Đổi qua lại giữa nến, giá và tọa độ ---------- */
+
+    function view() {
+      const ts = chart.timeScale();
+      const x0 = data.axis.length ? ts.logicalToCoordinate(0) : null;
+      const x1 = data.axis.length ? ts.logicalToCoordinate(1) : null;
+      const pane = chart.panes()[0];
+      if (x0 === null || x1 === null || !pane) return null;
+      const step = x1 - x0;
+      return {
+        step,
+        width: ts.width(),
+        height: pane.getHeight(),
+        x: (i) => x0 + i * step,
+        y: (p) => series.priceToCoordinate(p),
+        index: (x) => (x - x0) / step,
+        price: (y) => series.coordinateToPrice(y),
+        textWidth(text) {
+          ruleCtx.font = `13px ${FONT}`;
+          return ruleCtx.measureText(text).width;
+        },
+      };
+    }
+
+    const indexOf = (point) => toIndex(point.t, data.axis, data.res);
+
+    /* Vị trí con trỏ trong pane nến; null khi chưa có nến. */
+    function locate(e) {
+      const v = view();
+      if (!v) return null;
+      const r = surface.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      return { v, x, y, inside: x >= 0 && x <= v.width && y >= 0 && y <= v.height };
+    }
+
+    /* Điểm của hình tại con trỏ: bám vào nến, giá làm tròn hoặc hút vào giá của nến. */
+    function pointAt({ v, x, y }, kind) {
+      const exact = clamp(v.index(x), 0, data.axis.length - 1 + FUTURE);
+      const i = Math.round(exact);
+      const top = clamp(y, 0, v.height);
+      const price = v.price(top);
+      const t = toTime(i, data.axis);
+      if (kind === "brush") return { t, p: price, f: Math.round((exact - i) * 100) / 100 };
+      const snapped = prefs.magnet && kind !== "text" ? magnetPrice(data.candles[i], top, v.y) : null;
+      return { t, p: snapped ?? roundPrice(price, Math.abs(v.price(top + 1) - price)) };
+    }
+
+    function place(d, v, noted) {
+      const pts = d.points.map((p) => {
+        const i = indexOf(p);
+        return { i, p: p.p, x: v.x(i + (d.res === data.res ? p.f || 0 : 0)), y: v.y(p.p) };
+      });
+      if (!pts.every((p) => finite(p.x) && finite(p.y))) return null;
+      return shapeOf(d, pts, v, noted ? noteOf(d, pts) : null);
+    }
+
+    /* Số đo kèm theo: thước luôn có, đường xu hướng thì chỉ khi đang vẽ hoặc đang chọn. */
+    function noteOf(d, pts) {
+      if (!["trend", "ray", "ruler"].includes(d.tool)) return null;
+      const m = measure(pts[0], pts[1], data.candles, data.axis);
+      const bars = `${fmt.num(m.bars, 0)} nến`;
+      if (d.tool !== "ruler") return `${fmt.pct(m.pct)} · ${bars}`;
+      return [
+        `${m.change > 0 ? "+" : ""}${say2(m.change)} (${fmt.pct(m.pct)})`,
+        `${bars} · ${fmt.num(m.days, 0)} ngày`,
+        ...(m.volume ? [`Khối lượng ${fmt.compact(m.volume)}`] : []),
+      ];
+    }
+    const say2 = (v) => fmt.num(v, Math.abs(v) >= 100 ? 0 : 2);
+
+    /* Khung lãi/lỗ lưu ba điểm: giá vào, cắt lỗ, chốt lời; hai điểm sau chung mép phải. Vẽ chỉ cần bấm hai điểm,
+     * chốt lời tự đặt xa gấp REWARD lần cắt lỗ. */
+    function fullPosition([entry, stop]) {
+      const t = toTime(Math.max(indexOf(stop), indexOf(entry) + BOX_BARS), data.axis);
+      const target = Number((entry.p + REWARD * (entry.p - stop.p)).toPrecision(12));
+      return [entry, { t, p: stop.p }, { t, p: target }];
+    }
+
+    const shownDraft = () => (draft.tool === "position" ? { ...draft, points: fullPosition(draft.points) } : draft);
+
+    /* ---------- Vẽ ---------- */
+
+    const layer = {
+      redraw() {},
+      attached({ requestUpdate }) { layer.redraw = requestUpdate; },
+      detached() { layer.redraw = () => {}; },
+      updateAllViews() {},
+      paneViews: () => views,
+      // Đường ngang ghi giá lên trục giá, đường dọc ghi ngày lên trục thời gian.
+      priceAxisViews: () =>
+        tagged("hline").map((d) => ({
+          coordinate: () => series.priceToCoordinate(d.points[0].p) ?? -100,
+          text: () => say(d.points[0].p),
+          textColor: () => textOn(d.color),
+          backColor: () => d.color,
+        })),
+      timeAxisViews: () => {
+        const v = view();
+        return tagged("vline").map((d) => ({
+          coordinate: () => (v ? v.x(indexOf(d.points[0])) : -100),
+          text: () => root.ChartIndicators.barLabel(toTime(Math.max(0, indexOf(d.points[0])), data.axis), data.res),
+          textColor: () => textOn(d.color),
+          backColor: () => d.color,
+        }));
+      },
+    };
+    const shown = () => (hidden ? [] : list);
+    const tagged = (kind) => (data.axis.length ? [...shown(), ...(draft ? [draft] : [])].filter((d) => d.tool === kind) : []);
+    const views = [
+      {
+        zOrder: () => "top",
+        renderer: () => ({
+          draw: (target) =>
+            target.useMediaCoordinateSpace(({ context }) => {
+              const v = view();
+              if (!v) return;
+              const draw = (d, active) => {
+                const shape = place(d, v, active);
+                if (shape) drawShape(context, shape, d, active && d.tool !== "ruler", v);
+              };
+              for (const d of shown()) if (d !== selected) draw(d, false);
+              if (selected && !hidden) draw(selected, true);
+              if (draft) draw(shownDraft(), draft.tool !== "brush");
+              if (ruler) draw(ruler, true);
+            }),
+        }),
+      },
+    ];
+    series.attachPrimitive(layer);
+
+    /* ---------- Phần nổi trên biểu đồ: gợi ý, thanh sửa hình, thông báo ---------- */
+
+    const add = (parent, tag, className) => {
+      const node = document.createElement(tag);
+      node.className = className;
+      node.hidden = true;
+      parent.appendChild(node);
+      return node;
+    };
+    const hintBox = add(wrap, "div", "draw-hint");
+    const editBox = add(wrap, "div", "draw-edit");
+    const toastBox = add(wrap, "div", "draw-toast");
+    const menu = add(body, "div", "draw-menu");
+    toastBox.setAttribute("role", "status");
+    menu.id = "draw-menu";
+
+    editBox.innerHTML =
+      `<span class="de-name"></span>` +
+      `<input type="color" title="Màu" aria-label="Màu hình vẽ">` +
+      `<select title="Độ dày nét" aria-label="Độ dày nét">${[1, 2, 3, 4].map((w) => `<option value="${w}">${w} px</option>`).join("")}</select>` +
+      `<button type="button" data-act="retext">Sửa chữ</button>` +
+      `<button type="button" data-act="delete" title="Xóa hình này (phím Delete)">Xóa</button>`;
+    const colorInput = editBox.querySelector("input");
+    const widthInput = editBox.querySelector("select");
+
+    let toastTimer = 0;
+    function toast(message, undoable) {
+      toastBox.innerHTML = `<span>${esc(message)}</span>` + (undoable ? `<button type="button">Hoàn tác</button>` : "");
+      toastBox.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toastBox.hidden = true; }, 6000);
+    }
+    toastBox.addEventListener("click", (e) => {
+      if (!e.target.closest("button")) return;
+      toastBox.hidden = true;
+      undoLast();
+    });
+
+    /* Đồng bộ nút, gợi ý và thanh sửa hình với trạng thái hiện tại, rồi vẽ lại. */
+    function sync() {
+      bar.hidden = !prefs.open;
+      toggle.setAttribute("aria-pressed", String(prefs.open));
+      toggle.classList.toggle("active", prefs.open);
+      wrap.classList.toggle("drawing", !!tool);
+      const mark = (node, on) => node.setAttribute("aria-pressed", String(on));
+      bar.querySelectorAll("[data-tool]").forEach((b) => mark(b, (b.dataset.tool || null) === tool));
+      mark(bar.querySelector("[data-act=magnet]"), prefs.magnet);
+      const more = bar.querySelector("[data-act=more]");
+      mark(more, MORE.includes(tool));
+      more.classList.toggle("flag", hidden || prefs.locked); // chấm nhắc: đang ẩn hoặc đang khóa hình
+      more.setAttribute("aria-expanded", String(!menu.hidden));
+      const trash = bar.querySelector("[data-act=trash]");
+      trash.disabled = !list.length;
+      trash.title = selected ? "Xóa hình đang chọn (phím Delete)" : `Xóa tất cả hình vẽ của mã này${list.length ? ` (${list.length})` : ""}`;
+
+      hintBox.hidden = !tool;
+      if (tool) hintBox.textContent = `${TOOLS[tool].hint} · chuột phải để ${tool === "wave" ? "kết thúc" : "thôi"}`;
+
+      editBox.hidden = !selected || !!tool || hidden;
+      if (selected) {
+        const fixedColor = selected.tool === "position"; // xanh lãi, đỏ lỗ: không cho đổi
+        editBox.querySelector(".de-name").textContent = TOOLS[selected.tool].name;
+        colorInput.hidden = fixedColor;
+        widthInput.hidden = fixedColor || selected.tool === "text";
+        colorInput.value = selected.color;
+        widthInput.value = String(selected.width);
+        editBox.querySelector("[data-act=retext]").hidden = selected.tool !== "text";
+      }
+      layer.redraw();
+    }
+
+    function select(d) {
+      if (selected === d) return;
+      selected = d;
+      sync();
+    }
+
+    function setTool(next) {
+      tool = next;
+      draft = press = null;
+      if (next) {
+        selected = ruler = null;
+        hidden = false; // cầm công cụ mà hình đang ẩn thì vẽ xong không thấy gì
+      }
+      sync();
+    }
+
+    function remove(d) {
+      change(() => {
+        list.splice(list.indexOf(d), 1);
+        selected = null;
+      });
+    }
+
+    function removeAll() {
+      const count = list.length;
+      change(() => { list = []; });
+      toast(`Đã xóa ${count} hình vẽ của ${ticker.split(":").pop()}.`, true);
+    }
+
+    /* ---------- Ghi chú ---------- */
+
+    let editor = null; // { box, d, fresh }
+
+    function openEditor(d, fresh) {
+      const v = view();
+      const shape = v && place({ ...d, text: d.text || " " }, v);
+      if (!shape) return;
+      const box = document.createElement("textarea");
+      box.className = "draw-text";
+      box.rows = 2;
+      box.maxLength = TEXT_MAX;
+      box.value = d.text || "";
+      box.placeholder = "Gõ ghi chú, Enter để xong";
+      box.setAttribute("aria-label", "Ghi chú trên biểu đồ");
+      box.style.left = `${clamp(shape.area.x, 4, Math.max(4, wrap.clientWidth - 230))}px`;
+      box.style.top = `${clamp(shape.area.y, 4, Math.max(4, v.height - 60))}px`;
+      wrap.appendChild(box);
+      editor = { box, d, fresh };
+      box.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
+          e.preventDefault();
+          e.stopPropagation(); // Esc ở đây chỉ đóng ô chữ, không thu nhỏ biểu đồ
+          closeEditor(e.key === "Enter");
+        }
+      });
+      box.addEventListener("blur", () => closeEditor(true));
+      box.focus();
+    }
+
+    function closeEditor(keep) {
+      if (!editor) return;
+      const { box, d, fresh } = editor;
+      editor = null; // trước khi gỡ: gỡ ô đang có con trỏ lại sinh ra blur
+      const text = box.value.trim();
+      box.remove();
+      if (!keep || !text || text === d.text) return sync();
+      change(() => {
+        d.text = text;
+        if (fresh) list.push(d);
+      });
+      if (fresh && !prefs.locked) select(d);
+    }
+
+    /* ---------- Vẽ hình mới ---------- */
+
+    const newShape = (kind, points) => ({ tool: kind, points, color: prefs.color, width: prefs.width, res: data.res });
+
+    function finish() {
+      const d = draft;
+      const kind = tool;
+      draft = press = null;
+      if (kind === "brush") {
+        const v = view();
+        const pts = d.points.map((p) => ({ point: p, x: v.x(indexOf(p) + p.f), y: v.y(p.p) }));
+        d.points = simplify(pts, 1.2).slice(0, TOOLS.brush.stored[1]).map((p) => p.point);
+        if (d.points.length > 1) change(() => list.push(d));
+        return sync(); // giữ cọ trong tay: thường phải vẽ vài nét
+      }
+      setTool(null);
+      if (kind === "text") return openEditor(d, true);
+      if (kind === "ruler") {
+        ruler = d;
+        return sync();
+      }
+      if (kind === "position") d.points = fullPosition(d.points);
+      change(() => list.push(d));
+      if (!prefs.locked) select(d);
+    }
+
+    /* Thôi vẽ. Đang đánh sóng thì chốt các điểm đã bấm (điểm cuối còn chạy theo con trỏ nên bỏ). */
+    function stop() {
+      if (tool === "wave" && draft && draft.points.length > 2) {
+        draft.points.pop();
+        return finish();
+      }
+      if (draft) {
+        draft = press = null;
+        return sync();
+      }
+      setTool(null);
+    }
+
+    const screenOf = (point, v) => ({ x: v.x(indexOf(point)), y: v.y(point.p) });
+
+    function putPoint(pos) {
+      const point = pointAt(pos, tool);
+      const { count } = TOOLS[tool];
+      if (!draft) {
+        ruler = null;
+        draft = newShape(tool, [point]);
+        if (count === 1) return finish();
+        if (tool !== "brush") draft.points.push(point); // điểm này chạy theo con trỏ tới lần bấm sau
+      } else {
+        const last = draft.points.length - 1;
+        // Bấm lại đúng chỗ cũ: với sóng là bấm đúp để kết thúc, với hình hai điểm thì coi như chưa bấm.
+        const before = screenOf(draft.points[last - 1], pos.v);
+        const now = screenOf(point, pos.v);
+        if (Math.hypot(before.x - now.x, before.y - now.y) < DRAG) return tool === "wave" ? stop() : undefined;
+        draft.points[last] = point;
+        if (count === last + 1) return finish();
+        draft.points.push(point);
+      }
+      press = pos;
+      layer.redraw();
+    }
+
+    /* ---------- Chọn, kéo hình đã có ---------- */
+
+    function hitTest({ v, x, y }, touch) {
+      if (hidden || prefs.locked) return null;
+      const tolerance = touch ? HIT_TOUCH : HIT;
+      const order = [...(selected ? [selected] : []), ...[...list].reverse().filter((d) => d !== selected)];
+      for (const d of order) {
+        const shape = place(d, v);
+        if (!shape) continue;
+        const handle = d === selected ? shape.handles.findIndex((h) => Math.hypot(h.x - x, h.y - y) <= tolerance + 3) : -1;
+        if (handle >= 0 || hitShape(shape, x, y, tolerance)) return { d, handle };
+      }
+      return null;
+    }
+
+    function moveDrag(pos) {
+      const { d, handle, from, points } = drag;
+      if (!drag.moved) {
+        if (Math.hypot(pos.x - from.x, pos.y - from.y) < DRAG) return;
+        drag.moved = true;
+        undo.push(drag.before);
+        if (undo.length > UNDO_MAX) undo.shift();
+      }
+      if (handle >= 0) {
+        const point = pointAt(pos, d.tool);
+        if (d.tool !== "position") {
+          d.points = points.map((q, k) => (k === handle ? point : q));
+        } else {
+          const entry = indexOf(points[0]);
+          const right = indexOf(points[1]);
+          const i = indexOf(point);
+          const p = keepSides(points.map((q) => q.p), handle, point.p);
+          const t = toTime(handle ? Math.max(i, entry + 1) : Math.min(i, right - 1), data.axis);
+          d.points = points.map((q, k) => ({ t: handle ? (k ? t : q.t) : k ? q.t : t, p: k === handle ? p : q.p }));
+        }
+      } else {
+        const bars = d.tool === "hline" ? 0 : Math.round(pos.v.index(pos.x) - pos.v.index(from.x));
+        const perPixel = Math.abs(pos.v.price(from.y + 1) - pos.v.price(from.y));
+        const rise = d.tool === "vline" ? 0 : roundPrice(pos.v.price(pos.y) - pos.v.price(from.y), perPixel);
+        d.points = points.map((q) => ({
+          t: bars ? toTime(indexOf(q) + bars, data.axis) : q.t,
+          p: Number((q.p + rise).toPrecision(12)),
+          ...(finite(q.f) ? { f: q.f } : {}),
+        }));
+      }
+      layer.redraw();
+    }
+
+    /* ---------- Chuột, ngón tay ---------- */
+
+    let eaten = false; // lần nhấn này là của hình vẽ, không đưa cho thư viện
+    let noMenu = false;
+
+    function onDown(e) {
+      eaten = false;
+      noMenu = false;
+      if (!menu.hidden) closeMenu();
+      closeEditor(true);
+      const pos = locate(e);
+      if (!pos || !pos.inside) return;
+      if (e.button === 2) {
+        noMenu = !!tool;
+        if (tool) stop();
+        return;
+      }
+      if (e.button !== 0 || !e.isPrimary) return;
+      if (tool) {
+        eaten = true;
+        putPoint(pos);
+      } else {
+        if (ruler) {
+          ruler = null;
+          layer.redraw();
+        }
+        const hit = hitTest(pos, e.pointerType === "touch");
+        if (!hit) return select(null); // không trúng gì: bỏ chọn, thư viện kéo biểu đồ như thường
+        eaten = true;
+        select(hit.d);
+        drag = { ...hit, from: pos, points: hit.d.points, before: JSON.stringify(list), moved: false };
+      }
+      // mousedown bị chặn nên ô nhập đang có con trỏ không tự mất; phím Delete phải dành cho hình vừa chọn.
+      if (document.activeElement && document.activeElement !== document.body && !editor) document.activeElement.blur();
+    }
+
+    function onMove(e) {
+      const overChart = e.target instanceof Node && surface.contains(e.target);
+      if (!drag && !draft) {
+        const pos = overChart && !tool ? locate(e) : null;
+        const hit = pos && pos.inside ? hitTest(pos, false) : null;
+        wrap.classList.toggle("on-shape", !!hit);
+        return;
+      }
+      const pos = locate(e);
+      if (!pos) return;
+      if (drag) return moveDrag(pos);
+      if (!overChart && !press) return; // chưa nhấn mà con trỏ đã sang chỗ khác: giữ nguyên hình đang vẽ
+      if (tool === "brush") {
+        const last = draft.points[draft.points.length - 1];
+        const at = { x: pos.v.x(indexOf(last) + last.f), y: pos.v.y(last.p) };
+        if (Math.hypot(at.x - pos.x, at.y - pos.y) < 2) return;
+        draft.points.push(pointAt(pos, "brush"));
+      } else {
+        draft.points[draft.points.length - 1] = pointAt(pos, tool);
+      }
+      layer.redraw();
+    }
+
+    function onUp(e) {
+      if (drag) {
+        const { d, moved, points } = drag;
+        drag = null;
+        if (!moved) return;
+        if (d.res !== data.res) { // phần lẻ của nến chỉ đúng ở khung đã vẽ
+          d.points = d.points.map(({ t, p }) => ({ t, p }));
+          d.res = data.res;
+        }
+        if (e.type === "pointercancel") {
+          d.points = points;
+          undo.pop();
+        }
+        save();
+        return sync();
+      }
+      if (!draft) return;
+      if (tool === "brush") return finish();
+      const pos = press && locate(e);
+      const dragged = pos && Math.hypot(pos.x - press.x, pos.y - press.y) > DRAG * 2;
+      press = null;
+      if (dragged && e.type === "pointerup") putPoint(pos);
+    }
+
+    surface.addEventListener("pointerdown", onDown, true);
+    for (const type of ["mousedown", "touchstart"]) {
+      surface.addEventListener(type, (e) => {
+        if (!eaten) return;
+        e.stopPropagation();
+        e.preventDefault(); // ngón tay: không cuộn trang
+      }, { capture: true, passive: false });
+    }
+    surface.addEventListener("contextmenu", (e) => { if (noMenu) e.preventDefault(); }, true);
+    surface.addEventListener("dblclick", (e) => {
+      if (selected && selected.tool === "text" && !tool && eaten) {
+        e.stopPropagation();
+        openEditor(selected, false);
+      }
+    }, true);
+    addEventListener("pointermove", onMove);
+    addEventListener("pointerup", onUp);
+    addEventListener("pointercancel", onUp);
+
+    /* ---------- Bàn phím ---------- */
+
+    /* Esc lùi từng bước: đóng bảng, bỏ nét đang vẽ, cất công cụ, xóa số đo, bỏ chọn. Trả về false nếu không còn gì. */
+    function dismiss() {
+      if (!menu.hidden) closeMenu();
+      else if (draft || tool) stop();
+      else if (ruler) { ruler = null; sync(); }
+      else if (selected) select(null);
+      else return false;
+      return true;
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.target instanceof Element && e.target.closest("input:not([type=color]), textarea, select")) return;
+      if (e.key === "Escape") {
+        if (!dismiss()) return;
+      } else if (e.key === "Enter" && tool === "wave" && draft) {
+        stop();
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selected && !hidden) {
+        remove(selected);
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && undo.length && !draft) {
+        undoLast();
+      } else {
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation(); // Esc đã dùng cho hình vẽ thì không thu nhỏ biểu đồ nữa
+    }, true);
+
+    /* ---------- Nút bấm ---------- */
+
+    function openMenu(anchor) {
+      const item = (attrs, text, checked) =>
+        `<button type="button" ${attrs}${checked === undefined ? "" : ` role="menuitemcheckbox" aria-checked="${checked}"`}>${text}</button>`;
+      menu.innerHTML =
+        MORE.map((key) => item(`data-tool="${key}"`, esc(TOOLS[key].name))).join("") +
+        `<hr>` +
+        item(`data-act="hide"`, "Ẩn hình vẽ", hidden) +
+        item(`data-act="lock"`, "Khóa, không cho kéo nhầm", prefs.locked) +
+        `<hr>` +
+        item(`data-act="undo"${undo.length ? "" : " disabled"}`, "Hoàn tác (Ctrl+Z)");
+      menu.hidden = false;
+      menu.style.left = `${bar.offsetWidth + 4}px`;
+      menu.style.top = `${clamp(anchor.offsetTop - bar.scrollTop, 4, Math.max(4, body.clientHeight - menu.offsetHeight - 8))}px`;
+      sync();
+    }
+
+    function closeMenu() {
+      menu.hidden = true;
+      sync();
+    }
+
+    bar.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button) return;
+      const { act } = button.dataset;
+      if (act === "more") return menu.hidden ? openMenu(button) : closeMenu();
+      menu.hidden = true;
+      if (button.dataset.tool !== undefined) {
+        const next = button.dataset.tool || null;
+        setTool(next === tool ? null : next);
+      } else if (act === "magnet") {
+        prefs.magnet = !prefs.magnet;
+        savePrefs();
+        sync();
+      } else if (act === "trash") {
+        if (selected) remove(selected);
+        else if (list.length) removeAll();
+      }
+    });
+
+    menu.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button) return;
+      menu.hidden = true;
+      const { act } = button.dataset;
+      if (button.dataset.tool) return setTool(button.dataset.tool);
+      if (act === "hide") hidden = !hidden;
+      if (act === "lock") {
+        prefs.locked = !prefs.locked;
+        savePrefs();
+      }
+      if (act === "undo") return undoLast();
+      if (hidden || prefs.locked) selected = null;
+      sync();
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (!menu.hidden && !menu.contains(e.target) && !bar.contains(e.target)) closeMenu();
+    });
+
+    toggle.addEventListener("click", () => {
+      prefs.open = !prefs.open;
+      savePrefs();
+      menu.hidden = true;
+      if (!prefs.open) setTool(null); // thanh đóng rồi thì không còn chỗ để cất công cụ
+      else sync();
+    });
+
+    // Kéo bảng màu bắn ra rất nhiều lần "input": chỉ chụp để hoàn tác ở lần đầu, lưu ở lần cuối.
+    let recoloring = false;
+    editBox.addEventListener("input", () => {
+      if (!selected) return;
+      if (!recoloring) {
+        undo.push(JSON.stringify(list));
+        recoloring = true;
+      }
+      selected.color = prefs.color = colorInput.value;
+      selected.width = prefs.width = Number(widthInput.value);
+      layer.redraw();
+    });
+    editBox.addEventListener("change", (e) => {
+      recoloring = false;
+      savePrefs();
+      save();
+      if (e.target === widthInput) widthInput.blur(); // để phím Delete lại dành cho hình vẽ
+    });
+    editBox.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button || !selected) return;
+      if (button.dataset.act === "delete") remove(selected);
+      else openEditor(selected, false);
+    });
+
+    // Cùng mã đang mở ở thẻ khác và vừa vẽ bên đó: lấy theo, nếu không lần lưu sau ở đây sẽ đè mất.
+    addEventListener("storage", (e) => {
+      if (e.key !== STORE + ticker || drag) return;
+      list = readDrawings(load(e.key));
+      selected = null;
+      sync();
+    });
+
+    list = readDrawings(load(STORE + ticker));
+    sync();
+
+    return {
+      /* times: thời điểm hiển thị của từng nến (đã cộng múi giờ nếu có). Gọi lại mỗi khi nến đổi. */
+      setData(candles, times, res) {
+        data = { candles, axis: makeTimeAxis(times, res), res };
+        layer.redraw();
+      },
+      setSymbol(next) {
+        closeEditor(true); // lưu cho mã cũ trước
+        ticker = next;
+        list = readDrawings(load(STORE + ticker));
+        undo = [];
+        drag = ruler = selected = null;
+        toastBox.hidden = true;
+        setTool(null);
+      },
+    };
+  }
+
+  root.ChartDrawings = { create, TOOLS, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, distanceToSegment, simplify, rayEnd, shapeOf, hitShape, readDrawings, readPrefs };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.ChartDrawings;
+})(globalThis);
