@@ -26,6 +26,8 @@ Mỗi chỉ báo được mô tả theo cùng một khuôn:
 | 11 | [Correlation Coefficient](#11-correlation-coefficient) | 20 | Mức đi cùng chiều của hai mã |
 | 12 | [Fibonacci](#12-fibonacci) | Tỷ lệ cố định | Vùng điều chỉnh, mục tiêu giá |
 
+Ngoài 12 chỉ báo của tài liệu gốc, app có thêm [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng).
+
 ---
 
 ## Quy ước chung
@@ -428,3 +430,241 @@ Sóng tăng từ A = 20 lên B = 30, điều chỉnh về C = 26 (B − A = 10):
 |-----|-----------|---------|
 | Thoái lui 0.618 | 30 − 0.618 × 10 | 23.82 |
 | Mở rộng 1.618 | 26 + 1.618 × 10 | 42.18 |
+
+---
+
+## Phụ lục: Ichimoku dự phóng
+
+> Không có trong tài liệu gốc. Code ở `app/static/js/indicators/ichimoku-forecast.js`, cùng công thức với `ichimoku_forecast/mo_phong_backtest.py` (bản có backtest). Giải thích dễ hiểu về kịch bản giá: [Kịch bản giá](ly-thuyet-duong-gia-du-phong.md).
+
+- **Dùng để:** xem các đường Ichimoku có thể đi tới đâu, giá dễ chạm vùng nào trước, và đang có chỗ đỡ, chỗ cản nào. Để tham khảo, không phải tín hiệu mua bán.
+- **Tham số mặc định:** Tenkan **17**, Kijun **26**, Senkou B **52** (dài hơn [Ichimoku Trịnh Phát](#1-ichimoku-trịnh-phát) 9 – 17 – 26); dịch mây 26, Chikou 26, dao găm 65 và 129 như cũ. **Dự phóng 10 nến** (H, chỉnh được 1 – 26; trước 20/12/2026 là 26), dùng chung cho mọi đường, kịch bản giá và các khả năng; mây dự phóng 10 nến, không dài hơn H; mây mỏng khi dày dưới 1 ATR; các mốc của một vùng cách nhau tối đa 0,5 ATR.
+- `ATR` = RMA(TR, 14). Mọi khoảng cách đều đo bằng ATR ở nến cuối. `h` = số nến tính từ nến cuối.
+
+### Công thức
+
+**Các đường Ichimoku**
+
+| Phần | Công thức | Ghi chú |
+|------|-----------|---------|
+| Tenkan, Kijun: mô phỏng | Lấy 100 đoạn giá cũ dài H nến (cách nhau 2 nến) và bản lật ngược của chúng, tính bằng ATR, đặt vào giá hiện tại. Tính MID(n) trên từng đoạn rồi lấy **trung vị có trọng số** | Bản lật ngược để không nghiêng sẵn về phía nào. Dưới 30 đoạn thì dùng cách nới đỉnh/đáy |
+| Mây cản | Trọng số mỗi đoạn = e^(−0,2 × d), d = đoạn đó phải đi sâu vào mây phía trước bao nhiêu ATR | Mây dày: đường nghiêng ra xa mây (bật lại). Mây mỏng, khe mây: gần như không cản. Trong 10 nến lực đẩy rất nhẹ, xem số đo bên dưới. 0,2 là mức mạnh nhất mà sai số chưa tăng |
+| Nới đỉnh/đáy | `giá + [E(a) − E(b)] ÷ 2` | a, b = khoảng cách từ giá tới đỉnh cao nhất, đáy thấp nhất của n − h nến cũ còn trong cửa sổ. h ≥ n thì bằng giá hiện tại |
+| E(x) | Trung bình của max(x, s × \|Z\|) = `x·erf(x ÷ s√2) + s·√(2 ÷ π)·e^(−x² ÷ 2s²)`, s = 0,4 × ATR × √h | Đỉnh/đáy mới cách giá một đoạn ngẫu nhiên cỡ s, Z là biến chuẩn |
+| Phần đà | MID(n) tính trên giá theo đà − MID(n) tính trên giá đứng yên | Giá theo đà = giá đóng cửa + a × (0,9 + 0,9² + … + 0,9ʰ), a = độ dốc hồi quy 20 nến |
+| Senkou B, DG65, DG129 | Nới đỉnh/đáy + ½ phần đà | |
+| Senkou A | (Tenkan + Kijun) ÷ 2 | |
+| Mây dự phóng | 10 nến, nối sau 26 nến mây đã biết | Tới nến +36; chỉnh được trong cài đặt |
+
+Tenkan, Kijun vẽ đậm 10 nến đầu rồi nét đứt mảnh; đường khác đậm ở đoạn đáng tin.
+
+**Kịch bản giá (hai đường trắng)**
+
+Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dưới trước. Dùng chung 200 đoạn mô phỏng (100 đoạn giá cũ và bản lật ngược) và trọng số mây cản của Tenkan, Kijun ở trên.
+
+| Bước | Công thức | Ghi chú |
+|------|-----------|---------|
+| Mốc ưu tiên (1 điểm mỗi mốc) | Kijun của 5 khung; khe mây hoặc mây mỏng của 5 khung, lấy ở giữa khe | Kijun của khung đang xem tính lại trên từng đoạn mô phỏng: chạm khi giá gặp nó mà nó còn cách giá hiện tại từ 0,25 ATR về phía đó. Chỉ dùng khi đang cách giá từ √(H ÷ 26) ATR |
+| Mốc khác (0,25 điểm mỗi mốc) | DG65, DG129; Senkou B ở chỗ mây phía trước dày từ 1 ATR; đỉnh hoặc đáy cũ gần nhất và vùng phân phối giá gần nhất ở mỗi phía, trong 129 nến; hai dải Bollinger (20, 2) | Vùng phân phối giá: chia khoảng giá của 129 nến thành 24 bậc, lấy bậc có khối lượng từ 1,5 lần trung bình |
+| Vùng | Các mốc cách nhau không quá 0,5 ATR gom thành một vùng; điểm v = tổng điểm các mốc | Chỉ lấy mốc cách giá từ √(H ÷ 26) tới 8 × √(H ÷ 26) ATR: 10 nến là **0,62 – 4,96**, 26 nến là 1 – 8. Quãng giá đi được tỉ lệ với căn bậc hai của số nến; đo với H = 5, 10, 15, 20, 26 thì xác suất đều khớp. Mức của vùng là mép gần giá nhất |
+| Vùng đích mỗi phía | Vùng có v × (tổng trọng số các đoạn chạm vùng) lớn nhất | Không có mốc nào thì lấy mức cách giá max(√(H ÷ 26) ATR, nửa bề rộng dải Bollinger) |
+| Xếp loại từng đoạn | Chạm vùng trên trước, vùng dưới trước, hoặc không chạm bên nào trong H nến | Chạm cả hai trong một nến thì theo giá đóng cửa của nến đó |
+| Ưu tiên | Trọng số đoạn × e^(0,1 × min(3, v)), v là điểm của vùng mà đoạn đó chạm trước | Tenkan, Kijun lấy trung vị bằng đúng trọng số này nên nghiêng cùng phía |
+| Xác suất | P(phía này) = C × [½ × N + ½ × D]. C = tỉ lệ trọng số các đoạn có chạm một bên; N = phần của phía này trong số đó; D = khoảng cách vùng bên kia ÷ tổng hai khoảng cách | 1 − C là khả năng không chạm vùng nào. Chỉ đếm (bỏ D) thì số báo ra quá tự tin |
+| Số nến tới đích | Trung vị có trọng số của nến chạm đầu tiên | |
+| Kịch bản chính | Phía có xác suất lớn hơn; không có nếu khả năng không chạm vùng nào còn lớn hơn | Độ tin cậy: từ 70% là cao, từ 60% là khá, dưới nữa là thấp. Khung Tháng luôn ghi thấp vì số báo ra cao hơn thực tế |
+
+Đường trắng đi thẳng tới đích rồi đi ngang; đậm là kịch bản chính, mảnh là kịch bản ngược. Mã có dưới 30 đoạn giá cũ (83 nến khi H = 10) thì không có kịch bản.
+
+**Phần còn lại**
+
+| Phần | Công thức | Ghi chú |
+|------|-----------|---------|
+| Khoảng giá 80% | Phân vị 10% và 90% có trọng số của giá đóng cửa các đoạn mô phỏng, ở từng nến | Mặc định **ẩn hình**, số của nến cuối vẫn ghi ở ô chú thích |
+| Bollinger (20, 2) | Trung bình 20 giá đóng cửa ± 2 độ lệch chuẩn, như chỉ báo [Bollinger Bands](#9-bollinger-bands). Bề rộng so với trung bình 126 nến: dưới 0,75 lần là co hẹp, trên 1,25 lần là phình rộng | Là mốc của kịch bản giá. Hai đường mặc định ẩn |
+| Mây mỏng | Trong H nến mây tới: chỗ đổi màu gần nhất dày dưới 1 ATR, không có thì chỗ mỏng nhất nếu dưới 1 ATR | |
+| Đa khung | Xét Kijun và mây mỏng ở 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng dù đang xem khung nào. Kijun và mây mỏng của mỗi khung là một mốc của kịch bản giá; nhiều khung trùng chỗ thì vùng đó cao điểm hơn. Chú thích ghi mỗi khung nằm trên hay dưới giá | Web tải thêm nến 1 giờ và nến ngày của mã đang xem, làm mới mỗi 5 phút. Khung thiếu nến thì bỏ ra |
+| Khả năng xuyên mây | Tổng trọng số các đoạn mô phỏng đóng cửa ra khỏi phía bên kia mây trong H nến | Khung Tháng không hiện vì ít dữ liệu |
+| Khả năng vượt dao găm | Tổng trọng số các đoạn mô phỏng đóng cửa qua khỏi mức hiện tại của DG trong H nến | Như trên |
+| Khe mây | Giá đang đóng cửa ngoài mây và trong 26 nến qua từng ở trong mây hoặc phía bên kia; mây trong H nến tới đổi màu ở chỗ mỏng | Chỉ vẽ. Giá khe = trung bình 4 mép mây ở hai nến quanh chỗ đổi màu; khe cách giá dưới 0,25 ATR thì bỏ |
+| Dao găm | DG65, DG129 dưới giá = hỗ trợ, trên giá = kháng cự | "kháng cự → hỗ trợ": dự phóng sẽ sang phía bên kia giá |
+| Vùng đỡ / vùng cản | Từ 2 mốc trở lên cách nhau không quá 0,5 ATR, nằm dưới / trên giá | Chỉ vẽ. Mốc: DG65, DG129, Kijun, hai mép mây, đỉnh và đáy cũ trong 129 nến. Vẽ 2 vùng gần nhất mỗi phía |
+| Đỉnh / đáy cũ | Cao / thấp nhất trong 5 nến mỗi bên | Chỉ biết chắc sau 5 nến |
+| Trendline | Nối 2 đỉnh gần nhất, nối 2 đáy gần nhất | Chỉ vẽ. Cùng cao dần = tăng, cùng thấp dần = giảm |
+| Tín hiệu | Vừa xuyên mây trong 5 nến; nến cuối đi hơn 0,5 ATR với khối lượng trên 1,5 lần trung bình 20 nến; đi hơn 2,5 ATR trong 10 nến về sát (dưới 0,7 ATR) DG hoặc Senkou B | Chỉ ghi chữ, không đổi đường dự phóng |
+
+### Độ tin cậy
+
+#### Dự báo 10 nến so với 26 nến
+
+Đo ngày 20/12/2026, cùng các mốc. "Trúng" = lệch không quá 1 ATR ở **nến cuối của tầm dự báo**.
+
+| Khung | Kijun trúng, 26 → 10 nến | Tenkan trúng, 26 → 10 nến | Kịch bản chính đúng, 26 → 10 nến | Khoảng 80% rộng (ATR), 26 → 10 nến |
+|-------|------|------|------|------|
+| 15 phút | 36% → **79%** | 31% → **72%** | 57,5% → 55,2% | 8,6 → 5,2 |
+| 1 giờ | 36% → **80%** | 30% → **73%** | 55,9% → 55,3% | 8,9 → 5,3 |
+| 4 giờ | 36% → **82%** | 30% → **75%** | 56,1% → 55,0% | 9,0 → 5,4 |
+| Ngày | 35% → **79%** | 29% → **72%** | 56,9% → 55,0% | 9,1 → 5,4 |
+| Tuần | 33% → **76%** | 28% → **70%** | 55,7% → 54,3% | 10,3 → 5,7 |
+| Tháng | 43% → **71%** | 38% → **63%** | 57,3% → **49,0%** | 18,1 → 8,3 |
+
+- Ở cùng nến 10, hai tầm cho đường Ichimoku sai như nhau. Cái được là bỏ phần nến 11 – 26, nơi sai số tăng nhanh.
+- Kịch bản chính trông kém đi 2 điểm % vì "không chạm vùng nào" nay là kết quả thật sự hay xảy ra (12% thay vì 5%, khung Ngày). Chỉ tính lúc có chạm thì đúng 61,6% (26 nến: 60,0%).
+- Khung Tháng: xác suất kịch bản không còn khớp ở tầm 10 nến, nên web ghi độ tin cậy thấp.
+
+#### Từng đường
+
+Đo ngày 19/12/2026 trên nến ngày từ 2013 của 100 mã HOSE, HNX giao dịch nhiều nhất (52.005 mốc; bỏ mốc có ATR dưới 0,6% giá vì giá gần như đóng băng; DG65, DG129 đo trên 262.386 mốc). "Đáng tin tới" = từ 75% số lần lệch dưới 1 ATR. Sai số là lệch trung bình, tính bằng ATR.
+
+| Đường | Đáng tin tới nến | Trong 1 ATR ở nến 10 | Sai số 10 nến đầu | Sai số 26 nến | Nếu coi đường giữ nguyên (26 nến) |
+|-------|------|------|------|------|------|
+| Tenkan 9 (bộ cũ) | 6 | 53% | 0,63 | 1,56 | 1,80 |
+| **Tenkan 17** | 9 | 72% | 0,44 | 1,22 | 1,61 |
+| Kijun 17 (bộ cũ) | 9 | 72% | 0,44 | 1,21 | 1,60 |
+| **Kijun 26** | 11 | 79% | 0,36 | 0,95 | 1,44 |
+| **Senkou A** | 10 | 76% | 0,40 | 1,08 | 1,48 |
+| Senkou B 26 (bộ cũ) | 11 | 79% | 0,36 | 0,94 | 1,44 |
+| **Senkou B 52** | 16 | 85% | 0,26 | 0,67 | 1,17 |
+| DG65 | 18 | 87% | 0,23 | 0,60 | 1,07 |
+| DG129 | 25 | 90% | 0,17 | 0,43 | 0,84 |
+
+**Phần lớn cải thiện đến từ chu kỳ dài hơn, không phải từ công thức hay hơn.** Đường chậm thì dễ đoán hơn, đổi lại báo trễ hơn vài nến. Cùng chu kỳ, cách mô phỏng chỉ ít sai hơn cách nới đỉnh/đáy khoảng 1%, đúng ở cả 14 năm.
+
+**Tenkan vẽ đậm 10 nến theo yêu cầu của người dùng, đáng tin 9 nến.** Rê chuột vào đường thì câu giải thích theo số đo.
+
+Đáng tin tới nến thứ mấy, theo khung:
+
+| Khung | Tenkan 17 | Kijun 26 | Senkou A | Senkou B 52 | DG65 | DG129 | Mẫu đo bốn đường đầu |
+|-------|------|------|------|------|------|------|------|
+| Ngày | 9 | 11 | 10 | 16 | 18 | 25 | 100 mã, 52.005 mốc |
+| Tuần | 8 | 10 | 9 | 14 | 16 | 22 | 97 mã, 25.467 mốc |
+| Tháng | 7 | 9 | 8 | 13 | 12 | 19 | 89 mã, 6.139 mốc |
+| 15 phút | 9 | 11 | 10 | 17 | 19 | 26 | 102 mã, 39.528 mốc từ 06/2026 |
+| 1 giờ | 9 | 11 | 10 | 16 | 19 | 26 | 102 mã, 28.254 mốc từ 06/2026 |
+| 4 giờ | 10 | 13 | 11 | 20 | 22 | 26 | 102 mã, 17.877 mốc từ 06/2026 |
+
+Web dùng số của khung Ngày cho khung phút/giờ, và khung Tháng ghi thấp hơn bảng này 1 nến.
+
+#### Có nằm trong ±2% giá không
+
+Tỉ lệ số lần giá trị thật nằm trong ±2% của giá trị dự phóng, ở nến 3 / 5 / 10. Cột "Giá" là đường của kịch bản chính:
+
+| Khung | Kijun | Tenkan | Giá | Coi giá đứng yên |
+|-------|------|------|------|------|
+| 15 phút | 100 / 99 / 97 | 100 / 99 / 96 | 94 / 89 / 81 | 96 / 93 / 84 |
+| 1 giờ | 98 / 97 / 91 | 98 / 96 / 87 | 74 / 66 / 55 | 84 / 76 / 61 |
+| 4 giờ | 96 / 93 / 83 | 96 / 91 / 76 | 55 / 47 / 39 | 68 / 57 / 43 |
+| Ngày | 91 / 85 / 68 | 89 / 81 / 58 | 37 / 31 / 25 | 50 / 41 / 29 |
+| Tuần | 80 / 69 / 45 | 75 / 61 / 32 | 16 / 14 / 11 | 24 / 18 / 12 |
+| Tháng | 66 / 53 / 28 | 56 / 40 / 14 | 5 / 5 / 3 | 9 / 8 / 5 |
+
+Với tầm 26 nến cũ, ở nến 26 khung Ngày: Kijun 24%, Tenkan 20%.
+
+#### Mây dày, mây mỏng có ảnh hưởng không
+
+Tỉ lệ giá xuyên hẳn qua mây phía trước trong 26 phiên, nến ngày:
+
+| Mây dày | dưới 0,5 ATR | 0,5 – 1 | 1 – 2 | từ 2 |
+|------|------|------|------|------|
+| Xuyên qua | 43% | 40% | 35% | 29% |
+
+Mây dày đúng là cản nhiều hơn, nhưng chỉ thấy rõ ở tầm xa. Mức đẩy trung bình lên nến cuối của đường dự phóng, nến ngày, khoảng 370 mốc mỗi ô:
+
+| Tầm dự báo | Mây dày từ 1 ATR: Tenkan / Kijun | Mây mỏng: Tenkan / Kijun |
+|------|------|------|
+| 10 nến | 0,06 / 0,04 ATR | 0,02 / 0,01 ATR |
+| 26 nến | 0,56 / 0,47 ATR | 0,21 / 0,18 ATR |
+
+Trong 10 nến giá ít khi kịp đi sâu vào mây. Với bộ cũ 9 – 17 – 26 gần như không bao giờ có mây dày từ 2 ATR nên không phân biệt được.
+
+Khả năng báo ra trong 10 nến so với thực tế, nến ngày (trong ngoặc: phần số lần rơi vào mức đó):
+
+| Báo ra | 6–7% | 28% | 49% | 68% | 82–87% |
+|------|------|------|------|------|------|
+| Xuyên mây | 6% (74%) | 29% (16%) | 48% (7%) | 68% (2%) | 89% (1%) |
+| Vượt dao găm | 7% (58%) | 29% (19%) | 48% (12%) | 69% (10%) | 76% (1%) |
+
+Mỗi cột là một nhóm 20 điểm % (0–20, 20–40…), số ghi là mức báo trung bình của nhóm. Phần lớn số lần câu trả lời là "khó xuyên qua", và nói vậy thì đúng khoảng 93–94%.
+
+#### Đã thử gì để Tenkan, Kijun chính xác hơn
+
+Đo với bộ cũ 9 – 17: chọn cách trên dữ liệu trước 2023 (164.288 mốc, 99 mã), bảng dưới là kết quả từ 2023 (92.344 mốc). Lệch trung bình (ATR) ở nến thứ:
+
+| Cách | Tenkan 3 | 5 | 8 | 10 | Kijun 3 | 5 | 8 | 10 | 15 | 26 |
+|------|------|------|------|------|------|------|------|------|------|------|
+| Trung bình đứng yên với đà (trước 19/12/2026) | 0,32 | 0,55 | 0,89 | 1,16 | 0,23 | 0,39 | 0,64 | 0,81 | 1,24 | 2,32 |
+| Nới đỉnh/đáy | 0,30 | 0,51 | 0,87 | 1,16 | 0,22 | 0,37 | 0,60 | 0,77 | 1,21 | 2,28 |
+| + hồi quy Ridge, 71 tín hiệu | 0,32 | 0,52 | 0,88 | 1,17 | 0,25 | 0,40 | 0,63 | 0,79 | 1,23 | 2,33 |
+| + cây tăng cường, 71 tín hiệu | 0,29 | 0,51 | 0,88 | 1,17 | 0,21 | 0,36 | 0,60 | 0,77 | 1,23 | 2,32 |
+
+- Học máy với 71 tín hiệu (đà, dao găm, Kijun và mây ba khung ngày/tuần/tháng, tuổi của đỉnh đáy…) không hơn được đáng kể. Công thức coi như **đã gần trần**: khi cửa sổ không còn nến cũ, đường chỉ còn phụ thuộc giá tương lai. Vì vậy muốn chính xác hơn thì phải tăng chu kỳ.
+- 26 nến mây đầu tiên tính từ nến đã có nên luôn khớp, không phải dự báo.
+
+#### Kịch bản giá
+
+Đo ngày 20/12/2026 trên khoảng 100 mã, tầm 10 nến. Đúng = giá chạm vùng đích của kịch bản chính trước vùng phía kia. "Báo → thật": trong những lần báo quanh mức đó, bao nhiêu phần trăm đúng; trong ngoặc là phần trăm số lần rơi vào mức đó.
+
+| Khung | Số mốc | Kịch bản chính đúng | Báo 45% | 54–55% | 64% | 73–74% | Báo từ 60%: số lần, đúng | Cùng phía sau 10 nến |
+|-------|------|------|------|------|------|------|------|------|
+| 15 phút | 32.410 | 55,2% | 45% (25%) | 55% (47%) | 64% (24%) | 71% (4%) | 28%, đúng 65,2% | 45,5% |
+| 1 giờ | 26.724 | 55,3% | 45% (21%) | 54% (45%) | 63% (27%) | 67% (6%) | 33%, đúng 63,9% | 46,8% |
+| 4 giờ | 14.817 | 55,0% | 45% (16%) | 53% (53%) | 63% (27%) | 66% (5%) | 31%, đúng 63,3% | 48,2% |
+| Ngày | 54.347 | 55,0% | 44% (22%) | 54% (47%) | 63% (27%) | 67% (5%) | 31%, đúng 63,8% | 48,9% |
+| Tuần | 24.047 | 54,3% | 45% (19%) | 53% (52%) | 62% (26%) | 66% (3%) | 29%, đúng 62,2% | 48,8% |
+| **Tháng** | 3.452 | **49,0%** | 37% (15%) | 49% (51%) | 52% (27%) | 60% (8%) | 35%, đúng 53,9% | 45,7% |
+
+- Khung Ngày đúng 53–56% ở từng năm 2013–2026.
+- **Khung Tháng không khớp:** báo cao hơn thật 6–13 điểm %, điểm Brier 0,583 còn tệ hơn luôn báo tỉ lệ trung bình (0,563).
+- **Xác suất đến chủ yếu từ khoảng cách.** Điểm Brier (càng nhỏ càng tốt) khung Ngày là 0,545, so với 0,598 nếu luôn báo tỉ lệ trung bình. Hướng giá sau 10 nến vẫn gần 50%.
+- Không chạm vùng nào: báo trung bình 12%, thật 12% (khung Ngày). Khi công thức cho là dễ đi ngang nhất thì báo lạc quan: báo 54%, thật 44%.
+- Đích cách giá 0,81 ATR, chạm ở nến thứ 2 (trung vị). Giờ chạm thật lệch số báo ra trung vị 0 nến, nửa số lần trong khoảng −1 tới +2 nến.
+- **Đường trắng là đích đến, không phải giá trung bình của từng nến**, nên lệch nhiều hơn cách coi giá đứng yên: khung Ngày 1,46 so với 1,24 ATR.
+- Sai số trung bình 10 nến, khung Ngày: Kijun 0,356 ATR, Tenkan 0,438 ATR.
+
+Ưu tiên Kijun, khe mây, mây mỏng chưa thấy làm tỉ lệ đúng tăng. Kịch bản chính, báo → thật, theo số mốc ưu tiên trong vùng đích:
+
+| Khung | Không có | 1 mốc | 2 mốc | Từ 3 mốc |
+|-------|------|------|------|------|
+| 15 phút | 55 → 56 | 56 → 56 | 55 → 56 | 55 → 57 |
+| 1 giờ | 57 → 58 | 57 → 55 | 57 → 55 | 56 → 55 |
+| 4 giờ | 56 → 59 | 57 → 55 | 56 → 52 | 57 → 54 |
+| Ngày | 56 → 58 | 56 → 54 | 56 → 53 | 56 → 53 |
+| Tuần | 55 → 58 | 57 → 56 | 56 → 52 | 57 → 51 |
+| Tháng | 56 → 48 | 58 → 53 | 58 → 50 | 60 → 52 |
+
+Vùng có từ 2 mốc trùng nhau đang được báo cao hơn thật 3–6 điểm % ở khung 4 giờ, Ngày, Tuần (khung Tháng 8 điểm %), gần như không lệch ở khung 15 phút và 1 giờ. `PULL` = 0,1 hầu như không đổi độ khớp chung: Brier khung Ngày 0,5445 → 0,5447.
+
+Bollinger: vị trí trong dải không báo trước được hướng ở cả 5 khung đã thử, dải co hẹp gần như không báo trước được biến động lớn. Làm đích thì được: báo 48,6%, thật 50% (đo với tầm 26 nến).
+
+Khoảng 80% chứa bao nhiêu phần trăm giá thật, ở nến 3 / 5 / 10:
+
+| 15 phút | 1 giờ | 4 giờ | Ngày | Tuần | Tháng |
+|------|------|------|------|------|------|
+| 80 / 79 / 79 | 80 / 80 / 79 | 80 / 80 / 81 | 79 / 79 / 79 | 79 / 79 / 78 | 78 / 79 / 78 |
+
+Tính riêng từng năm ở nến 10: khung Ngày từ 74% (2020) tới 81%, khung Tuần từ 60% (2020) tới 89%.
+
+#### Mốc nào có thật, mốc nào không
+
+So với một mốc giả cách giá đúng bằng vậy nhưng ở phía ngược lại, nến ngày từ 2013, 25.431 mốc, xét 26 nến sau. Hệ số dương = mốc cản được giá (hoặc hút được giá, với mây mỏng); lớn hơn 2 lần sai số thì mới chắc.
+
+| Yếu tố | Hệ số ± sai số | Kết luận |
+|------|------|------|
+| DG65 | +0,161 ± 0,054 | Có cản |
+| DG129 | +0,182 ± 0,054 | Có cản |
+| Vùng phân phối giá | +0,148 ± 0,033 | Có cản |
+| Đỉnh, đáy cũ | +0,080 ± 0,026 | Có cản |
+| Senkou B phẳng, mây dày | +0,101 ± 0,086 | Đúng chiều, chưa chắc |
+| Mây ngày | +0,056 ± 0,034 | Đúng chiều, chưa chắc |
+| Mây mỏng ngày | −0,129 ± 0,064 | Không hút giá |
+| Giảm mạnh về hỗ trợ | +0,011 ± 0,033 | Không thấy |
+| Biến động kèm khối lượng lớn | +0,003 ± 0,015 | Không thấy |
+| Vừa xuyên mây | +0,037 ± 0,017 | Có, rất yếu |
+| Phía trên ít cản | +0,017 ± 0,011 | Không thấy |
+
+Đọc hệ số: +0,161 nghĩa là giá đi qua DG65 thêm 1 ATR ít xảy ra hơn khoảng 15% so với đi qua mốc giả.
+
+- **Kijun và mây mỏng không kéo giá về.** Trong 10 phiên, giá chạm Kijun 17 ở 47–49% số lần, chạm mức đối xứng 51–52%; mây mỏng ngày 33–34% so với 37–38%. Giá và Kijun vẫn gặp nhau thường xuyên vì **Kijun tìm về giá**: khi cách nhau từ 1 ATR, sau 17 phiên Kijun đi về phía giá 2,14 ATR, còn giá đi ra xa thêm 0,39 ATR.
+- **Đa khung:** mây mỏng của từ 2 khung trở lên cùng một phía thì hướng đúng 46–50% số lần ở khung Ngày, 45–49% ở khung Tuần. Vẫn được cộng điểm trong kịch bản giá vì người dùng chọn.
+- **Khe mây:** trong 10 nến, giá chạm khe 25% số lần, chạm mức đối xứng 30% (97 mã, 38.043 lần). Trong 26 nến: 43% so với 49%. Chỉ vẽ ra.
+- **Vùng đỡ / vùng cản:** khi giá chạm vùng, tỷ lệ bật lại cao hơn một mức giá ngẫu nhiên khoảng 1 điểm %; vùng từ 3 mốc trở lên khoảng 2 điểm %. Có nhưng nhỏ.
