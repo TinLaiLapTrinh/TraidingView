@@ -19,6 +19,13 @@
   const period = (key, short, label, value) => ({ key, short, label, type: "int", default: value, min: 1, max: 500 });
   const shift = (key, short, label, value) => ({ key, short, label, type: "int", default: value, min: 0, max: 500 });
 
+  /* Câu giải thích khi rê chuột vào đường. */
+  const middle = (n) => `Giữa đỉnh cao nhất và đáy thấp nhất của ${n} nến gần nhất.`;
+  const cloudEdge = (text, p, ahead) =>
+    `${text} Là một mép của mây, vẽ tới trước ${p.shift} nến.` +
+    (ahead > 0 ? " Đoạn này tính từ giá đã có, không phải dự báo." : "");
+  const dagger = (n) => `${middle(n)} Nằm dưới giá là hỗ trợ, nằm trên giá là kháng cự.`;
+
   /* Hàm tính thuần: nến → các đường, giá trị đặt tại phiên tính (chưa dịch). */
   function ichimoku(candles, p) {
     const high = candles.map((c) => c.high);
@@ -57,11 +64,29 @@
       period("dg2", "DG dài", "DG dài hạn – số phiên", 129),
     ],
     plots: [
-      { key: "tenkan", label: "Tenkan", color: "#2962ff" },
-      { key: "kijun", label: "Kijun", color: "#b71c1c" },
-      { key: "chikou", label: "Chikou", color: "#43a047", offset: (p) => -p.chikou },
-      { key: "senkouA", label: "Senkou A", color: "#a5d6a7", offset: (p) => p.shift },
-      { key: "senkouB", label: "Senkou B", color: "#ef9a9a", offset: (p) => p.shift },
+      { key: "tenkan", label: "Tenkan", color: "#2962ff", note: (p) => middle(p.tenkan) },
+      { key: "kijun", label: "Kijun", color: "#b71c1c", note: (p) => middle(p.kijun) },
+      {
+        key: "chikou",
+        label: "Chikou",
+        color: "#43a047",
+        offset: (p) => -p.chikou,
+        note: (p) => `Giá đóng cửa của ${p.chikou} nến sau, vẽ lùi về đây để so với giá lúc này.`,
+      },
+      {
+        key: "senkouA",
+        label: "Senkou A",
+        color: "#a5d6a7",
+        offset: (p) => p.shift,
+        note: (p, ahead) => cloudEdge("Trung bình của Tenkan và Kijun.", p, ahead),
+      },
+      {
+        key: "senkouB",
+        label: "Senkou B",
+        color: "#ef9a9a",
+        offset: (p) => p.shift,
+        note: (p, ahead) => cloudEdge(`Giữa đỉnh cao nhất và đáy thấp nhất của ${p.senkouB} nến.`, p, ahead),
+      },
       {
         key: "cloud",
         label: "Mây Kumo",
@@ -72,8 +97,8 @@
         color2: "#f44336", // Senkou B trên Senkou A
         offset: (p) => p.shift,
       },
-      { key: "dg1", label: (p) => `DG${p.dg1}`, color: "#e040fb" },
-      { key: "dg2", label: (p) => `DG${p.dg2}`, color: "#00bcd4" },
+      { key: "dg1", label: (p) => `DG${p.dg1}`, color: "#e040fb", note: (p) => dagger(p.dg1) },
+      { key: "dg2", label: (p) => `DG${p.dg2}`, color: "#00bcd4", note: (p) => dagger(p.dg2) },
     ],
     label: (p) => `Ichimoku ${p.tenkan} ${p.kijun} ${p.senkouB} ${p.shift} ${p.chikou} · ${p.dg1} ${p.dg2}`,
     compute: ichimoku,

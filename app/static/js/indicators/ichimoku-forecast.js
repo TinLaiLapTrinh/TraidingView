@@ -2,20 +2,43 @@
  * Dùng để: xem các đường Ichimoku có thể đi tới đâu và giá đang có chỗ đỡ, chỗ cản nào.
  * Công thức: docs/cong-thuc-chi-bao-ky-thuat.md#phụ-lục-ichimoku-dự-phóng
  *
- *   Dự phóng: giả định đường giá tương lai rồi tính lại MID(n) trên nến cũ nối với đường giá đó.
- *     flat  = giá đứng yên ở giá đóng cửa cuối (đường vẫn đổi vì đỉnh/đáy cũ rơi khỏi cửa sổ n nến)
- *     trend = giá đi tiếp theo độ dốc 20 nến, mỗi nến yếu đi còn 90%
- *     both  = trung bình hai cách trên
- *     Đoạn đậm = đoạn đáng tin theo backtest, đoạn mờ = chỉ để tham khảo.
- *   Giá dự phóng: chính là đường giá `trend` ở trên, kèm khoảng chứa 80% kết quả thật đã đo được.
- *     Đường này KHÔNG đoán giỏi hơn giá đứng yên (đúng hướng 51% sau 26 phiên): đọc khoảng 80%, đừng đọc mình đường.
- *   Khe mây:  giá vừa vượt mây, mây phía trước đổi màu ở chỗ mỏng → giá có thể hướng về chỗ đó.
+ *   Bộ số mặc định 17 – 26 – 52, dài hơn Ichimoku Trịnh Phát (9 – 17 – 26): đường chậm hơn vài nến nhưng dễ đoán hơn hẳn,
+ *     và mây đủ dày để phân biệt mây dày với mây mỏng (với 9 – 17 – 26 gần như không bao giờ có mây dày từ 2 ATR).
+ *   Tầm dự báo là một số chung cho mọi thứ: p.ahead, mặc định 10 nến (trước đây 26). Quá 10 nến thì đường Ichimoku sai nhanh:
+ *     Kijun khung ngày trúng trong 1 ATR 79% số lần ở nến 10, còn 35% ở nến 26. Mây vẫn dịch tới p.shift = 26 nến theo luật
+ *     Ichimoku, nên 26 nến mây đầu đã biết trước và mây dự phóng là p.ahead nến nối sau đó.
+ *   Tenkan, Kijun dự phóng (cách M, "mô phỏng"): lấy 100 đoạn giá đã có của chính mã này và bản lật ngược của chúng
+ *     (để không nghiêng sẵn về phía nào), đặt vào giá hiện tại, tính MID(n) trên từng đoạn rồi lấy trung vị.
+ *     Mây cản giá: đoạn nào phải đi sâu vào mây d ATR thì trọng số còn e^(−0,2·d). Mây dày muốn xuyên qua phải đi sâu nên
+ *     đường nghiêng ra xa mây (bật lại), mây mỏng hay khe mây thì gần như không cản. Trong 10 nến giá ít khi kịp vào sâu nên
+ *     lực đẩy rất nhẹ: mây dày đẩy Kijun khung ngày khoảng 0,04 ATR, còn ở 26 nến là 0,5 ATR.
+ *     RESIST chọn ở mức mạnh nhất mà sai số 10 nến đầu chưa tăng. Tỉ lệ đoạn giá xuyên hẳn qua mây = khả năng vượt mây.
+ *   Đường khác, và khi mã có quá ít nến (cách N, "nới đỉnh/đáy"): không đoán giá lên hay xuống, chỉ tính hai việc chắc chắn:
+ *     đỉnh/đáy cũ rơi dần khỏi cửa sổ n nến, và giá dao động nên lập đỉnh, đáy mới ở cả hai phía,
+ *     cách giá một đoạn nửa chuẩn bề rộng 0,4·ATR·√h sau h nến. MID(n) = trung điểm hai mức kỳ vọng đó.
+ *     Senkou B và dao găm cộng thêm một nửa phần do đà: giá đi tiếp theo độ dốc 20 nến, mỗi nến yếu đi còn 90%.
+ *   Tenkan, Kijun vẽ đậm 10 nến đầu; đường khác đậm ở đoạn đáng tin theo backtest. Phần sau mảnh và mờ.
+ *   Kịch bản giá (scenarioOf): không đoán một đường, mà đếm trong các kịch bản của cách M xem giá chạm vùng nào TRƯỚC.
+ *     1. Mỗi phía của giá chọn một vùng đích, cách giá chừng 0,6 – 5 ATR (xem reachOf). Các mốc sát nhau gom thành một vùng. Điểm của vùng:
+ *        Kijun, khe mây, mây mỏng của 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng mỗi mốc 1 điểm (nhiều khung trùng nhau thì điểm cao);
+ *        mốc khác (dao găm, Senkou B mây dày, đỉnh/đáy cũ, vùng phân phối giá, hai dải Bollinger) mỗi mốc 0,25 điểm.
+ *        Đích là vùng có điểm × khả năng chạm lớn nhất.
+ *     2. Kịch bản đi tới vùng nhiều điểm được nặng thêm e^(0,1·điểm); Tenkan, Kijun dùng chung trọng số này nên nghiêng cùng giá.
+ *     3. Xác suất = trung bình của tỉ lệ kịch bản và tỉ lệ khoảng cách (vùng gần hơn dễ chạm trước hơn): chỉ 200 kịch bản nên
+ *        tỉ lệ đếm được còn nhiễu, trộn như vậy thì số báo ra khớp với quá khứ (báo 64% thì đúng khoảng 63%).
+ *        Riêng khung Tháng quá ít dữ liệu: báo 64% mà chỉ đúng 52%, nên độ tin cậy luôn ghi là thấp.
+ *     Bollinger chỉ làm đích và báo dải đang co hay phình: đo 5 khung, vị trí trong dải không báo trước được hướng.
+ *   Khoảng 80%: 8 trên 10 kịch bản nằm trong đó. Mặc định ẩn hình, chỉ ghi số ở chú thích.
+ *   Mây mỏng: chỗ mây dày dưới 1 ATR hoặc đổi màu trong các nến dự phóng, xét đủ 5 khung dù đang xem khung nào.
+ *   Khe mây:  giá vừa vượt mây, mây trong các nến dự phóng đổi màu ở chỗ mỏng → giá có thể hướng về chỗ đó.
  *   Dao găm:  DG dưới giá = hỗ trợ, trên giá = kháng cự.
+ *     Khả năng vượt = tỉ lệ kịch bản của cách M đóng cửa qua khỏi mức hiện tại của DG trong các nến dự phóng.
  *   Vùng đỡ / vùng cản: từ 2 mốc trở lên (dao găm, Kijun, mép mây, đỉnh/đáy cũ) nằm sát nhau dưới / trên giá.
  *
  * Cùng công thức với ichimoku_forecast/mo_phong_backtest.py (bản có backtest). Bản này bỏ cách C (Ridge):
  * nó phải học trên nhiều mã cùng lúc nên không chạy được ở trình duyệt, và backtest cho thấy gần như không giúp thêm.
- * Khe mây và trendline KHÔNG làm đổi đường dự phóng: backtest chưa thấy chúng đoán đúng hơn tung đồng xu.
+ * Ưu tiên Kijun, khe mây, mây mỏng là cách đọc người dùng chọn: backtest chưa thấy chúng hút giá hơn mốc khác cùng khoảng cách.
+ * Đường khe mây (giá vừa vượt mây), trendline và dòng "Tín hiệu" chỉ để xem, không tham gia phần dự phóng.
  */
 
 (function (I) {
@@ -31,30 +54,53 @@
   const SWING = 5; // đỉnh/đáy cũ: cao/thấp nhất trong 5 nến mỗi bên
   const MAX_ZONES = 2; // chỉ vẽ 2 vùng gần giá nhất ở mỗi phía
   const DAY = 86400;
+  const PERIODS = { tenkan: 17, kijun: 26, senkouB: 52 };
 
-  // Cách dự phóng ít sai nhất của từng đường theo backtest.
-  const METHOD = { tenkan: "flat", kijun: "both", senkouB: "both", dg1: "trend", dg2: "trend" };
+  // Chọn trên nến ngày trước 2023 của 99 mã rồi kiểm từ 2023: ít sai hơn cách cũ ở mọi năm 2014-2026.
+  const WIDE = 0.4; // sau h nến, đỉnh/đáy mới cách giá cỡ WIDE·ATR·√h
+  const LEAN = { tenkan: 0, kijun: 0, senkouB: 0.5, dg1: 0.5, dg2: 0.5 }; // phần đà cộng thêm của từng đường
 
-  // Đường MID(n) giữ được ≥ 75% số lần lệch dưới 1 ATR tới nến thứ mấy: [n, nến]. Đo trên tối đa 96 mã HOSE, HNX.
+  // Mô phỏng: 100 đoạn dài p.ahead nến, bắt đầu cách nhau 2 nến. 200 đoạn sát nhau cho cùng sai số mà nặng máy gấp đôi.
+  const SIMULATED = ["tenkan", "kijun"];
+  const SAMPLES = 100;
+  const EVERY = 2;
+  const MIN_SAMPLES = 30; // ít hơn thì trung vị nhảy lung tung: dùng cách nới đỉnh/đáy
+  const RESIST = 0.2;
+
+  // Kịch bản giá, khoảng cách tính bằng ATR; chọn trên nến ngày của khoảng 100 mã, kiểm lại trên đủ 6 khung.
+  // Đích không quá gần (một hai nến dao động thường là chạm, không nói lên điều gì) và không quá xa (ngoài tầm đi của giá).
+  // 26 nến là 1 – 8 ATR; quãng giá đi được tỉ lệ với căn bậc hai của số nến, nên 10 nến là 0,62 – 4,96 ATR.
+  // Đo trên nến ngày với 5, 10, 15, 20, 26 nến: xác suất báo ra đều khớp.
+  const reachOf = (p) => ({ least: Math.sqrt(p.ahead / 26), most: 8 * Math.sqrt(p.ahead / 26) });
+  const OTHER = 0.25; // điểm của mốc không thuộc nhóm ưu tiên (Kijun, khe mây, mây mỏng = 1 điểm)
+  const PULL = 0.1; // mỗi điểm làm kịch bản nặng thêm chừng 10%, mức mạnh nhất mà xác suất báo ra còn khớp quá khứ
+  const MOST = 3; // chỉ tính tới 3 điểm
+  const BLEND = 0.5; // phần của mô phỏng trong xác suất, còn lại là tỉ lệ khoảng cách
+  const SURE = [0.6, 0.7]; // độ tin cậy của kịch bản chính: từ 60% là khá, từ 70% là cao
+  const ROWS = 24; // vùng phân phối giá: chia đoạn giá của DG dài hạn thành 24 bậc như VPVR
+  const CROWDED = 1.5; // bậc có khối lượng từ 1,5 lần trung bình
+  const BAND_N = 20; // Bollinger Bands mặc định (20, 2), xem bollinger.js
+  const BAND_K = 2;
+  const BAND_PAST = 126; // dải co hay phình: so với trung bình khoảng nửa năm nến ngày
+
+  const BOLD = 10; // Tenkan, Kijun vẽ đậm 10 nến đầu, dù TRUST bên dưới ngắn hơn; phần sau chỉ có khi người dùng chọn dự phóng xa hơn
+
+  // Đường MID(n) giữ được ≥ 75% số lần lệch dưới 1 ATR tới nến thứ mấy: [n, nến]. Đo trên tối đa 100 mã HOSE, HNX từ 2013.
   // Khung phút/giờ dùng số của khung Ngày.
   const TRUST = {
-    D: [[1, 1], [9, 6], [17, 8], [26, 10], [65, 16], [129, 23]],
-    W: [[1, 1], [9, 6], [17, 8], [26, 9], [65, 15], [129, 21]],
-    M: [[1, 1], [9, 5], [17, 7], [26, 9], [65, 13], [129, 20]],
+    D: [[1, 1], [9, 6], [17, 9], [26, 11], [52, 16], [65, 18], [129, 25]],
+    W: [[1, 1], [9, 6], [17, 8], [26, 10], [52, 14], [65, 16], [129, 22]],
+    M: [[1, 1], [9, 5], [17, 6], [26, 8], [52, 12], [65, 12], [129, 19]],
   };
 
-  // Giá thật lệch khỏi giá dự phóng bao nhiêu ATR: [nến thứ, mức 10%, mức 90%], tức 80% số lần nằm giữa hai mức.
-  // Cùng mẫu đo với TRUST. Lệch lên nhiều hơn lệch xuống vì mẫu là các mã còn niêm yết, giá dài hạn đã tăng.
-  const PRICE_RANGE = {
-    D: [[1, -0.81, 0.86], [2, -1.2, 1.26], [3, -1.5, 1.59], [5, -1.95, 2.15], [10, -2.85, 3.26], [15, -3.44, 4.12], [20, -3.93, 4.91], [26, -4.35, 5.79]],
-    W: [[1, -0.78, 0.84], [2, -1.14, 1.28], [3, -1.43, 1.67], [5, -1.91, 2.3], [10, -2.73, 3.7], [15, -3.19, 4.91], [20, -3.5, 6.01], [26, -3.85, 7.41]],
-    M: [[1, -0.91, 1], [2, -1.31, 1.53], [3, -1.57, 2.03], [5, -2.15, 3.05], [10, -3.17, 5.91], [15, -3.74, 8.51], [20, -3.92, 10.84], [26, -3.92, 12.7]],
-  };
-  const FIT = 5; // khoảng 80% chỉ được nới thang giá tối đa 5 ATR mỗi phía: khung Tháng rộng tới 13 ATR, nới hết thì nến bị ép dẹt
+  const FIT = 5; // khoảng 80% chỉ được nới thang giá tối đa 5 ATR mỗi phía: khung Tháng dự phóng 26 nến rộng tới 13 ATR, nới hết thì nến bị ép dẹt
+
+  // Mây dự phóng không dài hơn tầm dự báo: nó tính từ Tenkan, Kijun, Senkou B dự phóng.
+  const kumoOf = (p) => Math.min(p.kumo, p.ahead);
 
   /* ---------- Dự phóng ---------- */
 
-  /* Số nến dự phóng đáng tin của đường chu kỳ n (nội suy từ TRUST), vẽ đậm; phần sau vẽ mờ. */
+  /* Số nến dự phóng đáng tin của đường chu kỳ n (nội suy từ TRUST). */
   function trusted(n, res) {
     const table = TRUST[res] || TRUST.D;
     const k = table.findIndex(([period]) => period >= n);
@@ -97,37 +143,339 @@
     });
   }
 
-  /* Khoảng chứa 80% kết quả quanh đường giá dự phóng: [{ from, to }] cho từng nến tới. */
-  function priceRange(path, atr, res) {
-    const table = [[0, 0, 0], ...(PRICE_RANGE[res] || PRICE_RANGE.D)];
-    return path.map((price, k) => {
-      const h = k + 1;
-      const at = table.findIndex(([n]) => n >= h);
-      const [[n0, lo0, hi0], [n1, lo1, hi1]] = [table[at - 1], table[at]];
-      const part = (h - n0) / (n1 - n0);
-      return {
-        from: Math.max(0, price + atr * (lo0 + (lo1 - lo0) * part)),
-        to: price + atr * (hi0 + (hi1 - hi0) * part),
-      };
+  /* Hàm sai số, xấp xỉ Abramowitz–Stegun 7.1.26 (lệch dưới 2 phần 10 triệu), x ≥ 0. JS không có sẵn. */
+  function erf(x) {
+    const t = 1 / (1 + 0.3275911 * x);
+    return 1 - t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-x * x);
+  }
+
+  /* Trung bình của max(a, s·|Z|), Z chuẩn tắc: đỉnh cũ cách giá a, đỉnh mới cách giá một đoạn ngẫu nhiên cỡ s. */
+  const expectedMax = (a, s) => a * erf(a / (s * Math.SQRT2)) + s * Math.sqrt(2 / Math.PI) * Math.exp(-((a / s) ** 2) / 2);
+
+  /* MID(n) ở `count` nến tới khi giá dao động quanh mức hiện tại, không nghiêng về phía nào.
+   * Hết n nến thì cửa sổ không còn nến cũ: giá trị khả dĩ nhất là chính giá hiện tại. */
+  function projectWide(high, low, price, atr, n, count) {
+    const last = high.length - 1;
+    return Array.from({ length: count }, (_, k) => {
+      if (n <= k + 1) return price;
+      let up = 0;
+      let down = 0;
+      for (let m = 0; m < n - k - 1; m++) {
+        up = Math.max(up, high[last - m] - price);
+        down = Math.max(down, price - low[last - m]);
+      }
+      const s = WIDE * atr * Math.sqrt(k + 1);
+      return price + (expectedMax(up, s) - expectedMax(down, s)) / 2;
     });
+  }
+
+  /* ---------- Mô phỏng từ giá cũ, có mây cản ---------- */
+
+  /* Các đoạn giá `span` nến đã xong trước nến cuối, tính bằng ATR quanh giá lúc bắt đầu đoạn; kèm bản lật ngược. */
+  function samplesOf(s, span) {
+    const { close, atr } = s;
+    const out = [];
+    for (let m = 0, j = close.length - 1 - span; m < SAMPLES && j >= ATR_N - 1; m++, j -= EVERY) {
+      if (!atr[j]) continue; // giá đóng băng
+      const [c, h, l] = [close, s.high, s.low].map((v) => Float64Array.from({ length: span }, (_, k) => (v[j + 1 + k] - close[j]) / atr[j]));
+      const flip = (v) => v.map((x) => -x);
+      out.push({ close: c, high: h, low: l }, { close: flip(c), high: flip(l), low: flip(h) });
+    }
+    return out.length >= 2 * MIN_SAMPLES ? out : null;
+  }
+
+  /* Mây từ nến cuối (k = 0) tới p.ahead nến sau, tính bằng ATR quanh giá; đã biết trước nên không phải dự phóng.
+   * side: 1 giá trên mây, −1 dưới mây, 0 trong mây; thick: bề dày trung bình; spanB: Senkou B. null = không có mây phía trước. */
+  function cloudToCome(s, p) {
+    const last = s.close.length - 1;
+    const from = last - p.shift;
+    const reach = Math.min(p.ahead, p.shift);
+    if (reach < 1 || from < 0 || s.senkouA[from] === null || s.senkouB[from] === null) return null;
+    const top = [];
+    const bottom = [];
+    const spanB = [];
+    let thick = 0;
+    for (let k = 0; k <= reach; k++) {
+      const [a, b] = [s.senkouA[from + k], s.senkouB[from + k]].map((v) => (v - s.close[last]) / s.atr[last]);
+      top.push(Math.max(a, b));
+      bottom.push(Math.min(a, b));
+      spanB.push(b);
+      if (k) thick += Math.abs(a - b) / reach;
+    }
+    return { top, bottom, spanB, thick, side: top[0] < 0 ? 1 : bottom[0] > 0 ? -1 : 0 };
+  }
+
+  /* Trọng số của từng đoạn giá theo độ sâu phải đi vào mây, và tỉ lệ đoạn xuyên hẳn sang phía bên kia (through). */
+  function weigh(samples, cloud) {
+    const weights = new Float64Array(samples.length).fill(1);
+    if (!cloud || !cloud.side) return { weights, through: null };
+    let passed = 0;
+    let total = 0;
+    samples.forEach(({ close }, m) => {
+      let depth = 0;
+      let out = false;
+      for (let k = 1; k < cloud.top.length; k++) {
+        const width = cloud.top[k] - cloud.bottom[k];
+        const into = cloud.side > 0 ? cloud.top[k] - close[k - 1] : close[k - 1] - cloud.bottom[k];
+        depth = Math.max(depth, Math.min(into, width));
+        out = out || into > width;
+      }
+      weights[m] = Math.exp(-RESIST * depth);
+      total += weights[m];
+      if (out) passed += weights[m];
+    });
+    return { weights, through: passed / total };
+  }
+
+  /* Khả năng giá đóng cửa vượt qua mức cách giá `level` ATR trong các nến dự phóng: tỉ lệ đoạn giá qua được, theo trọng số. */
+  function chanceOf(samples, weights, level) {
+    let passed = 0;
+    let total = 0;
+    samples.forEach(({ close }, m) => {
+      total += weights[m];
+      if (close.some((v) => (level > 0 ? v > level : v < level))) passed += weights[m];
+    });
+    return passed / total;
+  }
+
+  /* Trung vị có trọng số: mức mà hai bên nặng bằng nhau. Nhiều giá trị trùng nhau thì xếp trước sau thế nào cũng ra một số.
+   * Đoạn gốc và đoạn lật ngược nặng như nhau nên hay chia đôi đúng bằng nhau; cộng số thực thì lệch ở chữ số cuối,
+   * coi là bằng (tiny) để kết quả không phụ thuộc thứ tự cộng. */
+  function weightedMedian(values, weights) {
+    const order = Array.from(values, (_, i) => i).sort((i, j) => values[i] - values[j]);
+    const half = weights.reduce((a, b) => a + b, 0) / 2;
+    const tiny = 1e-9 * half;
+    let sum = 0;
+    let k = 0;
+    while ((sum += weights[order[k]]) < half - tiny) k++;
+    return sum > half + tiny ? values[order[k]] : (values[order[k]] + values[order[k + 1]]) / 2;
+  }
+
+  /* Các mức mà phần `parts` của tổng trọng số nằm từ đó trở xuống. */
+  function quantiles(values, weights, parts) {
+    const order = Array.from(values, (_, i) => i).sort((i, j) => values[i] - values[j]);
+    const total = weights.reduce((a, b) => a + b, 0);
+    return parts.map((part) => {
+      let sum = 0;
+      return values[order.find((i) => (sum += weights[i]) >= part * total - 1e-9) ?? order[order.length - 1]];
+    });
+  }
+
+  /* MID(n) của từng đoạn giá nối vào nến cũ, tính bằng ATR quanh giá: [nến tới thứ k][đoạn]. */
+  function linesOf(s, samples, n) {
+    const last = s.close.length - 1;
+    const [price, atr] = [s.close[last], s.atr[last]];
+    const tops = [-Infinity]; // tops[m]: đỉnh của m nến gần nhất
+    const bottoms = [Infinity];
+    for (let m = 1; m < n; m++) {
+      tops.push(Math.max(tops[m - 1], (s.high[last + 1 - m] - price) / atr));
+      bottoms.push(Math.min(bottoms[m - 1], (s.low[last + 1 - m] - price) / atr));
+    }
+    return Array.from({ length: samples[0].close.length }, (_, k) => {
+      const old = Math.max(0, n - k - 1); // số nến cũ còn trong cửa sổ
+      return Float64Array.from(samples, ({ high, low }) => {
+        let hi = tops[old];
+        let lo = bottoms[old];
+        for (let j = Math.max(0, k + 1 - n); j <= k; j++) {
+          hi = Math.max(hi, high[j]);
+          lo = Math.min(lo, low[j]);
+        }
+        return (hi + lo) / 2;
+      });
+    });
+  }
+
+  /* ---------- Kịch bản giá: chạm vùng nào trước ---------- */
+
+  /* Bollinger Bands của mọi nến; ratio: dải cuối rộng gấp mấy lần trung bình BAND_PAST nến (null = chưa đủ nến). */
+  function bandsOf(close) {
+    const { middle, upper, lower } = I.get("bollinger").compute(close.map((v) => ({ close: v })), { period: BAND_N, mult: BAND_K });
+    const width = upper.map((v, i) => (v === null ? null : v - lower[i])).slice(-BAND_PAST).filter((v) => v !== null);
+    const usual = width.reduce((a, b) => a + b, 0) / width.length;
+    return { middle, upper, lower, ratio: usual ? width[width.length - 1] / usual : null };
+  }
+
+  /* Mọi mốc có thể làm đích. off: cách giá bao nhiêu ATR (dương = trên giá); main: nhóm ưu tiên; wall: dao găm, Senkou B mây dày,
+   * gặp giữa đường thì ghi chú; skip: chỉ để ghi chú, không làm đích.
+   * Kijun của khung đang xem không nằm ở đây: nó di chuyển theo từng kịch bản, xem touchKijun. */
+  function marksOf(s, p, res, frames, cloud, bands, tops, bottoms, from) {
+    const last = s.close.length - 1;
+    const price = s.close[last];
+    const off = (v) => (v - price) / s.atr[last];
+    const { least: start } = reachOf(p);
+    const out = [];
+    const add = (name, v, more) => v !== null && v !== undefined && out.push({ name, off: off(v), ...more });
+    /* Mốc gần giá nhất ở mỗi phía, cách giá từ `least` ATR. */
+    const nearest = (list, least, more) => {
+      for (const way of [1, -1]) {
+        const side = list.filter((m) => way * off(m.price) >= least);
+        if (side.length) {
+          const best = side.reduce((a, b) => (way * (b.price - a.price) < 0 ? b : a));
+          add(best.name, best.price, more);
+        }
+      }
+    };
+
+    for (const f of frames) {
+      if (f.key !== res) add("Kijun", f.kijun, { main: true, frame: f.label });
+      if (f.spot) add(f.spot.twist ? "khe mây" : "mây mỏng", (f.spot.from + f.spot.to) / 2, { main: true, frame: f.label });
+    }
+    for (const key of ["dg1", "dg2"]) add(`DG${p[key]}`, s[key][last], { wall: true });
+    if (cloud) {
+      const edge = [];
+      for (let k = 1; k < cloud.spanB.length; k++) {
+        if (cloud.top[k] - cloud.bottom[k] >= p.thin) edge.push({ name: "Senkou B mây dày", price: price + cloud.spanB[k] * s.atr[last] });
+      }
+      nearest(edge, start);
+      nearest(edge, NEAR, { wall: true, skip: true });
+    }
+    nearest([...tops.map((j) => ({ name: "đỉnh cũ", price: s.high[j] })), ...bottoms.map((j) => ({ name: "đáy cũ", price: s.low[j] }))], start);
+
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (let j = from; j <= last; j++) {
+      hi = Math.max(hi, s.high[j]);
+      lo = Math.min(lo, s.low[j]);
+    }
+    const step = (hi - lo) / ROWS;
+    const rows = new Array(ROWS).fill(0);
+    for (let j = from; j <= last && step; j++) {
+      rows[Math.min(ROWS - 1, Math.floor(((s.high[j] + s.low[j] + s.close[j]) / 3 - lo) / step))] += s.volume[j];
+    }
+    const enough = (CROWDED * rows.reduce((a, b) => a + b, 0)) / ROWS;
+    nearest(rows.flatMap((v, r) => (v && v >= enough ? [{ name: "vùng phân phối giá", price: lo + (r + 0.5) * step }] : [])), start);
+
+    // Dải trên nằm dưới giá (giá đã vượt dải) thì không còn là đích.
+    if (off(bands.upper[last]) > 0) add("dải trên Bollinger", bands.upper[last]);
+    if (off(bands.lower[last]) < 0) add("dải dưới Bollinger", bands.lower[last]);
+    return out;
+  }
+
+  const NEVER = Infinity;
+
+  /* Nến đầu tiên từng kịch bản chạm mức cách giá `away` ATR về phía `way`; NEVER = không chạm. */
+  const touchOf = (samples, way, away) =>
+    samples.map(({ high, low }) => {
+      const edge = way > 0 ? high : low;
+      let k = 0;
+      while (k < edge.length && way * edge[k] < away) k++;
+      return k < edge.length ? k + 1 : NEVER;
+    });
+
+  /* Như touchOf, nhưng đích là Kijun của chính kịch bản đó (kijun: linesOf): giá đi thì Kijun cũng đi, thường hai bên gặp nhau
+   * giữa đường. Chỉ tính khi chỗ gặp vẫn ở phía `way` của giá hiện tại. level: các chỗ gặp, null = không gặp. */
+  function touchKijun(samples, kijun, way) {
+    const level = [];
+    const touch = samples.map(({ high, low }, m) => {
+      const edge = way > 0 ? high : low;
+      let k = 0;
+      while (k < edge.length && !(way * kijun[k][m] >= NEAR && way * (edge[k] - kijun[k][m]) >= 0)) k++;
+      const met = k < edge.length;
+      level.push(met ? way * kijun[k][m] : null);
+      return met ? k + 1 : NEVER;
+    });
+    return { touch, level };
+  }
+
+  /* Vùng đích ở phía `way`: { away: mép gần giá nhất, marks, score, touch: nến từng kịch bản chạm vùng }.
+   * now: Kijun hiện tại của khung đang xem, ATR quanh giá. reach: reachOf. width: các mốc của một vùng cách nhau tối đa.
+   * half: nửa bề rộng dải Bollinger. */
+  function aimOf(way, samples, weights, kijun, now, marks, reach, width, half) {
+    const side = marks.filter((m) => !m.skip && way * m.off >= reach.least && way * m.off <= reach.most).map((m) => ({ ...m, away: way * m.off }));
+    let own = null;
+    if (kijun && way * now >= reach.least) {
+      own = touchKijun(samples, kijun, way);
+      const met = own.level.flatMap((v, m) => (v === null ? [] : [m]));
+      if (met.length) side.push({ name: "Kijun", main: true, own: true, away: quantiles(met.map((m) => own.level[m]), met.map((m) => weights[m]), [0.5])[0] });
+    }
+    side.sort((a, b) => a.away - b.away);
+    let best = null;
+    for (let i = 0; i < side.length; ) {
+      const list = side.slice(i).filter((m) => m.away - side[i].away <= width);
+      i += list.length;
+      const fixed = list.find((m) => !m.own);
+      let touch = fixed ? touchOf(samples, way, fixed.away) : own.touch;
+      if (fixed && list.some((m) => m.own)) touch = touch.map((k, m) => Math.min(k, own.touch[m]));
+      const score = list.reduce((acc, m) => acc + (m.main ? 1 : OTHER), 0);
+      const heavy = touch.reduce((acc, k, m) => acc + (k < NEVER ? weights[m] : 0), 0); // sức nặng của các kịch bản chạm vùng
+      if (!best || score * heavy > best.score * best.heavy) best = { away: list[0].away, marks: list, score, touch, heavy };
+    }
+    if (best) return best;
+    const away = Math.max(reach.least, half); // không có mốc nào ở phía này
+    return { away, marks: [], score: 0, touch: touchOf(samples, way, away) };
+  }
+
+  /* Xác suất giá chạm vùng đích phía trên trước, phía dưới trước, hoặc không chạm bên nào trong các nến dự phóng.
+   * → { aims: [trên, dưới] gồm { way, away, marks, chance, at: nến mà một nửa kịch bản của phía đó đã chạm, walls: mốc cản giữa đường },
+   *     still: xác suất không chạm, weights: trọng số cuối của các kịch bản } */
+  function scenarioOf(samples, weights, kijun, now, marks, reach, width, half) {
+    const aims = [1, -1].map((way) => ({ way, ...aimOf(way, samples, weights, kijun, now, marks, reach, width, half) }));
+    const side = samples.map(({ close }, m) => {
+      const [up, down] = aims.map((x) => x.touch[m]);
+      if (up === down) return up === NEVER ? null : close[up - 1] > 0 ? 0 : 1; // chạm cả hai trong một nến: theo giá đóng cửa
+      return up < down ? 0 : 1;
+    });
+    const final = weights.map((w, m) => (side[m] === null ? w : w * Math.exp(PULL * Math.min(MOST, aims[side[m]].score))));
+    const share = [0, 0];
+    final.forEach((w, m) => side[m] !== null && (share[side[m]] += w));
+    const total = final.reduce((a, b) => a + b, 0);
+    const any = (share[0] + share[1]) / total;
+    aims.forEach((x, q) => {
+      const near = aims[1 - q].away / (x.away + aims[1 - q].away);
+      x.chance = any && any * (BLEND * (share[q] / (share[0] + share[1])) + (1 - BLEND) * near);
+      const mine = side.flatMap((v, m) => (v === q ? [m] : []));
+      x.at = mine.length ? quantiles(mine.map((m) => x.touch[m]), mine.map((m) => final[m]), [0.5])[0] : samples[0].close.length;
+      x.walls = marks.filter((m) => m.wall && x.way * m.off >= NEAR && x.way * m.off < x.away && !x.marks.some((y) => y.name === m.name));
+    });
+    return { aims, still: 1 - any, weights: final };
   }
 
   const average = (a, b) => a.map((v, k) => (v + b[k]) / 2);
 
-  /* { tenkan, kijun, senkouA, senkouB, dg1, dg2, price } → p.ahead giá trị tới; null nếu đường chưa đủ nến. */
-  function forecast(s, p) {
-    const price = s.close[s.close.length - 1];
+  /* { tenkan, kijun, dg1, dg2 } → p.ahead giá trị tới; { senkouA, senkouB } → kumoOf(p) giá trị; null nếu đường chưa đủ nến.
+   * cloud: mây phía trước (cloudToCome) kèm through, khả năng giá xuyên hẳn qua mây; null nếu không mô phỏng được.
+   * pass: khả năng vượt từng dao găm. scene: scenarioOf, range: khoảng chứa 80% kịch bản ở từng nến; null nếu không mô phỏng được.
+   * marksAt(cloud) → marksOf. half: nửa bề rộng dải Bollinger, tính bằng ATR. */
+  function forecast(s, p, marksAt, half) {
+    const last = s.close.length - 1;
+    const price = s.close[last];
+    const atr = s.atr[last];
     const flat = new Array(p.ahead).fill(price);
     const trend = trendPath(s.close, p.ahead);
+    const samples = samplesOf(s, p.ahead);
+    const ahead = cloudToCome(s, p);
+    const off = (v) => (v - price) / atr;
+    const enough = (key) => s.close.length >= p[key];
     const out = {};
-    for (const [key, method] of Object.entries(METHOD)) {
-      const n = p[key];
-      if (s.close.length < n) out[key] = null;
-      else if (method === "both") out[key] = average(project(s.high, s.low, flat, n), project(s.high, s.low, trend, n));
-      else out[key] = project(s.high, s.low, method === "flat" ? flat : trend, n);
+    for (const key of ["tenkan", "kijun", "senkouB", "dg1", "dg2"]) {
+      if (!enough(key)) out[key] = null;
+      else if (samples && SIMULATED.includes(key)) out[key] = linesOf(s, samples, p[key]); // đợi có trọng số cuối mới lấy trung vị
+      else {
+        const wide = projectWide(s.high, s.low, price, atr, p[key], p.ahead);
+        const [still, moving] = [flat, trend].map((path) => (LEAN[key] ? project(s.high, s.low, path, p[key]) : wide));
+        out[key] = wide.map((v, k) => v + LEAN[key] * (moving[k] - still[k]));
+      }
+    }
+    out.cloud = null;
+    out.pass = { dg1: null, dg2: null };
+    out.scene = null;
+    out.range = null;
+    if (samples) {
+      const { weights, through } = weigh(samples, ahead);
+      if (ahead) out.cloud = { ...ahead, through };
+      for (const key of ["dg1", "dg2"]) {
+        if (s[key][last] !== null) out.pass[key] = chanceOf(samples, weights, off(s[key][last]));
+      }
+      out.scene = scenarioOf(samples, weights, out.kijun, out.kijun && off(s.kijun[last]), marksAt(ahead), reachOf(p), p.zone, half);
+      const final = out.scene.weights;
+      for (const key of SIMULATED) out[key] = out[key] && out[key].map((row) => price + atr * weightedMedian(row, final));
+      out.range = Array.from({ length: p.ahead }, (_, k) => {
+        const [from, to] = quantiles(samples.map(({ close }) => close[k]), final, [0.1, 0.9]);
+        return { from: Math.max(0, price + atr * from), to: price + atr * to };
+      });
     }
     out.senkouA = out.tenkan && out.kijun ? average(out.tenkan, out.kijun) : null;
-    out.price = trend;
+    for (const key of ["senkouA", "senkouB"]) out[key] = out[key] && out[key].slice(0, kumoOf(p));
     return out;
   }
 
@@ -135,7 +483,7 @@
 
   /* s: { close, senkouA, senkouB, atr }. Trả { k: số nến nữa tới khe, level, dir: 1 khe trên giá / −1 dưới giá };
    * null = không có khe; undefined = chưa đủ nến để xét.
-   * Mây p.shift nến tới tính từ nến đã có nên không phải dự phóng. */
+   * Mây p.shift nến tới tính từ nến đã có nên không phải dự phóng; chỉ xét tới hết tầm dự báo. */
   function cloudGap(s, p) {
     const { close, senkouA: a, senkouB: b } = s;
     const last = close.length - 1;
@@ -156,7 +504,7 @@
 
     const width = (k) => a[last - H + k] - b[last - H + k]; // bề dày có dấu của mây ở k nến tới
     let color = width(0);
-    for (let k = 1; k <= H; k++) {
+    for (let k = 1; k <= Math.min(H, p.ahead); k++) {
       if (width(k) * color < 0) {
         // Đổi màu bằng một bước nhảy thì không có chỗ mây mỏng.
         if (Math.min(Math.abs(width(k)), Math.abs(width(k - 1))) >= p.thin * atr) return null;
@@ -170,29 +518,46 @@
     return null;
   }
 
-  /* ---------- Đa khung: gộp nến đang xem thành nến khung lớn hơn ---------- */
+  /* Chỗ mây mỏng trong p.ahead nến tới: khe đổi màu gần nhất, không có thì chỗ mỏng nhất.
+   * Trả { k: số nến nữa, from, to: hai mép mây ở đó, twist: có đổi màu không }; null = không có hoặc chưa đủ nến.
+   * Khác cloudGap: không đòi giá vừa vượt mây. */
+  function thinCloud(s, p) {
+    const { senkouA: a, senkouB: b } = s;
+    const last = s.close.length - 1;
+    const from = last - p.shift;
+    const reach = Math.min(p.ahead, p.shift); // mây xa hơn p.shift nến thì chưa biết
+    const limit = p.thin * s.atr[last];
+    if (reach < 1 || from < 0 || a[from] === null || b[from] === null || !limit) return null;
+    const width = (k) => a[from + k] - b[from + k];
+    const thick = (k) => Math.abs(width(k));
+    let spot = 1;
+    for (let k = 2; k <= reach; k++) if (thick(k) < thick(spot)) spot = k;
+    let twist = false;
+    let color = width(0);
+    for (let k = 1; k <= reach && !twist; k++) {
+      if (width(k) * color < 0) {
+        const near = thick(k) <= thick(k - 1) || k === 1 ? k : k - 1;
+        if (thick(near) < limit) [spot, twist] = [near, true];
+      }
+      color = width(k) || color;
+    }
+    if (thick(spot) >= limit) return null;
+    const edges = [a[from + spot], b[from + spot]];
+    return { k: spot, from: Math.min(...edges), to: Math.max(...edges), twist };
+  }
+
+  /* ---------- Đa khung: 1 giờ, 4 giờ, Ngày, Tuần, Tháng, dù đang xem khung nào ---------- */
 
   const HOUR = (t) => Math.floor((t % DAY) / 3600);
+  // from: khung phải tải để gộp ra khung này (Tháng gộp từ Ngày, vì tuần vắt qua hai tháng).
   const FRAMES = {
-    "1": { label: "1 phút" },
-    "30": { label: "30 phút" },
-    "5": { label: "5 phút", key: (t) => Math.floor(t / 300) },
-    "15": { label: "15 phút", key: (t) => Math.floor(t / 900) },
-    "60": { label: "1 giờ", key: (t) => Math.floor(t / 3600) + (HOUR(t) === 12 ? 1 : 0) }, // chỉ số có nến 12:45: tính vào 13 giờ
-    "240": { label: "4 giờ", key: (t) => Math.floor(t / DAY) * 2 + (HOUR(t) < 12 ? 0 : 1) }, // sáng / chiều
-    D: { label: "Ngày", key: (t) => Math.floor(t / DAY) },
-    W: { label: "Tuần", key: (t) => TA.periodStart(t, "W") },
-    M: { label: "Tháng", key: (t) => TA.periodStart(t, "M") },
+    "60": { label: "1 giờ", key: (t) => Math.floor(t / 3600) + (HOUR(t) === 12 ? 1 : 0), from: "60" }, // chỉ số có nến 12:45: tính vào 13 giờ
+    "240": { label: "4 giờ", key: (t) => Math.floor(t / DAY) * 2 + (HOUR(t) < 12 ? 0 : 1), from: "60" }, // sáng / chiều
+    D: { label: "Ngày", key: (t) => Math.floor(t / DAY), from: "D" },
+    W: { label: "Tuần", key: (t) => TA.periodStart(t, "W"), from: "D" },
+    M: { label: "Tháng", key: (t) => TA.periodStart(t, "M"), from: "D" },
   };
-  // Khung Tuần không gộp lên Tháng: tuần vắt qua hai tháng nên nến tháng sẽ sai. Muốn xem cả ba thì mở khung Ngày.
-  const LARGER = {
-    "1": ["5", "15", "60"],
-    "5": ["15", "60", "240"],
-    "15": ["60", "240", "D"],
-    "30": ["60", "240", "D"],
-    "60": ["240", "D"],
-    D: ["W", "M"],
-  };
+  const ORDER = ["60", "240", "D", "W", "M"]; // Object.keys(FRAMES) xếp khóa số lên trước, đừng dựa vào
 
   function merge(candles, keyOf, most) {
     const out = []; // dựng từ nến mới về nến cũ, đủ `most` nến thì thôi
@@ -213,7 +578,7 @@
     return out.reverse();
   }
 
-  /* Các mảng mà khe mây cần, cho nến một khung. */
+  /* Kijun và các mảng mà mây mỏng cần, cho nến một khung. */
   function cloudOf(candles, p) {
     const high = candles.map((c) => c.high);
     const low = candles.map((c) => c.low);
@@ -221,24 +586,43 @@
     const kijun = TA.midpoint(high, low, p.kijun);
     return {
       close: candles.map((c) => c.close),
+      kijun,
       senkouA: tenkan.map((t, i) => (t === null || kijun[i] === null ? null : (t + kijun[i]) / 2)),
       senkouB: TA.midpoint(high, low, p.senkouB),
       atr: TA.rma(TA.trueRange(candles), ATR_N),
     };
   }
 
-  /* Khe mây ở khung đang xem và các khung lớn hơn, kèm hướng được nhiều khung chọn nhất (hòa = 0).
-   * Khung chưa đủ nến thì không có tên trong danh sách. */
-  function multiFrame(candles, res, gap, p) {
+  /* Kijun và chỗ mây mỏng của 5 khung. source(khung) → nến "60" hoặc "D" của mã đang xem, null khi chưa tải xong;
+   * chưa có thì gộp tạm từ nến đang xem nếu khung đó lớn hơn. Khung chưa đủ nến thì không có tên trong danh sách.
+   * → [{ key, label, kijun, kijunWay, spot: thinCloud, spotWay }], way: 1 trên giá / −1 dưới giá / 0 sát giá hoặc quá xa;
+   * spotWay = 0 khi không có mây mỏng, null khi khung chưa đủ nến để có mây. */
+  function multiFrame(candles, res, s, p, source) {
+    const last = s.close.length - 1;
+    const [price, atr] = [s.close[last], s.atr[last]];
+    const most = p.shift + Math.max(p.tenkan, p.kijun, p.senkouB) + 150; // dư 150 nến cho ATR ổn định
+    const { most: far } = reachOf(p);
+    const wayOf = (level) => {
+      const away = (level - price) / atr;
+      return Math.abs(away) >= NEAR && Math.abs(away) <= far ? Math.sign(away) : 0;
+    };
     const frames = [];
-    if (gap !== undefined) frames.push({ label: FRAMES[res] ? FRAMES[res].label : "Khung này", gap });
-    const most = 2 * p.shift + Math.max(p.kijun, p.senkouB) + 150; // dư 150 nến cho ATR ổn định
-    for (const key of LARGER[res] || []) {
-      const found = cloudGap(cloudOf(merge(candles, FRAMES[key].key, most), p), p);
-      if (found !== undefined) frames.push({ label: FRAMES[key].label, gap: found });
+    for (const [k, key] of ORDER.entries()) {
+      const { label, key: keyOf, from } = FRAMES[key];
+      let view = s;
+      if (key !== res) {
+        const rows = (source && source(from)) || (res !== "W" && k > ORDER.indexOf(res) ? candles : null);
+        if (!rows || !rows.length) continue;
+        view = cloudOf(merge(rows, keyOf, most), p);
+      }
+      const end = view.close.length - 1;
+      const kijun = view.kijun[end];
+      if (kijun === null) continue;
+      const ready = end >= p.shift && view.senkouA[end - p.shift] !== null && view.senkouB[end - p.shift] !== null;
+      const spot = thinCloud(view, p);
+      frames.push({ key, label, kijun, kijunWay: wayOf(kijun), spot, spotWay: spot ? wayOf((spot.from + spot.to) / 2) : ready ? 0 : null });
     }
-    const sum = frames.reduce((acc, f) => acc + (f.gap ? f.gap.dir : 0), 0);
-    return { frames, dir: Math.sign(sum) };
+    return frames;
   }
 
   /* ---------- Đỉnh, đáy, trendline ---------- */
@@ -334,6 +718,146 @@
 
   const arrow = (dir) => (dir > 0 ? "↑" : dir < 0 ? "↓" : "–");
 
+  const sizeOf = (v) => v.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
+
+  /* Mây phía trước làm Tenkan, Kijun dự phóng đổi ra sao. */
+  function pushOf(cloud, p) {
+    if (!cloud) return "";
+    if (!cloud.side) return " Giá đang trong mây nên mây không đẩy về phía nào.";
+    const [where, way] = cloud.side > 0 ? ["dưới", "lên"] : ["trên", "xuống"];
+    return cloud.thick >= p.thin
+      ? ` Mây phía ${where} dày ${sizeOf(cloud.thick)} ATR nên đường hơi nghiêng ${way}, như giá bật lại từ mây.`
+      : ` Mây phía ${where} mỏng (${sizeOf(cloud.thick)} ATR) nên gần như không cản.`;
+  }
+
+  /* Các mốc của một vùng đích: "Kijun 4 giờ, Ngày + mây mỏng Tuần + DG65". Mốc ưu tiên đứng trước. */
+  function namesOf(marks, res) {
+    const each = new Map();
+    for (const m of [...marks].sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0))) {
+      const frame = m.own ? (FRAMES[res] ? FRAMES[res].label : "khung này") : m.frame;
+      each.set(m.name, [...(each.get(m.name) || []), ...(frame ? [frame] : [])]);
+    }
+    return [...each].map(([name, frames]) => (frames.length ? `${name} ${frames.join(", ")}` : name)).join(" + ") || "biên dao động, chưa có mốc nào";
+  }
+
+  /* Tỉ lệ từ mô phỏng, làm tròn 5%: đo lại trên quá khứ, số này lệch thực tế vài điểm %. */
+  function oddsOf(part) {
+    const chance = Math.round(part * 20) * 5;
+    return chance < 5 ? "dưới 5%" : chance > 95 ? "trên 95%" : `khoảng ${chance}%`;
+  }
+
+  /* Câu giải thích khi rê chuột: đường dự phóng tính với giả định nào về giá... */
+  const guessOf = (key, cloud, p) =>
+    key === "senkouA"
+      ? "Trung bình của Tenkan dự phóng và Kijun dự phóng."
+      : cloud && SIMULATED.includes(key)
+        ? `Mức giữa của ${2 * SAMPLES} kịch bản, dựng từ biến động gần đây của chính mã này.${pushOf(cloud, p)}`
+        : "Tính với giả định giá dao động quanh mức hiện tại, biên nới dần theo biến động gần đây" +
+          (LEAN[key] ? ", cộng một nửa đà 20 nến qua." : ".");
+
+  /* Dòng "Mây phía trước" của chú thích.
+   * Khung Tháng không ghi khả năng xuyên mây: quá ít dữ liệu, số báo ra không khớp thực tế. */
+  function cloudRow(cloud, res, p) {
+    const label = "Mây phía trước";
+    if (!cloud) return { label, text: "chưa đủ nến" };
+    const size = `${cloud.thick >= p.thin ? "dày" : "mỏng"} ${sizeOf(cloud.thick)} ATR`;
+    if (!cloud.side) return { label, text: `${size}, giá đang trong mây` };
+    const place = cloud.side > 0 ? "dưới giá" : "trên giá";
+    return { label, text: `${size}, ${place}` + (res === "M" ? "" : `; ${oddsOf(cloud.through)} xuyên qua trong ${p.ahead} nến`) };
+  }
+
+  /* Dòng "Qua dao găm": DG trên giá là cản, dưới giá là đỡ, kèm khả năng giá đóng cửa qua khỏi mức đó. null = không có số. */
+  function passRow({ pass }, now, price, res, p) {
+    if (res === "M") return null;
+    const each = ["dg1", "dg2"].filter((key) => pass[key] !== null).map((key) => `DG${p[key]} ${now[key] > price ? "cản phía trên, vượt" : "đỡ phía dưới, thủng"} ${oddsOf(pass[key])}`);
+    return each.length ? { label: "Qua dao găm", text: `${each.join("; ")} (trong ${p.ahead} nến)` } : null;
+  }
+
+  /* Kịch bản chính và các dòng của nó trong chú thích. aims xếp theo xác suất; main: null khi dễ xảy ra nhất là không chạm bên nào. */
+  function mainOf({ aims, still }) {
+    const order = [...aims].sort((a, b) => b.chance - a.chance);
+    return { order, main: order[0].chance >= still ? order[0] : null };
+  }
+
+  function sceneRows({ scene }, level, res, p) {
+    if (!scene) return [{ label: "Kịch bản giá", text: "chưa đủ nến để mô phỏng" }];
+    const { order, main } = mainOf(scene);
+    const rows = order.map((x) => ({
+      label: x === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản",
+      value: level(x),
+      text: `${arrow(x.way)} ${oddsOf(x.chance)}, trong khoảng ${x.at} nến: ${namesOf(x.marks, res)}`,
+    }));
+    const trust = res === "M" ? "thấp: khung Tháng quá ít dữ liệu, chỉ để tham khảo" : !main ? "thấp, dễ đi ngang nhất" : main.chance >= SURE[1] ? "cao" : main.chance >= SURE[0] ? "khá" : "thấp, hai phía gần ngang nhau";
+    rows.push({ label: "Độ tin cậy", text: `${trust}; ${oddsOf(scene.still)} không chạm vùng nào trong ${p.ahead} nến` });
+    return rows;
+  }
+
+  /* Câu giải thích của một kịch bản. */
+  function sceneNote(x, res) {
+    const walls = [...new Set(x.walls.map((m) => m.name))];
+    return (
+      `Giá chạm vùng này trước vùng phía ${x.way > 0 ? "dưới" : "trên"}: ${oddsOf(x.chance)}, thường trong ${x.at} nến đầu. Vùng gồm ${namesOf(x.marks, res)}.` +
+      (walls.length ? ` Trên đường gặp ${walls.join(", ")}: giá dễ chững ở đó.` : "") +
+      " Mũi tên chỉ nơi đến, giá không đi thẳng như vậy."
+    );
+  }
+
+  /* Dòng "Bollinger": hai mép dải, dải đang co hay phình, giá ở đâu trong dải. null = chưa đủ nến. */
+  function bandRow({ middle, upper, lower, ratio }, price, round) {
+    const last = middle.length - 1;
+    if (middle[last] === null || !ratio) return null;
+    const size = ratio < 0.75 ? "đang co hẹp" : ratio > 1.25 ? "đang phình rộng" : "rộng bình thường";
+    const place = price > upper[last] ? "giá vượt dải trên" : price < lower[last] ? "giá thủng dải dưới" : `giá ở nửa ${price >= middle[last] ? "trên" : "dưới"}`;
+    return { label: "Bollinger", value: round(lower[last]), to: round(upper[last]), text: `${size}, ${place}` };
+  }
+
+  /* Dòng đa khung: mỗi khung một mũi tên chỉ mốc của nó nằm trên hay dưới giá. */
+  function framesRow(label, frames, key) {
+    const list = frames.filter((f) => f[key] !== null);
+    if (!list.length) return null;
+    const count = (way) => list.filter((f) => f[key] === way).length;
+    return { label, text: `${count(1)} trên giá, ${count(-1)} dưới giá (${list.map((f) => `${f.label} ${arrow(f[key])}`).join(", ")})` };
+  }
+
+  /* Dấu hiệu kỹ thuật vừa có, chỉ để đọc: đo trên quá khứ, chúng hầu như không báo trước được giá 26 nến sau. */
+  function signalsOf(s, p) {
+    const last = s.close.length - 1;
+    const [price, atr] = [s.close[last], s.atr[last]];
+    const out = [];
+    const side = (j) => {
+      const [a, b] = [s.senkouA[j - p.shift] ?? null, s.senkouB[j - p.shift] ?? null];
+      if (a === null || b === null) return null;
+      return s.close[j] > Math.max(a, b) ? 1 : s.close[j] < Math.min(a, b) ? -1 : 0;
+    };
+    const here = side(last);
+    const before = Array.from({ length: 5 }, (_, k) => side(last - 1 - k)); // "vừa" = trong 5 nến
+    if (here && before.some((v) => v !== null && v !== here)) out.push(here > 0 ? "vừa vượt lên trên mây (tốt)" : "vừa rơi xuống dưới mây (xấu ngắn hạn)");
+
+    const move = price - s.close[last - 1];
+    const usual = s.volume.slice(-21, -1).reduce((a, b) => a + b, 0) / 20;
+    if (last >= 20 && usual && Math.abs(move) > 0.5 * atr && s.volume[last] > 1.5 * usual) {
+      out.push(move > 0 ? "tăng kèm khối lượng lớn (tốt)" : "giảm kèm khối lượng lớn (xấu)");
+    }
+
+    const run = (price - s.close[last - 10]) / atr;
+    if (Math.abs(run) > 2.5) {
+      const levels = [["DG" + p.dg1, s.dg1[last]], ["DG" + p.dg2, s.dg2[last]], ["Senkou B", s.senkouB[last - p.shift]]];
+      const near = levels.filter(([, v]) => v !== null && v !== undefined && (run < 0 ? v <= price : v >= price) && Math.abs(v - price) < 0.7 * atr);
+      if (near.length) {
+        const names = near.map(([name]) => name).join(", ");
+        out.push(run < 0 ? `giảm mạnh về sát ${names}: dễ chững hoặc bật lại` : `tăng mạnh lên sát ${names}: dễ chững lại`);
+      }
+    }
+    return out;
+  }
+
+  /* ...và ở nến dự phóng thứ h còn đáng tin không. TRUST: ít nhất 75% số lần lệch dưới 1 ATR. */
+  function trustNote(h, sure, atr, price) {
+    if (h > sure) return `Chỉ để tham khảo: đường này chỉ đáng tin trong ${sure} nến đầu, càng xa sai số càng tăng nhanh.`;
+    const size = atr.toLocaleString("vi-VN", { maximumFractionDigits: price >= 10000 ? 0 : 2 });
+    return `Đoạn đáng tin: trong quá khứ, ít nhất 3 trên 4 lần lệch không quá ${size} (1 ATR).`;
+  }
+
   function compute(candles, p, ctx) {
     const out = base.compute(candles, p, ctx);
     const n = candles.length;
@@ -344,14 +868,23 @@
       high: candles.map((c) => c.high),
       low: candles.map((c) => c.low),
       close: candles.map((c) => c.close),
+      volume: candles.map((c) => c.volume || 0),
       atr: TA.rma(TA.trueRange(candles), ATR_N),
     };
     const price = s.close[last];
     const atr = s.atr[last];
-    if (n < p.senkouB || !atr) return out; // mã mới niêm yết: chỉ vẽ phần Ichimoku
+    if (n < Math.min(p.kijun, p.senkouB) || !atr) return out; // mã mới niêm yết: chỉ vẽ phần Ichimoku
+
+    const old = Math.max(0, n - p.dg2); // đỉnh/đáy cũ, vùng phân phối giá: trong chiều dài dao găm dài hạn
+    const tops = swings(s.high, 1, 0);
+    const bottoms = swings(s.low, -1, 0);
+    const recent = [tops, bottoms].map((list) => list.filter((j) => j >= old));
+    const frames = multiFrame(candles, res, s, p, ctx && ctx.source);
+    const bands = bandsOf(s.close);
+    [out.bandUpper, out.bandLower] = [bands.upper, bands.lower];
 
     /* Đường dự phóng: nối từ giá trị hiện tại; Senkou nối từ đầu mút đã biết (p.shift nến tới). */
-    const ahead = forecast(s, p);
+    const ahead = forecast(s, p, (cloud) => marksOf(s, p, res, frames, cloud, bands, ...recent, old), (bands.upper[last] - bands.lower[last]) / 2 / atr);
     const start = { senkouA: last + p.shift, senkouB: last + p.shift };
     const label = {
       tenkan: "Tenkan", kijun: "Kijun", senkouA: "Senkou A", senkouB: "Senkou B",
@@ -363,11 +896,14 @@
       if (!values) continue;
       const i0 = start[key] ?? last;
       const role = key === "dg1" || key === "dg2" ? ` ${roles(out[key][last], values[values.length - 1], price)}` : "";
+      const sure = key === "senkouA" ? Math.floor((trusted(p.tenkan, res) + trusted(p.kijun, res)) / 2) : trusted(p[key], res);
       lines.push({
         ref: key,
         points: [out[key][last], ...values].map((v, h) => ({ i: i0 + h, price: v })),
         label: label[key] + role,
-        bold: key === "senkouA" ? Math.round((trusted(p.tenkan, res) + trusted(p.kijun, res)) / 2) : trusted(p[key], res),
+        name: `${label[key]} dự phóng`,
+        note: (at) => `${guessOf(key, ahead.cloud, p)} ${trustNote(at - (i0 - last), sure, atr, price)}`,
+        bold: Math.min(key === "tenkan" || key === "kijun" ? BOLD : sure, values.length),
         dash: true,
         arrow: true,
         fit: true,
@@ -375,33 +911,43 @@
     }
     out.forecast = { lines };
 
-    const range = priceRange(ahead.price, atr, res);
-    out.pricePath = {
-      lines: [
-        {
-          points: [price, ...ahead.price].map((v, h) => ({ i: last + h, price: v })),
-          label: "Giá dự phóng",
-          bold: trusted(1, res),
+    out.pricePath = null;
+    out.priceRange = null;
+    const level = (x) => Math.max(0, price + x.way * x.away * atr);
+    if (ahead.scene) {
+      const { order, main } = mainOf(ahead.scene);
+      const scene = order.flatMap((x) => {
+        const to = level(x);
+        const line = {
+          label: `Kịch bản ${arrow(x.way)} ${oddsOf(x.chance)}:`,
+          name: x === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản giá",
+          note: sceneNote(x, res),
           dash: true,
-          arrow: true,
           fit: true,
-        },
-      ],
-    };
-    out.priceRange = {
-      bands: [
-        {
-          points: [{ from: price, to: price }, ...range].map((r, h) => ({ i: last + h, ...r })),
-          fit: { from: price - FIT * atr, to: price + FIT * atr },
-        },
-      ],
-    };
+        };
+        if (x !== main) line.bold = 0; // chỉ kịch bản chính được vẽ đậm
+        const points = [{ i: last, price }, { i: last + x.at, price: to }];
+        const tail = [points[1], { i: last + p.ahead, price: to }]; // sau khi chạm, giá giữa của các kịch bản vẫn quanh mức này
+        return [{ ...line, points, arrow: true }, ...(x.at < p.ahead ? [{ ...line, points: tail, bold: 0 }] : [])];
+      });
+      out.pricePath = { lines: scene };
+      out.priceRange = {
+        bands: [
+          {
+            points: [{ from: price, to: price }, ...ahead.range].map((r, h) => ({ i: last + h, ...r })),
+            fit: { from: price - FIT * atr, to: price + FIT * atr },
+            name: "Khoảng giá dự phóng",
+            note: "8 trên 10 kịch bản có giá nằm giữa hai mép của khoảng này. Đo trên quá khứ cũng khoảng 8 trên 10 lần.",
+          },
+        ],
+      };
+    }
 
-    /* Mây dự phóng: đặt p.ahead + 1 giá trị ở cuối mảng, vẽ lệch tới p.shift + p.ahead nến. */
-    if (ahead.senkouA && ahead.senkouB && n > p.ahead) {
+    /* Mây dự phóng: đặt kumoOf(p) + 1 giá trị ở cuối mảng, vẽ lệch tới p.shift + kumoOf(p) nến. */
+    if (ahead.senkouA && ahead.senkouB && n > kumoOf(p)) {
       for (const key of ["senkouA", "senkouB"]) {
         const row = new Array(n).fill(null);
-        [out[key][last], ...ahead[key]].forEach((v, h) => (row[last - p.ahead + h] = v));
+        [out[key][last], ...ahead[key]].forEach((v, h) => (row[last - kumoOf(p) + h] = v));
         out[`${key}Ahead`] = row;
       }
     }
@@ -413,6 +959,8 @@
             {
               points: [{ i: last, price }, { i: last + gap.k, price: gap.level }],
               label: `Khe mây ${arrow(gap.dir)}`,
+              name: "Đường tới khe mây",
+              note: `Giá vừa vượt mây, mây phía trước mỏng và đổi màu sau ${gap.k} nến. Đo trên quá khứ, giá đi về khe không nhiều hơn đi hướng ngược lại.`,
               dash: true,
               arrow: true,
               fit: true,
@@ -421,11 +969,18 @@
         }
       : null;
 
-    const old = Math.max(0, n - p.dg2); // đỉnh/đáy cũ: trong chiều dài dao găm dài hạn
-    const tops = swings(s.high, 1, 0);
-    const bottoms = swings(s.low, -1, 0);
-    const recent = (list) => list.filter((j) => j >= old);
-    const levels = levelsOf(s, p, recent(tops), recent(bottoms));
+    out.thinClouds = {
+      zones: frames.filter((f) => f.spot).map(({ label: frame, spot: z }) => ({
+        i: last,
+        until: last + p.ahead,
+        from: z.from,
+        to: z.to,
+        label: `${z.twist ? "Khe mây" : "Mây mỏng"} ${frame}`,
+        note: `Khung ${frame}: ${z.k} nến nữa mây ${z.twist ? "đổi màu" : "chỉ còn rất mỏng"} ở vùng giá này. Đo trên quá khứ, giá không tìm về đây nhiều hơn đi hướng ngược lại.`,
+      })),
+    };
+
+    const levels = levelsOf(s, p, ...recent);
     const support = zonesOf(levels, price, -1, p.zone * atr);
     const resistance = zonesOf(levels, price, 1, p.zone * atr);
     out.zones = {
@@ -437,36 +992,44 @@
         alt: z.dir > 0,
         label: z.dir > 0 ? "Vùng cản" : "Vùng đỡ",
         detail: z.names,
+        note: `Các mốc nằm sát nhau: ${z.names}.`,
       })),
     };
 
     const trend = trendOf(s, tops, bottoms);
     out.trendlines = trend
-      ? { lines: trend.lines.map((l) => ({ points: [l.from, last + p.ahead].map((i) => ({ i, price: l.at(i) })) })) }
+      ? {
+          lines: trend.lines.map((l, k) => ({
+            points: [l.from, last + p.ahead].map((i) => ({ i, price: l.at(i) })),
+            name: k ? "Trendline đáy" : "Trendline đỉnh",
+            note: `Nối hai ${k ? "đáy" : "đỉnh"} gần nhất rồi kéo dài.`,
+          })),
+        }
       : null;
 
-    out.info = { price, atr, ahead, range, gap, support, resistance, trend, multi: multiFrame(candles, res, gap, p) };
+    const now = { dg1: out.dg1[last], dg2: out.dg2[last] };
+    out.info = { res, p, price, atr, now, ahead, level, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p) };
     return out;
   }
 
   function legend(out) {
     if (!out.info) return [];
-    const { ahead, range, gap, support, resistance, trend, multi } = out.info;
-    const rows = [];
+    const { res, p, price, now, ahead, level, gap, support, resistance, trend, frames, bands, signals } = out.info;
     const round = (v) => (v >= 10000 ? Math.round(v) : v); // giá cổ phiếu tính bằng đồng: bỏ số lẻ
-    const n = range.length;
-    rows.push({ label: `Giá sau ${n} nến`, value: round(ahead.price[n - 1]) });
-    rows.push({ label: "80% số lần trong", value: round(range[n - 1].from), to: round(range[n - 1].to) });
+    const rows = sceneRows(ahead, (x) => round(level(x)), res, p);
+    if (ahead.range) {
+      const { from, to } = ahead.range[ahead.range.length - 1];
+      rows.push({ label: "80% số lần trong", value: round(from), to: round(to) });
+    }
+    rows.push(cloudRow(ahead.cloud, res, p));
+    const pass = passRow(ahead, now, price, res, p);
+    if (pass) rows.push(pass);
     rows.push(
       gap
         ? { label: "Khe mây", value: round(gap.level), text: `${arrow(gap.dir)} sau ${gap.k} nến` }
         : { label: "Khe mây", text: gap === null ? "không có" : "chưa đủ nến" }
     );
-    if (multi.frames.length > 1 && multi.frames.some((f) => f.gap)) {
-      const each = multi.frames.map((f) => `${f.label} ${arrow(f.gap ? f.gap.dir : 0)}`).join(", ");
-      const votes = multi.frames.filter((f) => f.gap && f.gap.dir === multi.dir).length;
-      rows.push({ label: "Đa khung", text: `${multi.dir ? `${arrow(multi.dir)} ${votes}/${multi.frames.length} khung` : "trái chiều"} (${each})` });
-    }
+    rows.push(...[framesRow("Kijun đa khung", frames, "kijunWay"), framesRow("Mây mỏng đa khung", frames, "spotWay"), bandRow(bands, price, round)].filter(Boolean));
     for (const [label, list] of [["Vùng đỡ", support], ["Vùng cản", resistance]]) {
       if (!list.length) continue;
       const [from, to] = [round(list[0].from), round(list[0].to)];
@@ -477,6 +1040,7 @@
       const broke = trend.broke > 0 ? ", giá trên cả hai trendline" : trend.broke < 0 ? ", giá dưới cả hai trendline" : "";
       rows.push({ label: "Xu hướng", text: way + broke });
     }
+    if (signals.length) rows.push({ label: "Tín hiệu", text: signals.join("; ") });
     return rows;
   }
 
@@ -485,21 +1049,23 @@
     name: "Ichimoku dự phóng",
     short: "Ichimoku dự phóng",
     desc:
-      "Ichimoku Trịnh Phát kèm đường dự phóng và giá dự phóng 26 nến tới, khe mây (có xét đa khung), dao găm và vùng đỡ / vùng cản. " +
+      "Ichimoku bộ số 17 – 26 – 52 kèm đường dự phóng, hai kịch bản giá 10 nến tới có xác suất (chạm vùng Kijun, khe mây, mây mỏng nào trước), khả năng xuyên mây và vượt dao găm, mây mỏng của 5 khung từ 1 giờ tới Tháng, vùng đỡ / vùng cản. " +
       "Để tham khảo, không phải tín hiệu mua bán.",
     keywords:
-      "tenkan kijun senkou chikou kumo may khe may dao gam dg65 dg129 ho tro khang cu vung do vung can trendline xu huong du bao du doan gia tuong lai forecast",
+      "tenkan kijun senkou chikou kumo may khe may may mong dao gam can bang dg65 dg129 ho tro khang cu vung do vung can trendline xu huong du bao du doan gia tuong lai forecast kich ban xac suat bollinger",
     pane: "price",
+    frames: true,
     params: [
-      ...base.params,
-      { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 26, min: 1, max: 26 },
+      ...base.params.map((x) => (PERIODS[x.key] ? { ...x, default: PERIODS[x.key] } : x)),
+      { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 10, min: 1, max: 26 },
+      { key: "kumo", short: "Mây tới", label: "Mây dự phóng, nối sau phần mây đã biết (nến, không dài hơn số nến dự phóng)", type: "int", default: 10, min: 1, max: 26 },
       { key: "thin", short: "Mây mỏng", label: "Mây mỏng khi dày dưới (ATR)", type: "number", default: 1, min: 0.1, max: 5, step: 0.1 },
       { key: "zone", short: "Vùng", label: "Vùng đỡ/cản: các mốc cách nhau tối đa (ATR)", type: "number", default: 0.5, min: 0.1, max: 3, step: 0.1 },
     ],
     plots: [
       ...base.plots,
-      { key: "priceRange", label: "Khoảng giá dự phóng (80% số lần)", type: "draw", color: "#ffffff", reach: (p) => p.ahead },
-      { key: "pricePath", label: "Giá dự phóng", type: "draw", weight: 4, color: "#ffffff", reach: (p) => p.ahead },
+      { key: "priceRange", label: "Khoảng giá dự phóng (80% số lần)", type: "draw", color: "#ffffff", visible: false, reach: (p) => p.ahead },
+      { key: "pricePath", label: "Kịch bản giá", type: "draw", weight: 4, color: "#ffffff", reach: (p) => p.ahead },
       { key: "forecast", label: "Đường Ichimoku dự phóng", type: "draw", weight: 3, reach: (p) => p.ahead },
       {
         key: "cloudAhead",
@@ -510,11 +1076,19 @@
         color: "#43a047",
         color2: "#f44336",
         alpha: 0.09,
-        offset: (p) => p.shift + p.ahead,
+        offset: (p) => p.shift + kumoOf(p),
       },
+      { key: "thinClouds", label: "Mây mỏng đa khung", type: "draw", color: "#9ccc65", reach: (p) => p.ahead },
       { key: "gap", label: "Khe mây", type: "draw", weight: 2, color: "#ffb300" },
       { key: "zones", label: "Vùng đỡ / vùng cản", type: "draw", color: "#26a69a", color2: "#ef5350", reach: (p) => p.ahead },
       { key: "trendlines", label: "Trendline (2 đỉnh, 2 đáy)", type: "draw", weight: 2, color: "#78909c" },
+      ...["Upper", "Lower"].map((side, k) => ({
+        key: `band${side}`,
+        label: `Dải ${k ? "dưới" : "trên"} Bollinger (${BAND_N}, ${BAND_K})`,
+        color: "#2962ff",
+        visible: false,
+        note: () => `Trung bình ${BAND_N} giá đóng cửa ${k ? "trừ" : "cộng"} ${BAND_K} lần độ lệch chuẩn. Là một mốc của kịch bản giá; nằm ở đâu trong dải không báo trước được giá lên hay xuống.`,
+      })),
     ],
     label: (p) => `Ichimoku dự phóng ${p.tenkan} ${p.kijun} ${p.senkouB} ${p.shift} ${p.chikou} · ${p.dg1} ${p.dg2}`,
     legend,

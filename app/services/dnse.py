@@ -19,6 +19,9 @@ REST ``https://openapi.dnse.com.vn`` (ký kiểu HTTP Signature, HMAC-SHA256, ba
     ``/price/<mã>/trades``          nhật ký lệnh khớp (from/to unix giây, tối đa ~1 ngày, 1000 lệnh/trang,
                                     lật trang bằng nextPageToken) -> dựng nến giây (DNSE không có kênh nến giây)
 
+Nến 1 giờ trong quá khứ: ``https://services.entrade.com.vn/chart-api/v2/ohlcs`` — API công khai của trang biểu
+đồ DNSE, không cần key nhưng cũng không có cam kết chính thức. Xem ``DnseChartClient``.
+
 Đơn vị của DNSE (đã đối chiếu với dữ liệu thật ngày 14/12/2026, mã FPT/HOSE và SHS/HNX):
     giá                    nghìn đồng        -> x1000 (khớp đơn vị đầy đủ của TradingView/VNDirect)
     totalVolumeTraded      lô 10 cổ phiếu    -> x10   (khớp khối lượng nến ngày)
@@ -41,10 +44,13 @@ from urllib.parse import quote as urlquote
 
 import requests
 
+from .cache import TTLCache
+
 log = logging.getLogger(__name__)
 
 WS_URL = "wss://ws-openapi.dnse.com.vn"
 REST_URL = "https://openapi.dnse.com.vn"
+CHART_URL = "https://services.entrade.com.vn/chart-api/v2/ohlcs"
 API_VERSION = "2026-07-23"
 
 PRICE_UNIT = 1000
@@ -387,6 +393,62 @@ class DnseRestClient:
                 return out
         log.warning("DNSE: nhật ký lệnh khớp %s quá %d trang, tạm dừng ở đây", symbol, max_pages)
         return out
+
+
+# ---------- Nến 1 giờ trong quá khứ ----------
+CHART_INDEXES = {"HNXINDEX": "HNX", "UPCOMINDEX": "UPCOM"}  # tên chỉ số của app -> tên của DNSE
+HOURLY_LOOKBACK_DAYS = 365 * 3  # nguồn giữ khoảng 3 năm
+
+
+class DnseChartClient:
+    """Nến 1 giờ (giá điều chỉnh) cho biểu đồ khung 1 giờ, 4 giờ.
+
+    Dùng thay nến giờ của VNDirect vì VNDirect ghi sai giá mở cửa (đo 19/12/2026: 7% phiên khác giá mở cửa chính
+    thức), có phiên thiếu đợt ATC và chỉ liền mạch 6 tháng. Chỉ lấy khung 1 giờ: nến 30 phút của DNSE mất gần hết
+    buổi sáng ở phần lớn các phiên, còn nến 15 phút chỉ có khoảng 3 tháng.
+    """
+
+    def __init__(self, timeout=10.0, cache_ttl=60):
+        self.timeout = timeout
+        self._cache = TTLCache(cache_ttl, max_entries=100)
+        self._session = requests.Session()
+        self._session.headers.update({"User-Agent": "Mozilla/5.0"})
+
+    def _fetch(self, kind, params):
+        try:
+            resp = self._session.get(f"{CHART_URL}/{kind}", params=params, timeout=self.timeout)
+            resp.raise_for_status()  # mã không có: HTTP 400
+            return resp.json()
+        except requests.RequestException as exc:
+            raise DnseError(f"Không lấy được nến DNSE: {exc}") from exc
+        except ValueError as exc:
+            raise DnseError("DNSE trả về nến không hợp lệ") from exc
+
+    def hourly(self, symbol, start=None, end=None, *, is_index=False):
+        """Nến 1 giờ cũ -> mới, cùng dạng với ``HistoryClient.candles`` (time = unix giây UTC, giá đồng hoặc điểm)."""
+        key = (symbol, start, end, is_index)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        to_ts = end if end is not None else int(time.time())
+        from_ts = start if start is not None else to_ts - HOURLY_LOOKBACK_DAYS * DAY
+        if from_ts >= to_ts:
+            raise ValueError("from phải nhỏ hơn to")
+
+        name = CHART_INDEXES.get(symbol, symbol) if is_index else symbol
+        raw = self._fetch("index" if is_index else "stock", {"symbol": name, "resolution": "1H", "from": from_ts, "to": to_ts})
+        if not isinstance(raw, dict):
+            raise DnseError("DNSE trả về nến không hợp lệ")
+        scale = 1 if is_index else PRICE_UNIT
+        candles = {}
+        for t, o, h, l, c, v in zip(*(raw.get(k) or [] for k in ("t", "o", "h", "l", "c", "v"))):
+            if None in (t, o, h, l, c):
+                continue
+            prices = {k: round(p * scale, 2) for k, p in (("open", o), ("high", h), ("low", l), ("close", c))}
+            candles[int(t)] = {"time": int(t), **prices, "volume": int(v or 0)}
+        result = [candles[t] for t in sorted(candles)]
+        self._cache.set(key, result)
+        return result
 
 
 # ---------- Người theo dõi (mỗi kết nối SSE của trình duyệt là một Subscriber) ----------

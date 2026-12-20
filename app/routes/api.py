@@ -16,7 +16,7 @@ bp = Blueprint("api", __name__)
 TICKER_RE = re.compile(r"^[A-Za-z0-9_.!\-]+:[A-Za-z0-9_.!\-]+$")
 MAX_LIMIT = 100
 MAX_QUOTES = 50
-MAX_BAR_SYMBOLS = 5  # nến realtime chỉ dành cho trang chi tiết / mã so sánh
+MAX_BARS = 5  # nến realtime chỉ dành cho trang chi tiết: tối đa 4 ô biểu đồ
 SSE_KEEPALIVE = 15  # giây: gửi dòng chú thích để proxy/trình duyệt không cắt kết nối im lặng
 RRG_PUSH_INTERVAL = 1.0  # giây: RRG realtime đẩy tối đa một lần mỗi giây (mỗi lần tính ~50 ms)
 
@@ -187,6 +187,7 @@ def history(ticker):
     adjust: 1 (mặc định) = giá điều chỉnh theo cổ tức/thưởng/chia tách; 0 = giá gốc.
         Chỉ có hiệu lực với khung D của cổ phiếu/ETF. Phản hồi có `adjusted` (loại giá thực
         sự trả về) và `adjustable` (có chuyển đổi được hay không).
+    Khung 60 lấy từ DNSE, lỗi hoặc không có mã thì lùi về VNDirect; `source` cho biết nguồn thực sự dùng.
     """
     ticker = _valid_ticker(ticker)
     exchange, symbol = ticker.split(":", 1)
@@ -201,22 +202,33 @@ def history(ticker):
     resolution = request.args.get("resolution", "D")
     if resolution in SECOND_RESOLUTIONS:
         return _second_history(ticker, exchange, symbol, info, resolution)
-    result = history_client().candles(
-        symbol,
-        resolution,
-        start=_optional_int_arg("from"),
-        end=_optional_int_arg("to"),
-        is_index=info.get("type") == "index",
-        adjusted=_bool_arg("adjust", True),
-    )
+    start, end = _optional_int_arg("from"), _optional_int_arg("to")
+    is_index = info.get("type") == "index"
+    adjusted = _bool_arg("adjust", True)
+    source = "DNSE"
+    result = _hourly_history(symbol, start, end, is_index) if resolution == "60" else None
+    if result is None:
+        source = "VNDirect"
+        result = history_client().candles(symbol, resolution, start=start, end=end, is_index=is_index, adjusted=adjusted)
     return jsonify(
         ticker=ticker,
         resolution=resolution,
         adjusted=result["adjusted"],
         adjustable=result["adjustable"],
+        source=source,
         count=len(result["candles"]),
         candles=result["candles"],
     )
+
+
+def _hourly_history(symbol, start, end, is_index):
+    """Nến 1 giờ từ DNSE, hoặc None nếu phải lùi về VNDirect."""
+    try:
+        candles = current_app.extensions["dnse_chart"].hourly(symbol, start, end, is_index=is_index)
+    except DnseError as exc:
+        log.warning("Nến 1 giờ %s: lùi về VNDirect (%s)", symbol, exc)
+        return None
+    return {"candles": candles, "adjusted": not is_index, "adjustable": False} if candles else None
 
 
 def _second_history(ticker, exchange, symbol, info, resolution):
@@ -240,6 +252,7 @@ def _second_history(ticker, exchange, symbol, info, resolution):
         resolution=resolution,
         adjusted=False,
         adjustable=False,
+        source="DNSE",
         count=len(candles),
         candles=candles,
     )
@@ -282,11 +295,12 @@ def realtime_status():
 
 @bp.get("/stream")
 def stream():
-    """GET /api/stream?symbols=HOSE:FPT,HNX:SHS[&bars=5] — Server-Sent Events, giá realtime (DNSE).
+    """GET /api/stream?symbols=HOSE:FPT,HNX:SHS[&bars=HOSE:FPT@5,HNX:SHS@D] — Server-Sent Events, giá realtime (DNSE).
 
     Sự kiện `quote`: JSON một mã (ticker, symbol, price, change, change_pct, open, high, low,
     volume, value, ref, ceiling, floor, time = unix mili giây), giá theo đơn vị đầy đủ (đồng).
-    Sự kiện `bar` (khi có `bars`=1|5|15|30|60|D|1S|5S|15S|30S, tối đa MAX_BAR_SYMBOLS mã): nến đang
+    Sự kiện `bar` (khi có `bars`: danh sách ticker@khung, khung là 1|5|15|30|60|D|1S|5S|15S|30S; ghi mỗi
+    khung thì áp dụng cho mọi mã trong `symbols`; tối đa MAX_BARS cặp mã và khung): nến đang
     chạy {ticker, symbol, resolution, time, open, high, low, close, volume}, cùng quy ước /api/history
     (time = unix giây UTC đầu nến), dùng để biểu đồ chạy theo thời gian thực. Nến giây gom từ từng
     lệnh khớp, kèm `prev` = nến liền trước (đã đóng) để không lỡ lệnh khớp cuối của nến đó.
@@ -310,16 +324,19 @@ def stream():
     if not wanted:
         raise ValueError(f"Không có mã nào thuộc sàn có giá realtime ({', '.join(sorted(exchanges))})")
 
-    bars = []
-    res = (request.args.get("bars") or "").strip()
-    if res:
+    bars = {}  # dict thay cho set: bỏ cặp trùng mà giữ thứ tự
+    for item in (request.args.get("bars") or "").split(","):
+        if not item.strip():
+            continue
+        ticker, _, res = item.strip().rpartition("@")
         if res not in BAR_RESOLUTIONS and res not in SECOND_RESOLUTIONS:
-            raise ValueError(f"bars phải là một trong: {', '.join([*BAR_RESOLUTIONS, *SECOND_RESOLUTIONS])}")
-        if len(wanted) > MAX_BAR_SYMBOLS:
-            raise ValueError(f"Nến realtime: tối đa {MAX_BAR_SYMBOLS} mã mỗi lần")
-        bars = [(symbol, res) for symbol in wanted]
+            raise ValueError(f"Khung nến phải là một trong: {', '.join([*BAR_RESOLUTIONS, *SECOND_RESOLUTIONS])}")
+        ticker = ticker and _valid_ticker(ticker)
+        bars.update({(symbol, res): None for symbol, t in wanted.items() if not ticker or t == ticker})
+    if len(bars) > MAX_BARS:
+        raise ValueError(f"Nến realtime: tối đa {MAX_BARS} cặp mã và khung mỗi lần")
 
-    sub = rt.subscribe(wanted, bars)
+    sub = rt.subscribe(wanted, list(bars))
 
     def event(key):
         if isinstance(key, tuple):  # nến
