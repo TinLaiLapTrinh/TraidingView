@@ -445,10 +445,10 @@
         const angle = Math.atan2(end.y - pts[k].y, end.x - pts[k].x);
         ctx.setLineDash([]);
         ctx.fillStyle = withAlpha(color, weight.alpha);
-        const size = 5 + weight.draw / 1.5;
+        const size = 7 + weight.draw / 1.5; // đầu thon dài: đích cách vài nến thì thân rất ngắn, hướng phải đọc được từ đầu mũi tên
         ctx.beginPath();
         ctx.moveTo(end.x + 4 * Math.cos(angle), end.y + 4 * Math.sin(angle));
-        for (const turn of [2.6, -2.6]) ctx.lineTo(end.x + size * Math.cos(angle + turn), end.y + size * Math.sin(angle + turn));
+        for (const turn of [2.75, -2.75]) ctx.lineTo(end.x + size * Math.cos(angle + turn), end.y + size * Math.sin(angle + turn));
         ctx.closePath();
         ctx.fill();
       }
@@ -1103,14 +1103,15 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 5;
+  const VERSION = 6;
 
   /* Bản lưu (bản cũ là mảng, bản mới là { version, list }) → danh sách chỉ báo; null nếu chưa lưu / hỏng.
    * Trước bản 3, chỉ báo vẽ theo giá chưa tách khung được mà vẫn bị ghi kèm chỗ đặt "khung riêng":
    * bỏ giá trị đó đi, nếu không Ichimoku, MA của người dùng tự nhảy xuống khung dưới.
    * Trước bản 4, Ichimoku dự phóng mặc định 9 – 17 – 26: ai chưa tự đổi số thì chuyển sang mặc định mới. Chỉ một lần,
    * sau đó đặt lại 9 – 17 – 26 thì vẫn giữ.
-   * Trước bản 5, khoảng giá dự phóng 80% mặc định hiện: nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ. */
+   * Trước bản 5, khoảng giá dự phóng 80% mặc định hiện: nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ.
+   * Trước bản 6, dự phóng mặc định 26 nến: nay là 10, ai chưa tự đổi thì chuyển theo một lần, chọn lại 26 thì giữ. */
   function readList(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
     const version = list && (value.version || 0);
@@ -1125,7 +1126,8 @@
       if (version < 4 && p && p.tenkan === 9 && p.kijun === 17 && p.senkouB === 26) {
         out.params = { ...p, tenkan: undefined, kijun: undefined, senkouB: undefined };
       }
-      if (spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
+      if (p && p.ahead === 26) out.params = { ...out.params, ahead: undefined };
+      if (version < 5 && spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
       return out;
     });
   }

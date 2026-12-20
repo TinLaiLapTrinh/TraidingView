@@ -151,7 +151,7 @@ def test_wide_line_is_the_expected_midpoint_when_price_swings_both_ways(walk):
         return sum(max(a, size * (k + 0.5) * dz) * math.exp(-(((k + 0.5) * dz) ** 2) / 2) for k in range(9000)) * dz * 2 / math.sqrt(2 * math.pi)
 
     for li, (key, n) in enumerate(mp.LINES):
-        for h in (1, 5, 10, 26):
+        for h in (1, 5, 10):
             drift = mp.LEAN[key] * (ways["T"][li][h - 1] - ways["A"][li][h - 1])
             if h >= n:  # cửa sổ không còn nến cũ nào
                 assert ways["N"][li][h - 1] == pytest.approx(c + drift)
@@ -168,9 +168,18 @@ def plan(up, down, still, at=4):
 
 
 def test_main_path_goes_straight_to_the_likelier_zone_then_stays():
-    assert mp.path_of(plan(0.5, 0.3, 0.2)) == pytest.approx([0.5, 1.0, 1.5] + [2.0] * 23)
-    assert mp.path_of(plan(0.3, 0.5, 0.2)) == pytest.approx([-0.75, -1.5, -2.25] + [-3.0] * 23)
+    assert mp.path_of(plan(0.5, 0.3, 0.2)) == pytest.approx([0.5, 1.0, 1.5] + [2.0] * 7)
+    assert mp.path_of(plan(0.3, 0.5, 0.2)) == pytest.approx([-0.75, -1.5, -2.25] + [-3.0] * 7)
     assert mp.path_of(plan(0.3, 0.3, 0.4)) == [0.0] * mp.H  # dễ xảy ra nhất là không chạm vùng nào
+
+
+def test_everything_is_about_the_next_ten_bars(walk):
+    s = watched(walk)
+    ways, path, cloud, scene = mp.forecast_at(s, 300, None)
+    assert {len(line) for way in ways.values() for line in way if line} | {len(path)} == {10}
+    assert len(cloud["top"]) == 11  # mây tại nến này rồi 10 nến tới, dù đã biết trước 26 nến
+    assert all(1 <= aim["at"] <= 10 and 0.25 <= aim["away"] <= 8 * math.sqrt(10 / 26) for aim in scene["plan"]["aims"])
+    assert all(spot["k"] <= 10 for *_, spot in s.frames_at(300) if spot)
 
 
 def test_moving_kijun_is_met_halfway():
@@ -190,14 +199,14 @@ def test_marks_are_every_frame_then_the_nearest_old_and_crowded_prices(walk):
     s = watched(walk)
     tops, bottoms = s.swings
     for i in range(140, 329, 9):
-        c, gap, bars = s.close[i], s.atr[i], range(i - 128, i + 1)  # mốc gần nhất cách giá từ 1 ATR
+        c, gap, bars = s.close[i], s.atr[i] * math.sqrt(10 / 26), range(i - 128, i + 1)  # mốc gần nhất cách giá từ 0,62 ATR
         old = [s.high[j] for j in tops if j in bars and j <= i - 5] + [s.low[j] for j in bottoms if j in bars and j <= i - 5]
         low, size = min(s.low[j] for j in bars), (max(s.high[j] for j in bars) - min(s.low[j] for j in bars)) / 24
         rows = [0.0] * 24
         for j in bars:
             rows[min(23, int(((s.high[j] + s.low[j] + s.close[j]) / 3 - low) / size))] += s.volume[j]
         busy = [low + (r + 0.5) * size for r, v in enumerate(rows) if v >= 1.5 * sum(rows) / 24]
-        edge = [s.line["spanB"][j] for j in range(i - 25, i + 1) if abs(s.line["spanA"][j] - s.line["spanB"][j]) >= gap]
+        edge = [s.line["spanB"][j] for j in range(i - 25, i - 15) if abs(s.line["spanA"][j] - s.line["spanB"][j]) >= s.atr[i]]  # mây 10 nến tới
         want = []
         for levels in (edge, old, busy):
             want += [min(v for v in levels if v >= c + gap)] if any(v >= c + gap for v in levels) else []
@@ -234,20 +243,20 @@ def test_same_numbers_as_the_web_version():
     for line, want in zip(ways["N"][2:], expected):
         assert [line[h - 1] for h in (1, 5, 10)] == pytest.approx(want, abs=1e-3)
     scenes = (
-        (160, [1219.5574, 1232.5237, 1240.929, 1253.9948], [1160.1116, 1192.042, 1224.0343, 1253.9948], (0.048594, 0.054408), 0.037715, (1152.4191, 1513.4731),
-         (1260.4633, 0.516926, 4, "dải trên Bollinger + vùng phân phối giá", ""), (1214.9751, 0.445359, 7, "Kijun Ngày", "")),
-        (230, [1188.4002, 1186.2987, 1181.4484, 1139.0333], [1216.3884, 1195.8903, 1182.0891, 1146.9315], (0.076396, 0.692956), 0.018414, (957.7634, 1272.4256),
-         (1197.9918, 0.480719, 4, "Kijun Ngày + dải trên Bollinger + đỉnh cũ", ""), (1160.7757, 0.500867, 3, "Kijun Tuần + DG129", "")),
-        (275, [1124.9596, 1150.3352, 1186.4368, 1221.1788], [1107.7714, 1110.6497, 1128.7303, 1221.1788], (0.317696, 0.614758), 0.108433, (960.0721, 1498.5743),
-         (1250.683, 0.646725, 4, "dải trên Bollinger", ""), (1093.8602, 0.244842, 12, "khe mây 1 giờ + khe mây 4 giờ + khe mây Ngày", "DG65, Senkou B mây dày")),
-        (299, [1290.9949, 1296.2909, 1306.9618, 1371.5647], [1269.3564, 1286.3095, 1298.6821, 1363.8928], (0.081953, 0.150325), 0.236831, (1176.8717, 1554.8201),
-         (1438.4476, 0.336434, 12, "vùng phân phối giá", ""), (1265.173, 0.426735, 9, "Kijun 1 giờ + Kijun 4 giờ + vùng phân phối giá", "")),
+        (160, [1219.553, 1231.487, 1238.2929], [1160.1072, 1191.3331, 1221.8019], (0, 0), 0.19099, (1128.86, 1349.1703),
+         (1260.4633, 0.460317, 3, "dải trên Bollinger + vùng phân phối giá", ""), (1199.0997, 0.348692, 6, "Kijun Ngày", "")),
+        (230, [1188.4002, 1188.2492, 1186.5915], [1216.3884, 1197.7343, 1187.2322], (0.019561, 0.37308), 0.070017, (1084.7898, 1276.5958),
+         (1196.688, 0.522049, 3, "Kijun Ngày + vùng phân phối giá + dải trên Bollinger + đỉnh cũ", ""), (1160.7757, 0.407934, 3, "Kijun Tuần + DG129", "")),
+        (275, [1124.8821, 1149.974, 1186.4368], [1107.6939, 1110.2885, 1128.7303], (0.129601, 0.51003), 0.257902, (1092.4603, 1358.6441),
+         (1250.683, 0.439026, 3, "dải trên Bollinger", ""), (1170.833, 0.303072, 4, "Kijun Tuần + Senkou B mây dày", "")),
+        (299, [1290.9949, 1294.3232, 1299.9178], [1269.3564, 1284.3418, 1291.6381], (0, 0.11), 0.354924, (1211.1524, 1435.2206),
+         (1369.1593, 0.346715, 5, "", ""), (1265.173, 0.29836, 6, "Kijun 1 giờ + Kijun 4 giờ + vùng phân phối giá", "")),
     )
     for i, tenkan, kijun, odds, still, span, *aims in scenes:
         s, (ways, _, cloud, scene) = at(i)
         c, atr, found = s.close[i], s.atr[i], scene["plan"]
         for line, want in zip(ways["M"], (tenkan, kijun)):
-            assert [line[h - 1] for h in (1, 5, 10, 26)] == pytest.approx(want, abs=1e-3)
+            assert [line[h - 1] for h in (1, 5, 10)] == pytest.approx(want, abs=1e-3)
         assert scene["pass"] == pytest.approx(odds, abs=1e-5)
         assert found["still"] == pytest.approx(still, abs=1e-5)
         assert [c + atr * v for v in found["range"]] == pytest.approx(span, abs=1e-3)
@@ -255,8 +264,8 @@ def test_same_numbers_as_the_web_version():
             assert c + aim["way"] * aim["away"] * atr == pytest.approx(level, abs=1e-3)
             assert aim["chance"] == pytest.approx(chance, abs=1e-5)
             assert (aim["at"], " + ".join(aim["names"]), ", ".join(aim["walls"])) == (when, names, walls)
-    assert (cloud["side"], cloud["thick"], cloud["through"]) == pytest.approx((1, 3.086133, 0.077151), abs=1e-5)
-    for i, k, twist, low, high in ((299, 1, False, 1102.4792, 1107.2725), (138, 23, True, 980.7199, 980.7199)):
+    assert (cloud["side"], cloud["thick"], cloud["through"]) == pytest.approx((1, 0.940356, 0), abs=1e-5)
+    for i, k, twist, low, high in ((299, 1, False, 1102.4792, 1107.2725), (152, 9, True, 980.7199, 980.7199)):
         spot = mp.thin_cloud(s, i)
         assert (spot["k"], spot["twist"]) == (k, twist)
         assert (spot["from"], spot["to"]) == pytest.approx((low, high), abs=1e-3)
@@ -264,9 +273,9 @@ def test_same_numbers_as_the_web_version():
 
 def test_tenkan_and_kijun_always_use_simulation_once_there_are_enough_past_moves(walk):
     cuts = mp.walk_forward([mp.Series("X", walk, mp.LOW)], 60, mp.LOW)["X"]
-    # Đoạn giá cũ đầu tiên bắt đầu ở nến 14 (có ATR), cách nhau 2 nến, dài 26 nến: đủ 30 đoạn ở nến 14 + 58 + 26 = 98.
-    assert [cuts[i][2][:2] for i in (97, 98, 329)] == ["NN", "MM", "MM"]
-    assert cuts[97][3] is None and cuts[98][3]["side"] in (-1, 0, 1)
+    # Đoạn giá cũ đầu tiên bắt đầu ở nến 14 (có ATR), cách nhau 2 nến, dài 10 nến: đủ 30 đoạn ở nến 14 + 58 + 10 = 82.
+    assert [cuts[i][2][:2] for i in (81, 82, 329)] == ["NN", "MM", "MM"]
+    assert cuts[81][3] is None and cuts[82][3]["side"] in (-1, 0, 1)
     assert set("".join(cut[2][2:] for cut in cuts.values())) <= set(mp.METHODS)
 
 
@@ -275,8 +284,8 @@ def test_pass_through_score_compares_told_and_real(walk):
     total = [[0, 0.0, 0] for _ in range(5)]
     edge = [max(a, b) for a, b in zip(s.line["spanA"][51:], s.line["spanB"][51:])]
     i = next(j for j in range(100, 300) if s.close[j] < min(s.line["spanA"][j - 26], s.line["spanB"][j - 26]))  # giá dưới mây
-    crossed = any(s.close[j] > edge[j - 26 - 51] for j in range(i + 1, i + 27))
-    cuts = {k: ([], [], "", {"side": -1, "through": 0.35}) for k in (i, 310)}  # mốc 310 chưa đủ 26 nến sau
+    crossed = any(s.close[j] > edge[j - 26 - 51] for j in range(i + 1, i + 11))
+    cuts = {k: ([], [], "", {"side": -1, "through": 0.35}) for k in (i, 322)}  # mốc 322 chưa đủ 10 nến sau
     cuts[i + 1] = ([], [], "", {"side": 0, "through": None})
     mp.score_cross(total, s, cuts, 0)
     assert total == [[0, 0.0, 0], [1, 0.35, int(crossed)], [0, 0.0, 0], [0, 0.0, 0], [0, 0.0, 0]]
@@ -284,9 +293,9 @@ def test_pass_through_score_compares_told_and_real(walk):
 
 def test_dagger_score_compares_told_and_real(walk):
     s, i = mp.Series("X", walk, mp.LOW), 200
-    later, level, c = s.close[201:227], s.line["dg65"][i], s.close[i]
+    later, level, c = s.close[201:211], s.line["dg65"][i], s.close[i]
     over = max(later) > level if level > c else min(later) < level
-    cuts = {k: ([], [], "", None, {"plan": None, "pass": [0.5, None]}) for k in (i, 310)}  # mốc 310 chưa đủ 26 nến sau
+    cuts = {k: ([], [], "", None, {"plan": None, "pass": [0.5, None]}) for k in (i, 322)}  # mốc 322 chưa đủ 10 nến sau
     total = [[0, 0.0, 0] for _ in range(5)]
     mp.score_pass(total, s, cuts, 0)
     assert total == [[0, 0.0, 0], [0, 0.0, 0], [1, 0.5, int(over)], [0, 0.0, 0], [0, 0.0, 0]]
@@ -300,12 +309,12 @@ def flat_series(moves):
 
 def test_scene_score_asks_which_zone_was_touched_first():
     quiet, p = (105, 95, 100), plan(0.65, 0.25, 0.1)  # vùng trên 120, vùng dưới 70
-    rest = [quiet] * 26
+    rest = [quiet] * 10
     assert mp.first_touch(flat_series([quiet, (121, 99, 101), (101, 60, 65)] + rest), 0, p) == (0, 2)
     assert mp.first_touch(flat_series([quiet, (119, 70, 99)] + rest), 0, p) == (1, 2)
     assert mp.first_touch(flat_series([(125, 65, 99)] + rest), 0, p) == (1, 1)  # chạm cả hai trong một nến: đóng cửa dưới giá cũ
-    assert mp.first_touch(flat_series(rest), 0, p) == (2, 26)
-    assert mp.first_touch(flat_series(rest[:10]), 0, p) == (None, None)  # chưa đủ nến để kết luận
+    assert mp.first_touch(flat_series(rest), 0, p) == (2, 10)
+    assert mp.first_touch(flat_series(rest[:9]), 0, p) == (None, None)  # chưa đủ nến để kết luận
     own = plan(0.65, 0.25, 0.1)
     own["aims"][0].update(fixed=None, own=True)
     assert mp.first_touch(flat_series([(121, 99, 101), (131, 99, 101)] + rest), 0, own) == (0, 2)  # vùng chỉ có Kijun, đang ở 130
@@ -345,7 +354,7 @@ def gap_shape(last_close, widths):
     """60 nến, mây quanh 100. `widths`: bề dày có dấu của mây tại nến cuối và các nến sau đó (nến thứ 0, 1, 2...)."""
     n = 60
     close = [100.0] * (n - 1) + [last_close]  # trước nến cuối giá nằm trong mây
-    width = [4.0] * (n - 1 - mp.H) + widths + [widths[-1]] * (mp.H + 1 - len(widths))
+    width = [4.0] * (n - 1 - mp.SHIFT) + widths + [widths[-1]] * (mp.SHIFT + 1 - len(widths))
     return Shape(close, [100 + w / 2 for w in width], [100 - w / 2 for w in width])
 
 
@@ -353,6 +362,7 @@ def test_cloud_gap_points_from_price_to_the_twist():
     widths = [4.0] * 9 + [2.0, -2.0]  # đổi màu giữa nến thứ 9 và 10
     assert mp.cloud_gap(gap_shape(130.0, widths), 59) == {"k": 10, "level": 100.0, "dir": -1}
     assert mp.cloud_gap(gap_shape(70.0, widths), 59) == {"k": 10, "level": 100.0, "dir": 1}
+    assert mp.cloud_gap(gap_shape(130.0, [4.0, *widths]), 59) is None  # đổi màu ở nến thứ 11: ngoài tầm dự báo
 
 
 def test_cloud_gap_needs_breakout_twist_and_thin_cloud():
@@ -372,7 +382,8 @@ def test_thin_cloud_prefers_the_nearest_twist_then_the_thinnest_place():
     assert mp.thin_cloud(gap_shape(130.0, pinch), 59) == {"k": 5, "from": 97.0, "to": 103.0, "twist": False}
     assert mp.thin_cloud(gap_shape(130.0, [40.0]), 59) is None  # mây dày suốt
     assert mp.thin_cloud(gap_shape(130.0, [40.0] * 5 + [-40.0]), 59) is None  # đổi màu bằng một bước nhảy
-    assert mp.thin_cloud(gap_shape(130.0, pinch), mp.H - 1) is None  # chưa đủ nến
+    assert mp.thin_cloud(gap_shape(130.0, [40.0] * 11 + [6.0, 40.0]), 59) is None  # chỗ mỏng ở nến thứ 11: ngoài tầm dự báo
+    assert mp.thin_cloud(gap_shape(130.0, pinch), mp.SHIFT - 1) is None  # chưa đủ nến
 
 
 def test_frames_are_matched_by_closing_time():
