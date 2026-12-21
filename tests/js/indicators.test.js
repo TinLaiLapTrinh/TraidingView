@@ -1341,6 +1341,16 @@ test("Histogram tô màu theo dấu; tìm chỉ báo không dấu", () => {
   assert.equal(fold("Đường Trung Bình"), "duong trung binh");
 });
 
+test("MA khối lượng: bản lưu trước bản 8 còn ghi là ẩn thì hiện lên một lần, sau đó tắt đi thì giữ", () => {
+  const styles = { volume: { visible: true, color: "#00ff00", color2: "#ef5350" }, ma: { visible: false, color: "#ff8800", weight: 2 } };
+  const read = (version) => mergeStyles(Indicators.get("volume"), {}, readList({ version, list: [{ type: "volume", styles }] })[0].styles);
+  for (const version of [0, 3, 7]) assert.deepEqual([read(version).ma.visible, read(version).ma.color, read(version).volume.color], [true, "#ff8800", "#00ff00"]); // màu tự chọn vẫn còn
+  assert.equal(read(8).ma.visible, false);
+  // Chikou của Ichimoku dự phóng: bản 7 đã chuyển rồi, lên bản 8 không ẩn lại đường người dùng vừa bật.
+  const chikou = (version) => mergeStyles(Indicators.get("ichimoku-forecast"), {}, readList({ version, list: [{ type: "ichimoku-forecast", styles: { chikou: { visible: true } } }] })[0].styles).chikou.visible;
+  assert.deepEqual([6, 7, 8].map(chikou), [false, true, true]);
+});
+
 test("Khối lượng: cột tô theo hướng nến, MA khối lượng là SMA", () => {
   const mk = (open, close, volume) => ({ open, high: Math.max(open, close), low: Math.min(open, close), close, volume });
   const candles = [mk(10, 11, 100), mk(11, 10, 200), mk(10, 10, 300)];
@@ -1355,7 +1365,8 @@ test("Khối lượng: cột tô theo hướng nến, MA khối lượng là SMA
     ["up", "down", "up"]
   );
   const def = Indicators.get("volume");
-  assert.equal(def.plots.find((p) => p.key === "ma").visible, false); // MA mặc định ẩn
+  assert.notEqual(def.plots.find((p) => p.key === "ma").visible, false); // MA mặc định hiện
+  assert.match(def.plots.find((p) => p.key === "ma").note({ maLength: 20 }), /trung bình của 20 nến/);
   assert.equal(def.pane, "own"); // pane riêng…
   assert.equal(def.pinBottom, true); // …luôn nằm dưới cùng
   assert.equal(def.builtin, true); // chỉ báo mặc định: luôn có, không xóa

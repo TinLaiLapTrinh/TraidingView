@@ -428,7 +428,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 84px; left: 50%; tr
 }
 .lg-main:empty { display: none; }
 
-/* Chú thích chỉ báo: chỉ có tên; rê chuột vào mới hiện giá trị và nút ẩn / cài đặt / xóa */
+/* Chú thích chỉ báo: chỉ có tên; rê chuột vào mới hiện giá trị (trừ .pinned: khối lượng) và nút ẩn / cài đặt / xóa */
 .lg-ind {
   display: flex;
   flex-wrap: wrap;
@@ -443,7 +443,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 84px; left: 50%; tr
 .lg-ind.off .lg-ind-name { color: var(--muted); text-decoration: line-through; }
 .lg-ind.off .lg-vals { display: none; }
 /* Màn hình cảm ứng không rê được: giữ giá trị luôn hiện. Dòng "đang tải / không tải được" cũng luôn hiện. */
-@media (hover: hover) { .lg-ind:not(:hover):not(:focus-within) .lg-val { display: none; } }
+@media (hover: hover) { .lg-ind:not(:hover, :focus-within, .pinned) .lg-val { display: none; } }
 .lg-ctl { display: none; gap: 2px; }
 .lg-ind:hover .lg-ctl, .lg-ind:focus-within .lg-ctl { display: inline-flex; }
 .lg-btn {

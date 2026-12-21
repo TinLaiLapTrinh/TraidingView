@@ -690,6 +690,7 @@
       this.legendRoom = null; // phần trên của khung riêng đang chừa cho chú thích
       this.priceLines = [];
       this.values = new Map(); // plot.key → Map(time → giá trị)
+      this.downs = new Map(); // plot.key của histogram → Set(time của các cột tô color2)
       this.statics = []; // giá trị cố định cho chú thích (POC, A/B/C...)
       this.status = ""; // ví dụ "đang tải HOSE:VNINDEX…"
       this.row = document.createElement("div");
@@ -933,6 +934,7 @@
       if (!this.handles.size) return;
       const { candles, axis } = this.host.data;
       this.values.clear();
+      this.downs.clear();
       this.statics = [];
       this.status = "";
       const active = candles.length > 0 && this.def.plots.some((p) => this.isShown(p));
@@ -974,18 +976,13 @@
         } else if (type === "cloud") {
           handle.setData(placeCloud(out[plot.upper], out[plot.lower], offset, axis));
         } else {
+          const [up, down] = [st.color, st.color2].map((c) => c && withAlpha(c, (plot.alpha ?? 1) * fade));
           const data =
             type === "histogram"
-              ? placeHistogram(
-                  out[plot.key],
-                  offset,
-                  axis,
-                  withAlpha(st.color, (plot.alpha ?? 1) * fade),
-                  withAlpha(st.color2, (plot.alpha ?? 1) * fade),
-                  plot.colorBy ? out[plot.colorBy] : null
-                )
+              ? placeHistogram(out[plot.key], offset, axis, up, down, plot.colorBy ? out[plot.colorBy] : null)
               : placeLine(out[plot.key], offset, axis, plot.gaps);
           handle.setData(data);
+          if (type === "histogram") this.downs.set(plot.key, new Set(data.filter((d) => d.color === down).map((d) => d.time)));
           this.values.set(plot.key, new Map(data.filter((d) => d.value !== undefined).map((d) => [d.time, d.value])));
         }
       }
@@ -1020,6 +1017,7 @@
         `<button type="button" class="lg-btn" data-act="${act}" title="${title}" aria-label="${title} ${esc(this.label())}">${icon}</button>`;
 
       this.row.classList.toggle("off", this.hidden);
+      this.row.classList.toggle("pinned", Boolean(this.def.pinValues));
       this.row.innerHTML =
         `<span class="lg-ind-name" data-act="settings">${esc(this.label())}</span>` +
         `<span class="lg-ctl">` +
@@ -1105,13 +1103,15 @@
       for (const el of this.valueEls || []) {
         const map = this.values.get(el.dataset.plot);
         el.textContent = this.formatValue(map ? map.get(time) : undefined);
+        const downs = this.downs.get(el.dataset.plot); // số cùng màu với cột của nó
+        if (downs) el.style.color = this.styles[el.dataset.plot][downs.has(time) ? "color2" : "color"];
       }
     }
   }
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 7;
+  const VERSION = 8;
 
   // Màu mặc định của Ichimoku dự phóng trước bản 7, khi còn lấy nguyên màu của Ichimoku Trịnh Phát.
   const OLD_COLORS = { tenkan: "#2962ff", kijun: "#b71c1c", senkouA: "#a5d6a7", senkouB: "#ef9a9a", dg1: "#e040fb", dg2: "#00bcd4" };
@@ -1124,7 +1124,8 @@
    * Trước bản 5, khoảng giá dự phóng 80% mặc định hiện: nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ.
    * Trước bản 6, dự phóng mặc định 26 nến: nay là 10, ai chưa tự đổi thì chuyển theo một lần, chọn lại 26 thì giữ.
    * Trước bản 7, các đường của Ichimoku dự phóng cùng màu với Ichimoku Trịnh Phát: đường nào còn màu cũ thì theo màu mới.
-   * Chikou và trendline tự nối nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ. */
+   * Chikou và trendline tự nối nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ.
+   * Trước bản 8, MA khối lượng mặc định ẩn: nay mặc định hiện, bản lưu cũ cũng hiện theo, tắt đi thì giữ. */
   function readList(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
     const version = list && (value.version || 0);
@@ -1134,7 +1135,8 @@
       if (!def) return spec;
       const out = { ...spec };
       if (version < 3 && def.pane === "price") out.places = undefined;
-      if (def.id !== "ichimoku-forecast") return out;
+      if (def.id === "volume" && spec.styles && spec.styles.ma && spec.styles.ma.visible === false) out.styles = { ...spec.styles, ma: { ...spec.styles.ma, visible: undefined, weight: undefined } };
+      if (def.id !== "ichimoku-forecast" || version >= 7) return out;
       const p = spec.params;
       if (version < 4 && p && p.tenkan === 9 && p.kijun === 17 && p.senkouB === 26) {
         out.params = { ...p, tenkan: undefined, kijun: undefined, senkouB: undefined };
