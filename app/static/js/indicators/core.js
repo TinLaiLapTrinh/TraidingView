@@ -36,6 +36,8 @@
  *   scope     "visible" = chỉ tính trên các nến đang hiện (VPVR), tính lại khi kéo biểu đồ
  *   needs(p)  [mã] – dữ liệu mã khác cần tải (Correlation); lấy qua ctx.closes(mã)
  *   frames    true – cần nến khung khác của chính mã đang xem; lấy qua ctx.source("60" hoặc "D"), chưa có thì null
+ *   ctx       ngoài closes, source: timing = true thì Ichimoku dự phóng tính cả vùng thời gian, Fibonacci; drawn = các
+ *             trendline người xem vẽ tay, [{ name, at: (nến) → giá }]. Thiếu thì bỏ qua (test, đo trên quá khứ)
  *   label(p)  nhãn ngắn kèm tham số, ví dụ "RSI 14"
  *   legend(out, p) → [{ label, value, to, text }] – giá trị cố định cho chú thích (ví dụ POC của VPVR);
  *             có `to` thì ghi khoảng value–to, có `text` thì ghi thêm chữ phía sau

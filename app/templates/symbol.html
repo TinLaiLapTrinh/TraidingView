@@ -24,7 +24,13 @@
 <section class="hist-card">
   {# Mỗi đồ thị đang mở là một tab; nội dung do js/chart-tabs.js dựng #}
   <div class="chart-top">
+    {# Thanh trên cùng của trang bị biểu đồ phủ kín: lối về bảng giá nằm ở đây #}
+    <a class="home-link" href="{{ url_for('pages.index') }}" title="Về bảng giá" aria-label="Về bảng giá">←</a>
     <div class="chart-tabs" id="chart-tabs" role="group" aria-label="Các tab biểu đồ"></div>
+    <button type="button" class="layout-btn link-btn" id="link-btn" aria-pressed="true" aria-label="Tìm mã thì mở cả bộ ô của mã đó">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+    </button>
     <button type="button" class="layout-btn" id="layout-btn" aria-expanded="false" title="Chia màn hình thành nhiều ô" aria-label="Chia màn hình thành nhiều ô">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M12 12h9"/></svg>
@@ -47,6 +53,13 @@
       <button type="button" data-res="W">W</button>
       <button type="button" data-res="M">M</button>
     </div>
+    {# Bật Ichimoku dự phóng và chọn tầm dự báo cho ô đang chọn; data-ahead: số nến, 0 = tắt #}
+    <div class="seg" id="ahead-group" role="group" aria-label="Dự phóng">
+      <span class="seg-name muted">Dự phóng</span>
+      <button type="button" data-ahead="10" title="Dự phóng 10 phiên tới (10 nến của khung đang xem)">10</button>
+      <button type="button" data-ahead="26" title="Dự phóng 26 phiên tới: 10 phiên đầu mũi tên đậm, phiên 11 đến 26 mũi tên nhạt vì sai nhiều hơn hẳn">26</button>
+      <button type="button" data-ahead="0" title="Ẩn Ichimoku dự phóng">Tắt</button>
+    </div>
     <div class="seg" id="adj-group" role="group" aria-label="Loại giá">
       <button type="button" data-adj="1" class="active">Điều chỉnh</button>
       <button type="button" data-adj="0">Gốc</button>
@@ -66,6 +79,11 @@
     </div>
     <a class="ext muted" id="tv-link" href="https://www.tradingview.com/chart/?symbol={{ ticker | urlencode }}"
        target="_blank" rel="noopener noreferrer">Mở trên TradingView ↗</a>
+    <button type="button" class="info-btn" id="info-btn" aria-pressed="false" aria-controls="info-panel" title="Bật / tắt bảng giá, chỉ số và số liệu dự phóng bên phải">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+      Thông số
+    </button>
     <button type="button" class="full-btn" id="full-btn" aria-pressed="false" title="Mở rộng / thu nhỏ biểu đồ (Esc để thu nhỏ)">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -118,18 +136,38 @@
       </button>
     </div>
     <div class="hist-grid" id="hist-grid"></div>
+    {# Bảng thông số bên phải (history-chart.js). Khi toàn màn hình, #quote-head, #stats, #hist-note được mang vào #info-page #}
+    <aside class="info-panel" id="info-panel" aria-label="Thông số" hidden>
+      <div class="info-body">
+        <button type="button" class="info-close" id="info-close" title="Đóng bảng thông số" aria-label="Đóng bảng thông số">×</button>
+        <div id="info-page"></div>
+        <h2>Dự phóng <span class="muted" id="info-frame"></span></h2>
+        <dl id="info-forecast"></dl>
+        <p class="muted">Xác suất là khả năng giá chạm vùng đó trước, đếm từ tối đa 200 kịch bản dựng trên biến động của chính mã này; không phải xác suất tăng giá. Chỉ để tham khảo, không phải khuyến nghị mua bán.</p>
+        <div id="info-note"></div>
+      </div>
+    </aside>
   </div>
   {# Một ô biểu đồ; history-chart.js dựng bao nhiêu ô tùy kiểu chia màn hình. Dòng tên chỉ hiện khi đang chia ô. #}
   <template id="cell-template">
     <div class="cell">
       <div class="cell-head">
-        <span class="cell-name" title="Kéo sang ô khác để đổi chỗ, bấm đúp để phóng to"></span>
+        <span class="cell-name" title="Kéo lên dải tab để tách thành tab riêng, kéo sang ô khác để đổi chỗ, bấm đúp để phóng to"></span>
+        <span class="cell-tf" role="group" aria-label="Khung thời gian của ô này"></span>
         <button type="button" class="cell-zoom" aria-pressed="false">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"
                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path class="grow" d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>
             <path class="shrink" d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7"/>
           </svg>
+        </button>
+        <button type="button" class="cell-out" title="Tách ô này thành tab riêng" aria-label="Tách ô này thành tab riêng">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5h7l2 3h7v11H4v-4M12 14H3M6 11l-3 3 3 3"/></svg>
+        </button>
+        <button type="button" class="cell-close" title="Đóng ô này" aria-label="Đóng ô này">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
       <div class="hist-wrap">

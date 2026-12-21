@@ -2933,7 +2933,7 @@ __FRAMES__
   const PLACES = { one: ["main"], wide: ["main", "W"], three: ["main", "W", "M"], side: ["main", "W", "M"], four: ["main", "W", "free", "M"], center: ["W", "main", "M"] };
   const PLACE_NAME = { main: "khung chính", W: "Tuần", M: "Tháng", free: "tự chọn" };
   const START_KIND = "side";
-  const START_SIZES = { side: { cols: [0.66, 0.34], rows: [[1], [0.5, 0.5]] } }; // web chia đôi; ở đây khung chính còn phần dự phóng nên cần rộng hơn
+  const START_SIZES = { side: { cols: [0.66, 0.34], rows: [[1], [0.5, 0.5]] } }; // hai khung phụ chia đều chiều cao
   const CELL_W = 180, CELL_H = 120; // px: khung nhỏ hơn thì trục giá chiếm gần hết
   const LAYOUT = "stockboard.mophong.bocuc.v1";
   const grid = $("grid"), narrow = matchMedia("(max-width: 720px)"); // màn hẹp: chia ra thì không khung nào xem được

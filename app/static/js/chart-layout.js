@@ -1,19 +1,23 @@
-/* Chia màn hình biểu đồ thành nhiều ô, mỗi ô hiện một tab (như Snap Layouts của Windows).
+/* Chia màn hình của một tab thành nhiều ô, mỗi ô hiện một đồ thị (như Snap Layouts của Windows).
  *
- * File này lo: các kiểu chia (KINDS), ô nào nằm đâu, tab nào ở ô nào, vạch ngăn kéo được, bảng chọn kiểu, kéo thả tab.
+ * File này lo: các kiểu chia (KINDS), ô nào nằm đâu, đồ thị nào ở ô nào, vạch ngăn kéo được, bảng chọn kiểu, kéo thả.
  * Biểu đồ trong ô là việc của chart-cell.js; history-chart.js nối hai bên lại.
  *
  * Ô được đặt bằng tọa độ phần trăm, không lồng vào cột: đổi kiểu chia hay đổi chỗ hai ô thì phần tử chứa biểu đồ đứng yên
  * trong cây DOM, không phải dựng lại.
- * Lưu trong trình duyệt ở STORE: { kind, last, slots: { kiểu: [id tab | null] }, sizes: { kiểu: { cols, rows } } }. Mỗi kiểu nhớ
- * riêng tab và cỡ ô, nên đổi về một ô rồi quay lại vẫn như cũ.
+ * Mỗi tab một cách chia (split), chart-tabs.js lưu cùng tab: { kind, last, linked, slots: { kiểu: [id đồ thị | null] },
+ * sizes: { kiểu: { cols, rows } } }. last: ô chọn gần nhất. Mỗi kiểu nhớ riêng đồ thị và cỡ ô, nên đổi về một ô rồi quay lại vẫn
+ * như cũ. linked: tìm mã thì mở cả bộ ô của mã đó; tách ra thì chỉ ô đang chọn đổi mã.
+ * Đồ thị của tab mà không ô nào hiện thì vẫn còn trong tab: bảng kiểu chia liệt kê để chọn lại.
  * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) mượn KINDS, phần tính và CSS của bảng chọn, vạch ngăn; không dùng create().
  */
 
 (function (root) {
   "use strict";
 
-  const STORE = "stockboard.layout.v1";
+  const OLD_STORE = "stockboard.layout.v1"; // bản cũ: một cách chia chung cho mọi tab. Chỉ còn đọc để chuyển sang từng tab (readOld)
+  const START = "side"; // lần đầu mở: một khung chính và hai khung phụ
+  const FITS = ["one", "one", "wide", "side", "four"]; // số đồ thị → kiểu chia vừa đủ ô
   const MIN_W = 180; // px: ô hẹp hơn thì trục giá chiếm gần hết
   const MIN_H = 120;
   const MOVED = 6; // px: nhích quá chừng này mới là kéo, dưới nữa là bấm
@@ -23,7 +27,7 @@
     one: { name: "Một ô", cols: [1], rows: [1] },
     wide: { name: "2 cột, trái rộng", cols: [2, 1], rows: [1, 1] },
     three: { name: "3 cột đều nhau", cols: [1, 1, 1], rows: [1, 1, 1] },
-    side: { name: "1 ô lớn, 2 ô xếp chồng", cols: [1, 1], rows: [1, 2] },
+    side: { name: "1 ô lớn, 2 ô xếp chồng", cols: [2, 1], rows: [1, 2] },
     four: { name: "4 ô", cols: [1, 1], rows: [2, 2] },
     center: { name: "3 cột, giữa rộng", cols: [1, 2, 1], rows: [1, 1, 1] },
   };
@@ -50,15 +54,39 @@
     return { cols: share(value.cols), rows: base.rows.map((like, c) => (fits(value.rows[c], like) ? share(value.rows[c]) : like)) };
   }
 
+  /* Cách chia chung của bản cũ; null nếu chưa có, hoặc còn để một ô từ trước khi có bố cục START: trang chia theo START. */
+  function readOld(value) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(KINDS, value.kind)) return null;
+    return !(value.version >= 2) && value.kind === "one" ? null : readLayout(value);
+  }
+
   function readLayout(value) {
     const v = value && typeof value === "object" ? value : {};
-    const out = { kind: Object.hasOwn(KINDS, v.kind) ? v.kind : "one", last: Number.isInteger(v.last) ? v.last : 0, slots: {}, sizes: {} };
+    const out = { kind: typeof v.kind === "string" && Object.hasOwn(KINDS, v.kind) ? v.kind : "one", last: Number.isInteger(v.last) ? v.last : 0, linked: v.linked !== false, slots: {}, sizes: {} };
     for (const kind of Object.keys(KINDS)) {
       const saved = v.slots && v.slots[kind];
       out.slots[kind] = slotsOf(kind).map((_, i) => (Array.isArray(saved) && typeof saved[i] === "string" ? saved[i] : null));
       out.sizes[kind] = readSizes(kind, v.sizes && v.sizes[kind]);
     }
     return out;
+  }
+
+  /* Các đồ thị `ids` chiếm vừa đủ ô, không ô nào trống. */
+  function settle(split, ids) {
+    const kind = FITS[ids.length];
+    return { ...split, kind, last: Math.max(0, Math.min(split.last, ids.length - 1)), slots: { ...split.slots, [kind]: slotsOf(kind).map((_, i) => ids[i] || null) } };
+  }
+
+  /* Cách chia sau khi đồ thị `id` rời tab (kéo ra, đóng), và sau khi nó quay lại. */
+  function without(value, id) {
+    const split = readLayout(value);
+    const now = split.slots[split.kind];
+    return now.includes(id) ? settle(split, now.filter((t) => t && t !== id)) : split;
+  }
+  function within(value, id) {
+    const split = readLayout(value);
+    const now = split.slots[split.kind].filter(Boolean);
+    return now.length < FITS.length - 1 ? settle(split, [...now, id]) : split;
   }
 
   const sumTo = (list, n) => list.slice(0, n).reduce((a, b) => a + b, 0);
@@ -83,14 +111,14 @@
     return axis === "x" ? { ...sizes, cols: next } : { ...sizes, rows: sizes.rows.map((r, c) => (c === col ? next : r)) };
   }
 
-  /* Đặt tab vào ô; tab đang ở ô khác thì hai ô đổi chỗ cho nhau. */
+  /* Đặt đồ thị vào ô; đồ thị đang ở ô khác thì hai ô đổi chỗ cho nhau. */
   function putTab(slots, id, slot) {
     const from = slots.indexOf(id);
     return slots.map((t, i) => (i === slot ? id : i === from ? slots[slot] : t));
   }
 
-  /* Tab nào vào ô nào: giữ các tab đã nhớ (saved), bỏ tab không còn (không có trong ids); tab đang mở (active) luôn phải hiện:
-   * vào ô trống, hết ô trống thì thay ô `last`. fill: ô còn trống lấy các tab chưa hiện, kể từ tab đứng sau tab đang mở. */
+  /* Đồ thị nào vào ô nào: giữ các đồ thị đã nhớ (saved), bỏ đồ thị không còn (không có trong ids); đồ thị đang chọn (active) luôn
+   * phải hiện: vào ô trống, hết ô trống thì thay ô `last`. fill: ô còn trống lấy các đồ thị chưa hiện, kể từ sau active. */
   function arrange(saved, ids, active, { last = 0, fill = false } = {}) {
     let slots = saved.map((id, i) => (ids.includes(id) && saved.indexOf(id) === i ? id : null));
     if (!slots.includes(active)) {
@@ -112,24 +140,25 @@
   }
 
   /**
-   * create({ card, grid, strip, toggle, ids, onChange, onOpen, onNew, onMove })
+   * create({ card, grid, strip, toggle, ids, nameOf, onSave, onChange, onOpen, onFill, onNew, onBring, onMove, onDetach })
    *   card:   thẻ biểu đồ;  grid: khung chứa các ô;  strip: danh sách tab trên dải tab;  toggle: nút mở bảng kiểu chia
-   *   ids():  { all, active } – id mọi tab theo thứ tự trên dải tab, và id tab đang mở
+   *   ids():  { all, active } – id các đồ thị của tab đang mở, và id đồ thị đang chọn;  nameOf(id): tên đồ thị
+   *   onSave(split):       cách chia vừa đổi, ghi vào tab đang mở
    *   onChange():          đổi kiểu chia xong, trang phải sắp lại biểu đồ
-   *   onOpen(id):          thả hoặc bấm chọn một tab: đưa nó thành tab đang mở
-   *   onNew(act):          bấm "Tab trống" / "Sao chép" trong ô trống (act: blank | copy)
-   *   onMove(id, index):   thả tab vào chỗ khác trên dải tab
+   *   onOpen(id):          thả hoặc bấm chọn một đồ thị: đưa nó thành đồ thị đang chọn
+   *   onFill(n, slots):    kiểu chia mới còn n ô trống mà tab hết đồ thị: tạo thêm → [id]
+   *   onNew(act):          bấm "Đồ thị trống" / "Sao chép" trong ô trống (act: blank | copy)
+   *   onBring(id):         một tab khác được đưa vào ô: nhúng nó vào tab đang mở → id đồ thị sẽ hiện
+   *   onMove(id, index):   thả tab vào chỗ khác trên dải tab;  onDetach(id, index): thả đồ thị trong ô ra dải tab
+   * Phải gọi enter(split) trước mọi việc khác.
    */
-  function create({ card, grid, strip, toggle, ids, onChange, onOpen, onNew, onMove }) {
-    let state;
-    try { state = readLayout(JSON.parse(localStorage.getItem(STORE) || "null")); } catch (_) { state = readLayout(null); }
+  function create({ card, grid, strip, toggle, ids, nameOf, onSave, onChange, onOpen, onFill, onNew, onBring, onMove, onDetach }) {
+    let state = readLayout(null); // cách chia của tab đang mở
     let zoom = false; // phóng to ô đang chọn che hết các ô khác; không nhớ qua lần mở sau
-    let aimed = null; // ô trống vừa bấm: tab sắp mở phải vào đúng ô này
+    let aimed = null; // ô trống vừa bấm: đồ thị sắp mở phải vào đúng ô này
 
     const count = () => slotsOf(state.kind).length;
-    const save = () => {
-      try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (_) { /* không nhớ được thì thôi */ }
-    };
+    const save = () => onSave({ ...state, slots: { ...state.slots }, sizes: { ...state.sizes } });
 
     function setSlots(slots, active) {
       state.slots[state.kind] = slots;
@@ -138,15 +167,23 @@
       save();
     }
 
-    /* Đổi kiểu chia. slot: ô dành cho tab đang mở (bấm đúng ô đó trong bảng kiểu chia). */
-    function choose(kind, slot, id) {
-      const { all, active } = ids();
+    const bring = (id) => (ids().all.includes(id) ? id : onBring(id));
+    const hidden = () => ids().all.filter((id) => !state.slots[state.kind].includes(id));
+
+    /* Đổi kiểu chia. slot: ô dành cho đồ thị `id` (bấm hoặc thả đúng ô đó trong bảng kiểu chia); không có id thì là đồ thị đang chọn. */
+    function choose(kind, slot, id = ids().active) {
+      const { all } = ids();
+      const now = state.slots[state.kind].filter((t) => all.includes(t));
+      const kept = state.slots[kind].map((t) => (all.includes(t) ? t : null));
+      const saved = kept.some(Boolean) ? kept : kept.map((_, i) => now[i] || null); // kiểu chưa dùng lần nào: giữ thứ tự đang thấy
       state.kind = kind;
       zoom = false;
-      const tab = id || active;
-      let slots = arrange(state.slots[kind], all, tab, { last: slot ?? state.last, fill: true });
-      if (slot !== undefined) slots = putTab(slots, tab, slot);
-      setSlots(slots, tab);
+      // Ô còn trống: đồ thị đang thấy trước, rồi tới đồ thị đang ẩn của tab, hết nữa thì tạo thêm.
+      let slots = arrange(saved, [...new Set([id, ...now, ...all])], id, { last: slot ?? state.last, fill: true });
+      if (slot !== undefined) slots = putTab(slots, id, slot);
+      const free = slots.filter((t) => !t).length;
+      const more = free ? onFill(free, slots) : [];
+      setSlots(slots.map((t) => t || more.shift() || null), id);
     }
 
     /* ---------- Vị trí ô, ô trống, vạch ngăn ---------- */
@@ -243,14 +280,15 @@
       return bar;
     }
 
-    /* Ô trống: nhắc kéo tab vào, kèm nút cho các tab chưa hiện ở ô nào. */
+    /* Ô trống (chỉ gặp khi hết chỗ lưu, hoặc cửa sổ khác vừa lấy đồ thị đi): nhắc kéo tab vào, kèm nút cho các đồ thị đang ẩn của
+     * tab này và các tab khác (tabs: [{ id, name, note }]). */
     function drawSpare(tabs) {
-      const spare = tabs.filter((t) => !state.slots[state.kind].includes(t.id));
+      const spare = [...hidden().map((id) => ({ id, name: nameOf(id), note: "" })), ...tabs.filter((t) => !ids().all.includes(t.id))];
       empties.forEach((box) => {
         box.innerHTML =
           `<p class="muted">Kéo một tab vào đây${spare.length ? ", hoặc chọn:" : ", hoặc thêm:"}</p><div class="ce-list">` +
           spare.map((t) => `<button type="button" data-id="${esc(t.id)}"><b>${esc(t.name)}</b> <span class="muted">${esc(t.note)}</span></button>`).join("") +
-          `</div><div class="ce-list"><button type="button" data-act="blank">Tab trống</button><button type="button" data-act="copy">Sao chép tab đang mở</button></div>`;
+          `</div><div class="ce-list"><button type="button" data-act="blank">Đồ thị trống</button><button type="button" data-act="copy">Sao chép ô đang chọn</button></div>`;
       });
     }
 
@@ -258,7 +296,7 @@
       const button = e.target.closest(".cell-empty button");
       if (!button) return;
       aimed = Number(button.closest(".cell-empty").dataset.slot);
-      if (button.dataset.id) onOpen(button.dataset.id);
+      if (button.dataset.id) onOpen(bring(button.dataset.id));
       else onNew(button.dataset.act);
     });
 
@@ -274,7 +312,8 @@
           .join("");
         return `<button type="button" data-kind="${kind}" title="${name}" aria-label="${name}">${zones}</button>`;
       })
-      .join("");
+      .join("") + `<div class="snap-more"></div>`;
+    const more = panel.querySelector(".snap-more"); // các đồ thị của tab mà không ô nào hiện
     card.appendChild(panel);
 
     function showPanel(on, dragging = false) {
@@ -282,7 +321,10 @@
       panel.classList.toggle("dragging", dragging);
       toggle.setAttribute("aria-expanded", String(on && !dragging));
       if (!on) return;
-      panel.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === state.kind)));
+      panel.querySelectorAll("[data-kind]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === state.kind)));
+      const list = dragging ? [] : hidden();
+      more.hidden = !list.length;
+      more.innerHTML = `<p class="muted">Đang ẩn, bấm để hiện ở ô đang chọn:</p>` + list.map((id) => `<button type="button" data-id="${esc(id)}">${esc(nameOf(id))}</button>`).join("");
       if (dragging) {
         const [g, c] = [grid.getBoundingClientRect(), card.getBoundingClientRect()];
         panel.style.top = `${g.top - c.top + 6}px`;
@@ -299,7 +341,11 @@
       const button = e.target.closest("button");
       if (!button) return;
       showPanel(false);
-      // Bấm vào một ô trong hình thì tab đang mở vào đúng ô đó; chọn bằng bàn phím thì để máy tự xếp.
+      if (button.dataset.id) {
+        setSlots(putTab(state.slots[state.kind], button.dataset.id, state.last), button.dataset.id);
+        return onOpen(button.dataset.id);
+      }
+      // Bấm vào một ô trong hình thì đồ thị đang chọn vào đúng ô đó; chọn bằng bàn phím thì để máy tự xếp.
       choose(button.dataset.kind, e.target.dataset.slot === undefined ? undefined : Number(e.target.dataset.slot));
       onChange();
     });
@@ -321,7 +367,7 @@
     ghost.className = "drag-ghost";
     ghost.hidden = true;
     card.appendChild(ghost);
-    let held = null; // { id, text, x, y, moving, target }
+    let held = null; // { id, tab, text, x, y, moving, target }
 
     function targetAt(x, y) {
       const el = document.elementFromPoint(x, y);
@@ -352,7 +398,8 @@
       showPanel(false);
     }
 
-    /* Cho phép kéo từ `node`; pick(target) trả về { id, text } của tab đang nằm dưới con trỏ. */
+    /* Cho phép kéo từ `node`; pick(target) trả về thứ nằm dưới con trỏ: { id, text }, id là đồ thị hoặc tab sẽ vào ô khi thả vào ô.
+     * tab: id của tab, khi kéo từ dải tab. */
     function draggable(node, pick) {
       node.addEventListener("pointerdown", (e) => {
         if (e.button !== 0 || e.pointerType === "touch") return;
@@ -377,7 +424,7 @@
     });
     addEventListener("pointerup", () => {
       if (!held) return;
-      const { id, moving, target } = held;
+      const { id, tab, moving, target } = held;
       letGo();
       if (!moving) return;
       // Thả trên chính tab vừa kéo thì trình duyệt còn bắn thêm một cú bấm: bỏ nó đi.
@@ -385,10 +432,12 @@
       addEventListener("click", skip, { capture: true, once: true });
       setTimeout(() => removeEventListener("click", skip, true), 0);
       if (!target) return;
-      if (target.index !== undefined) return onMove(id, target.index);
-      if (target.kind) choose(target.kind, target.slot, id);
-      else setSlots(putTab(state.slots[state.kind], id, target.slot), id);
-      onOpen(id);
+      if (target.index !== undefined) return tab ? onMove(tab, target.index) : onDetach(id, target.index);
+      const chart = bring(id);
+      if (target.kind) choose(target.kind, target.slot, chart);
+      else if (count() === 1 && chart !== ids().active) choose("wide", 1, chart); // đang một ô: xếp cạnh nhau, không che mất đồ thị cũ
+      else setSlots(putTab(state.slots[state.kind], chart, target.slot), chart);
+      onOpen(chart);
     });
     addEventListener("pointercancel", letGo);
     document.addEventListener("keydown", (e) => {
@@ -401,27 +450,29 @@
       get split() { return count() > 1; },
       get zoom() { return count() > 1 && zoom; },
       get slots() { return state.slots[state.kind]; },
-      /* Mở trang: tab đã đóng từ lần trước thì bỏ ra, ô đó để trống. */
-      start() {
-        const { all, active } = ids();
-        setSlots(arrange(state.slots[state.kind], all, active, { last: state.last }), active);
+      get linked() { return state.linked; },
+      set linked(on) {
+        state.linked = on;
+        save();
       },
-      /* Tab `id` thành tab đang mở: đã hiện thì giữ chỗ, chưa hiện thì vào ô trống, hết ô trống thì thay ô đang chọn. */
+      /* Chuyển sang cách chia của tab đang mở; same: vẫn là tab đó. */
+      enter(split, same) {
+        state = readLayout(split);
+        if (!same) zoom = false;
+      },
+      choose,
+      hidden,
+      /* Đồ thị `id` thành đồ thị đang chọn: đã hiện thì giữ chỗ, chưa hiện thì vào ô trống, hết ô trống thì thay ô đang chọn. */
       show(id) {
         let slots = state.slots[state.kind];
         if (aimed !== null && !slots[aimed] && !slots.includes(id)) slots = putTab(slots, id, aimed);
-        setSlots(arrange(slots, [...slots.filter(Boolean), id], id, { last: state.last }), id);
-      },
-      /* Các tab này vừa đóng: ô của chúng thành ô trống. */
-      drop(gone) {
-        state.slots[state.kind] = state.slots[state.kind].map((id) => (gone.includes(id) ? null : id));
-        save();
+        setSlots(arrange(slots, ids().all, id, { last: state.last }), id);
       },
       setZoom(on) {
         zoom = on;
         place();
       },
-      /* Đặt các phần tử chứa biểu đồ vào ô; tabs: [{ id, name, note }] để ghi vào ô trống. */
+      /* Đặt các phần tử chứa biểu đồ vào ô; tabs: [{ id, name, note }], các tab trên dải, để ghi vào ô trống. */
       draw(elements, tabs) {
         boxes = elements;
         place();
@@ -432,6 +483,6 @@
     };
   }
 
-  root.ChartLayout = { create, KINDS, slotsOf, defaultSizes, readLayout, geometry, moveSplit, putTab, arrange };
+  root.ChartLayout = { create, KINDS, START, OLD_STORE, slotsOf, defaultSizes, readOld, readLayout, without, within, geometry, moveSplit, putTab, arrange };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartLayout;
 })(globalThis);

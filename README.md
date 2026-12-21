@@ -6,7 +6,7 @@
 - **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
 - **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
-- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 14 chỉ báo kỹ thuật và Ichimoku dự phóng (khối lượng là chỉ báo mặc định ở pane dưới cùng, ẩn được) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Tự động / Cố định, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
+- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 14 chỉ báo kỹ thuật và Ichimoku dự phóng (Khối lượng và Ichimoku dự phóng bật sẵn) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Tự động / Cố định, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
 - **Biểu đồ TradingView nhúng** cho các sàn còn lại (Mỹ, v.v.).
 - **Tìm kiếm mã** toàn cục trên thanh trên cùng.
 
@@ -58,51 +58,65 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - **Chú thích ở góc** pane chứa chỉ báo (chỉ báo trên giá ở góc biểu đồ giá, RSI/MACD… ở góc pane riêng) chỉ ghi tên. Rê chuột vào tên để hiện giá trị ở nến cuối và nút **ẩn/hiện**, **cài đặt**, **xóa** (màn hình cảm ứng thì giá trị luôn hiện); muốn xem giá trị ở nến khác thì rê vào chính đường đó; bấm vào tên cũng mở cài đặt. Nút **⌃** thu gọn chú thích các chỉ báo trên giá.
 - **Popup cài đặt** riêng cho từng chỉ báo: chọn pane ở đầu popup, tab **Đầu vào** (tham số) và **Hiển thị** (hiện/ẩn từng đường, độ đậm nhạt, màu). **Áp dụng** vẽ lại mà vẫn giữ popup, **OK** vẽ lại rồi đóng, **Hủy** (hoặc Esc) trả về như lúc mở, **Mặc định** điền lại tham số gốc (vẫn cần Áp dụng / OK).
 - Mỗi chỉ báo pane riêng làm khung biểu đồ cao thêm đúng phần của nó, nên pane giá không bị ép nhỏ.
-- **Toàn màn hình:** nút ở góc phải thanh công cụ; thanh này thành header với các khung 1m, 5m, 15m, 1h, 4h, Ngày (D), Tuần (W), Tháng (M). Biểu đồ phủ kín phần trang web, vẫn thấy các tab và thanh địa chỉ của trình duyệt; muốn tràn cả màn hình thì bấm thêm F11. Bấm **Thu nhỏ** hoặc Esc để thoát. **Ô tìm mã** và dải tab vẫn có trên header: chọn mã HOSE, HNX, UPCOM là đổi ngay tại chỗ, vẫn toàn màn hình, giữ khung thời gian và chỉ báo đang xem. Mã sàn nước ngoài dùng loại biểu đồ khác nên sẽ mở trang mới và thoát toàn màn hình.
+- **Toàn màn hình là mặc định** khi mở trang biểu đồ. Bấm **Thu nhỏ** thì lần sau mở ra vẫn ở dạng nhỏ. Mũi tên **←** ở đầu dải tab về bảng giá. Biểu đồ phủ kín phần trang web, vẫn thấy các tab và thanh địa chỉ của trình duyệt; muốn tràn cả màn hình thì bấm thêm F11. Bấm **Thu nhỏ** hoặc Esc để thoát. **Ô tìm mã** và dải tab vẫn có trên header: chọn mã HOSE, HNX, UPCOM hoặc chỉ số VNINDEX, VN30, VN100 là sang ngay tab của mã đó, vẫn toàn màn hình, giữ cách chia ô và chỉ báo đang xem. Mã sàn nước ngoài dùng loại biểu đồ khác nên sẽ mở trang mới và thoát toàn màn hình.
 - **Tạo pane mới hay ghép vào pane nến:** mọi chỉ báo chọn được một trong hai: ngay lúc thêm (dòng **Khi thêm** trong hộp tìm), ở đầu popup cài đặt, hoặc bằng nút trên chú thích. Chỉ báo có thang đo riêng (Khối lượng, RSI, MFI, MACD, Aroon, DMI, RVGI, Vortex, Correlation) đặt trên nến thì nền trong suốt, nằm thành dải ở đáy khung nến. Chỉ báo vẽ theo giá (Ichimoku, MA, Bollinger, SuperTrend, VPVR, Fibonacci) tách xuống khung riêng thì kèm đường giá đóng cửa màu xám để so với giá. Muốn tách vài đường thôi: thêm chỉ báo đó lần nữa, đặt bản thứ hai ở khung riêng rồi ẩn bớt đường ở mỗi bản. Trang thường và toàn màn hình nhớ riêng (chọn lúc thêm thì dùng cho cả hai); mặc định chỉ báo vẽ theo giá nằm trên nến, chỉ báo có thang đo riêng nằm khung riêng ở trang thường và trên nến ở toàn màn hình.
 - **Độ đậm nhạt:** mỗi đường có 4 mức (Nhạt, Vừa, Đậm, Rất đậm) trong tab Hiển thị. Với Ichimoku dự phóng: mục **Đường Ichimoku dự phóng** chỉnh chung cho các đường Ichimoku kéo tới trước, mục **Giá dự phóng** chỉnh riêng đường giá.
 - **Khối lượng** là chỉ báo mặc định, ghim ở pane dưới cùng biểu đồ: cài đặt được (đổi màu cột, bật MA khối lượng trong tab Hiển thị) nhưng không xóa. **Bật / tắt** bằng nút 👁 trên chú thích, hoặc bấm vào nó trong hộp tìm chỉ báo (nhãn "Mặc định"). Tắt là gỡ hẳn pane, biểu đồ co lại; dòng "Khối lượng" gạch ngang lên góc pane giá để bật lại. Bật lại thì pane quay về dưới cùng (dưới cả RSI, MACD… thêm trong lúc tắt). Cột tô theo nến tăng / giảm, nằm ở pane riêng luôn dưới cùng biểu đồ (thêm RSI, MACD… thì các pane đó nằm phía trên).
-- Danh sách chỉ báo, tham số, màu, ẩn/hiện được nhớ trong trình duyệt (localStorage, khóa `stockboard.indicators.v3`), riêng cho từng tab, dùng chung cho mọi mã mở trong tab đó. Lần đầu có sẵn Khối lượng, SMA 20 và SMA 50. Lựa chọn đã lưu nào thiếu Khối lượng (bản cũ hoặc đã lỡ xóa) thì được tự thêm lại khi mở trang.
+- Danh sách chỉ báo, tham số, màu, ẩn/hiện được nhớ trong trình duyệt (localStorage, khóa `stockboard.indicators.v3`), riêng cho từng tab, dùng chung cho mọi mã mở trong tab đó. Lần đầu có sẵn Khối lượng và Ichimoku dự phóng. Lựa chọn đã lưu nào thiếu Khối lượng (bản cũ hoặc đã lỡ xóa) thì được tự thêm lại khi mở trang.
 - Chỉ báo tự tính lại khi đổi khung thời gian hoặc loại giá.
 - **Khung 4h:** mỗi phiên hai nến, sáng (từ 9:00) và chiều (từ 13:00), gộp từ nến 1 giờ của DNSE ngay trên trình duyệt vì nguồn không có sẵn. Có khoảng 3 năm.
 - **Khung Tuần, Tháng** gộp từ nến ngày ngay trên trình duyệt (nguồn không có sẵn), nên dùng được cả giá điều chỉnh lẫn giá gốc. Nến cuối là tuần / tháng đang chạy, cập nhật theo nến ngày realtime.
 - **Thang giá:** **Tự động** (mặc định) co giãn theo vùng đang xem. **Cố định** giữ nguyên thang giá: kéo biểu đồ để xem vùng khác theo cả chiều ngang lẫn chiều dọc. Kéo trục giá để co giãn tay cũng chuyển sang Cố định; nhấp đúp trục giá để về Tự động. **⟲** đưa về các phiên gần nhất và vừa thang giá. Lựa chọn được nhớ (khóa `stockboard.priceScale`).
 
+### Dự phóng trên biểu đồ
+
+- Nút **Dự phóng 10 / 26 / Tắt** trên thanh công cụ áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn 26 thì 10 nến đầu vẽ mũi tên đậm, nến 11 đến 26 nhạt hơn.
+- Mũi tên trắng là đường giá dự phóng, kèm xác suất làm tròn 5% (`≈65%`). Mũi tên lớn là kịch bản dễ xảy ra nhất; kịch bản khác chỉ vẽ khi từ 25% trở lên.
+- **Xác suất là khả năng giá chạm vùng đó trước, không phải xác suất tăng giá.** Số này nhạy: giá nhích một bước giá có thể đổi vài điểm, có hôm hơn 20 điểm. Khung Tháng ít dữ liệu, chỉ để tham khảo.
+- Trendline vẽ tay được kéo dài qua đoạn dự phóng, và được tính là một mốc nếu đủ gần giá. Chưa đo trên quá khứ xem có giúp đoán đúng hơn không.
+- Nút **Thông số** mở bảng bên phải: giá, chỉ số cơ bản, số liệu dự phóng của ô đang chọn. Trình duyệt nhớ đang mở hay đóng.
+
 ### Các tab biểu đồ
 
-Dải trên cùng của biểu đồ: mỗi đồ thị đang mở là một tab. Mỗi tab nhớ riêng mã, khung thời gian, loại giá, chỉ báo và hình vẽ; tải lại trang hay mở lại trình duyệt vẫn còn.
+Mỗi mã đang phân tích là một tab trên dải, gồm khung chính và các khung phụ của nó: `HPG D·W·M` là một tab ba ô. Khung nhúng trong tab không chiếm chỗ trên dải; kéo ra khỏi tab thì mới thành tab riêng.
+
+Mỗi tab nhớ cách chia ô; mỗi ô nhớ mã, khung thời gian, loại giá, chỉ báo và hình vẽ. Về bảng giá, tải lại trang hay mở lại trình duyệt vẫn còn đủ các tab. Đoạn đang xem (kéo, phóng) nhớ tới khi đóng tab trình duyệt.
 
 | Làm gì | Cách làm |
 |---|---|
 | Thêm tab trống | nút **+**: cùng mã, cùng khung, chỉ có nến (Khối lượng đang tắt, bấm vào tên để bật) |
-| Sao chép tab | nút hai ô vuông chồng nhau, hoặc chuột phải vào tab: chép cả chỉ báo và hình vẽ; sửa bản sao không đụng bản gốc |
+| Sao chép tab | nút hai ô vuông chồng nhau, hoặc chuột phải vào tab: chép mọi ô, chỉ báo và hình vẽ; sửa bản sao không đụng bản gốc |
+| Tách một ô thành tab riêng | kéo tên ô lên dải tab, hoặc bấm nút tách ở góc ô; các ô còn lại tự dồn cho kín |
+| Nhúng một tab vào tab đang mở | kéo tab đó thả vào ô; tab đang có một ô thì hai bên đứng cạnh nhau |
 | Đổi tên | bấm đúp vào tab; xóa trắng tên thì về hiện mã |
-| Đóng, mở lại | nút ×, rồi **Mở lại** trong 6 giây; trễ hơn thì chuột phải vào tab bất kỳ → **Mở lại tab vừa đóng** (nhớ 20 tab đóng gần nhất) |
+| Đóng, mở lại | nút × trên tab (đóng cả tab) hoặc ở góc ô (đóng một ô), rồi **Mở lại** trong 6 giây; trễ hơn thì chuột phải vào tab bất kỳ → **Mở lại tab vừa đóng** (nhớ 20 lần đóng gần nhất) |
 
 - Kéo một tab sang trái, phải trên dải để xếp lại thứ tự.
-- Tìm mã khác ngay trên trang biểu đồ là đổi mã của tab đang mở. Bấm một mã từ bảng giá: đã có tab của mã đó thì vào tab ấy, chưa có thì tab dùng gần nhất đổi sang mã đó.
-- Cùng một mã ở hai tab là hai bộ hình vẽ riêng: vẽ ở tab này, tab kia không thấy. Chỉ báo và hình vẽ có từ trước khi có tab nằm ở tab đầu tiên.
+- Mở mã khác từ bảng giá hoặc ô tìm mã **không thay tab đang xem dở**: đã có tab của mã đó thì vào tab ấy; vừa đóng thì mở lại, còn nguyên hình vẽ; chưa có thì thêm tab mới, chia ô và chỉ báo như tab đang mở. Riêng tab trống vừa thêm bằng nút **+** thì nhận luôn mã vừa tìm.
+- Cùng một mã ở hai ô, hai tab là hai bộ hình vẽ riêng: vẽ ở ô này, ô kia không thấy. Chỉ báo và hình vẽ có từ trước khi có tab nằm ở tab đầu tiên; tab mới của một mã được chép hình đã vẽ cho mã đó ở tab cũ.
 - Dùng chung cho mọi tab: thang giá Tự động / Cố định, thanh vẽ đóng hay mở, màu và độ dày nét vẽ.
-- Danh sách tab ở khóa `stockboard.tabs.v1`; chỉ báo và hình vẽ của tab thêm sau có `@<id tab>` trong khóa.
+- Danh sách tab và cách chia ô ở khóa `stockboard.tabs.v1`; chỉ báo và hình vẽ của ô thêm sau có `@<id>` trong khóa. Bản cũ, mỗi ô một tab trên dải, được tự gộp lại khi mở trang.
 
 ### Chia màn hình
 
-Nút ở góc phải dải tab mở bảng 6 kiểu chia: một ô; 2 cột, trái rộng; 3 cột đều nhau; 1 ô lớn và 2 ô xếp chồng; 4 ô; 3 cột, giữa rộng. Mỗi ô hiện một tab.
+Lần đầu mở có ba ô: khung chính Ngày, hai khung phụ Tuần và Tháng. Bố cục một ô lưu từ bản trước cũng được chuyển sang ba ô, đúng một lần.
+
+Nút ở góc phải dải tab mở bảng 6 kiểu chia: một ô; 2 cột, trái rộng; 3 cột đều nhau; 1 ô lớn và 2 ô xếp chồng; 4 ô; 3 cột, giữa rộng. Kiểu chia áp dụng cho tab đang mở.
 
 | Làm gì | Cách làm |
 |---|---|
-| Chọn kiểu chia | bấm một hình trong bảng; bấm đúng vùng nào của hình thì tab đang mở vào vùng đó, ô còn lại tự lấy các tab khác |
-| Đưa tab vào ô | kéo tab từ dải tab thả vào ô; hoặc bấm tab đó: tab vào ô trống, hết ô trống thì thay tab ở ô đang chọn |
+| Chọn kiểu chia | bấm một hình trong bảng; bấm đúng vùng nào của hình thì ô đang chọn vào vùng đó. Thiếu ô thì tự thêm khung Tuần, Tháng, 1 giờ của mã đang xem |
+| Đưa tab khác vào ô | kéo tab từ dải tab thả vào ô. Đồ thị bị thay vẫn ở trong tab nhưng ẩn: mở bảng kiểu chia để chọn lại |
 | Đổi chỗ hai ô | kéo tên ô (góc trên bên trái) thả sang ô kia |
 | Vừa kéo vừa chọn kiểu chia | đang kéo tab thì bảng kiểu chia hiện ở giữa phía trên: thả vào một vùng trong bảng |
 | Đổi cỡ ô | kéo vạch ngăn giữa hai ô (nhỏ nhất 180 × 120 px); bấm đúp vạch để về cỡ ban đầu |
 | Phóng to một ô | nút ⤢ ở góc ô, hoặc bấm đúp tên ô; bấm lại hoặc Esc để thu về |
 
+- Mỗi ô có dãy nút khung thời gian riêng ở dòng tên. Ô hẹp thì các nút phút được ẩn bớt.
+- Nút **mắt xích** cạnh nút chia màn hình: đang nối thì tìm mã là mở cả bộ ô của mã đó ở tab riêng; tách ra thì chỉ ô đang chọn đổi mã, ví dụ để VNINDEX đứng cạnh HPG. Mỗi tab nhớ riêng.
 - Ô viền xanh là ô đang chọn: thanh công cụ, ô tìm mã, chỉ báo, thanh vẽ và phần đầu trang đều theo ô này. Bấm vào ô khác để chọn ô đó.
-- Một tab chỉ nằm ở một ô. Muốn xem cùng một mã ở hai khung thời gian thì sao chép tab.
 - Khi chia màn hình, chỉ báo dùng vị trí của chế độ toàn màn hình (RSI, MACD… nằm trên nến) vì ô thấp, không đủ chỗ cho nhiều pane.
-- Đóng tab đang hiện thì ô của nó trống, có sẵn nút chọn tab khác, thêm tab trống hoặc sao chép.
-- Mỗi kiểu chia nhớ riêng tab và cỡ ô trong trình duyệt (khóa `stockboard.layout.v1`).
+- Mỗi tab có cách chia riêng; đổi về một ô rồi quay lại thì các ô vẫn như cũ.
 - Màn hình từ 720 px trở xuống (điện thoại) chỉ hiện ô đang chọn, không có nút chia. Trên màn hình cảm ứng không kéo tab bằng ngón tay được (vuốt là cuộn dải tab).
 
 ### Thanh công cụ vẽ
@@ -132,7 +146,7 @@ Nằm dọc bên trái biểu đồ nến, bật / tắt bằng nút **Vẽ** (m
 Những điểm tài liệu không nói rõ, đang làm như sau:
 
 - **Ichimoku** dịch Senkou tới trước và Chikou lùi lại đúng 26 phiên như tài liệu. Ichimoku mặc định của TradingView dịch 25 phiên (26 − 1); muốn khớp thì đặt hai tham số dịch = 25. Phiên tương lai: khung Ngày bỏ thứ Bảy, Chủ nhật nhưng **không biết ngày lễ**; khung phút/giờ lặp lại các mốc giờ giao dịch của 5 ngày gần nhất; khung giây cách đều một khung.
-- **Ichimoku dự phóng** (không có trong tài liệu gốc): gồm cả Ichimoku Trịnh Phát nên không cần thêm hai chỉ báo, nhưng bộ số mặc định là 17 – 26 – 52 (dễ đoán hơn 9 – 17 – 26, đổi lại chậm hơn vài nến). **Tầm dự báo mặc định 10 nến** cho mọi đường (chỉnh được tới 26 trong cài đặt; càng xa càng sai). Vẽ thêm **kịch bản giá** (hai đường trắng: đậm là kịch bản chính, mảnh là kịch bản ngược): giá dễ chạm vùng nào trước, xác suất bao nhiêu, trong khoảng mấy nến. Vùng đích ưu tiên Kijun, khe mây, mây mỏng của 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng, sau đó mới tới dao găm, Senkou B của mây dày, đỉnh đáy cũ, vùng phân phối giá và hai dải Bollinger (20, 2). Khoảng chứa 80% kịch bản mặc định ẩn hình, số vẫn ghi ở ô chú thích. Kèm đường Ichimoku dự phóng (nét đứt; Tenkan, Kijun đậm 10 nến đầu, đường khác đậm ở đoạn đáng tin), mây dự phóng 10 nến, khả năng xuyên mây và vượt dao găm, mây mỏng, khe mây, vai trò hỗ trợ / kháng cự của dao găm, vùng đỡ / vùng cản và trendline; ẩn từng phần trong tab Hiển thị. Kijun dự phóng khung Ngày ở nến thứ 10 lệch không quá 1 ATR trong 79% số lần. Kịch bản chính đúng khoảng 55% số lần (khung Tháng 49%, chỉ để tham khảo), và chỉ nói vùng nào bị chạm trước, không nói giá cuối cùng tăng hay giảm. Cách đọc: [Kịch bản giá](docs/ly-thuyet-duong-gia-du-phong.md). Công thức và số đo độ tin cậy: [phụ lục](docs/cong-thuc-chi-bao-ky-thuat.md#phụ-lục-ichimoku-dự-phóng).
+- **Ichimoku dự phóng** (không có trong tài liệu gốc): gồm cả Ichimoku Trịnh Phát nên không cần thêm hai chỉ báo, nhưng bộ số mặc định là 17 – 26 – 52 (dễ đoán hơn 9 – 17 – 26, đổi lại chậm hơn vài nến). **Tầm dự báo mặc định 10 nến** cho mọi đường (chỉnh được tới 26 trong cài đặt; càng xa càng sai). Vẽ thêm **kịch bản giá** (mũi tên trắng: to là kịch bản chính, nhỏ là kịch bản khác): giá dễ chạm vùng nào trước, xác suất bao nhiêu, trong khoảng mấy nến. Vùng đích ưu tiên Kijun, khe mây, mây mỏng của 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng, sau đó mới tới dao găm, Senkou B của mây dày, đỉnh đáy cũ, vùng phân phối giá và hai dải Bollinger (20, 2). Khoảng chứa 80% kịch bản mặc định ẩn hình, số vẫn ghi ở ô chú thích. Kèm đường Ichimoku dự phóng (nét đứt; mọi đường đậm 10 nến đầu, sau đó nhạt), mây dự phóng 10 nến, khả năng xuyên mây và vượt dao găm, mây mỏng, khe mây, vai trò hỗ trợ / kháng cự của dao găm, vùng đỡ / vùng cản và trendline; ẩn từng phần trong tab Hiển thị (Chikou và trendline tự nối ẩn sẵn). Kijun dự phóng khung Ngày ở nến thứ 10 lệch không quá 1 ATR trong 79% số lần. Kịch bản chính đúng khoảng 55% số lần (khung Tháng 49%, chỉ để tham khảo), và chỉ nói vùng nào bị chạm trước, không nói giá cuối cùng tăng hay giảm. Cách đọc: [Kịch bản giá](docs/ly-thuyet-duong-gia-du-phong.md). Công thức và số đo độ tin cậy: [phụ lục](docs/cong-thuc-chi-bao-ky-thuat.md#phụ-lục-ichimoku-dự-phóng).
 - **RMA** (dùng trong RSI, DMI, ATR, SuperTrend) lấy giá trị đầu bằng SMA n phiên đầu, như TradingView.
 - **SuperTrend:** phiên đầu tiên có ATR coi là xu hướng giảm (như TradingView).
 - **Aroon:** nhiều phiên cùng là đỉnh (đáy) thì lấy phiên gần nhất.

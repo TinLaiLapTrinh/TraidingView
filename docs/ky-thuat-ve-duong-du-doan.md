@@ -29,6 +29,8 @@ Tài liệu mô tả cách vẽ đường giá dự đoán 26 nến tới. Đư�
 
 ## 1. Khác gì cách vẽ hiện tại
 
+Cột “Hiện tại” là lúc viết tài liệu này. Từ 21/12/2026 web và trang backtest đã dùng vùng thời gian, Fibonacci và trendline vẽ tay trong kịch bản giá, theo yêu cầu của người dùng chứ không phải vì đo thấy đoán đúng hơn; đường giá là mũi tên thẳng tới đích, chưa gấp khúc.
+
 | | Hiện tại | Kỹ thuật mới |
 |---|---|---|
 | Hình dạng đường giá | Vòng cung: độ dốc 20 nến, mỗi nến yếu còn 90% (`project_price`) | Gấp khúc, đổi hướng tại các điểm đảo chiều |

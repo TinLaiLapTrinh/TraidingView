@@ -370,10 +370,11 @@
 
   /* Hình vẽ tự do. Vị trí ngang là chỉ số nến i (i ≥ số nến = nến tương lai), không phải thời gian.
    * name, note (chuỗi hoặc hàm của số nến kể từ nến cuối): tên và câu giải thích khi rê chuột, dùng được cho cả ba loại.
-   *   lines: [{ points: [{ i, price }], ref, dash, bold, arrow, label, fit }]
+   *   lines: [{ points: [{ i, price }], ref, dash, bold, thin, arrow, label, tag, fit }]
    *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ);
-   *          bold: số điểm đầu vẽ đậm, phần sau vẽ mờ;
-   *          arrow: mũi tên ở cuối; label: nhãn cuối đường, tự kèm giá, chỉ hiện khi rê chuột vào; fit: tính vào thang giá tự động
+   *          bold: số nến đầu vẽ đậm, phần sau (kể cả đầu mũi tên) vẽ nhạt; thin: cả đường mảnh và dịu hơn đường chính;
+   *          arrow: mũi tên ở cuối; label: nhãn cuối đường, tự kèm giá, chỉ hiện khi rê chuột vào;
+   *          tag: chữ ngắn luôn hiện ở cuối đường (xác suất), rê chuột vào thì nhường chỗ cho label; fit: tính vào thang giá tự động
    *   zones: [{ i, until, from, to, alt, label, detail }] vùng giá from–to, từ nến i tới nến until;
    *          alt: dùng màu thứ hai; detail: phần nhãn bỏ bớt khi biểu đồ hẹp
    *   bands: [{ points: [{ i, from, to }], fit: { from, to } }] dải giá rộng hẹp theo từng nến;
@@ -425,6 +426,7 @@
       const pts = line.points.map((p) => ({ x: xOf(p.i), y: yOf(p.price) }));
       if (pts.length < 2 || pts.some((p) => p.x === null || p.y === null)) continue;
       const split = line.bold === undefined ? pts.length - 1 : Math.min(line.bold, pts.length - 1);
+      const { draw, alpha, tail } = line.thin ? { draw: weight.draw * 0.6, alpha: weight.alpha * 0.75, tail: weight.tail * 0.75 } : weight;
       const stroke = (from, to, width, alpha) => {
         if (to <= from) return;
         ctx.lineWidth = width;
@@ -435,8 +437,8 @@
         for (let k = from + 1; k <= to; k++) ctx.lineTo(pts[k].x, pts[k].y);
         ctx.stroke();
       };
-      stroke(0, split, weight.draw, weight.alpha);
-      stroke(split, pts.length - 1, Math.max(1, weight.draw * 0.75), weight.tail);
+      stroke(0, split, draw, alpha);
+      stroke(split, pts.length - 1, Math.max(1, draw * 0.75), tail);
       const end = pts[pts.length - 1];
       if (line.arrow) {
         // Hướng mũi tên lấy theo đoạn cuối dài ít nhất 12px, vì đường Ichimoku đi từng bậc.
@@ -444,8 +446,8 @@
         while (k > 0 && end.x - pts[k].x < 12) k--;
         const angle = Math.atan2(end.y - pts[k].y, end.x - pts[k].x);
         ctx.setLineDash([]);
-        ctx.fillStyle = withAlpha(color, weight.alpha);
-        const size = 7 + weight.draw / 1.5; // đầu thon dài: đích cách vài nến thì thân rất ngắn, hướng phải đọc được từ đầu mũi tên
+        ctx.fillStyle = withAlpha(color, split < pts.length - 1 ? Math.min(1, tail + 0.15) : alpha); // đầu nhỏ, nhạt bằng thân thì khó thấy
+        const size = line.tag ? 9 + 2 * draw : 7 + draw / 1.5; // mũi tên giá to hơn mũi tên các đường khác. Đầu thon dài: đích cách vài nến thì thân rất ngắn, hướng phải đọc được từ đầu mũi tên
         ctx.beginPath();
         ctx.moveTo(end.x + 4 * Math.cos(angle), end.y + 4 * Math.sin(angle));
         for (const turn of [2.75, -2.75]) ctx.lineTo(end.x + size * Math.cos(angle + turn), end.y + size * Math.sin(angle + turn));
@@ -455,6 +457,8 @@
       if (line.label && prim.hover === line) {
         const price = line.points[line.points.length - 1].price;
         labels.push({ text: `${line.label} ${fmt.num(price, price >= 10000 ? 0 : 2)}`, color, x: end.x + 8, y: end.y });
+      } else if (line.tag) {
+        labels.push({ text: line.tag, x: end.x + 10, y: end.y, size: line.thin ? 12 : 15, strong: !line.thin });
       }
     }
     ctx.setLineDash([]);
@@ -504,41 +508,45 @@
 
   const LABEL_H = 15; // chiều cao một nhãn (px)
 
-  /* Xếp nhãn [{ x, y, w }] (y: giữa nhãn) cho khỏi đè nhau, giữ đúng thứ tự trên dưới (tức thứ tự giá):
+  /* Xếp nhãn [{ x, y, w, h }] (y: giữa nhãn; h không có thì LABEL_H) cho khỏi đè nhau, giữ đúng thứ tự trên dưới (tức thứ tự giá):
    * nhãn vướng thì đẩy xuống, tràn đáy khung thì dồn cả cụm lên. Trả các bản sao với y là mép trên. */
   function layoutLabels(items, height) {
-    const H = LABEL_H;
+    const tall = (l) => l.h || LABEL_H;
     const placed = [];
     const across = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w;
     for (const l of [...items].sort((a, b) => a.y - b.y)) {
-      const above = placed.filter((p) => across(l, p)).map((p) => p.y + H);
-      placed.push({ ...l, y: Math.max(l.y - H / 2, ...above) });
+      const above = placed.filter((p) => across(l, p)).map((p) => p.y + tall(p));
+      placed.push({ ...l, y: Math.max(l.y - tall(l) / 2, ...above) });
     }
     for (let k = placed.length - 1; k >= 0; k--) {
-      const below = placed.slice(k + 1).filter((p) => across(placed[k], p)).map((p) => p.y - H);
-      placed[k].y = Math.min(placed[k].y, height - H, ...below);
+      const below = placed.slice(k + 1).filter((p) => across(placed[k], p)).map((p) => p.y - tall(placed[k]));
+      placed[k].y = Math.min(placed[k].y, height - tall(placed[k]), ...below);
     }
     return placed;
   }
 
-  /* Nhãn chữ sáng trên nền tối, vạch màu bên trái. */
+  /* Nhãn chữ sáng trên nền tối. color: vạch màu bên trái (không có thì thôi); size, strong: cỡ chữ (px), chữ đậm. */
   function drawLabels(ctx, size, labels) {
-    const H = LABEL_H;
-    ctx.font = "11px -apple-system, 'Segoe UI', Roboto, sans-serif";
+    const fontOf = (l) => `${l.strong ? "bold " : ""}${l.size || 11}px -apple-system, 'Segoe UI', Roboto, sans-serif`;
     ctx.textBaseline = "middle";
     const items = labels
       .filter((l) => l.y >= 0 && l.y <= size.height && l.x <= size.width + 40)
       .map((l) => {
+        ctx.font = fontOf(l);
         const w = ctx.measureText(l.text).width + 9;
-        return { ...l, w, x: Math.max(2, Math.min(l.x, size.width - w - 2)) };
+        return { ...l, w, h: (l.size || 11) + 4, x: Math.max(2, Math.min(l.x, size.width - w - 2)) };
       });
-    for (const { x, y, w, color, text } of layoutLabels(items, size.height)) {
+    for (const l of layoutLabels(items, size.height)) {
+      const { x, y, w, h, color, text } = l;
       ctx.fillStyle = "rgba(30, 34, 45, 0.82)";
-      ctx.fillRect(x, y, w, H - 1);
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, 3, H - 1);
-      ctx.fillStyle = "#d1d4dc";
-      ctx.fillText(text, x + 6, y + H / 2);
+      ctx.fillRect(x, y, w, h - 1);
+      if (color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, 3, h - 1);
+      }
+      ctx.font = fontOf(l);
+      ctx.fillStyle = l.strong ? "#ffffff" : "#d1d4dc";
+      ctx.fillText(text, x + (color ? 6 : 4.5), y + h / 2);
     }
   }
 
@@ -577,12 +585,12 @@
   /* ---------- Kiểu vẽ: hiện / ẩn từng đường, độ đậm, màu ---------- */
 
   /* Bốn mức đậm nhạt của một đường. width: độ dày (px) của đường chỉ báo; draw: độ dày của hình vẽ tự do;
-   * alpha: độ rõ; tail: độ rõ của đoạn dự phóng chỉ để tham khảo (luôn mờ hơn đoạn đáng tin). */
+   * alpha: độ rõ; tail: độ rõ của đoạn dự phóng xa (từ nến 11), nhìn là biết nhạt hơn đoạn 10 nến đầu. */
   const WEIGHTS = {
     1: { name: "Nhạt", width: 1, draw: 1, alpha: 0.45, tail: 0.25 },
-    2: { name: "Vừa", width: 1, draw: 1.5, alpha: 1, tail: 0.5 },
-    3: { name: "Đậm", width: 2, draw: 2, alpha: 1, tail: 0.6 },
-    4: { name: "Rất đậm", width: 3, draw: 3, alpha: 1, tail: 0.7 },
+    2: { name: "Vừa", width: 1, draw: 1.5, alpha: 1, tail: 0.35 },
+    3: { name: "Đậm", width: 2, draw: 2, alpha: 1, tail: 0.45 },
+    4: { name: "Rất đậm", width: 3, draw: 3, alpha: 1, tail: 0.5 },
   };
 
   /* Mức đậm mặc định của plot; 0 = plot không phải đường (mây, cột, vùng giá) nên không có mức đậm. */
@@ -1103,7 +1111,10 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 6;
+  const VERSION = 7;
+
+  // Màu mặc định của Ichimoku dự phóng trước bản 7, khi còn lấy nguyên màu của Ichimoku Trịnh Phát.
+  const OLD_COLORS = { tenkan: "#2962ff", kijun: "#b71c1c", senkouA: "#a5d6a7", senkouB: "#ef9a9a", dg1: "#e040fb", dg2: "#00bcd4" };
 
   /* Bản lưu (bản cũ là mảng, bản mới là { version, list }) → danh sách chỉ báo; null nếu chưa lưu / hỏng.
    * Trước bản 3, chỉ báo vẽ theo giá chưa tách khung được mà vẫn bị ghi kèm chỗ đặt "khung riêng":
@@ -1111,7 +1122,9 @@
    * Trước bản 4, Ichimoku dự phóng mặc định 9 – 17 – 26: ai chưa tự đổi số thì chuyển sang mặc định mới. Chỉ một lần,
    * sau đó đặt lại 9 – 17 – 26 thì vẫn giữ.
    * Trước bản 5, khoảng giá dự phóng 80% mặc định hiện: nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ.
-   * Trước bản 6, dự phóng mặc định 26 nến: nay là 10, ai chưa tự đổi thì chuyển theo một lần, chọn lại 26 thì giữ. */
+   * Trước bản 6, dự phóng mặc định 26 nến: nay là 10, ai chưa tự đổi thì chuyển theo một lần, chọn lại 26 thì giữ.
+   * Trước bản 7, các đường của Ichimoku dự phóng cùng màu với Ichimoku Trịnh Phát: đường nào còn màu cũ thì theo màu mới.
+   * Chikou và trendline tự nối nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ. */
   function readList(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
     const version = list && (value.version || 0);
@@ -1126,8 +1139,15 @@
       if (version < 4 && p && p.tenkan === 9 && p.kijun === 17 && p.senkouB === 26) {
         out.params = { ...p, tenkan: undefined, kijun: undefined, senkouB: undefined };
       }
-      if (p && p.ahead === 26) out.params = { ...out.params, ahead: undefined };
+      if (version < 6 && p && p.ahead === 26) out.params = { ...out.params, ahead: undefined };
       if (version < 5 && spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
+      for (const [key, old] of Object.entries(OLD_COLORS)) {
+        const st = out.styles && out.styles[key];
+        if (st && String(st.color).toLowerCase() === old) out.styles = { ...out.styles, [key]: { ...st, color: undefined } };
+      }
+      for (const key of ["chikou", "trendlines"]) {
+        if (out.styles && out.styles[key]) out.styles = { ...out.styles, [key]: { ...out.styles[key], visible: undefined } };
+      }
       return out;
     });
   }
@@ -1151,13 +1171,15 @@
       const saved = localStorage.getItem(tabKey(STORAGE_KEY, from));
       if (saved !== null) localStorage.setItem(tabKey(STORAGE_KEY, to), saved); // chưa lưu: cả hai cùng dùng bộ có sẵn
     },
+    beside: (from, to) => store.copy(from, to),
+    carry: (from, to) => store.copy(from, to),
     drop(tab) {
       localStorage.removeItem(tabKey(STORAGE_KEY, tab));
     },
   };
 
   /**
-   * create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, onChange }) – chưa có chỉ báo nào, open(tab) mới nạp.
+   * create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, trendlines, onChange }) – chưa có chỉ báo nào, open(tab) mới nạp.
    *   priceSeries:  series nến (gắn primitive VPVR, Fibonacci)
    *   wrap:         khung chứa biểu đồ (đặt chú thích của các pane riêng)
    *   legendBox:    chỗ đặt chú thích chỉ báo vẽ trên giá (dưới dòng OHLC)
@@ -1166,10 +1188,12 @@
    *   loadSymbol(symbol, res) → Promise<candles> (time đã cộng múi giờ như nến chính) – cho Correlation
    *   ownSource(khung) → { key, load }: nến khung khác của chính mã đang xem, load() trả như loadSymbol; null nếu chưa có mã.
    *                 key đổi khi đổi mã hoặc loại giá
+   *   trendlines(): [{ name, at: (nến) → giá }] – trendline vẽ tay đang hiện, là mốc của Ichimoku dự phóng
    *   onChange():   gọi sau mỗi thay đổi (để vẽ lại chú thích)
-   * Trả về { setData(candles, times, res), updateData(candles, times), updateLegend(time), futureBars(), setFull(on), open(tab), openPicker() }.
+   * Trả về { setData(candles, times, res), updateData(candles, times), updateLegend(time), futureBars(), setFull(on), open(tab), openPicker(),
+   *          find(type), turn(type, params), redraw() }.
    */
-  function create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, onChange }) {
+  function create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, trendlines = () => [], onChange }) {
     const host = { chart, LW, priceSeries, data: { candles: [], axis: makeTimeAxis([], "D"), res: "D" }, full: false };
     const instances = [];
     let tab = null; // tab đang hiện, chọn danh sách chỉ báo nào được dùng
@@ -1197,6 +1221,16 @@
     const SOURCE_AGE = 5 * 60 * 1000;
     const MAX_SOURCES = 12;
 
+    /* Tính lại các chỉ báo xét nhiều khung (Ichimoku dự phóng) trên nến đang có. */
+    function redraw() {
+      for (const i of instances) {
+        if (!i.def.frames) continue;
+        i.recompute();
+        i.renderRow();
+      }
+      refresh();
+    }
+
     function sourceOf(res) {
       if (res === host.data.res) return host.data.candles;
       const own = ownSource(res);
@@ -1211,13 +1245,7 @@
         own.load()
           .then((candles) => {
             entry.candles = candles;
-            if (ownSource(res)?.key !== own.key) return; // đã sang mã khác trong lúc tải
-            for (const i of instances) {
-              if (!i.def.frames) continue;
-              i.recompute();
-              i.renderRow();
-            }
-            refresh();
+            if (ownSource(res)?.key === own.key) redraw(); // khác nhau: đã sang mã khác trong lúc tải
           })
           .catch(() => {}) // thiếu khung nào thì xét các khung còn lại, lần sau thử tiếp
           .finally(() => {
@@ -1231,6 +1259,8 @@
     host.context = (inst) => ({
       res: host.data.res,
       source: sourceOf,
+      timing: true, // như trang backtest: mũi tên giá dừng ở vùng thời gian Ichimoku
+      get drawn() { return trendlines(); }, // chỉ Ichimoku dự phóng hỏi tới
       closes(symbol) {
         let entry = extra.get(symbol);
         if (!entry) {
@@ -1575,6 +1605,28 @@
       inst.renderRow();
       save();
       refresh();
+    }
+
+    /* Chỉ báo loại này trong ô, ưu tiên bản đang hiện. */
+    const firstOf = (type) => {
+      const all = instances.filter((i) => i.type === type);
+      return all.find((i) => !i.hidden) || all[0];
+    };
+
+    /* Bật chỉ báo với các tham số này: chưa có thì thêm, đang ẩn thì hiện. params null: ẩn đi, không xóa để giữ cài đặt. */
+    function turn(type, params) {
+      const inst = firstOf(type);
+      if (!params) {
+        if (inst && !inst.hidden) toggleHidden(inst);
+      } else if (!inst) {
+        addInstance({ type, params });
+      } else {
+        inst.update({ ...inst.params, ...params }, inst.styles);
+        if (inst.hidden) return toggleHidden(inst);
+        inst.renderRow();
+        save();
+        refresh();
+      }
     }
 
     function removeInstance(inst) {
@@ -1952,6 +2004,13 @@
         if (tab) addSaved();
       },
       openPicker,
+      turn,
+      redraw,
+      /* { params, rows: [{ label, text }] } của chỉ báo loại này, rows là các dòng cố định của chú thích; null = không có hoặc đang ẩn. */
+      find(type) {
+        const inst = firstOf(type);
+        return inst && !inst.hidden ? { params: inst.params, rows: inst.statics.map((s) => ({ label: s.label, text: inst.staticText(s) })) } : null;
+      },
       futureBars() {
         return Math.max(0, ...instances.map((i) => (i.hidden ? 0 : i.futureBars())));
       },

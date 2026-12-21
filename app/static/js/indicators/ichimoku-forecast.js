@@ -17,7 +17,8 @@
  *     đỉnh/đáy cũ rơi dần khỏi cửa sổ n nến, và giá dao động nên lập đỉnh, đáy mới ở cả hai phía,
  *     cách giá một đoạn nửa chuẩn bề rộng 0,4·ATR·√h sau h nến. MID(n) = trung điểm hai mức kỳ vọng đó.
  *     Senkou B và dao găm cộng thêm một nửa phần do đà: giá đi tiếp theo độ dốc 20 nến, mỗi nến yếu đi còn 90%.
- *   Tenkan, Kijun vẽ đậm 10 nến đầu; đường khác đậm ở đoạn đáng tin theo backtest. Phần sau mảnh và mờ.
+ *   Mọi mũi tên dự phóng đậm 10 nến đầu, từ nến 11 mảnh và nhạt hơn (người dùng chọn). Đoạn đáng tin theo backtest của từng
+ *     đường thì ghi ở câu giải thích khi rê chuột.
  *   Kịch bản giá (scenarioOf): không đoán một đường, mà đếm trong các kịch bản của cách M xem giá chạm vùng nào TRƯỚC.
  *     1. Mỗi phía của giá chọn một vùng đích, cách giá chừng 0,6 – 5 ATR (xem reachOf). Các mốc sát nhau gom thành một vùng. Điểm của vùng:
  *        Kijun, khe mây, mây mỏng của 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng mỗi mốc 1 điểm (nhiều khung trùng nhau thì điểm cao);
@@ -27,6 +28,11 @@
  *     3. Xác suất = trung bình của tỉ lệ kịch bản và tỉ lệ khoảng cách (vùng gần hơn dễ chạm trước hơn): chỉ 200 kịch bản nên
  *        tỉ lệ đếm được còn nhiễu, trộn như vậy thì số báo ra khớp với quá khứ (báo 64% thì đúng khoảng 63%).
  *        Riêng khung Tháng quá ít dữ liệu: báo 64% mà chỉ đúng 52%, nên độ tin cậy luôn ghi là thấp.
+ *     Hình vẽ: mũi tên tới đích của từng phía và mũi tên đi ngang (không chạm vùng nào), kèm xác suất. Kịch bản dễ xảy ra nhất luôn
+ *     có, kịch bản khác chỉ vẽ khi từ 25% (pathsOf).
+ *     Vùng thời gian và Fibonacci (ctx.timing, web và trang backtest đều bật): đếm 9, 17, 26... từ đỉnh, đáy gần nhất để biết mũi
+ *     tên dừng ở nến nào (turnsOf, arriveAt), thêm mức Fibonacci vào các mốc 0,25 điểm. Đưa lên web theo yêu cầu của người
+ *     dùng, KHÔNG phải vì đoán đúng hơn: đo trên quá khứ chưa thấy đúng hơn.
  *     Bollinger chỉ làm đích và báo dải đang co hay phình: đo 5 khung, vị trí trong dải không báo trước được hướng.
  *   Khoảng 80%: 8 trên 10 kịch bản nằm trong đó. Mặc định ẩn hình, chỉ ghi số ở chú thích.
  *   Mây mỏng: chỗ mây dày dưới 1 ATR hoặc đổi màu trong các nến dự phóng, xét đủ 5 khung dù đang xem khung nào.
@@ -38,12 +44,11 @@
  * Cùng công thức với ichimoku_forecast/mo_phong_backtest.py (bản có backtest). Bản này bỏ cách C (Ridge):
  * nó phải học trên nhiều mã cùng lúc nên không chạy được ở trình duyệt, và backtest cho thấy gần như không giúp thêm.
  * Ưu tiên Kijun, khe mây, mây mỏng là cách đọc người dùng chọn: backtest chưa thấy chúng hút giá hơn mốc khác cùng khoảng cách.
- * Đường khe mây (giá vừa vượt mây), trendline và dòng "Tín hiệu" chỉ để xem, không tham gia phần dự phóng.
- * Trang backtest nhúng nguyên file này để tính lại khi người xem tự vẽ trendline, qua ba mục của ctx mà trang web không dùng:
+ * Đường khe mây (giá vừa vượt mây), hai trendline tự nối và dòng "Tín hiệu" chỉ để xem, không tham gia phần dự phóng.
+ * Trang backtest nhúng nguyên file này để tính lại khi người xem tự vẽ trendline. Các mục của ctx ngoài phần chung (core.js):
  *   ctx.drawn   [{ name, at: (nến) → giá }]: trendline vẽ tay, là mốc di chuyển theo từng nến như Kijun (xem DRAWN)
- *   ctx.frames  Kijun và mây mỏng của các khung đã tính sẵn (dạng multiFrame trả về), thay cho ctx.source
- *   ctx.timing  true: đếm vùng thời gian Ichimoku để biết giá tới đích ở nến nào (turnsOf, arriveAt), và thêm mức Fibonacci của
- *               đỉnh, đáy gần nhất vào các mốc 0,25 điểm. Chưa đưa lên web vì đo trên quá khứ chưa thấy đoán đúng hơn.
+ *   ctx.timing  true: tính vùng thời gian và Fibonacci
+ *   ctx.frames  chỉ trang backtest: Kijun và mây mỏng của các khung đã tính sẵn (dạng multiFrame trả về), thay cho ctx.source
  */
 
 (function (I) {
@@ -60,6 +65,10 @@
   const MAX_ZONES = 2; // chỉ vẽ 2 vùng gần giá nhất ở mỗi phía
   const DAY = 86400;
   const PERIODS = { tenkan: 17, kijun: 26, senkouB: 52 };
+
+  // Màu theo trang backtest, và cũng như trang đó mặc định không vẽ Chikou, trendline tự nối (dễ lẫn với trendline vẽ tay, là
+  // đường duy nhất có tham gia phép tính): hai dao găm vàng, cam tách hẳn khỏi Tenkan, Kijun; mép mây trầm để nhường chỗ cho đường dự phóng.
+  const COLORS = { tenkan: "#3d8bff", kijun: "#e5544f", senkouA: "#8a93a6", senkouB: "#d28e05", dg1: "#ffd600", dg2: "#ff8f00" };
 
   // Chọn trên nến ngày trước 2023 của 99 mã rồi kiểm từ 2023: ít sai hơn cách cũ ở mọi năm 2014-2026.
   const WIDE = 0.4; // sau h nến, đỉnh/đáy mới cách giá cỡ WIDE·ATR·√h
@@ -98,7 +107,8 @@
   const SOONEST = 3; // ...từ nến thứ 3 trở đi
   const FIB = [0.236, 0.382, 0.5, 0.618, 0.786];
 
-  const BOLD = 10; // Tenkan, Kijun vẽ đậm 10 nến đầu, dù TRUST bên dưới ngắn hơn; phần sau chỉ có khi người dùng chọn dự phóng xa hơn
+  const BOLD = 10; // mọi mũi tên đậm 10 nến đầu, dù TRUST bên dưới ngắn hay dài hơn; phần sau chỉ có khi người dùng chọn dự phóng xa hơn
+  const SHOWN = 0.25; // mũi tên giá không phải kịch bản dễ xảy ra nhất: chỉ vẽ khi từ 25%, ít hơn thì chỉ làm rối hình (trang backtest cũng vậy)
 
   // Đường MID(n) giữ được ≥ 75% số lần lệch dưới 1 ATR tới nến thứ mấy: [n, nến]. Đo trên tối đa 100 mã HOSE, HNX từ 2013.
   // Khung phút/giờ dùng số của khung Ngày.
@@ -849,11 +859,26 @@
     return each.length ? { label: "Qua dao găm", text: `${each.join("; ")} (trong ${p.ahead} nến)` } : null;
   }
 
+  /* Dòng của từng trendline vẽ tay: đang cản hay đỡ, khả năng giá đóng cửa sang bên kia đường. Khung Tháng không ghi số, như dao găm. */
+  const drawnText = ({ now, chance }, res, p) =>
+    `${now > 0 ? "cản phía trên" : "đỡ phía dưới"}` + (res === "M" ? "" : `, ${now > 0 ? "vượt" : "thủng"} ${oddsOf(chance)} (trong ${p.ahead} nến)`);
+
   /* Kịch bản chính và các dòng của nó trong chú thích. aims xếp theo xác suất; main: null khi dễ xảy ra nhất là không chạm bên nào. */
   function mainOf({ aims, still }) {
     const order = [...aims].sort((a, b) => b.chance - a.chance);
     return { order, main: order[0].chance >= still ? order[0] : null };
   }
+
+  /* Các mũi tên giá cần vẽ, dễ xảy ra nhất đứng đầu: [{ x: vùng đích, null = đi ngang; chance, end: số nến tới đầu mũi tên }].
+   * Đi ngang thì dừng ở vùng thời gian xa nhất, không có thì hết tầm dự báo. */
+  function pathsOf(scene, turns, p) {
+    const still = { x: null, chance: scene.still, end: Math.max(0, ...(turns || []).map((t) => t.h)) || p.ahead };
+    const all = [...mainOf(scene).order.map((x) => ({ x, chance: x.chance, end: x.arrive ?? x.at })), still];
+    return all.sort((a, b) => b.chance - a.chance).filter(({ chance }, k) => !k || chance >= SHOWN);
+  }
+
+  /* Chữ luôn hiện ở đầu mũi tên giá. Khung Tháng ghi rõ là ít dữ liệu: số báo ra ở khung này cao hơn thực tế. */
+  const tagOf = (chance, res, top) => `≈${Math.round(chance * 20) * 5}%${res === "M" && top ? " · ít dữ liệu" : ""}`;
 
   function sceneRows({ scene }, level, res, p) {
     if (!scene) return [{ label: "Kịch bản giá", text: "chưa đủ nến để mô phỏng" }];
@@ -874,6 +899,7 @@
     return (
       `Giá chạm vùng này trước vùng phía ${x.way > 0 ? "dưới" : "trên"}: ${oddsOf(x.chance)}, thường trong ${x.at} nến đầu. Vùng gồm ${namesOf(x.marks, res)}.` +
       (walls.length ? ` Trên đường gặp ${walls.join(", ")}: giá dễ chững ở đó.` : "") +
+      (x.turn ? ` Mũi tên dừng ở nến thứ ${x.arrive}, chỗ các số đếm Ichimoku (9, 17, 26...) từ đỉnh, đáy gần nhất rơi vào.` : "") +
       " Mũi tên chỉ nơi đến, giá không đi thẳng như vậy."
     );
   }
@@ -981,7 +1007,7 @@
         label: label[key] + role,
         name: `${label[key]} dự phóng`,
         note: (at) => `${guessOf(key, ahead.cloud, p)} ${trustNote(at - (i0 - last), sure, atr, price)}`,
-        bold: Math.min(key === "tenkan" || key === "kijun" ? BOLD : sure, values.length),
+        bold: Math.min(BOLD, values.length),
         dash: true,
         arrow: true,
         fit: true,
@@ -991,22 +1017,23 @@
 
     out.pricePath = null;
     out.priceRange = null;
-    const level = (x) => Math.max(0, price + x.way * x.away * atr);
+    const level = (x) => Math.max(0, price + (x.goal ?? x.way * x.away) * atr); // goal: chỉ có khi tính vùng thời gian
     if (ahead.scene) {
-      const { order, main } = mainOf(ahead.scene);
-      const scene = order.flatMap((x) => {
-        const to = level(x);
-        const line = {
-          label: `Kịch bản ${arrow(x.way)} ${oddsOf(x.chance)}:`,
-          name: x === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản giá",
-          note: sceneNote(x, res),
+      const { main } = mainOf(ahead.scene);
+      const scene = pathsOf(ahead.scene, turns, p).map(({ x, chance, end }, k) => {
+        const to = x ? level(x) : price;
+        return {
+          points: Array.from({ length: end + 1 }, (_, h) => ({ i: last + h, price: price + ((to - price) * h) / end })),
+          tag: tagOf(chance, res, !k),
+          label: x ? `Kịch bản ${arrow(x.way)} ${oddsOf(chance)}:` : `Đi ngang ${oddsOf(chance)}:`,
+          name: !x ? "Kịch bản đi ngang" : x === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản giá",
+          note: x ? sceneNote(x, res) : `Giá không chạm vùng đích nào trong ${p.ahead} nến: ${oddsOf(chance)}. Mũi tên vẽ ngang mức giá hiện tại, thực tế giá vẫn dao động quanh đó.`,
+          bold: BOLD,
+          thin: k > 0, // chỉ kịch bản dễ xảy ra nhất được vẽ dày
           dash: true,
+          arrow: true,
           fit: true,
         };
-        if (x !== main) line.bold = 0; // chỉ kịch bản chính được vẽ đậm
-        const points = [{ i: last, price }, { i: last + x.at, price: to }];
-        const tail = [points[1], { i: last + p.ahead, price: to }]; // sau khi chạm, giá giữa của các kịch bản vẫn quanh mức này
-        return [{ ...line, points, arrow: true }, ...(x.at < p.ahead ? [{ ...line, points: tail, bold: 0 }] : [])];
       });
       out.pricePath = { lines: scene };
       out.priceRange = {
@@ -1085,6 +1112,19 @@
         }
       : null;
 
+    /* Trendline vẽ tay kéo dài qua các nến dự phóng, để thấy đúng đường mà phép tính dùng. */
+    const drawn = (ctx && ctx.drawn) || [];
+    out.drawnAhead = ahead.drawn.length
+      ? {
+          lines: ahead.drawn.map((d, k) => ({
+            points: [last, last + p.ahead].map((i) => ({ i, price: drawn[k].at(i) })),
+            name: `${d.name[0].toUpperCase()}${d.name.slice(1)} vẽ tay, kéo dài`,
+            note: `Đang ${drawnText(d, res, p)}. Đường này được tính 3 điểm khi chọn vùng đích của giá, ngang mức cao nhất, nên có thể đổi cả kịch bản giá, Tenkan và Kijun. Chưa đo trên quá khứ.`,
+            dash: true,
+          })),
+        }
+      : null;
+
     const now = { dg1: out.dg1[last], dg2: out.dg2[last] };
     out.info = { res, p, price, atr, now, ahead, turns, level, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p) };
     return out;
@@ -1102,6 +1142,7 @@
     rows.push(cloudRow(ahead.cloud, res, p));
     const pass = passRow(ahead, now, price, res, p);
     if (pass) rows.push(pass);
+    for (const d of ahead.drawn) rows.push({ label: `${d.name[0].toUpperCase()}${d.name.slice(1)} vẽ tay`, text: drawnText(d, res, p) });
     rows.push(
       gap
         ? { label: "Khe mây", value: round(gap.level), text: `${arrow(gap.dir)} sau ${gap.k} nến` }
@@ -1127,7 +1168,7 @@
     name: "Ichimoku dự phóng",
     short: "Ichimoku dự phóng",
     desc:
-      "Ichimoku bộ số 17 – 26 – 52 kèm đường dự phóng, hai kịch bản giá 10 nến tới có xác suất (chạm vùng Kijun, khe mây, mây mỏng nào trước), khả năng xuyên mây và vượt dao găm, mây mỏng của 5 khung từ 1 giờ tới Tháng, vùng đỡ / vùng cản. " +
+      "Ichimoku bộ số 17 – 26 – 52 kèm đường dự phóng, các kịch bản giá 10 hoặc 26 nến tới có xác suất (chạm vùng Kijun, khe mây, mây mỏng nào trước), khả năng xuyên mây và vượt dao găm, mây mỏng của 5 khung từ 1 giờ tới Tháng, vùng đỡ / vùng cản. " +
       "Để tham khảo, không phải tín hiệu mua bán.",
     keywords:
       "tenkan kijun senkou chikou kumo may khe may may mong dao gam can bang dg65 dg129 ho tro khang cu vung do vung can trendline xu huong du bao du doan gia tuong lai forecast kich ban xac suat bollinger",
@@ -1141,7 +1182,7 @@
       { key: "zone", short: "Vùng", label: "Vùng đỡ/cản: các mốc cách nhau tối đa (ATR)", type: "number", default: 0.5, min: 0.1, max: 3, step: 0.1 },
     ],
     plots: [
-      ...base.plots,
+      ...base.plots.map((x) => (COLORS[x.key] ? { ...x, color: COLORS[x.key] } : x.key === "chikou" ? { ...x, visible: false } : x)),
       { key: "priceRange", label: "Khoảng giá dự phóng (80% số lần)", type: "draw", color: "#ffffff", visible: false, reach: (p) => p.ahead },
       { key: "pricePath", label: "Kịch bản giá", type: "draw", weight: 4, color: "#ffffff", reach: (p) => p.ahead },
       { key: "forecast", label: "Đường Ichimoku dự phóng", type: "draw", weight: 3, reach: (p) => p.ahead },
@@ -1159,7 +1200,8 @@
       { key: "thinClouds", label: "Mây mỏng đa khung", type: "draw", color: "#9ccc65", reach: (p) => p.ahead },
       { key: "gap", label: "Khe mây", type: "draw", weight: 2, color: "#ffb300" },
       { key: "zones", label: "Vùng đỡ / vùng cản", type: "draw", color: "#26a69a", color2: "#ef5350", reach: (p) => p.ahead },
-      { key: "trendlines", label: "Trendline (2 đỉnh, 2 đáy)", type: "draw", weight: 2, color: "#78909c" },
+      { key: "trendlines", label: "Trendline tự nối (2 đỉnh, 2 đáy)", type: "draw", weight: 2, color: "#78909c", visible: false },
+      { key: "drawnAhead", label: "Trendline vẽ tay, đoạn kéo dài", type: "draw", weight: 2, color: "#9fb4d8", reach: (p) => p.ahead },
       ...["Upper", "Lower"].map((side, k) => ({
         key: `band${side}`,
         label: `Dải ${k ? "dưới" : "trên"} Bollinger (${BAND_N}, ${BAND_K})`,
