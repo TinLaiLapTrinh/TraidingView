@@ -26,7 +26,13 @@ Mỗi chỉ báo được mô tả theo cùng một khuôn:
 | 11 | [Correlation Coefficient](#11-correlation-coefficient) | 20 | Mức đi cùng chiều của hai mã |
 | 12 | [Fibonacci](#12-fibonacci) | Tỷ lệ cố định | Vùng điều chỉnh, mục tiêu giá |
 
-Ngoài 12 chỉ báo của tài liệu gốc, app có thêm [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng).
+Ngoài 12 chỉ báo của tài liệu gốc, app có thêm:
+
+| # | Chỉ báo | Tham số mặc định | Dùng để |
+|---|---------|------------------|---------|
+| 13 | [MFI](#13-mfi) | 14 | Dòng tiền vào so với dòng tiền ra |
+| 14 | [Vortex Indicator](#14-vortex-indicator) (VI+, VI−) | 14 | Lực đi lên so với lực đi xuống |
+| | [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng) | 17 – 26 – 52 | Các đường và giá có thể đi tới đâu |
 
 ---
 
@@ -433,6 +439,63 @@ Sóng tăng từ A = 20 lên B = 30, điều chỉnh về C = 26 (B − A = 10):
 
 ---
 
+## 13. MFI
+
+> Không có trong tài liệu gốc. Công thức Money Flow Index thông dụng.
+
+- **Dùng để:** như RSI nhưng tính cả khối lượng; trên 80 là quá mua, dưới 20 là quá bán.
+- **Tham số mặc định:** 14 phiên.
+
+### Công thức
+
+| Bước | Công thức |
+|------|-----------|
+| Giá điển hình | TP = (Đỉnh + Đáy + Đóng cửa) ÷ 3 |
+| Dòng tiền | TP × Khối lượng |
+| Dòng tiền vào, ra | Tổng 14 phiên của Dòng tiền ở các phiên TP cao hơn hôm qua (vào), thấp hơn hôm qua (ra). TP không đổi thì không tính |
+| MFI | 100 × Dòng tiền vào ÷ (Dòng tiền vào + Dòng tiền ra) |
+
+Giá trị đầu tiên ở phiên thứ 15, vì phiên đầu chưa có TP hôm qua. Không có dòng tiền nào thì để trống.
+
+### Biểu thức
+
+```text
+TP       = (H + L + C) / 3
+MF       = TP * V
+MFin     = SUM(MF nếu TP[t] > TP[t-1], ngược lại 0, 14)
+MFout    = SUM(MF nếu TP[t] < TP[t-1], ngược lại 0, 14)
+MFI      = 100 * MFin / (MFin + MFout)
+```
+
+---
+
+## 14. Vortex Indicator
+
+> Không có trong tài liệu gốc. Công thức Vortex thông dụng (Botes, Siepman 2010).
+
+- **Dùng để:** so lực đi lên (VI+) với lực đi xuống (VI−); VI+ cắt lên VI− là tín hiệu tăng.
+- **Tham số mặc định:** 14 phiên.
+
+### Công thức
+
+| Bước | Công thức |
+|------|-----------|
+| Lực lên | \|Đỉnh hôm nay − Đáy hôm qua\| |
+| Lực xuống | \|Đáy hôm nay − Đỉnh hôm qua\| |
+| VI+ | Tổng 14 phiên của Lực lên ÷ Tổng 14 phiên của True Range |
+| VI− | Tổng 14 phiên của Lực xuống ÷ Tổng 14 phiên của True Range |
+
+### Biểu thức
+
+```text
+VM+  = abs(H[t] - L[t-1])
+VM-  = abs(L[t] - H[t-1])
+VI+  = SUM(VM+, 14) / SUM(TR, 14)
+VI-  = SUM(VM-, 14) / SUM(TR, 14)
+```
+
+---
+
 ## Phụ lục: Ichimoku dự phóng
 
 > Không có trong tài liệu gốc. Code ở `app/static/js/indicators/ichimoku-forecast.js`, cùng công thức với `ichimoku_forecast/mo_phong_backtest.py` (bản có backtest). Giải thích dễ hiểu về kịch bản giá: [Kịch bản giá](ly-thuyet-duong-gia-du-phong.md).
@@ -491,6 +554,10 @@ Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dư
 | Vùng đỡ / vùng cản | Từ 2 mốc trở lên cách nhau không quá 0,5 ATR, nằm dưới / trên giá | Chỉ vẽ. Mốc: DG65, DG129, Kijun, hai mép mây, đỉnh và đáy cũ trong 129 nến. Vẽ 2 vùng gần nhất mỗi phía |
 | Đỉnh / đáy cũ | Cao / thấp nhất trong 5 nến mỗi bên | Chỉ biết chắc sau 5 nến |
 | Trendline | Nối 2 đỉnh gần nhất, nối 2 đáy gần nhất | Chỉ vẽ. Cùng cao dần = tăng, cùng thấp dần = giảm |
+| Vùng thời gian (chỉ ở trang backtest) | Đếm 9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257 từ 3 đỉnh và 3 đáy gần nhất đã xác nhận, nến đỉnh/đáy là nến số 1. Điểm của nến h = số lần đếm rơi vào h ± 1, cộng 1 nếu khe mây hoặc mây mỏng của khung đang xem cũng ở đó. Lấy tối đa 3 nến điểm cao nhất, từ h = 3, cách nhau ít nhất 4 nến | Nến mà mũi tên giá dừng: vùng gần nhất với lúc mô phỏng chạm đích, ưu tiên nến không đòi giá đi quá 1 ATR mỗi nến. Không đổi xác suất |
+| Đích của mũi tên giá (chỉ ở trang backtest) | Đích có Kijun của khung đang xem: Kijun dự phóng ở nến tới đích, nếu còn cách giá từ 0,25 ATR về phía đó. Không thì mép vùng đích gần giá. Đi ngang: dừng ở vùng thời gian xa nhất | Đường đi thẳng từ giá hiện tại tới đích rồi dừng, 10 nến đầu đậm, nến 11 – 26 nhạt |
+| Fibonacci (chỉ ở trang backtest) | Mức 0,236; 0,382; 0,5; 0,618; 0,786 giữa đáy và đỉnh gần nhất đã xác nhận | Mỗi mức là một mốc 0,25 điểm của kịch bản giá |
+| Trendline vẽ tay (chỉ ở trang backtest) | Công cụ “Đường xu hướng” ở thanh vẽ: đường thẳng qua hai điểm người xem bấm, kéo dài thêm H nến. Điểm đặt trên nến sau mốc dự báo được dời về mốc, giữ nguyên đường; lùi mốc về trước điểm cuối thì không tính. Chưa vẽ thì không có trendline nào trong phép tính | Là một mốc di chuyển của kịch bản giá, 3 điểm, nên đổi cả Tenkan, Kijun. Chưa đo trên quá khứ |
 | Tín hiệu | Vừa xuyên mây trong 5 nến; nến cuối đi hơn 0,5 ATR với khối lượng trên 1,5 lần trung bình 20 nến; đi hơn 2,5 ATR trong 10 nến về sát (dưới 0,7 ATR) DG hoặc Senkou B | Chỉ ghi chữ, không đổi đường dự phóng |
 
 ### Độ tin cậy
@@ -643,6 +710,27 @@ Khoảng 80% chứa bao nhiêu phần trăm giá thật, ở nến 3 / 5 / 10:
 | 80 / 79 / 79 | 80 / 80 / 79 | 80 / 80 / 81 | 79 / 79 / 79 | 79 / 79 / 78 | 78 / 79 / 78 |
 
 Tính riêng từng năm ở nến 10: khung Ngày từ 74% (2020) tới 81%, khung Tuần từ 60% (2020) tới 89%.
+
+#### Tầm 26 nến của trang backtest
+
+Trang backtest dự phóng 26 nến, có thêm Fibonacci và vùng thời gian. Đo ngày 20/12/2026 trên 100 mã HOSE, HNX giao dịch nhiều nhất, nến ngày từ kho. Không đo được khung 15 phút, 1 giờ, 4 giờ vì kho chỉ có nến ngày.
+
+| | Ngày | Tuần | Tháng |
+|------|------|------|------|
+| Số mốc | 26.574 | 10.864 | 558 |
+| Kịch bản chính: báo → thật, tất cả | 58% → 57% | 58% → 56% | 59% → 62% |
+| Những lần báo quanh 54% | 54% | 53% | 55% |
+| Những lần báo quanh 64% | 63% | 60% | 69% |
+| Những lần báo quanh 73% | 70% | 64% | 86% (56 mốc) |
+| Cùng phía sau 26 nến | 50% | 48% | 50% |
+| Đích có Kijun / không có: đúng | 57% / 57% | 55% / 57% | 69% / 57% |
+| Đích có Fibonacci / không có: đúng | 57% / 57% | 54% / 57% | 61% / 63% |
+| Nến trùng số đếm có đỉnh hoặc đáy (± 1 nến) / nến bất kỳ | 33,2% / 33,9% | 31,5% / 32,8% | 28,4% / 32,0% |
+| Lúc chạm đích lệch vùng thời gian: trung vị, trong ± 3 nến | 3 nến, 60% | 3 nến, 61% | 4 nến, 44% |
+| Lúc chạm đích lệch mô phỏng (không đếm số) | 2 nến, 69% | 2 nến, 71% | 4 nến, 45% |
+
+- **Số đếm Ichimoku chưa giúp đoán lúc nào chính xác hơn:** đỉnh, đáy không rơi vào nến trùng số đếm nhiều hơn nến bất kỳ. Trang backtest dùng vì người dùng chọn, trang web không dùng.
+- Fibonacci và Kijun trong vùng đích cũng không làm tỉ lệ đúng tăng rõ ở khung Ngày, Tuần. Khung Tháng có quá ít mốc để kết luận.
 
 #### Mốc nào có thật, mốc nào không
 

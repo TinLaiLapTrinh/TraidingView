@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
-const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci"];
+const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
 const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, barLabel, WEIGHTS } = require(JS + "chart-indicators.js");
 const { TA, Indicators } = globalThis;
@@ -336,7 +336,7 @@ test("Độ đậm nhạt: mọi đường chỉnh được 4 mức, mặc đị
 
 /* ---------- Các chỉ báo còn lại trong docs/cong-thuc-chi-bao-ky-thuat.md ---------- */
 
-test("Khối lượng, Ichimoku dự phóng + đủ 12 chỉ báo của tài liệu, mỗi chỉ báo có mô tả và nhãn tham số", () => {
+test("Khối lượng, Ichimoku dự phóng, MFI, Vortex + đủ 12 chỉ báo của tài liệu, mỗi chỉ báo có mô tả và nhãn tham số", () => {
   assert.deepEqual(Indicators.list().map((d) => d.id), ALL);
   for (const d of Indicators.list()) {
     assert.ok(d.desc, `${d.id} thiếu desc`);
@@ -404,8 +404,9 @@ test("Ichimoku dự phóng: Senkou B, dao găm = trung điểm kỳ vọng khi g
 });
 
 /* Tính lại 200 kịch bản và hai vùng đích theo định nghĩa, từng đoạn một, để đối chiếu. Mọi mức tính bằng ATR quanh giá.
+ * line: trendline vẽ tay, mức ở nến cuối rồi ở từng nến tới; không có thì bỏ trống.
  * → { paths: [{ all: nến cũ rồi nến của đoạn, weight: theo mây, final: cộng phần ưu tiên, through }], aims: [trên, dưới], still } */
-function naiveScene(candles, out) {
+function naiveScene(candles, out, line) {
   const last = candles.length - 1;
   const { price, atr, frames, res, p } = out.info;
   const H = p.ahead; // tầm dự báo chung; quãng giá đi được tỉ lệ với căn bậc hai của số nến: 26 nến là 1 – 8 ATR
@@ -477,6 +478,9 @@ function naiveScene(candles, out) {
     const meet = paths.map((x, m) => (way * now < least ? 99 : first((k) => way * kijunOf[m][k] >= 0.25 && edge(x.bars[k]) >= way * kijunOf[m][k])));
     const met = paths.flatMap((x, m) => (meet[m] < 99 ? [{ v: way * kijunOf[m][meet[m] - 1], w: x.weight }] : []));
     if (met.length) group.push({ name: "Kijun Ngày", own: true, away: middle(met), point: 1 });
+    const cross = paths.map((x) => (!line || way * line[0] < least ? 99 : first((k) => way * line[k + 1] >= 0.25 && edge(x.bars[k]) >= way * line[k + 1])));
+    const crossed = paths.flatMap((x, m) => (cross[m] < 99 ? [{ v: way * line[cross[m]], w: x.weight }] : []));
+    if (crossed.length) group.push({ name: "trendline", drawn: true, away: middle(crossed), point: 3 });
     group.sort((x, y) => x.away - y.away);
     const zones = [];
     for (const x of group) {
@@ -485,8 +489,8 @@ function naiveScene(candles, out) {
       else zones.push([x]);
     }
     const done = zones.map((zone) => {
-      const still = zone.filter((x) => !x.own).map((x) => x.away);
-      const touch = paths.map((x, m) => Math.min(first((k) => edge(x.bars[k]) >= Math.min(...still)), zone.some((y) => y.own) ? meet[m] : 99));
+      const still = zone.filter((x) => !x.own && !x.drawn).map((x) => x.away);
+      const touch = paths.map((x, m) => Math.min(first((k) => edge(x.bars[k]) >= Math.min(...still)), zone.some((y) => y.own) ? meet[m] : 99, zone.some((y) => y.drawn) ? cross[m] : 99));
       const score = sum(zone.map((x) => x.point));
       return { away: zone[0].away, names: zone.map((x) => x.name), score, touch, worth: score * sum(paths.map((x, m) => (touch[m] < 99 ? x.weight : 0))) };
     });
@@ -625,55 +629,133 @@ test("Ichimoku dự phóng: cùng số với bản Python (tests/test_mo_phong_b
     return { time: k * 86400, open, close: shut, high: Math.max(open, shut) + 5 + (k % 4), low: Math.min(open, shut) - 5 - (k % 3), volume: 1 + (k % 5) };
   });
   // Nến giờ cũng là dãy này: 1 giờ, 4 giờ, Ngày có Kijun, mây mỏng ở cùng một chỗ; Tuần gộp từ dãy này; Tháng chưa đủ nến.
-  const seenAt = (n) => forecastOf(rows.slice(0, n), {}, "D", () => rows.slice(0, n)).info;
+  // Trang backtest dùng tầm 26 nến kèm vùng thời gian, Fibonacci; tầm 10 nến của web có các test đếm tay ở trên và dưới.
+  const outAt = (n) => Indicators.compute("ichimoku-forecast", rows.slice(0, n), { ahead: 26, kumo: 26 }, { res: "D", source: () => rows.slice(0, n), timing: true });
+  const seenAt = (n) => outAt(n).info;
   const { ahead } = seenAt(300);
   const expected = { // đường không đi theo kịch bản giá
-    senkouB: [1160.4325, 1164.5253, 1178.5609],
-    dg1: [1160.4325, 1164.5253, 1168.9743],
-    dg2: [1217.0411, 1217.0411, 1217.0411],
+    senkouB: [1160.4325, 1178.5609, 1282.0161],
+    dg1: [1160.4325, 1168.9743, 1200.1719],
+    dg2: [1217.0411, 1217.0411, 1182.4014],
   };
-  for (const [key, want] of Object.entries(expected)) [1, 5, 10].forEach((h, k) => within(ahead[key][h - 1], want[k], 1e-3));
-  // [số nến, Tenkan, Kijun, khả năng vượt hai dao găm, không chạm vùng nào, khoảng 80% ở nến 10, vùng trên, vùng dưới]
+  for (const [key, want] of Object.entries(expected)) [1, 10, 26].forEach((h, k) => within(ahead[key][h - 1], want[k], 1e-3));
+  // [số nến, Tenkan, Kijun, khả năng vượt hai dao găm, không chạm vùng nào, khoảng 80% ở nến 26, vùng trên, vùng dưới]
+  // Vùng: [mép gần giá, xác suất, nến mô phỏng chạm, nến mũi tên dừng, giá mũi tên dừng, các mốc, mốc cản]
   const scenes = [
-    [161, [1219.553, 1231.487, 1238.2929], [1160.1072, 1191.3331, 1221.8019], [0, 0], 0.19099, [1128.86, 1349.1703],
-      [1260.4633, 0.460317, 3, "dải trên Bollinger + vùng phân phối giá", ""], [1199.0997, 0.348692, 6, "Kijun Ngày", ""]],
-    [231, [1188.4002, 1188.2492, 1186.5915], [1216.3884, 1197.7343, 1187.2322], [0.019561, 0.37308], 0.070017, [1084.7898, 1276.5958],
-      [1196.688, 0.522049, 3, "Kijun Ngày + vùng phân phối giá + dải trên Bollinger + đỉnh cũ", ""], [1160.7757, 0.407934, 3, "Kijun Tuần + DG129", ""]],
-    [276, [1124.8821, 1149.974, 1186.4368], [1107.6939, 1110.2885, 1128.7303], [0.129601, 0.51003], 0.257902, [1092.4603, 1358.6441],
-      [1250.683, 0.439026, 3, "dải trên Bollinger", ""], [1170.833, 0.303072, 4, "Kijun Tuần + Senkou B mây dày", ""]],
-    [300, [1290.9949, 1294.3232, 1299.9178], [1269.3564, 1284.3418, 1291.6381], [0, 0.11], 0.354924, [1211.1524, 1435.2206],
-      [1369.1593, 0.346715, 5, "biên dao động, chưa có mốc nào", ""], [1265.173, 0.29836, 6, "Kijun 1 giờ, 4 giờ + vùng phân phối giá", ""]],
+    [161, [1219.5574, 1240.929, 1253.9948], [1160.1116, 1224.0343, 1253.9948], [0.048594, 0.054408], 0.037715, [1152.4191, 1513.4731],
+      [1260.4633, 0.516926, 4, 9, 1260.4633, "dải trên Bollinger + vùng phân phối giá", ""],
+      [1214.9751, 0.445359, 7, 9, 1220.0318, "Kijun Ngày", ""]],
+    [231, [1188.4002, 1181.5838, 1141.6978], [1216.3884, 1182.2245, 1147.5038], [0.076396, 0.692956], 0.012128, [957.7634, 1272.4256],
+      [1197.9918, 0.488835, 4, 3, 1204.5289, "Kijun Ngày + Fibonacci 0,786 + dải trên Bollinger + đỉnh cũ", ""],
+      [1160.7757, 0.499037, 3, 3, 1160.7757, "Kijun Tuần + DG129", ""]],
+    [276, [1124.9596, 1186.4368, 1221.1788], [1107.7714, 1128.7303, 1221.1788], [0.317696, 0.614758], 0.108433, [960.0721, 1498.5743],
+      [1250.683, 0.646725, 4, 11, 1250.683, "dải trên Bollinger", ""],
+      [1093.8602, 0.244842, 12, 11, 1093.8602, "khe mây 1 giờ, 4 giờ, Ngày", "DG65, Senkou B mây dày"]],
+    [300, [1290.9949, 1306.9618, 1371.5647], [1269.3564, 1298.6821, 1363.8928], [0.081953, 0.150325], 0.236831, [1176.8717, 1554.8201],
+      [1438.4476, 0.336434, 12, 15, 1438.4476, "vùng phân phối giá", ""],
+      [1265.173, 0.426735, 9, 15, 1265.173, "Kijun 1 giờ, 4 giờ + vùng phân phối giá", ""]],
   ];
   for (const [n, tenkan, kijun, pass, still, range, ...aims] of scenes) {
     const { ahead: a, price, atr } = seenAt(n);
-    [1, 5, 10].forEach((h, k) => {
+    [1, 10, 26].forEach((h, k) => {
       within(a.tenkan[h - 1], tenkan[k], 1e-3);
       within(a.kijun[h - 1], kijun[k], 1e-3);
     });
     ["dg1", "dg2"].forEach((key, k) => within(a.pass[key], pass[k], 1e-5));
     within(a.scene.still, still, 1e-5);
-    within(a.range[9].from, range[0], 1e-3);
-    within(a.range[9].to, range[1], 1e-3);
-    aims.forEach(([level, chance, at, names, walls], q) => {
+    within(a.range[25].from, range[0], 1e-3);
+    within(a.range[25].to, range[1], 1e-3);
+    aims.forEach(([level, chance, at, arrive, goal, names, walls], q) => {
       const aim = a.scene.aims[q];
       within(price + aim.way * aim.away * atr, level, 1e-3);
       within(aim.chance, chance, 1e-5);
-      assert.equal(aim.at, at);
+      assert.deepEqual([aim.at, aim.arrive], [at, arrive]);
+      within(price + aim.goal * atr, goal, 1e-3);
       assert.equal([...new Set(aim.walls.map((w) => w.name))].join(", "), walls);
-      const out = forecastOf(rows.slice(0, n), {}, "D", () => rows.slice(0, n));
-      const line = Indicators.get("ichimoku-forecast").legend(out).find((r) => /^Kịch bản/.test(r.label) && r.text.startsWith(q ? "↓" : "↑"));
+      const line = Indicators.get("ichimoku-forecast").legend(outAt(n)).find((r) => /^Kịch bản/.test(r.label) && r.text.startsWith(q ? "↓" : "↑"));
       assert.ok(line.text.endsWith(`nến: ${names}`), line.text);
     });
   }
   assert.equal(ahead.cloud.side, 1);
-  within(ahead.cloud.thick, 0.940356, 1e-5);
-  assert.equal(ahead.cloud.through, 0);
+  within(ahead.cloud.thick, 3.086133, 1e-5);
+  within(ahead.cloud.through, 0.077151, 1e-5);
   for (const [n, k, twist, from, to] of [[300, 1, false, 1102.4792, 1107.2725], [153, 9, true, 980.7199, 980.7199]]) {
     const spot = seenAt(n).frames.find((z) => z.label === "Ngày").spot;
     assert.deepEqual([spot.k, spot.twist], [k, twist]);
     within(spot.from, from, 1e-3);
     within(spot.to, to, 1e-3);
   }
+});
+
+test("Ichimoku dự phóng: vùng thời gian đếm đúng bộ số từ 3 đỉnh, 3 đáy gần nhất; đích dừng ở nến trùng số đếm; không bật thì web không đổi", () => {
+  const COUNTS = [9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257];
+  const seen = { turn: 0, kijun: 0, fib: 0 };
+  for (let seed = 1; seed <= 40; seed++) {
+    const candles = fakeCandles(300, seed);
+    const last = candles.length - 1;
+    const swing = (key, sign, j) => [1, 2, 3, 4, 5].every((k) => sign * (candles[j][key] - candles[j - k][key]) > 0 && sign * (candles[j][key] - candles[j + k][key]) >= 0);
+    const three = (key, sign) => Array.from({ length: last - 9 }, (_, k) => last - 5 - k).filter((j) => j >= 5 && swing(key, sign, j)).slice(0, 3);
+    const marks = [...three("high", 1), ...three("low", -1)];
+    const { turns, ahead, frames } = Indicators.compute("ichimoku-forecast", candles, { ahead: 26 }, { res: "D", timing: true }).info;
+    const spot = frames.find((f) => f.label === "Ngày").spot;
+    // Đếm tay: nến đỉnh/đáy là nến số 1.
+    const score = (h) => marks.reduce((n, j) => n + COUNTS.filter((c) => last + h === j + c - 1 || last + h === j + c - 2 || last + h === j + c).filter((c) => j + c - 1 > last && j + c - 1 <= last + 26).length, 0) + (spot && Math.abs(spot.k - h) <= 1 ? 1 : 0);
+    const best = Math.max(...Array.from({ length: 24 }, (_, k) => score(k + 3)));
+    assert.equal(turns.length ? turns[0].score : 0, best);
+    for (const t of turns) assert.equal(t.score, score(t.h));
+    assert.ok(turns.length <= 3 && turns.every((a) => turns.every((b) => a === b || Math.abs(a.h - b.h) >= 4)));
+    for (const x of ahead.scene.aims) {
+      assert.ok(turns.length ? turns.some((t) => t.h === x.arrive) : x.arrive === x.at);
+      seen.turn += x.arrive !== x.at;
+      if (x.marks.some((m) => m.own) && x.goal !== x.way * x.away) {
+        seen.kijun++;
+        within(x.goal, (ahead.kijun[x.arrive - 1] - candles[last].close) / Indicators.compute("ichimoku-forecast", candles, {}, { res: "D" }).info.atr, 1e-9);
+      }
+      seen.fib += x.marks.some((m) => m.name.startsWith("Fibonacci"));
+    }
+    const web = Indicators.compute("ichimoku-forecast", candles, { ahead: 26 }, { res: "D" }).info;
+    assert.equal(web.turns, null);
+    assert.ok(web.ahead.scene.aims.every((x) => x.arrive === undefined && !x.marks.some((m) => m.name.startsWith("Fibonacci"))));
+  }
+  assert.ok(Object.values(seen).every((n) => n > 5), JSON.stringify(seen)); // mẫu thử gặp đủ các trường hợp
+});
+
+test("Ichimoku dự phóng: trendline vẽ tay là một mốc 3 điểm di chuyển theo từng nến, và kéo theo Tenkan, Kijun", () => {
+  const seen = { aim: 0, other: 0, near: 0, moved: 0 };
+  for (let seed = 1; seed <= 40; seed++) {
+    const candles = fakeCandles(300, seed);
+    const last = candles.length - 1;
+    const plain = forecastOf(candles);
+    const { price, atr } = plain.info;
+    for (const [start, slope] of [[-1.5, 0.06], [1.2, -0.03], [2.5, 0], [-3.5, -0.1], [0.4, 0.02]]) {
+      const at = (i) => price + atr * (start + slope * (i - last));
+      const out = Indicators.compute("ichimoku-forecast", candles, {}, { res: "D", drawn: [{ name: "trendline", at }] });
+      const { scene, drawn, kijun } = out.info.ahead;
+      const line = Array.from({ length: 11 }, (_, k) => start + slope * k);
+      const want = naiveScene(candles, plain, line);
+      within(scene.still, want.still, 1e-9);
+      scene.aims.forEach((x, q) => {
+        within(x.away, want.aims[q].away, 1e-9);
+        within(x.chance, want.aims[q].chance, 1e-9);
+        assert.equal(x.at, want.aims[q].at);
+        assert.deepEqual(x.marks.map((m) => m.drawn === true).filter(Boolean).length, want.aims[q].names.filter((n) => n === "trendline").length);
+      });
+      const total = want.paths.reduce((acc, x) => acc + x.weight, 0);
+      const past = want.paths.filter((x) => x.bars.some((b, k) => (start > 0 ? b.close > line[k + 1] : b.close < line[k + 1]))).reduce((acc, x) => acc + x.weight, 0);
+      within(drawn[0].now, start, 1e-9);
+      within(drawn[0].chance, past / total, 1e-9);
+
+      const mine = scene.aims[start > 0 ? 0 : 1];
+      const target = mine.marks.some((m) => m.drawn);
+      seen[target ? "aim" : Math.abs(start) < Math.sqrt(10 / 26) ? "near" : "other"]++;
+      if (!target) assert.equal(mine.walls.some((w) => w.name === "trendline"), Math.abs(start) >= 0.25 && Math.abs(start) < mine.away); // không làm đích thì ghi là gặp giữa đường
+      if (kijun.some((v, k) => Math.abs(v - plain.info.ahead.kijun[k]) > 1e-9)) seen.moved++;
+    }
+    // Không vẽ gì thì không đổi gì; đưa sẵn các khung đã tính cũng ra đúng như tự gộp khung.
+    const same = Indicators.compute("ichimoku-forecast", candles, {}, { res: "D", drawn: [], frames: plain.info.frames });
+    assert.deepEqual(same.info.ahead, plain.info.ahead);
+  }
+  assert.ok(Object.values(seen).every((n) => n > 10), JSON.stringify(seen)); // mẫu thử gặp đủ các trường hợp
 });
 
 /* Gộp nến ngày thành nến tuần (thứ Hai tới Chủ nhật). */
@@ -1123,6 +1205,27 @@ test("RVGI: tổng n phiên thân nến làm mượt ÷ tổng n phiên biên đ
   assert.equal(out.rvgi[11], null);
   close(out.rvgi[12], at(12));
   close(out.signal[40], (at(40) + 2 * at(39) + 2 * at(38) + at(37)) / 6);
+});
+
+test("MFI: dòng tiền vào ÷ tổng dòng tiền; phiên giá điển hình không đổi không tính", () => {
+  const flat = (v, volume) => ({ high: v, low: v, close: v, volume }); // giá điển hình đúng bằng v
+  const out = Indicators.compute("mfi", [flat(10, 1), flat(11, 2), flat(10, 3), flat(10, 9), flat(12, 5)], { period: 3 }).mfi;
+  assert.deepEqual(out.slice(0, 3), [null, null, null]);
+  close(out[3], (100 * 22) / (22 + 30)); // vào 11 × 2, ra 10 × 3, phiên đứng giá bỏ
+  close(out[4], (100 * 60) / (60 + 30)); // phiên 11 × 2 rơi khỏi cửa sổ, thêm 12 × 5
+  assert.deepEqual(Indicators.compute("mfi", [10, 10, 10].map((v) => flat(v, 5)), { period: 2 }).mfi, [null, null, null]);
+});
+
+test("Vortex: VI± = tổng lực lên, xuống ÷ tổng True Range", () => {
+  const bar = (high, low, shut) => ({ high, low, close: shut });
+  const { viPlus, viMinus } = Indicators.compute("vortex", [bar(10, 8, 9), bar(12, 9, 11), bar(11, 7, 8)], { period: 2 });
+  assert.deepEqual([viPlus.slice(0, 2), viMinus.slice(0, 2)], [[null, null], [null, null]]);
+  // Lực lên |12 − 8|, |11 − 9|; lực xuống |9 − 10|, |7 − 12|; TR 3 và 4
+  close(viPlus[2], 6 / 7);
+  close(viMinus[2], 6 / 7);
+  const rise = Indicators.compute("vortex", Array.from({ length: 20 }, (_, i) => bar(10 + i, 8 + i, 9 + i)), { period: 12 });
+  close(rise.viPlus[19], 1.5); // lên đều 1: lực lên 3, lực xuống 1, TR 2
+  close(rise.viMinus[19], 0.5);
 });
 
 test("SuperTrend: đảo chiều khi đóng cửa vượt dải; đường ở dải dưới khi tăng, dải trên khi giảm", () => {

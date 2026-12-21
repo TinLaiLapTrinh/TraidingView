@@ -9,18 +9,18 @@ Chạy (từ thư mục gốc dự án, không cần cài thêm gói):
 --manh tự chọn mã mạnh, được đánh giá cao TẠI HÔM NAY (xem pick_strong) và xếp hạng chúng ở đầu trang.
 
 Kết quả: một trang HTML tự chứa (mở bằng trình duyệt, không cần mạng) có thanh kéo chọn "ngày dự báo".
-Tại mỗi ngày, trang vẽ đường dự phóng 10 phiên tính bằng dữ liệu TỚI NGÀY ĐÓ, đặt cạnh giá và các
+Tại mỗi ngày, trang vẽ đường dự phóng 26 phiên tính bằng dữ liệu TỚI NGÀY ĐÓ, đặt cạnh giá và các
 đường Ichimoku đã thực sự diễn ra sau đó.
 
 Nút "Thử đoán 10 phiên": lùi về 10 nến trước, che hết những gì xảy ra sau mốc, người xem đoán tăng hay giảm
 rồi kéo thanh tiến độ để mở từng nến và so với đường dự phóng.
 
-Sáu khung: 15 phút, 1 giờ, 4 giờ, ngày, tuần, tháng. Mỗi khung tính riêng, "10 phiên" ở khung nào là
-10 nến của khung đó.
+Sáu khung: 15 phút, 1 giờ, 4 giờ, ngày, tuần, tháng. Mỗi khung tính riêng, "26 phiên" ở khung nào là
+26 nến của khung đó.
 
-Tầm dự báo chung là H = 10 nến (trước 20/12/2026 là 26): quá 10 nến thì đường Ichimoku sai nhanh (Kijun khung ngày trúng trong
-1 ATR 79% số lần ở nến 10, còn 35% ở nến 26). Riêng mây vẫn vẽ dịch tới SHIFT = 26 nến như luật Ichimoku, nên 26 nến mây đầu đã
-biết sẵn; phần dự phóng của mây nối tiếp 10 nến sau đó.
+Tầm dự báo chung là H = 26 nến: 10 nến đầu (BOLD) vẽ đậm, nến 11 – 26 vẽ nhạt, vì càng xa đường Ichimoku càng sai nhanh (Kijun
+khung ngày trúng trong 1 ATR 79% số lần ở nến 10, còn 34% ở nến 26). Mây vẽ dịch tới SHIFT = 26 nến như luật Ichimoku, nên 26 nến
+mây đầu đã biết sẵn; phần dự phóng của mây nối tiếp 26 nến sau đó.
 
 Bộ số 17 – 26 – 52, dài hơn bộ 9 – 17 – 26 của Trịnh Phát: đường chậm hơn vài nến nhưng dễ đoán hơn, và mây đủ dày để phân
 biệt mây dày với mây mỏng.
@@ -28,22 +28,40 @@ biệt mây dày với mây mỏng.
 Giá không được đoán bằng một đường mà bằng các kịch bản có xác suất (plan_of): mỗi phía của giá chọn một vùng đích, rồi đếm xem
 trong 200 đoạn giá mô phỏng có bao nhiêu đoạn chạm vùng đó trước. Kijun, khe mây, mây mỏng của năm khung nặng điểm nhất (người
 dùng chọn), kế đó mới tới dao găm, Senkou B mây dày, đỉnh/đáy cũ, vùng phân phối giá và hai dải Bollinger. Xác suất báo ra khớp
-với quá khứ, nhưng chủ yếu vì vùng gần hơn thường được chạm trước: sau 10 nến giá lên hay xuống vẫn gần như tung đồng xu.
+với quá khứ, nhưng chủ yếu vì vùng gần hơn thường được chạm trước: sau 26 nến giá lên hay xuống vẫn gần như tung đồng xu.
+
+Đường giá đi thẳng tới một đích rồi dừng (landing). Mức giá: vùng đích; vùng có Kijun của khung đang xem thì dừng đúng trên Kijun dự
+phóng. Nến tới đích: vùng thời gian Ichimoku (turns_of), tức nến có nhiều số đếm COUNTS từ các đỉnh, đáy gần nhất rơi vào nhất. Mức
+Fibonacci giữa đáy và đỉnh gần nhất là một mốc phụ. Đo trên 100 mã khung ngày: nến trùng số đếm có đỉnh hoặc đáy 33,2% số lần, nến
+bất kỳ 33,9%; lúc giá chạm đích lệch nến đếm được 3 nến (trung vị), lệch nến lấy thẳng từ mô phỏng 2 nến. Số đếm chưa giúp đoán lúc
+nào chính xác hơn, dùng vì người dùng chọn.
 
 Mây phía trước (cloud_ahead) cản giá: mây dày đẩy Tenkan, Kijun dự phóng ra xa mây, mây mỏng gần như không. Kèm khả năng
-giá xuyên hẳn qua mây hoặc vượt dao găm trong 10 nến, và trang kết quả đối chiếu số báo ra với số đã xảy ra.
+giá xuyên hẳn qua mây hoặc vượt dao găm trong H nến, và trang kết quả đối chiếu số báo ra với số đã xảy ra.
 
-Kèm hai thứ đọc từ biểu đồ, KHÔNG dùng để vẽ đường dự phóng, chỉ hiện ra:
+Kèm những thứ KHÔNG dùng để vẽ đường dự phóng, chỉ hiện ra:
     khe mây     giá vừa vượt mây, mây phía trước xoắn ở chỗ mỏng: hướng từ giá tới khe đó (cloud_gap)
-    xu hướng    đỉnh và đáy cao dần / thấp dần, hai trendline nối 2 đỉnh và 2 đáy gần nhất (trend)
+    xu hướng    2 đỉnh và 2 đáy gần nhất cao dần / thấp dần (trend)
+    cảnh báo BB dải Bollinger của khung nhỏ hơn vừa mở hoặc vừa đóng (band_events)
+    chỉ báo     khối lượng và 5 nhóm chỉ báo, bảng tương quan với mã, ngành, chỉ số khác; công thức lấy từ chỉ báo của web (PAGE_JS)
+
+Trang chia được thành nhiều khung theo 6 kiểu của web (chart-layout.js): khung chính như trên, khung phụ là biểu đồ gọn của cùng mã ở
+khung Tuần, Tháng (kiểu 4 ô có thêm một khung tự chọn), chỉ để xem: nến, Ichimoku, dải Bollinger, khối lượng.
+
+Thanh công cụ vẽ trên trang kết quả là của web (chart-drawings.js, DRAW_BAR, DRAW_CSS), hình vẽ nhớ trên trình duyệt theo từng mã.
+Trendline là "Đường xu hướng" người xem tự vẽ; script này không tìm và không tính trendline. Vẽ xong, trang mới tính lại kịch bản
+giá, Tenkan, Kijun với trendline là một mốc có thể chạm. Phép tính lại đó dùng bản JavaScript cùng công thức (PAGE_JS), chạy ngay
+trên trình duyệt. Mọi số đo trên quá khứ (độ tin cậy, xác suất báo ra so với đã xảy ra) là khi chưa có trendline.
 
 Dữ liệu: giá điều chỉnh, lấy từ VNDirect qua HistoryClient của app (cùng nguồn biểu đồ web).
-Không đọc và không ghi DB. Chỉ lấy hai loại nến rồi tự gộp:
+Kho của app chỉ được đọc, cho bảng tương quan: chỉ số từng ngành và giá các mã ngoài trang (read_store). Không có kho thì chỉ
+thiếu hai phần đó.
+Chỉ lấy hai loại nến rồi tự gộp:
     nến ngày    → ngày, tuần, tháng
     nến 15 phút → 15 phút, 1 giờ, 4 giờ (mỗi phiên hai nến: sáng, chiều). Không dùng nến 1 giờ của nguồn
                   vì có phiên nó thiếu đợt ATC nên sai giá đóng cửa.
 
-Công thức (CONTEXT_CLAUDE_CODE.md mục 5), cho mỗi đường chu kỳ N, dự báo h = 1…10 phiên tới:
+Công thức (CONTEXT_CLAUDE_CODE.md mục 5), cho mỗi đường chu kỳ N, dự báo h = 1…26 phiên tới:
     A  giá đi ngang    [max(HHV(N−h), close) + min(LLV(N−h), close)] / 2 ; h ≥ N thì bằng close
     T  xu hướng        Giá(t+k) = Giá(t) + a·(φ + φ² + … + φᵏ), a = độ dốc hồi quy 20 phiên, φ = 0,9;
                        rồi tính lại đường Ichimoku trên đoạn giá đó
@@ -60,7 +78,7 @@ TÍNH TỚI LÚC ĐÓ.
 Khác bản cuối mô tả trong CONTEXT: mô hình C ở đây dùng bộ tín hiệu rút gọn tính từ nến ngày
 (xem FEATURE_NAMES), chưa có nến 1h/4h, trendline, Wyckoff, số thời gian và N/V/E/NT.
 
-Không nhìn trước tương lai: dự báo tại phiên t chỉ dùng nến ≤ t. Mẫu học chỉ được dùng khi cả 10 phiên
+Không nhìn trước tương lai: dự báo tại phiên t chỉ dùng nến ≤ t. Mẫu học chỉ được dùng khi cả 26 phiên
 kết quả của nó đã nằm trước t. Đoạn giá cũ của cách M cũng phải kết thúc trước t. Kijun và mây mỏng của khung khác chỉ lấy từ nến
 khung đó đã đóng trước t. Việc chọn cách A/T/C/B/N cũng chỉ dựa trên các dự báo đã có kết quả trước t.
 """
@@ -85,16 +103,31 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.services.history import HistoryClient, HistoryError  # noqa: E402
-from app.services.rrg import quadrant, rrg_series  # noqa: E402
+from app.services.rrg import capped_weights, composite_index, forward_fill, quadrant, rrg_series  # noqa: E402
 from app.services.tradingview import TradingViewClient  # noqa: E402
 
 OUT_DIR = Path(__file__).resolve().parent / "ket_qua"
 CHART_LIB = ROOT / "app" / "static" / "vendor" / "lightweight-charts.standalone.production.js"
+# Nhúng vào trang, đúng thứ tự phải nạp: bốn file đầu cùng công thức với file này, để tính lại khi có trendline vẽ tay; kế đó là
+# các chỉ báo của 5 nhóm, chỉ để xem; cuối cùng là bộ công cụ vẽ (chart-drawings.js), các kiểu chia khung (chart-layout.js) của web
+# và những file chúng cần.
+PAGE_JS = [ROOT / "app" / "static" / "js" / f"{name}.js" for name in (
+    *(f"indicators/{name}" for name in (
+        "core", "ichimoku", "bollinger", "ichimoku-forecast",
+        "volume", "ma", "rsi", "mfi", "macd", "dmi", "aroon", "rvgi", "vortex", "supertrend", "vpvr", "correlation")),
+    "common", "chart-tabs", "chart-indicators", "chart-drawings", "chart-layout")]
+# Thanh công cụ vẽ và kiểu dáng của nó: lấy nguyên từ web để hai nơi luôn giống nhau. (file, chữ bắt đầu, chữ ngay sau đoạn cần lấy)
+DRAW_BAR = (ROOT / "app" / "templates" / "symbol.html", '<div class="draw-bar"', '<div class="hist-grid"')
+DRAW_CSS = (ROOT / "app" / "static" / "css" / "style.css", "/* ---------- Thanh công cụ vẽ", "/* Hộp tìm chỉ báo")
+SNAP_CSS = (DRAW_CSS[0], "/* Bảng kiểu chia màn hình", "/* Kéo tab */")
+SPLIT_CSS = (DRAW_CSS[0], ".split-bar { position", "@media (max-width: 720px) { /* màn hình hẹp: chia ra")
 
 DEFAULT_SYMBOLS = ("HPG", "FPT", "VNM", "MWG", "VNINDEX")
-INDEXES = {"VNINDEX", "VN30", "HNXINDEX", "UPCOMINDEX"}
+INDEX_LIST = ("VNINDEX", "VN30", "HNX", "UPCOM")  # tên theo VNDirect: hỏi HNXINDEX, UPCOMINDEX thì nguồn trả rỗng
+INDEXES = set(INDEX_LIST)
 
-H = 10  # tầm dự báo chung: mọi đường, kịch bản giá và xác suất đều nói về 10 nến tới
+H = 26  # tầm dự báo chung: mọi đường, kịch bản giá và xác suất đều nói về 26 nến tới
+BOLD = 10  # 10 nến đầu vẽ đậm, nến 11 – 26 vẽ nhạt (người dùng chọn)
 SHIFT = 26  # mây vẽ dịch tới 26 nến
 PHI = 0.9
 SLOPE_N = 20
@@ -112,30 +145,41 @@ MIN_SAMPLES = 30  # ít đoạn hơn thì trung vị nhảy lung tung: dùng cá
 RESIST = 0.2  # mức cản của mây, mạnh nhất mà sai số 10 nến đầu chưa tăng
 # Kịch bản giá (xem plan_of), khoảng cách tính bằng ATR; chọn trên nến ngày của khoảng 100 mã, kiểm lại trên đủ 6 khung.
 # Vùng đích: gần hơn AWAY thì một hai nến đã chạm, xa hơn FAR thì ngoài tầm. Với 26 nến là 1 – 8 ATR; quãng giá đi được tỉ lệ với
-# căn bậc hai của số nến, nên với 10 nến còn khoảng 0,6 – 5 ATR.
+# căn bậc hai của số nến.
 AWAY, FAR = math.sqrt(H / 26), 8 * math.sqrt(H / 26)
 OTHER = 0.25  # điểm của mốc không thuộc nhóm ưu tiên (Kijun, khe mây, mây mỏng = 1 điểm)
 ZONE = 0.5  # các mốc cách nhau tối đa chừng này thì gom thành một vùng
 PULL, MOST = 0.1, 3  # kịch bản tới vùng v điểm nặng thêm e^(PULL·v), tính tối đa MOST điểm
 BLEND = 0.5  # phần của mô phỏng trong xác suất, còn lại là tỉ lệ khoảng cách
+SHOW = 25  # %: ba khả năng của giá (lên, xuống, đi ngang), khả năng nào từ 1 trên 4 mới vẽ; dễ xảy ra nhất thì luôn vẽ
+# Vùng thời gian Ichimoku (xem turns_of): đếm nến từ đỉnh, đáy cũ để biết giá dễ tới đích ở nến nào. Số lấy từ
+# docs/ky-thuat-ve-duong-du-doan.md mục 3, không dò theo kết quả.
+COUNTS = (9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257)
+COUNTED = 3  # đếm từ 3 đỉnh và 3 đáy gần nhất
+SLIP = 1  # số đếm rơi lệch 1 nến vẫn tính
+TURNS, APART, SOONEST = 3, 4, 3  # tối đa 3 nến hội tụ nhất, cách nhau từ 4 nến, từ nến thứ 3 trở đi
+FIB = (0.236, 0.382, 0.5, 0.618, 0.786)  # mức Fibonacci giữa đáy và đỉnh gần nhất, là mốc OTHER điểm
 ROWS, CROWDED = 24, 1.5  # vùng phân phối giá: bậc giá có khối lượng từ 1,5 lần trung bình của 24 bậc
 BAND_N, BAND_K = 20, 2  # Bollinger Bands mặc định (20, 2)
+# Cảnh báo dải Bollinger của khung nhỏ vừa mở / vừa đóng (xem band_events); đặt trước, chưa đo trên quá khứ.
+BAND_BACK, BAND_MOVE, BAND_NEW = 5, 1.25, 3  # bề rộng gấp 1,25 lần (hay còn 1/1,25) so với 5 nến trước; báo trong 3 nến
 
 START = 200  # phiên đầu tiên đủ dữ liệu cho mọi đường và tín hiệu
 WARM = 250  # số mốc chạy trước đoạn backtest, chỉ để việc chọn cách tính có cơ sở
 REFIT = 20  # học lại và chọn lại cách tính mỗi 20 phiên
 RIDGE = 0.3  # độ co của Ridge, đặt cố định từ đầu (không dò theo kết quả backtest)
-CONTEXT_BARS = 150  # số nến vẽ thêm trước mốc backtest đầu tiên
-TRY = H  # số nến của một lượt "Thử đoán" trên trang kết quả
+# Số nến đưa thêm vào trang trước mốc backtest đầu tiên: đủ cho trang tự cắt lại các đoạn giá của cách M, dư 90 nến cho ATR ổn định.
+CONTEXT_BARS = H + EVERY * SAMPLES + 90
+TRY = BOLD  # số nến của một lượt "Thử đoán" trên trang kết quả
 
 # Khung: (khóa, tên, đơn vị của một nến, H nến dài bao lâu)
 FRAMES = (
-    ("15m", "15 phút", "nến", "hơn nửa phiên"),
-    ("1h", "1 giờ", "nến", "khoảng 2 phiên"),
-    ("4h", "4 giờ", "nến", "5 phiên"),
-    ("D", "1 ngày", "phiên", "2 tuần"),
-    ("W", "1 tuần", "tuần", "hơn 2 tháng"),
-    ("M", "1 tháng", "tháng", "10 tháng"),
+    ("15m", "15 phút", "nến", "khoảng 1 phiên rưỡi"),
+    ("1h", "1 giờ", "nến", "khoảng 5 phiên"),
+    ("4h", "4 giờ", "nến", "13 phiên"),
+    ("D", "1 ngày", "phiên", "hơn 5 tuần"),
+    ("W", "1 tuần", "tuần", "6 tháng"),
+    ("M", "1 tháng", "tháng", "hơn 2 năm"),
 )
 INTRADAY = ("15m", "1h", "4h")
 # Khung khác ngày có ít nến hơn nhiều, nên dự phóng ngay từ nến thứ LOW; đường nào chưa đủ nến thì để trống.
@@ -144,11 +188,16 @@ MIN_BARS = 60
 # Cách tính lúc đầu (Tenkan, Kijun, Senkou B, DG65, DG129), lấy từ backtest khung ngày. Chữ M không đổi về sau.
 DEFAULT_PICK = "MMNNN"
 ZONE_FRAMES = {"1h": "1 giờ", "4h": "4 giờ", "D": "Ngày", "W": "Tuần", "M": "Tháng"}  # các khung được xét Kijun và mây mỏng
-# Quy tắc khe mây (xem cloud_gap) và trendline.
+# Quy tắc khe mây (xem cloud_gap) và đỉnh, đáy.
 THIN = 1.0  # mây mỏng: dày dưới 1 ATR
 NEAR = 0.25  # khe cách giá dưới chừng này ATR thì coi như đã tới nơi, không còn hướng
 SWING = 5  # đỉnh/đáy: cao/thấp nhất trong 5 nến mỗi bên, nên chỉ biết chắc sau 5 nến
 MAX_GAP = 3  # nến 15 phút thiếu quá chừng này phiên liên tiếp là hết đoạn liền mạch
+
+# Chỉ số từng ngành cho bảng tương quan (sector_rows), tính từ kho nến ngày như trang RRG.
+SECTOR_MIN = 1e9  # chỉ lấy mã giao dịch từ 1 tỷ đồng mỗi phiên, cùng ngưỡng với trang RRG
+PEER_MIN = 1e8  # ô gõ mã ở bảng tương quan nhận mọi mã giao dịch từ 100 triệu đồng mỗi phiên (khoảng 540 mã); ít hơn thì giá nhảy bậc, hệ số vô nghĩa
+SECTOR_TOP = 15  # mỗi ngành tối đa 15 mã vốn hóa lớn nhất: trọng số theo vốn hóa nên mã nhỏ hơn gần như không đổi chỉ số
 
 # --manh: ngưỡng chọn mã, đặt trước khi xem kết quả backtest.
 MIN_VALUE = 20e9  # giá trị giao dịch trung bình một phiên (đồng); thấp hơn thì khó mua bán, nến dễ méo
@@ -413,7 +462,11 @@ def marks_of(s, i, cloud):
 
     known = lambda idx: idx[bisect_left(idx, start) : bisect_right(idx, i - SWING)]  # noqa: E731 — đỉnh chỉ chắc sau SWING nến
     tops, bottoms = s.swings
-    nearest("", [(s.high[j], "đỉnh cũ") for j in known(tops)] + [(s.low[j], "đáy cũ") for j in known(bottoms)])
+    old_tops, old_bottoms = known(tops), known(bottoms)
+    nearest("", [(s.high[j], "đỉnh cũ") for j in old_tops] + [(s.low[j], "đáy cũ") for j in old_bottoms])
+    if old_tops and old_bottoms and s.high[old_tops[-1]] > s.low[old_bottoms[-1]]:
+        top, bottom = s.high[old_tops[-1]], s.low[old_bottoms[-1]]
+        nearest("", [(bottom + r * (top - bottom), f"Fibonacci {r}".replace(".", ",")) for r in FIB])
 
     high, low = s.high[start : i + 1], s.low[start : i + 1]
     floor = min(low)
@@ -489,11 +542,55 @@ def aim_of(way, scene, kijun, now, marks, half, own_name="Kijun"):
     return best
 
 
-def plan_of(s, i, scene, kijun):
-    """Các kịch bản tại nến i -> ({aims: [vùng trên, vùng dưới], still: xác suất không chạm vùng nào, range}, trọng số cuối).
+def turns_of(s, i, spot):
+    """Vùng thời gian Ichimoku nhìn từ nến i: tối đa TURNS nến tới có nhiều số đếm hội tụ nhất, điểm cao đứng trước.
 
-    Mỗi vùng thêm chance: xác suất được chạm trước, at: nến mà một nửa số đoạn của phía đó đã chạm, walls: mốc cản giữa đường.
-    range: khoảng chứa 80% đoạn giá ở nến H. kijun: lines_of của Kijun. Trọng số cuối dùng chung cho Tenkan, Kijun.
+    Đếm từ 3 đỉnh và 3 đáy gần nhất đã xác nhận theo COUNTS, nến đỉnh/đáy là nến số 1. spot: thin_cloud của nến i.
+    -> [{h: số nến nữa, score, cloud: khe mây hoặc mây mỏng cũng ở đó, from: [(nến đỉnh/đáy, số đếm, là đỉnh?)]}]
+    """
+    hits = []
+    for top, idx in zip((True, False), s.swings):
+        end = bisect_right(idx, i - SWING)
+        hits += [(j + n - 1 - i, j, n, top) for j in reversed(idx[max(0, end - COUNTED) : end]) for n in COUNTS if 1 <= j + n - 1 - i <= H]
+    found = []
+    for h in range(SOONEST, H + 1):
+        near, cloud = [hit[1:] for hit in hits if abs(hit[0] - h) <= SLIP], bool(spot) and abs(spot["k"] - h) <= SLIP
+        if near or cloud:
+            found.append({"h": h, "score": len(near) + cloud, "cloud": cloud, "from": near})
+    out = []
+    for turn in sorted(found, key=lambda t: (-t["score"], t["h"])):
+        if len(out) < TURNS and all(abs(t["h"] - turn["h"]) >= APART for t in out):
+            out.append(turn)
+    return out
+
+
+def arrive_at(turns, at, away):
+    """Nến tới đích: nến của turns_of gần nhất với lúc mô phỏng chạm đích (at). away: đích cách giá bao nhiêu ATR.
+
+    Ưu tiên nến mà tới đó giá không phải đi quá 1 ATR mỗi nến. None = không có nến nào trùng số đếm.
+    """
+    fit = [t for t in turns if t["h"] >= away] or turns
+    return min(fit, key=lambda t: (abs(t["h"] - at), -t["score"]), default=None)
+
+
+def landing(aim, kijun, weights, turns):
+    """Chỗ mũi tên giá dừng: nến arrive và mức goal (ATR quanh giá, có dấu).
+
+    Đích có Kijun của khung đang xem thì dừng đúng trên Kijun dự phóng ở nến ấy, miễn là nó còn nằm về phía đó của giá;
+    không thì ở mép vùng gần giá.
+    """
+    turn = arrive_at(turns, aim["at"], aim["away"])
+    arrive = turn["h"] if turn else aim["at"]
+    level = aim["way"] * weighted_median(kijun[arrive - 1], weights, sum(weights) / 2) if aim["own"] else 0
+    return {"arrive": arrive, "goal": aim["way"] * (level if level >= NEAR else aim["away"])}
+
+
+def plan_of(s, i, scene, kijun):
+    """Các kịch bản tại nến i -> ({aims: [vùng trên, vùng dưới], still: xác suất không chạm vùng nào, range, turns}, trọng số cuối).
+
+    Mỗi vùng thêm chance: xác suất được chạm trước, at: nến mà một nửa số đoạn của phía đó đã chạm, walls: mốc cản giữa đường,
+    arrive, goal: chỗ mũi tên giá dừng (landing). range: khoảng chứa 80% đoạn giá ở nến H. turns: turns_of.
+    kijun: lines_of của Kijun. Trọng số cuối dùng chung cho Tenkan, Kijun.
     """
     weights, half = scene["weights"], (s.bands[0][i] - s.bands[1][i]) / 2 / s.atr[i]
     marks, walls = marks_of(s, i, scene["cloud"])
@@ -509,7 +606,7 @@ def plan_of(s, i, scene, kijun):
     final = [w if q is None else w * pull[q] for w, q in zip(weights, side)]
     share = [sum(w for w, q in zip(final, side) if q == k) for k in (0, 1)]
     moved = (share[0] + share[1]) / sum(final)
-    out = []
+    out, turns = [], turns_of(s, i, thin_cloud(s, i))
     for q, a in enumerate(aims):
         near = aims[1 - q]["away"] / (a["away"] + aims[1 - q]["away"])
         mine = [(k, w) for k, w, p in zip(a["touch"], final, side) if p == q]
@@ -517,7 +614,8 @@ def plan_of(s, i, scene, kijun):
         out.append({**{k: a[k] for k in ("way", "away", "names", "fixed", "own")},
                     "chance": moved and moved * (BLEND * share[q] / (share[0] + share[1]) + (1 - BLEND) * near),
                     "at": quantile(*zip(*mine), 0.5) if mine else H, "walls": list(dict.fromkeys(between))})
-    return {"aims": out, "still": 1 - moved, "range": [quantile(scene["close"][-1], final, part) for part in (0.1, 0.9)]}, final
+        out[q].update(landing(out[q], kijun, final, turns))
+    return {"aims": out, "still": 1 - moved, "turns": turns, "range": [quantile(scene["close"][-1], final, part) for part in (0.1, 0.9)]}, final
 
 
 def main_aim(plan):
@@ -528,12 +626,13 @@ def main_aim(plan):
 
 
 def path_of(plan):
-    """Đường vẽ của kịch bản chính, ATR quanh giá: đi thẳng tới vùng đích rồi giữ nguyên (sau khi chạm, giá giữa vẫn quanh đó)."""
+    """Đường của kịch bản chính, ATR quanh giá: đi thẳng tới goal ở nến arrive. Mũi tên trên trang dừng ở đó; các nến sau giữ
+    nguyên mức ấy chỉ để chấm điểm (sau khi chạm, giá giữa vẫn quanh đó)."""
     best, _ = main_aim(plan)
     if best == 2:
         return [0.0] * H
     aim = plan["aims"][best]
-    return [aim["way"] * aim["away"] * min(1, h / aim["at"]) for h in range(1, H + 1)]
+    return [aim["goal"] * min(1, h / aim["arrive"]) for h in range(1, H + 1)]
 
 
 # ---------- Dữ liệu một mã ----------
@@ -789,7 +888,7 @@ def walk_forward(series, first_day, begin=START):
     return out
 
 
-# ---------- Khe mây, xu hướng, trendline ----------
+# ---------- Khe mây, xu hướng ----------
 def cloud_gap(s, i):
     """Giá vừa vượt mây và mây trong H nến tới xoắn đổi màu ở chỗ mỏng -> khe mây gần nhất, nếu có.
 
@@ -854,6 +953,31 @@ def zone_rows(frame, candles):
     return [closed_at(frame, candles[i]) for i in ready], [(kijun[i], thin_cloud(s, i)) for i in ready]
 
 
+def band_events(frame, candles):
+    """Các lúc dải Bollinger của một khung vừa mở hoặc vừa đóng -> [(từ lúc nào, tới lúc nào, 1 mở / -1 đóng)].
+
+    Mở: dải rộng gấp từ BAND_MOVE lần so với BAND_BACK nến trước; đóng: hẹp lại từng ấy lần. "Vừa" là trong BAND_NEW nến của khung đó.
+    Chỉ để cảnh báo sớm trên trang, không đổi đường dự phóng.
+    """
+    upper, lower = bollinger([float(c["close"]) for c in candles])
+    width = [None if u is None else u - v for u, v in zip(upper, lower)]
+    out, before = [], 0
+    for i in range(BAND_N - 1 + BAND_BACK, len(candles)):
+        now, old = width[i], width[i - BAND_BACK]
+        way = 0 if not old or not now else 1 if now >= BAND_MOVE * old else -1 if now * BAND_MOVE <= old else 0
+        if way and way != before:
+            until = closed_at(frame, candles[i + BAND_NEW]) if i + BAND_NEW < len(candles) else math.inf
+            out.append((closed_at(frame, candles[i]), until, way))
+        before = way
+    return out
+
+
+def pack_bands(frame, candles):
+    """band_events cho trang, kèm lúc khung này bắt đầu có dải để so (trước đó thì không biết, không phải là "không mở")."""
+    rows = [[start, None if until == math.inf else until, way] for start, until, way in band_events(frame, candles)]
+    return {"from": closed_at(frame, candles[BAND_N - 1 + BAND_BACK]), "rows": rows}
+
+
 def swings(s):
     """(các đỉnh, các đáy): chỉ số nến cao/thấp nhất trong SWING nến mỗi bên. Đỉnh j chỉ được dùng từ nến j + SWING."""
     high, low, w = s.high, s.low, SWING
@@ -867,31 +991,20 @@ def swings(s):
 
 
 def trend(s, i, tops, bottoms):
-    """Xu hướng và hai trendline (nối 2 đỉnh, nối 2 đáy gần nhất) nhìn từ nến i.
-
-    way: 1 đỉnh và đáy đều cao dần, -1 đều thấp dần, 0 lẫn lộn. broke: 1 giá nằm trên cả hai đường, -1 nằm dưới cả hai, 0 ở giữa.
-    Hai đường có thể đã cắt nhau, nên không chỉ so với từng đường.
-    """
+    """Xu hướng nhìn từ nến i: 1 hai đỉnh và hai đáy gần nhất đều cao dần, -1 đều thấp dần, 0 lẫn lộn, None chưa đủ đỉnh, đáy."""
     last2 = lambda idx: idx[max(0, bisect_right(idx, i - SWING) - 2) : bisect_right(idx, i - SWING)]  # noqa: E731
     t, b = last2(tops), last2(bottoms)
     if len(t) < 2 or len(b) < 2:
         return None
-    at = lambda v, p: v[p[1]] + (v[p[1]] - v[p[0]]) / (p[1] - p[0]) * (i - p[1])  # noqa: E731
-    up, down = at(s.high, t), at(s.low, b)
     rise = (s.high[t[1]] > s.high[t[0]]) + (s.low[b[1]] > s.low[b[0]])
     fall = (s.high[t[1]] < s.high[t[0]]) + (s.low[b[1]] < s.low[b[0]])
-    return {
-        "way": 1 if rise == 2 else -1 if fall == 2 else 0,
-        "broke": (s.close[i] > max(up, down)) - (s.close[i] < min(up, down)),
-        "top": t, "bottom": b,
-    }
+    return 1 if rise == 2 else -1 if fall == 2 else 0
 
 
-def scan(s, first):
-    """Khe mây của mọi nến (None nếu chưa đủ nến để xét, {} nếu không có), và xu hướng từ nến `first`."""
+def scan(s):
+    """Khe mây của mọi nến: None nếu chưa đủ nến để xét, {} nếu không có."""
     ready = next((i for i, v in enumerate(s.line["spanB"]) if v is not None), len(s.close)) + 2 * SHIFT
-    gaps = [None if i < ready else cloud_gap(s, i) or {} for i in range(len(s.close))]
-    return gaps, [trend(s, i, *s.swings) for i in range(first, len(s.close))]
+    return [None if i < ready else cloud_gap(s, i) or {} for i in range(len(s.close))]
 
 
 def score_gaps(total, s, gaps, first):
@@ -1083,29 +1196,42 @@ def closed_at(frame, candle):
     return candle["time"] + (900 if frame in INTRADAY else 8 * 3600)  # nến ngày ghi 0 giờ UTC, đóng lúc 15 giờ VN
 
 
+def exact(v):
+    """Giữ phần lẻ (giá điều chỉnh có thể là 43498,75) cho các số trang đem tính lại: làm tròn tới đồng là đủ để đổi vùng đích."""
+    v = round(v, 3)
+    return int(v) if v == int(v) else v
+
+
 def pack_zones(name, rows):
     """zone_rows của một khung cho trang: [lúc nến đóng, Kijun] và khi có mây mỏng: [số nến nữa, giá dưới, giá trên, đổi màu]."""
     scale = 100 if name in INDEXES else 1
-    spot = lambda z: [z["k"], round(z["from"] * scale), round(z["to"] * scale), int(z["twist"])] if z else []  # noqa: E731
-    return [[end, round(kijun * scale), *spot(z)] for end, (kijun, z) in zip(*rows)]
+    spot = lambda z: [z["k"], exact(z["from"] * scale), exact(z["to"] * scale), int(z["twist"])] if z else []  # noqa: E731
+    return [[end, exact(kijun * scale), *spot(z)] for end, (kijun, z) in zip(*rows)]
 
 
-def pack(frame, s, cuts, first, score, gaps, trends, ends):
-    """Dữ liệu một mã cho trang: số nguyên (giá × scale), dự phóng lưu dạng chênh lệch so với giá đóng cửa."""
+def pack(frame, s, cuts, first, score, gaps, ends):
+    """Dữ liệu một mã cho trang: số nguyên (giá × scale), dự phóng lưu dạng chênh lệch so với giá đóng cửa.
+
+    Riêng giá cao, thấp, đóng cửa và Kijun giữ phần lẻ, xem exact.
+    """
     scale = 100 if s.name in INDEXES else 1
     start = max(0, first - CONTEXT_BARS)
     r = lambda v: None if v is None else round(v * scale)  # noqa: E731
-    fc, picks, clouds, scenes, passes = [], [], [], [], []
+    full = lambda v: None if v is None else exact(v * scale)  # noqa: E731
+    fc, picks, clouds, scenes, passes, turns = [], [], [], [], [], []
     percent = lambda v: None if v is None else round(100 * v)  # noqa: E731
     for i in range(first, len(s.close)):
         lines, path, pick, cloud, scene = cuts[i]
         # [1 mây dưới giá / -1 trên giá / 0 giá trong mây, dày mấy phần mười ATR, khả năng xuyên qua (%)]
         clouds.append([cloud["side"], round(10 * cloud["thick"]), percent(cloud["through"])] if cloud else None)
-        # [% không chạm vùng nào, chuyện đã xảy ra, sau mấy nến, rồi vùng trên và vùng dưới: mức giá, %, nến chạm, tên các mốc, mốc cản giữa đường]
+        # [% không chạm vùng nào, chuyện đã xảy ra, sau mấy nến, rồi vùng trên và vùng dưới: mức giá mũi tên dừng, %, nến mô phỏng chạm,
+        #  tên các mốc, mốc cản giữa đường, nến mũi tên dừng]
         plan = scene["plan"]
         scenes.append(plan and [percent(plan["still"]), *first_touch(s, i, plan),
-                                *([r(s.close[i] + a["way"] * a["away"] * s.atr[i]), percent(a["chance"]), a["at"], " + ".join(a["names"]), ", ".join(a["walls"])]
+                                *([r(s.close[i] + a["goal"] * s.atr[i]), percent(a["chance"]), a["at"], " + ".join(a["names"]), ", ".join(a["walls"]), a["arrive"]]
                                   for a in plan["aims"])])
+        # Vùng thời gian: [số nến nữa, mây mỏng cũng ở đó?, rồi từng số đếm: đỉnh/đáy cách đây mấy nến (âm = đáy), đếm tới số mấy]
+        turns.append(plan and [[t["h"], int(t["cloud"]), *(v for j, n, top in t["from"] for v in ((i - j) * (1 if top else -1), n))] for t in plan["turns"]])
         passes.append([percent(v) for v in scene["pass"]])
         fc.append([None if v is None else r(v) - r(s.close[i]) for row in (*lines, path) for v in (row or [None] * H)])
         picks.append(pick)
@@ -1114,18 +1240,16 @@ def pack(frame, s, cuts, first, score, gaps, trends, ends):
         "from": s.day[0], "bars": len(s.day),
         "days": s.day[start:] + future_keys(frame, s.day, SHIFT + H),
         "first": first - start, "end": ends[start:],
-        "o": [r(v) for v in s.open[start:]], "h": [r(v) for v in s.high[start:]],
-        "l": [r(v) for v in s.low[start:]], "c": [r(v) for v in s.close[start:]],
-        "atr": [r(v) for v in s.atr[start:]],
-        "line": {k: [r(v) for v in s.line[k][start:]] for k in KEYS if k != "price"},
-        "fc": fc, "pick": picks, "cloud": clouds, "scene": scenes, "pass": passes, "stats": summarize(score),
+        "o": [full(v) for v in s.open[start:]], "h": [full(v) for v in s.high[start:]],
+        "l": [full(v) for v in s.low[start:]], "c": [full(v) for v in s.close[start:]],
+        "v": [round(v) for v in s.volume[start:]], "atr": [r(v) for v in s.atr[start:]],
+        "line": {k: [(full if k == "kijun" else r)(v) for v in s.line[k][start:]] for k in KEYS if k != "price"},
+        "fc": fc, "pick": picks, "cloud": clouds, "scene": scenes, "turn": turns, "pass": passes, "stats": summarize(score),
         "gap": [[g["k"], r(g["level"])] if g else None for g in gaps[first:]],
-        # [xu hướng, phá trendline, 2 đỉnh, 2 đáy]; số thứ tự nến tính từ `start` như mọi mảng khác
-        "trend": [[t["way"], t["broke"], *(j - start for j in (*t["top"], *t["bottom"]))] if t else None for t in trends],
     }
 
 
-def snapshot(s, cuts, gap, way):
+def snapshot(s, cuts, gap):
     """Tình trạng ở nến cuối cho bảng đa khung: giá, mây, dao găm lúc này và sau H nến, khe mây, xu hướng."""
     scale = 100 if s.name in INDEXES else 1
     i = len(s.close) - 1
@@ -1136,7 +1260,7 @@ def snapshot(s, cuts, gap, way):
         "cloud": [r(s.line["spanA"][i - SHIFT]), r(s.line["spanB"][i - SHIFT])],
         "dagger": {k: [r(s.line[k][i]), r(lines[k][-1])] if lines[k] else None for k in ("dg65", "dg129")},
         "gap": {**gap, "level": r(gap["level"])} if gap else None,
-        "trend": [way["way"], way["broke"]] if way else None,
+        "trend": trend(s, i, *s.swings),
     }
 
 
@@ -1246,6 +1370,93 @@ def all_frames(client, daily):
         for frame in INTRADAY:
             out[frame][name] = intraday_frame(frame, small, now)
     return {frame: {n: c for n, c in group.items() if len(c) >= MIN_BARS} for frame, group in out.items()}
+
+
+# ---------- Chuỗi giá để so tương quan ----------
+def sector_rows(universe, candles):
+    """Chỉ số từng ngành: lợi suất ngày bình quân theo vốn hóa (composite_index của trang RRG), nối từ 100 -> {ngành: {time: giá trị}}.
+
+    universe: [(mã, ngành, vốn hóa)], candles: {mã: {time: giá đóng cửa}}.
+    """
+    members = {}
+    for symbol, sector, cap in universe:
+        if sector and symbol in candles:
+            members.setdefault(sector, []).append((cap or 0, symbol))
+    out = {}
+    for sector, rows in members.items():
+        if len(rows) < 2:
+            continue  # một mã thì không phải chỉ số ngành
+        top = sorted(rows, reverse=True)[:SECTOR_TOP]
+        days = sorted({t for _, symbol in top for t in candles[symbol]})
+        weights = capped_weights({symbol: float(cap) or 1.0 for cap, symbol in top})
+        out[sector] = dict(zip(days, composite_index({symbol: forward_fill(days, candles[symbol]) for _, symbol in top}, weights)))
+    return out
+
+
+def read_store():
+    """Đọc kho (chỉ đọc) -> (sector_rows, {mã: {time: giá đóng cửa}} của các mã giao dịch từ PEER_MIN mỗi phiên).
+
+    Ngành không có mã đủ thanh khoản thì vắng.
+    """
+    from sqlalchemy import func, select
+
+    from app import create_app, db
+    from app.models import Candle, Fundamental, Symbol
+
+    with create_app().app_context():
+        newest = db.session.scalar(select(func.max(Candle.time)))
+        if not newest:
+            raise RuntimeError("kho nến trống")
+        value = func.avg(Candle.close * Candle.volume)
+        traded = dict(db.session.execute(
+            select(Candle.symbol, value).where(Candle.time > newest - 30 * 86400).group_by(Candle.symbol).having(value >= PEER_MIN)).all())
+        stocks = db.session.execute(
+            select(Symbol.symbol, Symbol.group_name, Fundamental.market_cap).outerjoin(Fundamental, Fundamental.ticker == Symbol.ticker)
+            .where(Symbol.active.is_(True), Symbol.type != "etf", Symbol.group_name.is_not(None), Symbol.symbol.in_(list(traded)))
+        ).all()
+        closes = {}
+        for symbol, t, close in db.session.execute(select(Candle.symbol, Candle.time, Candle.close).where(Candle.symbol.in_([s for s, *_ in stocks]))):
+            closes.setdefault(symbol, {})[t] = close
+    return sector_rows([row for row in stocks if traded[row[0]] >= SECTOR_MIN], closes), closes
+
+
+def key_closes(frame, candles):
+    """{mốc thời gian của nến: giá đóng cửa}, cùng kiểu mốc với Series.day."""
+    return {c["key"] if "key" in c else utc_day(c["time"]).isoformat(): c["close"] for c in candles}
+
+
+def compare_rows(frames, indexes, sectors, stocks, now, keep):
+    """Chuỗi giá so sánh của từng khung cho trang -> {khung: {days: mốc thời gian, index, sector, stock: {tên: giá}}}.
+
+    indexes: {khung: {chỉ số: nến}}; sectors, stocks: {tên: {time: giá trị}}, chỉ có nến ngày nên chỉ vào khung Ngày, Tuần, Tháng.
+    keep: chỉ giữ chừng này mốc cuối, trang không vẽ xa hơn.
+    """
+    flat = {kind: {name: [{"time": t, **dict.fromkeys(("open", "high", "low", "close"), v), "volume": 0} for t, v in sorted(rows.items())]
+                   for name, rows in group.items()} for kind, group in (("sector", sectors), ("stock", stocks))}
+    out = {}
+    for frame in frames:
+        rows = {"index": {n: key_closes(frame, c) for n, c in indexes.get(frame, {}).items()}, "sector": {}, "stock": {}}
+        if frame not in INTRADAY:
+            rows.update({kind: {n: key_closes(frame, c if frame == "D" else calendar_frame(frame, c, now)) for n, c in group.items()} for kind, group in flat.items()})
+        days = sorted({d for group in rows.values() for closes in group.values() for d in closes})[-keep:]
+        short = lambda v: None if v is None else float(f"{v:.6g}")  # noqa: E731 — tương quan không cần hơn 6 chữ số
+        out[frame] = {"days": days, **{kind: {n: [short(closes.get(d)) for d in days] for n, closes in group.items()} for kind, group in rows.items()}}
+    return out
+
+
+def comparables(client, daily, frames, keep):
+    """compare_rows cho 4 chỉ số (nguồn VNDirect), các ngành và các mã ngoài trang (kho của app). Thiếu nguồn nào thì báo rõ và bỏ nguồn đó."""
+    missing = [n for n in INDEX_LIST if n not in daily]
+    extra = load(client, missing) if missing else {}
+    more = all_frames(client, extra) if extra else {}
+    indexes = {frame: {n: {**more.get(frame, {}), **group}[n] for n in INDEX_LIST if n in {**more.get(frame, {}), **group}} for frame, group in frames.items()}
+    try:
+        sectors, stocks = read_store()
+        print(f"  {len(sectors)} ngành và {len(stocks)} mã, lấy từ kho nến ngày")
+    except Exception as exc:  # noqa: BLE001 — không có kho thì trang vẫn chạy, chỉ thiếu phần so với ngành
+        print(f"  Không đọc được kho nến ({type(exc).__name__}): bảng tương quan sẽ không có nhóm ngành và các mã ngoài trang.")
+        sectors, stocks = {}, {}
+    return compare_rows(frames, indexes, sectors, stocks, vn_now(), keep)
 
 
 # ---------- Chọn mã mạnh (--manh) ----------
@@ -1380,14 +1591,22 @@ def run_frame(frame, group, bars, zones):
         score = new_score()
         add_scores(score, s, cuts[s.name], first[s.name])
         add_scores(total, s, cuts[s.name], first[s.name])
-        gaps, trends = scan(s, first[s.name])
+        gaps = scan(s)
         score_gaps(gap_total, s, gaps, first[s.name])
         score_cross(cross, s, cuts[s.name], first[s.name])
         score_pass(passed, s, cuts[s.name], first[s.name])
         score_scene(scene, s, cuts[s.name], first[s.name])
-        packed[s.name] = pack(frame, s, cuts[s.name], first[s.name], score, gaps, trends, ends[s.name])
-        now[s.name] = snapshot(s, cuts[s.name], gaps[-1], trends[-1])
+        packed[s.name] = pack(frame, s, cuts[s.name], first[s.name], score, gaps, ends[s.name])
+        now[s.name] = snapshot(s, cuts[s.name], gaps[-1])
     return {"all": summarize(total), "now": now, "gap": gap_total, "cross": cross, "pass": passed, "scene": scene, "data": squeeze(packed)}
+
+
+def cut_out(path, start, end):
+    """Đoạn của file từ chữ `start` tới ngay trước chữ `end`; web đổi chữ thì báo lỗi ngay thay vì ra trang thiếu phần."""
+    text = path.read_text(encoding="utf-8")
+    if text.count(start) != 1 or end not in text.split(start)[1]:
+        raise RuntimeError(f"{path.name}: không thấy đoạn từ {start!r} tới {end!r}")
+    return start + text.split(start)[1].split(end)[0].rstrip()
 
 
 def squeeze(data):
@@ -1422,21 +1641,32 @@ def main():
 
     zones = {name: {frame: zone_rows(frame, frames[frame][name]) for frame in ZONE_FRAMES if name in frames.get(frame, {})} for name in daily}
 
+    print("Lấy chỉ số và ngành để so tương quan...")
+    compare = comparables(client, daily, frames, args.phien + CONTEXT_BARS + 100)  # dư 100 mốc cho chu kỳ tương quan dài
+    bands = {name: {frame: pack_bands(frame, frames[frame][name]) for frame, *_ in FRAMES if name in frames.get(frame, {})} for name in daily}
+
     print("Chạy lại từng nến của mỗi khung...")
     with ProcessPoolExecutor(max_workers=max(1, min(len(frames), (os.cpu_count() or 2) // 2))) as pool:
         jobs = {frame: pool.submit(run_frame, frame, group, args.phien, zones) for frame, group in frames.items()}
         results = {frame: job.result() for frame, job in jobs.items()}
 
     meta = {
-        "H": H, "shift": SHIFT, "try": TRY, "names": list(daily), "rank": rank,
+        "H": H, "bold": BOLD, "shift": SHIFT, "try": TRY, "names": list(daily), "rank": rank, "show": SHOW, "near": NEAR, "away": AWAY, "zones": ZONE_FRAMES,
+        "bands": {"back": BAND_BACK, "fresh": BAND_NEW}, "indexes": list(INDEX_LIST), "sectors": sorted({n for c in compare.values() for n in c["sector"]}),
+        "peers": sorted({n for c in compare.values() for n in c["stock"]} - set(daily)),
         "frames": {k: {"name": name, "unit": unit, "long": long} for k, name, unit, long in FRAMES if k in results},
         "all": {k: r["all"] for k, r in results.items()}, "now": {k: r["now"] for k, r in results.items()},
         **{what: {k: r[what] for k, r in results.items()} for what in ("gap", "cross", "pass", "scene")}, "lines": PERIOD,
     }
-    html = TEMPLATE.replace("__LIB__", CHART_LIB.read_text(encoding="utf-8").replace("</script", "<\\/script"))
+    html = TEMPLATE
+    for mark, files in (("__LIB__", [CHART_LIB]), ("__INDICATORS__", PAGE_JS)):
+        html = html.replace(mark, "\n".join(f.read_text(encoding="utf-8") for f in files).replace("</script", "<\\/script"))
+    html = html.replace("__DRAW_BAR__", cut_out(*DRAW_BAR)).replace("__DRAW_CSS__", "".join(cut_out(*part) for part in (DRAW_CSS, SNAP_CSS, SPLIT_CSS)))
     html = html.replace("__META__", json.dumps(meta, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
     blocks = {k: r["data"] for k, r in results.items()}
     blocks["zones"] = squeeze({n: {k: pack_zones(n, rows) for k, rows in group.items()} for n, group in zones.items()})
+    blocks["bands"] = squeeze(bands)
+    blocks.update({f"compare-{k}": squeeze(rows) for k, rows in compare.items()})
     html = html.replace("__FRAMES__", "\n".join(f'<script type="text/plain" id="data-{k}">{text}</script>' for k, text in blocks.items()))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(html, encoding="utf-8")
@@ -1463,19 +1693,20 @@ TEMPLATE = r"""<!doctype html>
     --bg: #131722; --panel: #1e222d; --panel-2: #262b38; --border: #2a2e39; --grid: #2a2e39;
     --text: #d1d4dc; --muted: #9598a1; --accent: #2962ff; --up: #26a69a; --down: #ef5350;
     --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
-    --tenkan: #3d8bff; --kijun: #e5544f; --spanA: #8a93a6; --spanB: #d28e05; --dg65: #cf54e8; --dg129: #00a79d; --price: #d1d4dc; --gap: #ffe566; --trend: #9fb4d8; --thin: #9ccc65;
+    --tenkan: #3d8bff; --kijun: #e5544f; --spanA: #8a93a6; --spanB: #d28e05; --dg65: #ffd600; --dg129: #ff8f00; --price: #d1d4dc; --gap: #ffe566; --trend: #9fb4d8; --thin: #9ccc65; --flat: #f5a623;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
-  main { max-width: 1440px; margin: 0 auto; padding: 20px 24px 48px; }
-  h1 { font-size: 20px; margin: 0 0 2px; }
+  main { max-width: 1440px; margin: 0 auto; padding: 6px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; }
+  header p { font-size: 13px; }
+  h1 { font-size: 16px; margin: 0; }
   h2 { font-size: 16px; margin: 0 0 2px; }
   p { margin: 0; }
   .muted { color: var(--muted); }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-top: 16px; }
   .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-  .controls { margin-top: 16px; }
   button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
   button:hover { border-color: var(--muted); }
   button:disabled { opacity: .4; cursor: not-allowed; }
@@ -1486,23 +1717,70 @@ TEMPLATE = r"""<!doctype html>
   .time span { white-space: nowrap; }
   .time input { flex: 1; min-width: 60px; accent-color: var(--accent); }
   .time output { min-width: 92px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* Thẻ biểu đồ: các hàng nút phía trên gọn lại để cả biểu đồ lẫn chỉ báo nằm vừa một màn hình (fitHeight đặt chiều cao). */
+  #board { position: relative; margin-top: 6px; padding: 8px 12px 12px; }
+  .bar { gap: 6px 10px; margin-bottom: 6px; }
+  .bar button { padding: 4px 10px; font-size: 13px; }
+  .bar .push { flex: 1; }
+  #draw-toggle.active { color: #fff; border-color: var(--accent); background: rgba(41, 98, 255, .25); }
+  #board.full { position: fixed; inset: 0; z-index: 100; margin: 0; border: 0; border-radius: 0; overflow: auto; }
+  body.board-full { overflow: hidden; }
+  .hist-body { position: relative; display: flex; }
+  /* Khung chính (#wrap) và các khung phụ (.side) đặt trong #grid; placeCells đặt vị trí và cỡ từng khung. */
+  #grid { position: relative; flex: 1; min-width: 0; height: 560px; }
+  #wrap, .side { position: absolute; overflow: hidden; }
+  #grid.split #wrap, .side { border: 1px solid var(--border); }
+  .side-head { position: absolute; z-index: 3; top: 3px; left: 5px; max-width: calc(100% - 76px); display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; padding: 1px 5px; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; background: rgba(30, 34, 45, .72); border-radius: 6px; pointer-events: none; }
+  .side-head .seg { gap: 2px; pointer-events: auto; }
+  .side-head button { padding: 0 7px; font-size: 12px; line-height: 18px; }
+  .side-say { position: absolute; z-index: 2; inset: 40% 12px auto; text-align: center; color: var(--muted); }
+  .snap-box { position: relative; display: inline-flex; }
+  #layouts { top: calc(100% + 6px); right: 0; z-index: 10; }
+  /* Đang chia khung: thẻ biểu đồ rộng hết cửa sổ, các thẻ chữ bên dưới giữ bề rộng cũ cho dễ đọc. */
+  main.wide { max-width: none; }
+  main.wide > .card:not(#board) { max-width: 1408px; margin-left: auto; margin-right: auto; }
   #trial output { white-space: nowrap; }
   main.trial .spoil { display: none; }
-  .chips { margin: 0 0 10px; }
   .chip { display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px; }
   .chip[aria-pressed="true"] { background: var(--panel-2); border-color: var(--muted); color: var(--text); }
   .chip[aria-pressed="false"] { opacity: .5; }
   .key { width: 18px; height: 0; border-top: 3px solid var(--c); }
   .key.dash { border-top-style: dashed; }
-  #chart { position: relative; height: 560px; }
+  .hist-chart { position: absolute; inset: 0; }
   #line-tip { position: absolute; z-index: 5; pointer-events: none; width: max-content; max-width: 320px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12px; font-variant-numeric: tabular-nums; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
   #line-tip .t { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; }
   #line-dot { position: absolute; z-index: 4; width: 9px; height: 9px; border: 2px solid var(--panel); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
-  #read { display: flex; flex-wrap: wrap; gap: 2px 20px; align-content: flex-start; min-height: 58px; margin-bottom: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
-  #read .d { flex-basis: 100%; }
-  #read .r { display: inline-flex; gap: 7px; align-items: center; }
-  #read b { font-weight: 600; }
+  /* Chú thích nằm trong khung giá. Chuột đi xuyên qua để vẫn kéo được biểu đồ, riêng nút con mắt thì bấm được. */
+  #legend { position: absolute; z-index: 3; top: 4px; left: 6px; max-width: calc(100% - 96px); padding: 2px 6px; font-size: 12px; line-height: 19px; font-variant-numeric: tabular-nums; background: rgba(30, 34, 45, .72); border-radius: 6px; pointer-events: none; }
+  #legend b { font-weight: 600; }
+  .lg-head, #read { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: center; }
+  #read[hidden] { display: none; }
+  .lg { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+  .lg .key { width: 12px; }
+  .lg.off { color: var(--muted); text-decoration: line-through; opacity: .7; }
+  #legend .eye { display: inline-flex; padding: 2px; color: var(--muted); background: transparent; border-color: transparent; pointer-events: auto; }
+  #legend .eye:hover { color: var(--text); background: var(--panel-2); border-color: var(--border); }
   .how { margin-top: 8px; font-size: 13px; }
+  .study { display: inline-flex; }
+  .study button:first-child { border-radius: 6px 0 0 6px; }
+  .study button:last-child { border-radius: 0 6px 6px 0; border-left: 0; padding: 4px 7px; }
+  #study-set, #trial { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-bottom: 10px; }
+  #trial button:not([aria-pressed="true"]), #study-set button { background: var(--panel); }
+  /* Bảng cài đặt nổi trên biểu đồ, không đẩy biểu đồ xuống. */
+  #groups { position: relative; }
+  #study-set { position: absolute; z-index: 9; top: 100%; left: 0; width: min(1040px, 100%); max-height: 65vh; overflow: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
+  #study-set .set { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 5px 0; }
+  #study-set .set b { min-width: 110px; }
+  #study-set label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+  #study-set input, #study-set select, #corr input { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; }
+  #study-set input[type="number"] { width: 72px; }
+  #study-set input[type="color"] { width: 34px; height: 28px; padding: 2px; cursor: pointer; }
+  #study-set input[aria-invalid="true"] { border-color: var(--bad); }
+  #study-set #corr-with { width: 130px; }
+  #corr-say { color: var(--warn); }
+  #bb-say.hot { color: var(--warn); font-weight: 600; }
+  #corr { margin-top: 14px; }
+  #corr td button { padding: 2px 10px; }
   .verdict { font-size: 15px; margin-top: 16px; }
   .scroll { overflow-x: auto; margin-top: 10px; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
@@ -1526,12 +1804,15 @@ TEMPLATE = r"""<!doctype html>
   .legend span { display: inline-flex; gap: 8px; align-items: center; }
   ul { margin: 6px 0 0; padding-left: 20px; }
   li { margin: 3px 0; }
+__DRAW_CSS__
 </style>
 </head>
 <body>
 <main>
-  <h1>Dự phóng Ichimoku: chạy lại quá khứ</h1>
-  <p class="muted" id="sub"></p>
+  <header>
+    <h1>Dự phóng Ichimoku: chạy lại quá khứ</h1>
+    <p class="muted" id="sub"></p>
+  </header>
 
   <section class="card spoil" id="rank-card" hidden>
     <h2>Mã mạnh và được đánh giá cao</h2>
@@ -1540,51 +1821,90 @@ TEMPLATE = r"""<!doctype html>
     <p class="how muted">Bấm vào mã để xem biểu đồ. Điểm kỹ thuật: TradingView tổng hợp từ nhiều chỉ báo. Chuyên gia: khuyến nghị của các công ty chứng khoán, trong ngoặc là số người chấm. Góc RRG tính theo chu kỳ 1 tháng; “Suy yếu” nghĩa là vẫn mạnh hơn thị trường nhưng đà đang chậm lại, không phải đang yếu. Số trong ngoặc ở hai cột dao găm: đường đó đổi bao nhiêu so với hôm nay.</p>
   </section>
 
-  <div class="row controls">
-    <div class="seg" id="syms" role="group" aria-label="Mã"></div>
-    <div class="seg" id="tfs" role="group" aria-label="Khung thời gian"></div>
-  </div>
-  <div class="row controls" style="margin-top:8px">
-    <div class="time">
-      <span id="cut-label">Mốc dự báo</span>
-      <button type="button" id="prev" aria-label="Lùi một nến">◀</button>
-      <input type="range" id="cut" aria-labelledby="cut-label">
-      <button type="button" id="next" aria-label="Tới một nến">▶</button>
-      <output id="cut-day"></output>
+  <section class="card" id="board">
+   <div id="above">
+    <div class="row bar">
+      <div class="seg" id="syms" role="group" aria-label="Mã"></div>
+      <div class="seg" id="tfs" role="group" aria-label="Khung thời gian"></div>
+      <span class="push"></span>
+      <button type="button" id="draw-toggle" aria-pressed="false" aria-controls="draw-bar" title="Bật hoặc tắt thanh công cụ vẽ bên trái">✎ Công cụ vẽ</button>
+      <span class="snap-box"><button type="button" id="layout-btn" aria-expanded="false" aria-controls="layouts" title="Chia thành nhiều khung">◫ Bố cục</button></span>
+      <button type="button" id="full" aria-pressed="false" title="Biểu đồ phủ kín cửa sổ trình duyệt; phím Esc để về mặc định"></button>
     </div>
-    <div class="seg">
-      <button type="button" id="play">Chạy lần lượt</button>
-      <button type="button" id="back"></button>
-      <button type="button" id="today">Mới nhất</button>
-      <button type="button" id="try" aria-pressed="false"></button>
+    <div class="row bar" id="groups">
+      <div class="seg" id="studies" role="group" aria-label="Bật hoặc tắt khối lượng và từng nhóm chỉ báo"></div>
+      <div class="seg" id="chips" role="group" aria-label="Ẩn hoặc hiện đường giá"></div>
+      <div id="study-set" hidden></div>
     </div>
-  </div>
-
-  <section class="card" id="trial" hidden>
-    <div class="row">
-      <span id="guess-ask"></span>
-      <div class="seg" id="guess" role="group" aria-labelledby="guess-ask">
-        <button type="button" data-v="1">▲ Tăng</button>
-        <button type="button" data-v="-1">▼ Giảm</button>
-      </div>
+    <div class="row bar" id="when">
       <div class="time">
-        <span id="open-label">Mở giá thật</span>
-        <button type="button" id="open-prev" aria-label="Che lại một nến">◀</button>
-        <input type="range" id="open" min="0" aria-labelledby="open-label">
-        <button type="button" id="open-next" aria-label="Mở thêm một nến">▶</button>
-        <output id="open-day"></output>
+        <span id="cut-label">Mốc dự báo</span>
+        <button type="button" id="prev" aria-label="Lùi một nến">◀</button>
+        <input type="range" id="cut" aria-labelledby="cut-label">
+        <button type="button" id="next" aria-label="Tới một nến">▶</button>
+        <output id="cut-day"></output>
       </div>
-      <button type="button" id="reveal">Mở dần</button>
+      <div class="seg">
+        <button type="button" id="play">Chạy lần lượt</button>
+        <button type="button" id="back"></button>
+        <button type="button" id="today">Mới nhất</button>
+        <button type="button" id="try" aria-pressed="false"></button>
+      </div>
+      <div class="seg" id="hold" role="group" aria-label="Cách di chuyển biểu đồ giá">
+        <button type="button" data-v="free" title="Kéo biểu đồ theo cả hai chiều; thang giá đứng yên. Kéo trục giá để co giãn">Kéo tự do</button>
+        <button type="button" data-v="auto" title="Thang giá tự co giãn cho vừa các nến đang xem; chỉ kéo ngang. Nhấp đúp trục giá cũng về chế độ này">Khóa tự động</button>
+      </div>
     </div>
-    <p class="verdict" id="trial-say" role="status" style="margin-top:10px"></p>
-    <p class="how muted" id="trial-note"></p>
-  </section>
-
-  <section class="card">
-    <div class="row chips" id="chips" role="group" aria-label="Ẩn hoặc hiện từng đường"></div>
-    <div id="read"></div>
-    <div id="chart"></div>
-    <p class="how muted">Nét đứt có mũi tên: dự phóng tính tại mốc dự báo. Giá có hai nhánh: nhánh đậm là kịch bản dễ xảy ra hơn, nhánh mảnh là kịch bản ngược; cả hai chỉ nơi đến, không phải giá sẽ đi thẳng như vậy. Các đường đậm ở đoạn đáng tin (từ 75% số lần lệch dưới 1 ATR), riêng Tenkan và Kijun đậm suốt 10 nến. Nét liền mờ và nến mờ bên phải vạch: những gì đã thực sự xảy ra sau đó. Mây trong 26 nến đầu sau vạch đã biết sẵn từ giá cũ nên luôn khớp, không phải dự báo; phần dự báo của mây là 10 nến tiếp theo (nến thứ 27 tới 36). Dải xanh lá: chỗ mây mỏng của từng khung, vẽ ngang theo mức giá. Rê chuột vào một đường để xem giải thích. Cuộn để phóng to, kéo để xem vùng khác.</p>
+    <div id="trial" hidden>
+      <div class="row">
+        <span id="guess-ask"></span>
+        <div class="seg" id="guess" role="group" aria-labelledby="guess-ask">
+          <button type="button" data-v="1">▲ Tăng</button>
+          <button type="button" data-v="-1">▼ Giảm</button>
+        </div>
+        <div class="time">
+          <span id="open-label">Mở giá thật</span>
+          <button type="button" id="open-prev" aria-label="Che lại một nến">◀</button>
+          <input type="range" id="open" min="0" aria-labelledby="open-label">
+          <button type="button" id="open-next" aria-label="Mở thêm một nến">▶</button>
+          <output id="open-day"></output>
+        </div>
+        <button type="button" id="reveal">Mở dần</button>
+      </div>
+      <p class="verdict" id="trial-say" role="status" style="margin-top:10px"></p>
+      <p class="how muted" id="trial-note"></p>
+    </div>
+   </div>
+    <div class="hist-body" id="board-body">
+      __DRAW_BAR__
+      <div id="grid">
+        <div class="hist-wrap" id="wrap">
+          <div class="hist-chart" id="chart"></div>
+          <div id="legend">
+            <div class="lg-head"><span id="lg-fold"></span><span id="lg-day"></span><span class="muted" id="bb-say" role="status"></span></div>
+            <p id="draw-say" role="status" hidden></p>
+            <div id="read"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="corr" hidden>
+      <div class="row">
+        <h2>Bảng tương quan</h2>
+        <input id="corr-base" list="codes" autocomplete="off" aria-label="Mã, ngành hoặc chỉ số thứ nhất; để trống là mã đang xem">
+        <span class="muted">so với</span>
+        <input id="corr-pick" list="codes" autocomplete="off" placeholder="Gõ mã, ngành, chỉ số" aria-label="Mã, ngành hoặc chỉ số thứ hai">
+        <button type="button" id="corr-add">Thêm vào bảng</button>
+        <span id="corr-say" role="status"></span>
+        <datalist id="codes"></datalist>
+      </div>
+      <div class="scroll"><table id="corr-table"></table></div>
+      <p class="how muted" id="corr-note"></p>
+    </div>
+    <p class="how muted">Nút “Bố cục” chọn 1 trong 6 cách chia khung. Khung phụ trên là Tuần, khung phụ dưới là Tháng; kiểu 4 ô có thêm một khung tự chọn. Kéo vạch ngăn để đổi cỡ, bấm đúp vạch để về cỡ ban đầu; trình duyệt này nhớ lại. Khung phụ chạy theo mã và mốc dự báo của khung chính: nến tới mốc đó vẽ đậm, nến sau mốc vẽ mờ. Nến tuần, tháng đang chạy ghép từ các nến ngày đã đóng; Tenkan, Kijun, mây, dao găm chỉ tính tới nến đã đóng. Màu, tham số dải Bollinger và khối lượng dùng chung với khung chính; ẩn bằng con mắt thì khung phụ cũng ẩn.</p>
+    <p class="how muted">Chú thích ở góc trên khung giá: số đứng trước là giá trị thật, số sau dấu → là dự phóng. Bấm con mắt để ẩn hoặc hiện từng chỉ báo, con mắt đầu tiên ẩn cả danh sách. Thanh bên trái là công cụ vẽ: “Đường xu hướng” là trendline, vẽ xong thì dự phóng được tính lại theo nó; các hình khác chỉ để xem. Hình vẽ được nhớ theo từng mã trên trình duyệt này.</p>
+    <p class="how muted">Nét đứt có mũi tên: dự phóng tính tại mốc dự báo, đậm trong 10 nến đầu, nhạt từ nến 11 tới 26. Giá có từ 1 tới 3 đường (lên, xuống, đi ngang), đường dày nhất có xác suất cao nhất; khả năng dưới 25% thì không vẽ. Đầu mũi tên giá là đích: mức giá nào, ở nến thứ mấy. Số % là khả năng giá tới đích ấy trước trong 26 nến (đường ngang: không tới đích nào); giá không nhất thiết đi thẳng như mũi tên. Nét liền mờ và nến mờ bên phải vạch: những gì đã thực sự xảy ra sau đó. Mây trong 26 nến đầu sau vạch đã biết sẵn từ giá cũ nên luôn khớp, không phải dự báo; phần dự báo của mây là 26 nến tiếp theo (nến 27 tới 52). Dải xanh lá: chỗ mây mỏng của từng khung, vẽ ngang theo mức giá. Rê chuột vào một đường để xem tên, số liệu và giải thích. Cuộn để phóng to, kéo để xem vùng khác. “Khóa tự động”: thang giá tự vừa các nến đang xem. “Kéo tự do”: kéo được cả lên xuống, thang giá đứng yên; đổi mã hoặc khung thì vừa lại một lần.</p>
+    <p class="how muted">Khối lượng và 5 nhóm chỉ báo chỉ để xem, không đổi đường dự phóng và xác suất. Bấm ⚙ để đổi tham số và màu. Một chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt, ở mọi nhóm và mọi khung; trình duyệt này nhớ lại cho lần sau. Cột MACD: cao nhất trong vùng đang xem thì đậm nhất, càng thấp càng nhạt; ⚙ của nhóm 1 hoặc 4 chọn được kiểu nhạt dần (trong suốt hoặc đổi gam màu). Ichimoku nằm trong nhóm 1, 2 và 3: bấm ⚙ của nhóm để ẩn hoặc hiện từng phần (Tenkan, Kijun, mây, dao găm, mây mỏng đa khung, khe mây); số nến của từng đường cố định vì mọi dự phóng đã tính sẵn theo chúng. VPVR tính trên các nến đang hiện tới mốc dự báo, nên đổi khi bạn cuộn hoặc phóng to.</p>
     <p class="how muted" id="tf-note"></p>
   </section>
 
@@ -1598,10 +1918,12 @@ TEMPLATE = r"""<!doctype html>
     <p class="muted" id="balance-passed"></p>
     <p class="muted" id="balance-thin"></p>
     <div class="scroll"><table id="balance-table"></table></div>
-    <p class="how muted">Mây mỏng: chỗ mây dày dưới 1 ATR trong 10 nến tới của mỗi khung; “đổi màu” là khe mây, nơi hai mép mây cắt nhau. Chỉ dùng nến đã đóng tại mốc dự báo. “Trùng Kijun”: giữa vùng cách Kijun không quá 1 ATR.</p>
-    <p class="how"><b>Mây cản giá thế nào:</b> đoạn giá giả định nào phải đi càng sâu vào mây thì càng được tính ít đi, nên mây dày đẩy Tenkan, Kijun dự phóng ra xa mây, còn mây mỏng thì gần như không. Trong 10 nến, lực đẩy này rất nhỏ (Kijun khung ngày chỉ lệch khoảng 0,04 ATR): đo trên quá khứ, mây dày khó vượt chủ yếu vì quãng phải đi dài hơn, đặt mạnh hơn thì sai số tăng.</p>
-    <p class="how"><b>Kịch bản giá tính thế nào:</b> mỗi phía của giá chọn một vùng đích cách giá khoảng 0,6 – 5 ATR, rồi xem trong 200 đoạn giá mô phỏng có bao nhiêu đoạn chạm vùng đó trước trong 10 nến. Kijun, khe mây, mây mỏng của 5 khung được 1 điểm mỗi mốc; dao găm, Senkou B mây dày, đỉnh hoặc đáy cũ, vùng phân phối giá, hai dải Bollinger được 0,25 điểm. Các mốc cách nhau không quá 0,5 ATR gộp thành một vùng, nhiều khung trùng nhau thì điểm cao hơn. Vùng có điểm × khả năng chạm lớn nhất là đích.</p>
-    <p class="how"><b>Đo trên khoảng 100 mã, nến ngày 2013 tới 12/2026:</b> báo 55% thì thật 54%, báo 64% thì thật 63%, báo 74% thì thật 67%. Khung 15 phút, 1 giờ, 4 giờ, Tuần cũng khớp như vậy; riêng khung Tháng báo 55% mà thật 49%, báo 64% mà thật 52%, nên chỉ để tham khảo. Xác suất khớp chủ yếu vì vùng gần hơn thường được chạm trước. Nó không cho biết giá lên hay xuống: sau 10 phiên, giá nằm cùng phía với kịch bản chính chỉ 49% số lần. Cùng khoảng cách thì Kijun, mây mỏng, hay vùng có nhiều khung trùng nhau cũng không được chạm nhiều hơn mốc khác; ưu tiên chúng là cách đọc người dùng chọn.</p>
+    <p class="how muted">Mây mỏng: chỗ mây dày dưới 1 ATR trong 26 nến tới của mỗi khung; “đổi màu” là khe mây, nơi hai mép mây cắt nhau. Chỉ dùng nến đã đóng tại mốc dự báo. “Trùng Kijun”: giữa vùng cách Kijun không quá 1 ATR.</p>
+    <p class="how"><b>Mây cản giá thế nào:</b> đoạn giá giả định nào phải đi càng sâu vào mây thì càng được tính ít đi, nên mây dày đẩy Tenkan, Kijun dự phóng ra xa mây, còn mây mỏng thì gần như không. Lực đẩy này rất nhỏ trong 10 nến đầu (Kijun khung ngày lệch khoảng 0,04 ATR), rõ hơn ở nến 26 (khoảng 0,5 ATR khi mây dày từ 1 ATR). Đo trên quá khứ, mây dày khó vượt chủ yếu vì quãng phải đi dài hơn, đặt mạnh hơn thì sai số tăng.</p>
+    <p class="how"><b>Kịch bản giá tính thế nào:</b> mỗi phía của giá chọn một vùng đích cách giá khoảng 1 – 8 ATR, rồi xem trong 200 đoạn giá mô phỏng có bao nhiêu đoạn chạm vùng đó trước trong 26 nến. Kijun, khe mây, mây mỏng của 5 khung được 1 điểm mỗi mốc; dao găm, Senkou B mây dày, đỉnh hoặc đáy cũ, vùng phân phối giá, hai dải Bollinger, mức Fibonacci giữa đáy và đỉnh gần nhất được 0,25 điểm. Trendline bạn tự vẽ được 3 điểm. Các mốc cách nhau không quá 0,5 ATR gộp thành một vùng, nhiều khung trùng nhau thì điểm cao hơn. Vùng có điểm × khả năng chạm lớn nhất là đích.</p>
+    <p class="how"><b>Khi nào giá tới đích:</b> đếm theo bộ số Ichimoku (9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257) từ 3 đỉnh và 3 đáy gần nhất, nến đỉnh hoặc đáy là nến số 1. Nến được nhiều số đếm rơi vào nhất là vùng thời gian (lệch 1 nến vẫn tính, trùng chỗ mây mỏng thì cộng thêm); giữ tối đa 3 vùng. Mũi tên dừng ở vùng thời gian gần nhất với lúc các đoạn giá mô phỏng chạm đích. Đích có Kijun của khung đang xem thì mũi tên dừng đúng trên Kijun dự phóng ở nến đó.</p>
+    <p class="how"><b>Đo trên 100 mã giao dịch nhiều, nến ngày 2013 tới 12/2026 (26.574 mốc):</b> báo 54% thì thật 54%, báo 64% thì thật 63%, báo 73% thì thật 70%. Khung Tuần báo hơi cao: báo 64% thì thật 60%, báo 73% thì thật 64%. Khung 15 phút, 1 giờ, 4 giờ chưa đo trên mẫu lớn ở tầm 26 nến, chỉ có dòng “Kiểm lại” ở trên. Xác suất khớp chủ yếu vì vùng gần hơn thường được chạm trước. Nó không cho biết giá lên hay xuống: sau 26 phiên, giá nằm cùng phía với kịch bản chính 50% số lần, như tung đồng xu.</p>
+    <p class="how"><b>Kijun, Fibonacci và vùng thời gian chưa cho lợi thế:</b> đích có Kijun hay không, có Fibonacci hay không đều đúng 57% số lần. Nến trùng số đếm có đỉnh hoặc đáy 33,2% số lần, nến bất kỳ 33,9%. Khi giá chạm đích, lúc chạm thật lệch mũi tên 3 nến (trung vị), trong ±3 nến 60% số lần; lấy thẳng theo mô phỏng, không đếm số, thì lệch 2 nến và 69%. Ưu tiên các yếu tố này là cách đọc người dùng chọn.</p>
   </section>
 
   <section class="card spoil">
@@ -1615,8 +1937,8 @@ TEMPLATE = r"""<!doctype html>
     <h2 id="gap-title"></h2>
     <p class="verdict" id="gap-say" style="margin-top:8px"></p>
     <div class="scroll"><table id="gap-table"></table></div>
-    <p class="how muted">Khe mây: giá vừa vượt mây (trong 26 nến qua) và mây trong 10 nến tới xoắn đổi màu ở chỗ dày dưới 1 ATR; hướng là từ giá tới khe đó. Mây 26 nến tới đã biết trước nên vị trí khe là chắc chắn, chỉ có việc giá tìm tới đó là chưa chắc. “Mức đối xứng” cách giá bằng đúng khe mây nhưng ở phía ngược lại: khe mây có sức hút thật khi cột “chạm khe” cao hơn hẳn cột này. Xu hướng: tăng khi 2 đỉnh và 2 đáy gần nhất đều cao dần, giảm khi đều thấp dần.</p>
-    <p class="how"><b>Đo trên mẫu lớn hơn</b> (97 mã giao dịch nhiều, khung ngày, 2013 tới 18/12/2026): trong 10 nến, giá chạm khe mây 25% số lần, chạm mức đối xứng 30%. Tức là quy tắc này chưa cho lợi thế nào.</p>
+    <p class="how muted">Khe mây: giá vừa vượt mây (trong 26 nến qua) và mây trong 26 nến tới xoắn đổi màu ở chỗ dày dưới 1 ATR; hướng là từ giá tới khe đó. Mây 26 nến tới đã biết trước nên vị trí khe là chắc chắn, chỉ có việc giá tìm tới đó là chưa chắc. “Mức đối xứng” cách giá bằng đúng khe mây nhưng ở phía ngược lại: khe mây có sức hút thật khi cột “chạm khe” cao hơn hẳn cột này. Xu hướng: tăng khi 2 đỉnh và 2 đáy gần nhất đều cao dần, giảm khi đều thấp dần.</p>
+    <p class="how"><b>Đo trên mẫu lớn hơn</b> (97 mã giao dịch nhiều, khung ngày, 2013 tới 18/12/2026): trong 26 nến, giá chạm khe mây 43% số lần, chạm mức đối xứng 49%. Tức là quy tắc này chưa cho lợi thế nào.</p>
   </section>
 
   <section class="card">
@@ -1643,9 +1965,10 @@ TEMPLATE = r"""<!doctype html>
     <h2>Đọc kết quả thế nào cho đúng</h2>
     <ul>
       <li><b>Đường Ichimoku dễ đoán hơn giá.</b> Mỗi đường là trung điểm đỉnh và đáy của nhiều nến cũ, nên phần lớn giá trị 10 nến tới đã nằm sẵn trong quá khứ. Trúng đường không có nghĩa là trúng giá.</li>
-      <li><b>Tenkan, Kijun đã gần hết mức có thể chính xác hơn.</b> Sau 17 nến, cửa sổ của Tenkan không còn nến cũ nào (Kijun là 26 nến), nên đường chỉ còn phụ thuộc giá tương lai. Vì vậy trang này chỉ dự báo 10 nến: muốn xa hơn thì phải dùng số nến dài hơn, đổi lại đường phản ứng chậm hơn. Thử một mô hình học máy với 71 tín hiệu (trên bộ số cũ 9 – 17 – 26) cũng không làm tốt hơn công thức.</li>
-      <li><b>Các mốc liền nhau chồng lên nhau.</b> <span id="eff"></span> giai đoạn 10 nến tách rời, nên chênh lệch vài % giữa các đường chưa chắc có ý nghĩa.</li>
-      <li><b>Đường dự phóng dùng bộ tín hiệu rút gọn:</b> chưa có Wyckoff, số thời gian và mục tiêu N/V/E/NT. Mây dày phía trước đẩy nhẹ Tenkan, Kijun; Kijun và mây mỏng của 5 khung từ 1 giờ tới 1 tháng quyết định vùng đích của kịch bản giá. Đường khe mây và trendline chỉ được vẽ ra, không làm đổi đường dự phóng.</li>
+      <li><b>Tenkan, Kijun đã gần hết mức có thể chính xác hơn.</b> Sau 17 nến, cửa sổ của Tenkan không còn nến cũ nào (Kijun là 26 nến), nên đường chỉ còn phụ thuộc giá tương lai. Vì vậy đoạn từ nến 11 vẽ nhạt: ở khung ngày, Kijun lệch dưới 1 ATR 79% số lần ở nến 10 nhưng chỉ 34% ở nến 26; Tenkan là 72% và 29%. Thử một mô hình học máy với 71 tín hiệu (trên bộ số cũ 9 – 17 – 26) cũng không làm tốt hơn công thức.</li>
+      <li><b>Các mốc liền nhau chồng lên nhau.</b> <span id="eff"></span> giai đoạn 26 nến tách rời, nên chênh lệch vài % giữa các đường chưa chắc có ý nghĩa.</li>
+      <li><b>Đường dự phóng dùng bộ tín hiệu rút gọn:</b> chưa có Wyckoff và mục tiêu N/V/E/NT; số thời gian chỉ dùng để chọn nến mũi tên giá dừng. Mây dày phía trước đẩy nhẹ Tenkan, Kijun; Kijun và mây mỏng của 5 khung từ 1 giờ tới 1 tháng quyết định vùng đích của kịch bản giá. Đường khe mây chỉ được vẽ ra, không làm đổi đường dự phóng.</li>
+      <li><b>Trendline chỉ được tính khi bạn tự vẽ.</b> Vẽ xong, kịch bản giá, Tenkan và Kijun được tính lại với trendline là một mốc giá có thể chạm. Mọi tỉ lệ đo trên quá khứ ở trang này là khi chưa có trendline, nên chưa biết trendline giúp đoán đúng hơn hay không. Trendline được nhớ trên trình duyệt này; ẩn hoặc xóa đi thì dự phóng trở về như cũ.</li>
       <li><b>Khung nhỏ chỉ kiểm được vài tháng gần đây,</b> vì nguồn VNDirect không còn nến 15 phút liền mạch xa hơn. Kết quả đó chỉ đúng với kiểu thị trường của giai đoạn này.</li>
       <li><b>Khung tháng có rất ít mẫu.</b> Mỗi mã chỉ có khoảng 14 năm dữ liệu, mà riêng dao găm 129 đã cần 129 tháng mới tính được.</li>
       <li><b>Ngày của các nến tương lai là tạm tính:</b> nghỉ Tết 2027 lấy theo lịch hành chính dự kiến (4–10/02), HOSE chưa công bố.</li>
@@ -1656,6 +1979,7 @@ TEMPLATE = r"""<!doctype html>
 </main>
 
 <script>__LIB__</script>
+<script>__INDICATORS__</script>
 <script type="application/json" id="meta">__META__</script>
 __FRAMES__
 <script>
@@ -1665,6 +1989,7 @@ __FRAMES__
   const LW = LightweightCharts;
   const H = M.H; // tầm dự báo
   const SHIFT = M.shift; // mây vẽ dịch tới bấy nhiêu nến
+  const BOLD = M.bold; // số nến đầu vẽ đậm, phần còn lại của tầm dự báo vẽ nhạt
   const TRY = M.try;
   const $ = (id) => document.getElementById(id);
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -1679,8 +2004,8 @@ __FRAMES__
   const shiftOf = (key) => (key === "spanA" || key === "spanB" ? SHIFT : 0);
   const fade = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, "0");
 
-  const CHIPS = [
-    { id: "price", label: "Giá", keys: ["price"] },
+  /* Các phần của chỉ báo Ichimoku, nằm trong nhóm 1, 2, 3 (xem GROUPS); ẩn hiện từng phần ở cài đặt của nhóm. */
+  const PARTS = [
     { id: "tenkan", label: NAME.tenkan, keys: ["tenkan"] },
     { id: "kijun", label: NAME.kijun, keys: ["kijun"] },
     { id: "cloud", label: "Mây (Senkou A, B)", keys: ["spanA", "spanB"] },
@@ -1688,16 +2013,15 @@ __FRAMES__
     { id: "dg129", label: "Dao găm 129", keys: ["dg129"] },
     { id: "thin", label: "Mây mỏng đa khung", keys: ["thin"] },
     { id: "gap", label: "Khe mây", keys: ["gap"] },
-    { id: "trend", label: "Trendline", keys: ["trend"] },
   ];
 
   const names = M.names;
   const START_TF = M.frames.D ? "D" : Object.keys(M.frames)[0];
-  const state = { tf: "", sym: names[0], cut: 0, on: new Set(CHIPS.map((c) => c.id)), old: false, scope: "all", tol: 1, trial: null };
+  const state = { tf: "", sym: names[0], cut: 0, price: true, old: false, scope: "all", tol: 1, trial: null };
   let F = null; // {mã: dữ liệu} của khung đang xem
   let S = null; // dữ liệu mã đang xem
   const unit = () => M.frames[state.tf].unit;
-  const MARKS = [3, 5, H]; // các bảng đọc kết quả sau mấy nến
+  const MARKS = [5, BOLD, H]; // các bảng đọc kết quả sau mấy nến
 
   /* Mỗi khung là một khối gzip riêng, chỉ giải nén khi mở tới. */
   const opened = {};
@@ -1710,15 +2034,19 @@ __FRAMES__
     return opened[tf];
   }
 
+  /* Bao nhiêu nến đứng đầu `list` (xếp theo thời gian) đã đóng tính tới lúc `now`. */
+  function closedBy(list, now, endOf = (end) => end) {
+    let from = 0, to = list.length;
+    while (from < to) { const mid = (from + to) >> 1; if (endOf(list[mid]) <= now) from = mid + 1; else to = mid; }
+    return from;
+  }
   /* Kijun và mây mỏng của từng khung tại mốc `cut`: lấy nến cuối mà khung đó đã đóng lúc ấy. Thiếu khung = lúc ấy chưa đủ nến. */
   let Z = {};
   const ZONE_TF = ["1h", "4h", "D", "W", "M"].filter((tf) => M.frames[tf]);
   function zonesAt(cut) {
     const out = [], now = S.end[cut];
     for (const tf of ZONE_TF) {
-      const list = (Z[state.sym] || {})[tf] || [];
-      let from = 0, to = list.length;
-      while (from < to) { const mid = (from + to) >> 1; if (list[mid][0] <= now) from = mid + 1; else to = mid; }
+      const list = (Z[state.sym] || {})[tf] || [], from = closedBy(list, now, (row) => row[0]);
       if (!from) continue;
       const [, kijun, k, low, high, twist] = list[from - 1];
       out.push(k ? { tf, kijun, k, low, high, twist } : { tf, kijun });
@@ -1729,7 +2057,8 @@ __FRAMES__
   const last = () => S.c.length - 1;
   /* Nến cuối được phép hiện. Đang thử đoán thì mọi chỗ vẽ và đọc kết quả phải dừng ở phần đã mở. */
   const seen = () => (state.trial ? state.cut + state.trial.open : last());
-  const shown = (key) => CHIPS.some((c) => state.on.has(c.id) && c.keys.includes(key));
+  const partOn = (id) => mine.parts.includes(id) && GROUPS.some((g) => g.ichimoku && mine.on[g.id]);
+  const shown = (key) => (key === "price" ? state.price : PARTS.some((p) => p.keys.includes(key) && partOn(p.id)));
 
   const num = (v, d = 0) => v.toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d });
   const price = (v, scale) => num(v / scale, scale > 1 ? 1 : 0);
@@ -1747,6 +2076,8 @@ __FRAMES__
 
   /* Giá trị dự phóng của đường `key` tại mốc `cut`, sau h nến (1…H); null khi đường chưa đủ nến để tính. */
   function forecast(cut, key, h) {
+    const redo = withLines(cut);
+    if (redo && redo.fc[key]) return redo.fc[key][h - 1];
     const row = S.fc[cut - S.first];
     const at = (k) => row[FC.indexOf(k) * H + h - 1];
     const v = key === "spanA" ? (at("tenkan") + at("kijun")) / 2 : at(key);
@@ -1764,10 +2095,67 @@ __FRAMES__
     node.append(...kids);
     return node;
   }
+  /* ---------- Trendline vẽ tay ----------
+   * Là "Đường xu hướng" của thanh công cụ vẽ, xem readTrends. Chưa vẽ thì trang chỉ dùng số Python đã tính. Vẽ xong mới tính lại
+   * kịch bản giá, Tenkan, Kijun bằng bản JavaScript cùng công thức. */
+  let trends = []; // [{ a, b, color }]; a, b là { i: nến, v: giá }, a nằm trước b
+  const levelAt = ({ a, b }, i) => a.v + ((b.v - a.v) * (i - a.i)) / (b.i - a.i);
+  // Tính được tại mốc `cut`: bắt đầu trước mốc, và không có điểm nằm trên nến sau mốc (lúc đó chưa biết nến ấy).
+  const usable = (cut) => trends.filter(({ a, b }) => a.i < cut && (b.i <= cut || b.i > last()));
+  const lineName = (line) => (trends.length > 1 ? `trendline ${trends.indexOf(line) + 1}` : "trendline");
+  const RES = { "15m": "15", "1h": "60", "4h": "240" }; // tên khung trong công thức dùng chung; khung khác trùng tên
+  const PARAMS = { tenkan: N.tenkan, kijun: N.kijun, senkouB: N.spanB, dg1: N.dg65, dg2: N.dg129, shift: SHIFT, ahead: H, kumo: H };
+  const BACK = 400; // số nến đem tính lại: quá đủ cho các đoạn mô phỏng, dao găm 129 và ATR ổn định
+  const redone = new Map(); // mốc → kết quả tính lại; xóa khi đổi trendline, đổi mã, đổi khung
+
+  /* Kết quả tại mốc `cut` khi có trendline: fc như S.fc (giá đầy đủ), scene như một dòng của S.scene, drawn: vai trò từng trendline.
+   * null = không có trendline dùng được, hoặc mã chưa đủ nến để mô phỏng. */
+  function withLines(cut) {
+    const used = usable(cut);
+    if (!used.length) return null;
+    if (!redone.has(cut)) redone.set(cut, compute(cut, used));
+    return redone.get(cut);
+  }
+
+  function compute(cut, used) {
+    const from = Math.max(0, cut + 1 - BACK), bars = [], c = S.c[cut];
+    for (let i = from; i <= cut; i++) bars.push({ time: i, high: S.h[i], low: S.l[i], close: S.c[i], volume: S.v[i] });
+    const frames = zonesAt(cut).map((z) => ({ key: RES[z.tf] || z.tf, label: M.zones[z.tf], kijun: z.kijun, spot: z.k ? { from: z.low, to: z.high, twist: Boolean(z.twist) } : null }));
+    const drawn = used.map((l) => ({ name: lineName(l), at: (i) => levelAt(l, from + i) }));
+    const { info } = Indicators.compute("ichimoku-forecast", bars, PARAMS, { res: RES[state.tf] || state.tf, frames, drawn, timing: true });
+    if (!info || !info.ahead.scene) return null;
+    const { tenkan, kijun, scene } = info.ahead, { aims } = scene;
+    const named = (m) => (m.own ? `${m.name} ${M.zones[state.tf] || "khung này"}` : m.frame ? `${m.name} ${m.frame}` : m.name);
+    const percent = (v) => Math.round(100 * v);
+    const rows = aims.map((x) => [c + x.goal * info.atr, percent(x.chance), x.at,
+      [...x.marks].sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0)).map(named).join(" + "), [...new Set(x.walls.map((m) => m.name))].join(", "), x.arrive]);
+    const best = aims[0].chance >= aims[1].chance ? 0 : 1, [goal, , , , , arrive] = aims[best].chance >= scene.still ? rows[best] : [c, 0, 0, "", "", 1];
+    const price = Array.from({ length: H }, (_, k) => c + (goal - c) * Math.min(1, (k + 1) / arrive));
+    return {
+      fc: { tenkan, kijun, spanA: tenkan.map((v, k) => (v + kijun[k]) / 2), price },
+      scene: [percent(scene.still), ...happened(cut, aims, used, info.atr), ...rows],
+      drawn: info.ahead.drawn.map((d, k) => ({ ...d, level: levelAt(used[k], cut), aim: aims.findIndex((x) => x.marks.some((m) => m.drawn && m.name === d.name)) })),
+    };
+  }
+
+  /* Như first_touch của Python: [0 chạm vùng trên trước / 1 vùng dưới / 2 không chạm vùng nào, sau mấy nến]; [null, null] = chưa đủ nến. */
+  function happened(cut, aims, used, atr) {
+    const c = S.c[cut];
+    for (let j = cut + 1; j <= Math.min(cut + H, last()); j++) {
+      const hit = aims.map(({ way, away, marks }) => {
+        const off = (v) => (way * (v - c)) / atr, edge = off((way > 0 ? S.h : S.l)[j]);
+        const meets = (v) => off(v) >= M.near && off(v) <= edge;
+        return marks.length ? marks.some((m) => (m.own ? meets(S.line.kijun[j]) : m.drawn ? meets(levelAt(used.find((l) => lineName(l) === m.name), j)) : edge >= m.away)) : edge >= away;
+      });
+      if (hit[0] || hit[1]) return [hit[0] && hit[1] ? (S.c[j] > c ? 0 : 1) : hit[0] ? 0 : 1, j - cut];
+    }
+    return cut + H <= last() ? [2, H] : [null, null];
+  }
+
   const keyMark = (key, dash) => el("span", { class: "key" + (dash ? " dash" : ""), style: `--c:${COLOR[key]}` });
 
   /* ---------- Biểu đồ ---------- */
-  const chart = LW.createChart($("chart"), {
+  const LOOK = {
     autoSize: true,
     layout: { background: { type: LW.ColorType.Solid, color: css("--panel") }, textColor: css("--text") },
     grid: { vertLines: { visible: false }, horzLines: { color: css("--grid") } },
@@ -1775,44 +2163,107 @@ __FRAMES__
     timeScale: { borderColor: css("--border") },
     crosshair: { mode: LW.CrosshairMode.Normal },
     localization: { locale: "vi-VN", dateFormat: "dd/MM/yyyy" },
-  });
+  };
+  const chart = LW.createChart($("chart"), LOOK);
   const priceFormat = { type: "custom", minMove: 1, formatter: (v) => money(v) };
-  const candles = chart.addSeries(LW.CandlestickSeries, {
-    upColor: css("--up"), downColor: css("--down"), borderVisible: false, priceFormat, priceLineVisible: false, lastValueVisible: false,
-  });
+  const CANDLE = { upColor: css("--up"), downColor: css("--down"), borderVisible: false, priceFormat, priceLineVisible: false, lastValueVisible: false };
+  const candles = chart.addSeries(LW.CandlestickSeries, CANDLE);
   const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat };
-  const real = {}, dash = {}, tail = {}; // dash: đoạn dự phóng đậm, tail: đoạn mảnh nối sau
-  for (const key of ROWS) {
-    if (key !== "price") real[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: COLOR[key], lineWidth: key.startsWith("span") ? 1 : 2 });
+  const PALE = 0.45; // độ rõ của đoạn dự phóng sau nến BOLD
+  const real = {}, dash = {}, tail = {}; // dash: đoạn dự phóng đậm, tail: đoạn nhạt nối sau
+  const realLook = (key) => ({ ...quiet, color: COLOR[key], lineWidth: key.startsWith("span") ? 1 : 2 });
+  for (const key of ROWS.slice(0, -1)) { // giá vẽ riêng, xem pathsAt
+    real[key] = chart.addSeries(LW.LineSeries, realLook(key));
     dash[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: COLOR[key], lineWidth: 3, lineStyle: LW.LineStyle.Dashed });
-    tail[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: fade(COLOR[key], 0.6), lineWidth: 2, lineStyle: LW.LineStyle.Dashed });
+    tail[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: fade(COLOR[key], PALE), lineWidth: 2, lineStyle: LW.LineStyle.Dashed });
+  }
+  // Ba đường giá, theo thứ tự của pathsAt: đường có xác suất cao nhất dày hơn hẳn. Mỗi đường đậm tới nến BOLD rồi nhạt.
+  const PATH = [[4, 1, 0.5], [2, 0.75, 0.35], [2, 0.75, 0.35]].map(([lineWidth, bold, pale]) => ({ lineWidth, bold: fade(COLOR.price, bold), pale: fade(COLOR.price, pale) }));
+  const ways = PATH.map(({ lineWidth, ...look }) => Object.fromEntries(["bold", "pale"].map((part) => [part, chart.addSeries(LW.LineSeries, { ...quiet, lineWidth, color: look[part], lineStyle: LW.LineStyle.Dashed })])));
+
+  /* Số liệu để vẽ, dùng chung cho khung chính và khung phụ. Q: dữ liệu một mã ở một khung. Tới nến `cut` là đã biết lúc dự báo, sau đó là
+   * kết quả thật, vẽ mờ; dừng ở nến `end`. */
+  const candlesOf = (Q, cut, end) => Q.days.map((time, i) => {
+    if (i > end) return { time };
+    const bar = { time, open: Q.o[i], high: Q.h[i], low: Q.l[i], close: Q.c[i] };
+    if (i > cut) bar.color = bar.wickColor = fade(bar.close >= bar.open ? css("--up") : css("--down"), 0.45);
+    return bar;
+  });
+  function lineOf(Q, key, cut, end) { // mây biết trước 26 nến nên dịch tới bấy nhiêu
+    const sh = shiftOf(key);
+    return Q.line[key].map((value, i) => (value === null || i > end ? { time: Q.days[i + sh] } : { time: Q.days[i + sh], value, color: i > cut ? fade(COLOR[key], 0.55) : COLOR[key] }));
+  }
+  /* Tô giữa hai mép mây, từ nến `from` tới `to`; at(i) = [Senkou A, Senkou B]. x, y: đổi nến, giá ra tọa độ. */
+  function fillCloud(ctx, x, y, from, to, at, alpha) {
+    for (let i = from; i < to; i++) {
+      const [a0, b0] = at(i), [a1, b1] = at(i + 1), x0 = x(i), x1 = x(i + 1);
+      if (x0 === null || x1 === null || [a0, b0, a1, b1].includes(null)) continue;
+      ctx.fillStyle = fade(a0 + a1 >= b0 + b1 ? "#43a047" : "#f44336", alpha);
+      ctx.beginPath();
+      ctx.moveTo(x0, y(a0)); ctx.lineTo(x1, y(a1)); ctx.lineTo(x1, y(b1)); ctx.lineTo(x0, y(b0));
+      ctx.fill();
+    }
+  }
+  /* Tô giữa hai dải Bollinger, từ nến `from` tới `to`. */
+  function fillBand(ctx, x, y, upper, lower, from, to, color) {
+    const spots = [];
+    for (let i = from; i <= to; i++) if (isNum(upper[i])) spots.push(i);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    spots.forEach((i) => ctx.lineTo(x(i), y(upper[i])));
+    spots.reverse().forEach((i) => ctx.lineTo(x(i), y(lower[i])));
+    ctx.fill();
   }
 
   /* Lớp vẽ thêm: mây, vạch ngày dự báo, mũi tên, nhãn, các dự phóng cũ. */
   const X = (i) => chart.timeScale().logicalToCoordinate(i);
   const Y = (v) => candles.priceToCoordinate(v);
 
-  /* Số nến đầu vẽ đậm: Tenkan, Kijun đậm suốt (người dùng chọn), đường khác theo đoạn đáng tin. */
   const trusted = (key) => reach(M.all[state.tf][key], (cell) => cell[3]);
-  const boldOf = (key) => (key === "tenkan" || key === "kijun" ? H : key === "price" ? (mainAt(state.cut) || { at: 0 }).at : trusted(key));
+
+  /* Vùng thời gian Ichimoku tại mốc `cut`, nến nhiều số đếm hội tụ đứng trước:
+   * [{ h: số nến nữa, cloud: mây mỏng cũng ở đó, from: [{ i: nến đỉnh hoặc đáy, top, n: số đếm }] }] */
+  const turnsAt = (cut) => (S.turn[cut - S.first] || []).map(([h, cloud, ...v]) => ({ h, cloud, from: v.flatMap((ago, k) => (k % 2 ? [] : [{ i: cut - Math.abs(ago), top: ago > 0, n: v[k + 1] }])) }));
+
+  /* Vì sao giá dễ tới đích ở nến thứ h. */
+  function countSay(cut, h) {
+    const turn = turnsAt(cut).find((t) => t.h === h);
+    if (!turn) return "không có nến nào trùng số đếm Ichimoku, lấy theo mô phỏng";
+    const each = turn.from.map((f) => `số ${f.n} từ ${f.top ? "đỉnh" : "đáy"} ${dmy(S.days[f.i])}`);
+    return "vùng thời gian: " + [...each, ...(turn.cloud ? ["mây mỏng ở đó"] : [])].join(", ");
+  }
 
   /* Hai kịch bản giá tại mốc `cut`, dễ xảy ra hơn đứng trước; null khi mã chưa đủ nến để mô phỏng.
    * main: kịch bản chính, null khi dễ xảy ra nhất là không chạm vùng nào. still: % không chạm vùng nào. real, when: chuyện đã xảy ra (0 chạm vùng trên trước, 1 vùng dưới, 2 không chạm) và sau mấy nến. */
   function sceneAt(cut) {
-    const row = S.scene[cut - S.first];
+    const row = (withLines(cut) || { scene: S.scene[cut - S.first] }).scene;
     if (!row) return null;
     const [still, real, when, ...aims] = row;
-    const list = aims.map(([level, chance, at, names, walls], k) => ({ up: k === 0, k, level, chance, at, names: names || "biên dao động, chưa có mốc nào", walls }));
+    const list = aims.map(([level, chance, at, names, walls, arrive], k) => ({ up: k === 0, k, level, chance, at, names: names || "biên dao động, chưa có mốc nào", walls, arrive }));
     list.sort((a, b) => b.chance - a.chance);
     return { still, real, when, aims: list, main: list[0].chance >= still ? list[0] : null };
   }
   const mainAt = (cut) => (sceneAt(cut) || { main: null }).main;
   const sign = (aim) => `${aim.up ? "▲" : "▼"} ${aim.chance}%`;
 
+  /* Các đường giá phải vẽ tại mốc `cut`, từ 1 tới 3 đường, dễ xảy ra nhất đứng đầu: lên, xuống, và đi ngang (aim null: không chạm vùng nào).
+   * Đường đi thẳng tới đích rồi dừng: end là nến tới đích, at(h) là giá sau h nến (0…end). Đi ngang thì dừng ở vùng thời gian xa nhất. */
+  function pathsAt(cut) {
+    const scene = sceneAt(cut), c = S.c[cut];
+    if (!scene) return [];
+    const rest = Math.max(0, ...turnsAt(cut).map((t) => t.h)) || H;
+    const all = [...scene.aims.map((aim) => ({ aim, chance: aim.chance, end: aim.arrive, at: (h) => c + ((aim.level - c) * h) / aim.arrive })), { aim: null, chance: scene.still, end: rest, at: () => c }];
+    const top = all.find((p) => p.aim === scene.main);
+    return [top, ...all.filter((p) => p !== top && p.chance >= M.show).sort((a, b) => b.chance - a.chance)];
+  }
+  /* Đường `key` dự phóng tại mốc `cut` được vẽ tới nến thứ mấy: đường giá dừng ở đích, đường khác tới hết tầm dự báo. */
+  const endOf = (cut, key) => (key === "price" ? (pathsAt(cut)[0] || { end: H }).end : H);
+
   function drawUnder({ context: ctx, mediaSize }) {
     if (!S) return;
     const { cut } = state;
-    if (state.on.has("thin")) {
+    drawStudies(ctx, mediaSize);
+    if (partOn("thin")) {
       for (const z of zonesAt(cut)) {
         if (!z.k) continue;
         const y0 = Y(z.high), y1 = Y(z.low), h = Math.max(3, y1 - y0);
@@ -1820,24 +2271,13 @@ __FRAMES__
         ctx.fillRect(X(cut), (y0 + y1 - h) / 2, mediaSize.width - X(cut), h);
       }
     }
-    if (!state.on.has("cloud")) return;
-    const band = (from, to, at, alpha) => {
-      for (let i = from; i < to; i++) {
-        const [a0, b0] = at(i), [a1, b1] = at(i + 1);
-        const x0 = X(i), x1 = X(i + 1);
-        if (x0 === null || x1 === null || [a0, b0, a1, b1].includes(null)) continue;
-        ctx.fillStyle = fade(a0 + a1 >= b0 + b1 ? "#43a047" : "#f44336", alpha);
-        ctx.beginPath();
-        ctx.moveTo(x0, Y(a0)); ctx.lineTo(x1, Y(a1)); ctx.lineTo(x1, Y(b1)); ctx.lineTo(x0, Y(b0));
-        ctx.fill();
-      }
-    };
-    band(SHIFT, cut + SHIFT, (i) => [S.line.spanA[i - SHIFT], S.line.spanB[i - SHIFT]], 0.2);
+    if (!partOn("cloud")) return;
+    fillCloud(ctx, X, Y, SHIFT, cut + SHIFT, (i) => [S.line.spanA[i - SHIFT], S.line.spanB[i - SHIFT]], 0.2);
     const ahead = (i) => {
       const h = i - cut - SHIFT;
       return h === 0 ? [S.line.spanA[cut], S.line.spanB[cut]] : [forecast(cut, "spanA", h), forecast(cut, "spanB", h)];
     };
-    band(cut + SHIFT, cut + SHIFT + H, ahead, 0.1);
+    fillCloud(ctx, X, Y, cut + SHIFT, cut + SHIFT + H, ahead, 0.1);
   }
 
   function drawOver({ context: ctx, mediaSize }) {
@@ -1855,7 +2295,7 @@ __FRAMES__
           ctx.setLineDash([4, 3]);
           ctx.beginPath();
           ctx.moveTo(X(c + sh), Y(actual(key, c)));
-          for (let h = 1; h <= H; h++) ctx.lineTo(X(c + sh + h), Y(forecast(c, key, h)));
+          for (let h = 1; h <= endOf(c, key); h++) ctx.lineTo(X(c + sh + h), Y(forecast(c, key, h)));
           ctx.stroke();
           ctx.setLineDash([]);
           ctx.beginPath();
@@ -1865,20 +2305,15 @@ __FRAMES__
       }
     }
 
-    if (state.on.has("trend") && S.trend[cut - S.first]) {
-      const [, , t0, t1, b0, b1] = S.trend[cut - S.first];
-      ctx.strokeStyle = ctx.fillStyle = COLOR.trend;
-      ctx.lineWidth = 1.25;
-      for (const [p, q, v] of [[t0, t1, S.h], [b0, b1, S.l]]) {
-        if (p < 0) continue; // đỉnh/đáy nằm trước phần dữ liệu đưa vào trang
-        const end = cut + H, at = (i) => v[q] + ((v[q] - v[p]) / (q - p)) * (i - q);
-        ctx.beginPath(); ctx.moveTo(X(p), Y(v[p])); ctx.lineTo(X(cut), Y(at(cut))); ctx.stroke();
-        ctx.setLineDash([2, 4]);
-        ctx.beginPath(); ctx.moveTo(X(cut), Y(at(cut))); ctx.lineTo(X(end), Y(at(end))); ctx.stroke();
-        ctx.setLineDash([]);
-        for (const i of [p, q]) { ctx.beginPath(); ctx.arc(X(i), Y(v[i]), 3, 0, 7); ctx.fill(); }
-      }
+    // Phần kéo dài của trendline mà dự phóng đang tính theo; chính trendline do công cụ vẽ lo.
+    ctx.lineWidth = 2;
+    ctx.setLineDash([2, 4]);
+    for (const line of usable(cut)) {
+      if (line.b.i >= cut + H) continue;
+      ctx.strokeStyle = line.color;
+      ctx.beginPath(); ctx.moveTo(X(line.b.i), Y(line.b.v)); ctx.lineTo(X(cut + H), Y(levelAt(line, cut + H))); ctx.stroke();
     }
+    ctx.setLineDash([]);
 
     const x = X(cut);
     ctx.strokeStyle = css("--muted");
@@ -1889,7 +2324,7 @@ __FRAMES__
     ctx.fillStyle = css("--text");
     ctx.fillText("Dự báo tại " + dmy(S.days[cut]), x + 6, mediaSize.height - 12);
 
-    const gap = state.on.has("gap") && S.gap[cut - S.first];
+    const gap = partOn("gap") && S.gap[cut - S.first];
     if (gap) {
       const gx = X(cut + gap[0]), gy = Y(gap[1]);
       ctx.strokeStyle = COLOR.gap;
@@ -1906,70 +2341,70 @@ __FRAMES__
       ctx.fillText(text, gx - w / 2, gy + (below ? 21 : -20));
     }
 
-    const tags = [];
-    for (const key of ROWS) {
-      if (!shown(key) || forecast(cut, key, H) === null) continue;
-      const end = cut + H + shiftOf(key);
-      const x1 = X(end), y1 = Y(forecast(cut, key, H)), x0 = X(end - 4), y0 = Y(forecast(cut, key, H - 4));
-      const angle = Math.atan2(y1 - y0, x1 - x0);
+    // Đầu mũi tên của các đường dự phóng. Cạnh mũi tên giá chỉ ghi % xác suất; đường khác không ghi gì, rê chuột vào để xem.
+    const arrow = (i, at, size, color, back = 4) => { // back: lấy hướng theo mấy nến cuối của đường
+      const x1 = X(i), y1 = Y(at(0));
       ctx.save();
       ctx.translate(x1, y1);
-      ctx.rotate(angle);
-      ctx.fillStyle = fade(COLOR[key], boldOf(key) < H ? 0.75 : 1);
-      ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-2, -6); ctx.lineTo(-2, 6); ctx.fill();
+      ctx.rotate(Math.atan2(y1 - Y(at(-back)), x1 - X(i - back)));
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.moveTo(1.7 * size, 0); ctx.lineTo(-0.3 * size, -size); ctx.lineTo(-0.3 * size, size); ctx.fill();
       ctx.restore();
-      const main = key === "price" && mainAt(cut);
-      tags.push({ key, x: x1, y: y1, at: y1, text: `${NAME[key]} ${main ? sign(main) : ""} ${money(forecast(cut, key, H))}` });
+    };
+    for (const key of ROWS) {
+      if (key === "price" || !shown(key) || forecast(cut, key, H) === null) continue;
+      arrow(cut + H + shiftOf(key), (d) => forecast(cut, key, H + d), 6, fade(COLOR[key], PALE + 0.15));
     }
-    const scene = shown("price") && sceneAt(cut);
-    for (const aim of scene ? scene.aims.filter((a) => a !== scene.main) : []) { // các kịch bản không phải kịch bản chính
-      const y1 = Y(aim.level), x1 = X(cut + H);
-      ctx.strokeStyle = fade(COLOR.price, 0.55);
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([3, 4]);
-      ctx.beginPath(); ctx.moveTo(x, Y(S.c[cut])); ctx.lineTo(X(cut + aim.at), y1); ctx.lineTo(x1, y1); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.lineWidth = 1;
-      tags.push({ key: "price", x: x1, y: y1, at: y1, text: `${NAME.price} ${sign(aim)} ${money(aim.level)}` });
+    const paths = shown("price") ? pathsAt(cut) : [];
+    [...paths.entries()].reverse().forEach(([k, p]) => { // đường đậm nhất vẽ sau cùng để nằm trên
+      arrow(cut + p.end, (d) => p.at(p.end + d), k ? 6 : 9, p.end > BOLD ? PATH[k].pale : PATH[k].bold, Math.min(4, p.end));
+    });
+    const odds = paths.map((p, k) => ({ x: X(cut + p.end) + 18, y: Y(p.at(p.end)), text: `${p.chance}%`, main: !k })).sort((a, b) => a.y - b.y);
+    for (let k = 1; k < odds.length; k++) odds[k].y = Math.max(odds[k].y, odds[k - 1].y + 19); // mũi tên sát nhau thì số vẫn không đè nhau
+    const plain = ctx.font;
+    for (const { x, y, text, main } of odds) {
+      ctx.font = main ? '700 15px -apple-system, "Segoe UI", Roboto, Arial, sans-serif' : plain;
+      const w = ctx.measureText(text).width, left = x + w + 8 > mediaSize.width ? x - w - 40 : x;
+      ctx.fillStyle = "rgba(30,34,45,.85)";
+      ctx.fillRect(left - 4, y - 9, w + 8, 18);
+      ctx.fillStyle = main ? "#ffffff" : fade(COLOR.price, 0.8);
+      ctx.fillText(text, left, y + 1);
     }
+    ctx.font = plain;
+
+    const tags = [];
     // Nhãn mây mỏng: một cột sát mép phải. Màn hình hẹp thì bỏ, đã có bảng bên dưới.
-    if (state.on.has("thin") && mediaSize.width >= 700) {
+    if (partOn("thin") && mediaSize.width >= 700) {
       for (const z of zonesAt(cut)) {
         const y = z.k ? Y((z.low + z.high) / 2) : -1;
         if (y < 0 || y > mediaSize.height) continue;
         const text = `${M.frames[z.tf].name}: ${z.twist ? "khe" : "mỏng"}`;
-        tags.push({ key: "thin", x: mediaSize.width - ctx.measureText(text).width - 50, y, at: y, text });
+        tags.push({ left: mediaSize.width - ctx.measureText(text).width - 26, y, at: y, text });
       }
     }
-    // Nhãn cuối đường: cùng cột thì giãn ra cho khỏi đè, nối về đầu mũi tên bằng một nét mảnh.
-    let edge = 0; // mép phải của cột nhãn đầu: nhãn mây phải đứng sau nó khi hai cột gần nhau
-    for (const col of [tags.filter((t) => t.key !== "thin" && !shiftOf(t.key)), tags.filter((t) => shiftOf(t.key)), tags.filter((t) => t.key === "thin")]) {
-      col.sort((a, b) => a.y - b.y);
-      for (let pass = 0; pass < 60; pass++) {
-        for (let k = 1; k < col.length; k++) {
-          const gap = 18 - (col[k].at - col[k - 1].at);
-          if (gap > 0) { col[k].at += gap / 2; col[k - 1].at -= gap / 2; }
-        }
+    tags.sort((a, b) => a.y - b.y);
+    for (let pass = 0; pass < 60; pass++) { // gần nhau quá thì giãn ra cho khỏi đè
+      for (let k = 1; k < tags.length; k++) {
+        const gap = 18 - (tags[k].at - tags[k - 1].at);
+        if (gap > 0) { tags[k].at += gap / 2; tags[k - 1].at -= gap / 2; }
       }
-      for (const t of col) {
-        const w = ctx.measureText(t.text).width;
-        const left = shiftOf(t.key) ? Math.max(t.x + 24, edge + 8) : t.x + 24;
-        if (t.key !== "thin" && !shiftOf(t.key)) edge = Math.max(edge, left + w + 16);
-        ctx.strokeStyle = fade(COLOR[t.key], 0.7);
-        ctx.beginPath(); ctx.moveTo(t.x + 10, t.y); ctx.lineTo(left, t.at); ctx.stroke();
-        ctx.fillStyle = "rgba(30,34,45,.9)";
-        ctx.fillRect(left, t.at - 8, w + 16, 17);
-        ctx.fillStyle = COLOR[t.key];
-        ctx.fillRect(left, t.at - 8, 3, 17);
-        ctx.fillStyle = css("--text");
-        ctx.fillText(t.text, left + 9, t.at + 1);
-      }
+    }
+    ctx.lineWidth = 1;
+    for (const { left, y, at, text } of tags) { // nối về đúng mức giá bằng một nét mảnh
+      ctx.strokeStyle = fade(COLOR.thin, 0.7);
+      ctx.beginPath(); ctx.moveTo(left - 14, y); ctx.lineTo(left, at); ctx.stroke();
+      ctx.fillStyle = "rgba(30,34,45,.9)";
+      ctx.fillRect(left, at - 8, ctx.measureText(text).width + 16, 17);
+      ctx.fillStyle = COLOR.thin;
+      ctx.fillRect(left, at - 8, 3, 17);
+      ctx.fillStyle = css("--text");
+      ctx.fillText(text, left + 9, at + 1);
     }
   }
 
   let repaint = () => {};
-  const layer = (zOrder, fn) => ({
-    attached: ({ requestUpdate }) => { repaint = requestUpdate; },
+  const layer = (zOrder, fn, take = (update) => { repaint = update; }) => ({
+    attached: ({ requestUpdate }) => take(requestUpdate),
     paneViews: () => [{ zOrder: () => zOrder, renderer: () => ({ draw: (target) => target.useMediaCoordinateSpace(fn) }) }],
     updateAllViews() {},
   });
@@ -1979,28 +2414,30 @@ __FRAMES__
   function drawChart() {
     const { cut } = state;
     const t = S.days;
-    candles.setData(t.map((time, i) => {
-      if (i > seen()) return { time };
-      const bar = { time, open: S.o[i], high: S.h[i], low: S.l[i], close: S.c[i] };
-      if (i > cut) bar.color = bar.wickColor = fade(bar.close >= bar.open ? css("--up") : css("--down"), 0.45);
-      return bar;
-    }));
+    feedDrawings();
+    const view = chart.timeScale().getVisibleLogicalRange(); // thư viện dời vùng đang xem khi phần vẽ ở tương lai dài ra hay ngắn lại: trả về chỗ cũ
+    candles.setData(candlesOf(S, cut, seen()));
+    const paths = shown("price") ? pathsAt(cut) : [];
+    ways.forEach(({ bold, pale }, k) => {
+      const path = paths[k], points = path ? Array.from({ length: path.end + 1 }, (_, h) => ({ time: t[cut + h], value: path.at(h) })) : [];
+      bold.setData(points.slice(0, BOLD + 1));
+      pale.setData(points.length > BOLD + 1 ? points.slice(BOLD) : []);
+    });
     for (const key of ROWS) {
+      if (key === "price") continue;
       const sh = shiftOf(key);
       const visible = shown(key);
-      if (real[key]) {
-        real[key].applyOptions({ visible });
-        // Tới ngày dự báo là đường đã biết (mây biết trước 26 nến); sau đó là kết quả thật, vẽ mờ.
-        real[key].setData(!visible ? [] : S.line[key].map((value, i) => value === null || i > seen() ? { time: t[i + sh] } : ({ time: t[i + sh], value, color: i > cut ? fade(COLOR[key], 0.55) : COLOR[key] })));
-      }
+      real[key].applyOptions({ visible });
+      real[key].setData(visible ? lineOf(S, key, cut, seen()) : []);
       const ready = visible && forecast(cut, key, H) !== null;
       const points = [{ time: t[cut + sh], value: actual(key, cut) }];
       for (let h = 1; h <= H; h++) points.push({ time: t[cut + sh + h], value: forecast(cut, key, h) });
-      const bold = boldOf(key);
       for (const line of [dash[key], tail[key]]) line.applyOptions({ visible });
-      dash[key].setData(ready && bold ? points.slice(0, bold + 1) : []);
-      tail[key].setData(ready && bold < H ? points.slice(bold) : []);
+      dash[key].setData(ready ? points.slice(0, BOLD + 1) : []);
+      tail[key].setData(ready ? points.slice(BOLD) : []);
     }
+    fillStudies();
+    if (view) chart.timeScale().setVisibleLogicalRange(view);
     repaint();
     showTip(); // đổi mốc dự báo mà con trỏ đứng yên thì nội dung cũng phải đổi
   }
@@ -2019,7 +2456,7 @@ __FRAMES__
   function guessTrace(key, cut) {
     const start = cut + shiftOf(key);
     const sure = trusted(key);
-    const at = (i) => (i < start || i > start + H ? null : i === start ? actual(key, cut) : forecast(cut, key, i - start));
+    const at = (i) => (i < start || i > start + endOf(cut, key) ? null : i === start ? actual(key, cut) : forecast(cut, key, i - start));
     const notes = (i) => {
       const h = i - start, j = cut + h, out = [];
       if (h && j <= seen()) {
@@ -2027,17 +2464,18 @@ __FRAMES__
         out.push(`Thật: ${money(actual(key, j))}` + (off ? `. Dự phóng ${off < 0 ? "thấp" : "cao"} hơn ${money(Math.abs(off))} (${num(Math.abs(off) / S.atr[cut], 1)} ATR).` : ", đúng bằng dự phóng."));
       } else if (h) out.push("Chưa có kết quả thật để so.");
       if (key === "price") return [...out, ...aimNotes(cut, mainAt(cut))];
-      out.push(h <= sure ? "Đoạn đáng tin: trong quá khứ, ít nhất 3 trên 4 lần lệch không quá 1 ATR." : `Chỉ để tham khảo: đường này chỉ đáng tin trong ${sure} ${unit()} đầu${h <= boldOf(key) ? ", càng xa sai số càng tăng nhanh" : ""}.`);
+      out.push(h <= sure ? "Đoạn đáng tin: trong quá khứ, ít nhất 3 trên 4 lần lệch không quá 1 ATR." : `Chỉ để tham khảo: đường này chỉ đáng tin trong ${sure} ${unit()} đầu, càng xa sai số càng tăng nhanh.`);
       return out;
     };
     return { name: key === "price" ? "Kịch bản giá chính" : `${NAME[key]} dự phóng`, color: COLOR[key], at, notes, when: `tính tại ${dmy(S.days[cut])}` };
   }
 
-  /* Câu giải thích một kịch bản giá; aim null = kịch bản chính là không chạm vùng nào. */
+  /* Câu giải thích một kịch bản giá; aim null = không chạm vùng nào. */
   function aimNotes(cut, aim) {
-    if (!aim) return [`Dễ xảy ra nhất là không chạm vùng nào trong ${H} ${unit()}: ${sceneAt(cut).still}%.`];
+    if (!aim) return [`${mainAt(cut) ? "Khả năng" : "Dễ xảy ra nhất là"} không chạm vùng nào trong ${H} ${unit()}: ${sceneAt(cut).still}%.`];
     return [
-      `${aim.chance}%: giá chạm vùng này trước vùng phía ${aim.up ? "dưới" : "trên"}, thường trong ${aim.at} ${unit()} đầu. Gồm ${aim.names}.`,
+      `${aim.chance}%: giá chạm vùng này trước vùng phía ${aim.up ? "dưới" : "trên"} trong ${H} ${unit()} tới. Gồm ${aim.names}.`,
+      `Đích ${money(aim.level)} ở ${unit()} thứ ${aim.arrive} (${dmy(S.days[cut + aim.arrive])}), ${countSay(cut, aim.arrive)}.`,
       aim.walls ? `Trên đường gặp ${aim.walls}: giá dễ chững ở đó.` : "",
       "Mũi tên chỉ nơi đến, không phải giá sẽ đi thẳng như vậy.",
     ].filter(Boolean);
@@ -2046,7 +2484,7 @@ __FRAMES__
   /* Những đường đang vẽ: at(i) = giá tại nến i, null = không có. */
   function traces() {
     const { cut } = state, out = [];
-    for (const key of ROWS) {
+    for (const key of ["price", ...ROWS.slice(0, -1)]) { // giá đứng đầu: mũi tên giá dừng đúng trên Kijun thì hiện lời giải thích của giá
       if (!shown(key)) continue;
       const sh = shiftOf(key);
       if (key !== "price") {
@@ -2061,15 +2499,15 @@ __FRAMES__
     }
     const straight = (name, color, i0, v0, i1, v1, end, notes) =>
       out.push({ name, color, at: (i) => (i < i0 || i > end ? null : v0 + ((v1 - v0) * (i - i0)) / (i1 - i0)), notes: () => notes });
-    const scene = shown("price") && sceneAt(cut), c = S.c[cut];
-    for (const aim of scene ? scene.aims.filter((a) => a !== scene.main) : []) {
-      const at = (i) => (i < cut || i > cut + H ? null : c + (aim.level - c) * Math.min(1, (i - cut) / aim.at));
-      out.push({ name: "Kịch bản giá khác", color: COLOR.price, at, notes: () => aimNotes(cut, aim) });
+    for (const p of shown("price") ? pathsAt(cut).slice(1) : []) {
+      out.push({ name: p.aim ? "Kịch bản giá khác" : "Giá đi ngang", color: COLOR.price, at: (i) => (i < cut || i > cut + p.end ? null : p.at(i - cut)), notes: () => aimNotes(cut, p.aim) });
     }
-    const t = state.on.has("trend") && S.trend[cut - S.first];
-    if (t && t[2] >= 0) straight("Trendline đỉnh", COLOR.trend, t[2], S.h[t[2]], t[3], S.h[t[3]], cut + H, ["Nối hai đỉnh gần nhất rồi kéo dài."]);
-    if (t && t[4] >= 0) straight("Trendline đáy", COLOR.trend, t[4], S.l[t[4]], t[5], S.l[t[5]], cut + H, ["Nối hai đáy gần nhất rồi kéo dài."]);
-    const g = state.on.has("gap") && S.gap[cut - S.first];
+    out.push(...studyTraces());
+    for (const l of trends) {
+      const used = usable(cut).includes(l), name = lineName(l);
+      straight(name[0].toUpperCase() + name.slice(1), l.color, l.a.i, l.a.v, l.b.i, l.b.v, used ? Math.max(l.b.i, cut + H) : l.b.i, [used ? "Bạn tự vẽ, đang được tính vào dự phóng." : "Có điểm nằm sau mốc dự báo nên không được tính tại mốc này."]);
+    }
+    const g = partOn("gap") && S.gap[cut - S.first];
     if (g) straight("Đường tới khe mây", COLOR.gap, cut, S.c[cut], cut + g[0], g[1], cut + g[0], [`Giá vừa vượt mây, mây phía trước mỏng và đổi màu sau ${g[0]} ${unit()}.`]);
     return out;
   }
@@ -2097,12 +2535,12 @@ __FRAMES__
 
   function showTip() {
     let best = null;
-    if (S && pointer) {
+    if (S && pointer && !$("board-body").classList.contains("drawing")) { // đang cầm công cụ vẽ thì thôi
       const bar = chart.timeScale().coordinateToLogical(pointer.x);
       const span = Math.ceil(HIT / chart.timeScale().options().barSpacing) + 1;
       for (const line of traces()) {
         const d = distance(pointer, bar, span, line.at);
-        if (d > HIT || (best && d >= best.d)) continue;
+        if (d > HIT || (best && d > best.d - 0.5)) continue; // cách nhau dưới nửa px thì coi như trùng: lấy đường đứng trước trong traces()
         let i = bar; // đúng nến dưới con trỏ; con trỏ vừa quá đầu mút thì lấy nến cuối của đường
         for (let k = 1; line.at(i) === null; k++) i = line.at(bar - k) !== null ? bar - k : bar + k;
         best = { line, d, i };
@@ -2120,29 +2558,956 @@ __FRAMES__
     lineTip.style.left = place(pointer.x, lineTip.offsetWidth, $("chart").clientWidth);
     lineTip.style.top = place(pointer.y, lineTip.offsetHeight, $("chart").clientHeight);
   }
-  chart.subscribeCrosshairMove((p) => { pointer = p.point || null; showTip(); });
+  // Tọa độ của con trỏ tính trong từng khung; ô giải thích và trendline chỉ dùng khung giá (số 0).
+  chart.subscribeCrosshairMove((p) => { pointer = p.point && !p.paneIndex ? p.point : null; showTip(); });
 
-  /* Ô đọc số ở góc biểu đồ: ngày dưới con trỏ, dự phóng và giá trị thật của từng đường. */
-  function readout(i) {
-    const { cut } = state;
-    const box = $("read");
-    if (i === undefined || i < 0 || i >= S.days.length) i = Math.min(cut + (state.trial ? state.trial.open || TRY : H), S.days.length - 1);
-    const head = el("div", { class: "d" }, el("b", {}, dmy(S.days[i])));
-    if (i > cut) head.append(` · ${i - cut} ${unit()} sau mốc dự báo`);
-    const kids = [head];
-    for (const key of ROWS) {
-      if (!shown(key)) continue;
-      const j = i - shiftOf(key);
-      const h = j - cut;
-      const guess = h >= 1 && h <= H ? forecast(cut, key, h) : null;
-      const f = guess === null ? "" : money(guess);
-      const a = j >= 0 && j <= seen() && actual(key, j) !== null ? money(actual(key, j)) : "chưa có";
-      if (!f && a === "chưa có") continue;
-      kids.push(el("div", { class: "r" }, keyMark(key), NAME[key], el("span", {}, "thật ", el("b", {}, a)), f ? el("span", {}, "dự phóng ", el("b", {}, f)) : ""));
-    }
-    box.replaceChildren(...kids);
+  /* ---------- Công cụ vẽ ----------
+   * Là bộ công cụ của web (chart-drawings.js). Hình vẽ nhớ theo từng mã, khóa lưu riêng nên không lẫn với hình trên web. */
+  const TAB = "mophong";
+  const drawings = ChartDrawings.create({
+    chart, wrap: $("wrap"), surface: $("chart"), body: $("board-body"), bar: $("draw-bar"), toggle: $("draw-toggle"), isActive: () => true,
+    series: { // trang này giữ giá chỉ số đã nhân S.scale, còn hình vẽ lưu giá thật
+      attachPrimitive: (primitive) => candles.attachPrimitive(primitive),
+      priceToCoordinate: (p) => (S && isNum(p) ? Y(p * S.scale) : null),
+      coordinateToPrice: (y) => (S ? candles.coordinateToPrice(y) / S.scale : null),
+    },
+    settle: pullBack, onChange: trendsChanged,
+  });
+
+  /* Thời điểm của nến theo quy ước của công cụ vẽ: unix giây; tuần tính từ thứ Hai (trang này ghi tuần theo thứ Sáu). */
+  const stampOf = (t) => (typeof t === "number" ? t : Date.parse(t + "T00:00:00Z") / 1000 - (state.tf === "W" ? 4 * 86400 : 0));
+  /* Nến sau mốc dự báo chỉ đưa khối lượng (cho thước đo), không đưa giá: nam châm không được hút vào giá lúc đó chưa biết. */
+  function feedDrawings() {
+    const k = S.scale, bars = barsOf(0, Math.min(seen(), last()));
+    drawings.setData(bars.map(({ open, high, low, close, volume }, i) => (i > state.cut ? { volume } : { open: open / k, high: high / k, low: low / k, close: close / k, volume })), S.days.map(stampOf), RES[state.tf] || state.tf);
   }
+  /* Trendline vừa vẽ hoặc vừa kéo mà điểm cuối nằm trên nến sau mốc dự báo: giữ nguyên đường, chỉ dời điểm về mốc để không dính nến tương lai. */
+  function pullBack(shape, { indexOf, timeOf }) {
+    if (shape.tool !== "trend") return;
+    const { cut } = state, [a, b] = [...shape.points].sort((p, q) => indexOf(p) - indexOf(q)), [i, j] = [indexOf(a), indexOf(b)];
+    if (i >= cut || j <= cut || j > last()) return;
+    shape.points = [a, { t: timeOf(cut), p: a.p + ((b.p - a.p) * (cut - i)) / (j - i) }];
+  }
+  function readTrends() {
+    trends = drawings.shapes("trend").map(({ color, points }) => {
+      const [a, b] = points.map(({ i, p }) => ({ i, v: p * S.scale })).sort((p, q) => p.i - q.i);
+      return { a, b, color };
+    }).filter(({ a, b }) => a.i < b.i);
+  }
+  let opening = false; // đang nạp hình của mã khác: setCut sẽ vẽ lại sau
+  function trendsChanged() {
+    if (opening || !S) return;
+    const before = JSON.stringify(trends);
+    readTrends();
+    if (JSON.stringify(trends) !== before) linesChanged();
+  }
+  function openDrawings() {
+    opening = true;
+    feedDrawings();
+    drawings.open(TAB, state.sym);
+    opening = false;
+    readTrends();
+  }
+
+  function linesChanged() {
+    redone.clear();
+    drawChart();
+    drawNow();
+    drawBalance();
+    drawTrial();
+    sayTrends();
+    freshLegend();
+  }
+
+  /* Câu cho biết trendline đang đổi dự phóng thế nào; chưa có trendline thì không hiện. */
+  function sayTrends() {
+    $("draw-say").textContent = trends.length ? linesSay() : "";
+    $("draw-say").hidden = !trends.length || !legendOn();
+  }
+
+  function linesSay() {
+    const { cut } = state;
+    if (!usable(cut).length) return "Trendline có điểm nằm sau mốc dự báo nên không được tính tại mốc này.";
+    const redo = withLines(cut);
+    if (!redo) return "Lúc đó chưa đủ nến để mô phỏng nên trendline không đổi dự phóng.";
+    const each = redo.drawn.map(({ name, now, chance, level, aim }) => {
+      const up = now > 0;
+      const role = aim >= 0 ? `là vùng đích phía ${aim ? "dưới" : "trên"}, khả năng chạm trước ${redo.scene[3 + aim][1]}%` : Math.abs(now) < M.away ? "giá đang ở sát nên không làm đích" : "không làm đích vì vùng khác dễ tới hơn";
+      const odds = state.tf === "M" ? "" : `; khả năng giá đóng cửa ${up ? "vượt lên" : "thủng xuống"} khoảng ${Math.round(100 * chance)}%`; // khung tháng quá ít dữ liệu, như khả năng xuyên mây
+      return `${name[0].toUpperCase() + name.slice(1)} đang ở ${money(level)}, ${up ? "trên" : "dưới"} giá: ${role}${odds}.`;
+    });
+    return `Đã tính theo trendline. ${each.join(" ")} Các số này chưa được kiểm trên quá khứ.`;
+  }
+
+  /* ---------- Chú thích trong khung giá ----------
+   * Mọi chỉ báo của các nhóm đang bật, kể cả cái đang ẩn, mỗi cái một nút con mắt. Chỉ báo ở khung phụ chỉ ghi tên, số đã có ở góc khung của nó. */
+  const ICON = (body) => `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const EYE = ICON('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
+  const SHUT = ICON('<path d="M4 4l16 16M9.5 5.3A10 10 0 0 1 12 5c6.500 0 10 7 10 7a17 17 0 0 1-3 3.800M6.200 6.700A16 16 0 0 0 2 12s3.500 7 10 7a10 10 0 0 0 4.500-1M10 10a3 3 0 0 0 4 4"/>');
+  function eye(id, on, name) {
+    const say = `${on ? "Ẩn" : "Hiện"} ${name}`, button = el("button", { type: "button", class: "eye", "data-eye": id, "aria-pressed": String(on), title: say, "aria-label": say });
+    button.innerHTML = on ? EYE : SHUT;
+    return button;
+  }
+  const entry = (id, on, name, ...kids) => el("span", { class: "lg" + (on ? "" : " off") }, eye(id, on, name), ...(on ? kids : [name]));
+
+  /* Giá trị thật rồi tới dự phóng (sau dấu →) của đường `key` tại nến i; chưa có thì bỏ trống. */
+  function readingOf(key, i) {
+    const { cut } = state, j = i - shiftOf(key), h = j - cut;
+    const guess = h >= 1 && h <= endOf(cut, key) ? forecast(cut, key, h) : null, fact = j >= 0 && j <= seen() ? actual(key, j) : null;
+    return [fact === null ? "" : el("b", {}, money(fact)), guess === null ? "" : el("span", {}, "→ ", el("b", {}, money(guess)))];
+  }
+
+  let reading = 0; // nến đang đọc số; góc các khung phụ ghi số của cùng nến này
+  function readout(i) {
+    const { cut } = state, box = $("legend");
+    if (i === undefined || i < 0 || i >= S.days.length) i = Math.min(cut + (state.trial ? state.trial.open || TRY : H), S.days.length - 1);
+    reading = i;
+    const far = i > seen() && studies.some((s) => !s.pane && s.def.id !== "vpvr"); // con trỏ ở phần tương lai thì số của chỉ báo là của nến cuối đã có
+    $("lg-day").replaceChildren(el("b", {}, dmy(S.days[i])), (i > cut ? ` · ${i - cut} ${unit()} sau mốc dự báo` : "") + (far ? ` · chỉ báo tính tới ${dmy(S.days[seen()])}` : ""));
+    const kids = [entry("price", state.price, "Giá", keyMark("price"), "Giá", ...readingOf("price", i))];
+    if (GROUPS.some((g) => g.ichimoku && mine.on[g.id])) {
+      for (const p of PARTS) kids.push(entry("part:" + p.id, mine.parts.includes(p.id), p.label, ...p.keys.flatMap((key) => [keyMark(key), NAME[key] || p.label, ...(NAME[key] ? readingOf(key, i) : [])])));
+    }
+    for (const key of activeItems()) {
+      const s = studies.find((x) => x.key === key), name = titleOf({ def: Indicators.get(ITEMS[key].def), params: mine.looks[key].params });
+      kids.push(entry("item:" + key, Boolean(s), name, name, ...(s && !s.pane ? studyValues(s, i) : [])));
+    }
+    $("read").replaceChildren(...kids);
+    $("read").hidden = !legendOn();
+    $("lg-fold").replaceChildren(eye("all", legendOn(), "danh sách chỉ báo"));
+    box.style.minHeight = box.offsetHeight + "px"; // rê chuột mà chú thích bớt dòng thì nó co giật: chỉ cho cao thêm
+  }
+  /* Số chỉ báo, bề rộng hoặc câu chữ vừa đổi: tính lại chiều cao chú thích, và chừa phía trên khung giá đúng chừng ấy để nến không bị che.
+   * Đang kéo tự do thì thang giá phải đứng yên nên không chừa lại (force: đang vừa lại thang giá, xem fitPrice). */
+  function freshLegend(force) {
+    $("legend").style.minHeight = "";
+    readout();
+    if (hold === "free" && !force) return;
+    scale().applyOptions({ scaleMargins: { top: Math.min(0.34, Math.max(0.06, ($("legend").offsetHeight + 10) / priceRoom)), bottom: 0.06 } });
+  }
+  $("legend").addEventListener("click", (e) => {
+    const button = e.target.closest("[data-eye]");
+    if (!button) return;
+    const { eye: which } = button.dataset, [kind, id] = which.split(":");
+    const flip = (list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+    if (kind === "all") { foldLegend(!legendOn()); sayTrends(); freshLegend(); }
+    else if (kind === "price") $("chips").querySelector('[data-v="price"]').click();
+    else {
+      if (kind === "part") mine.parts = flip(mine.parts);
+      else mine.off = flip(mine.off);
+      studiesChanged();
+    }
+    $("legend").querySelector(`[data-eye="${which}"]`).focus(); // danh sách vừa dựng lại: trả con trỏ bàn phím về nút cũ
+  });
   chart.subscribeCrosshairMove((p) => S && readout(p.logical === undefined || p.point === undefined ? undefined : Math.round(p.logical)));
+
+  /* ---------- Khối lượng và 5 nhóm chỉ báo ----------
+   * Chỉ để xem: không tham gia đường dự phóng và xác suất. Công thức dùng chung với trang web (static/js/indicators/).
+   * Mỗi chỉ báo có một bộ tham số và màu, dùng chung cho mọi nhóm và mọi khung; bb22 của nhóm 5 tách khỏi bb vì khác số nến.
+   * ichimoku: nhóm có Ichimoku (các đường, mây và phần dự phóng của chúng, vẽ ở drawChart); không nhóm nào như vậy đang bật thì không vẽ. */
+  const [PURPLE, GREEN, RED] = ["#ab47bc", "#4caf50", "#ef5350"];
+  const average = (period, ma) => ({ def: "ma", params: { period }, colors: { ma } });
+  const TONES = ["Trong suốt dần", "Đổi gam màu"]; // hai cách làm nhạt các cột MACD thấp
+  const ITEMS = {
+    volume: { def: "volume", alpha: 0.35 }, // cột trong suốt, để đường MA khối lượng nổi lên
+    rsi: { def: "rsi", pane: "rsi-mfi", colors: { rsi: PURPLE } }, // cùng pane: chung một khung
+    mfi: { def: "mfi", pane: "rsi-mfi", colors: { mfi: GREEN } },
+    macd: { // cột càng cao càng đậm (xem toneOf), nên hai màu gốc phải rực
+      def: "macd", tones: true, colors: { hist: "#00c853", hist2: "#ff1744" },
+      tints: [["histPale", "Gam nhạt của cột dương", "#fff59d"], ["hist2Pale", "Gam nhạt của cột âm", "#ffcc80"]], // chỉ dùng ở kiểu đổi gam màu
+      more: [
+        { key: "tone", label: "Kiểu nhạt dần", type: "select", options: TONES, default: TONES[0] },
+        { key: "faint", label: "Độ trong suốt của cột thấp nhất (%)", type: "int", default: 96, min: 0, max: 100 },
+      ],
+    },
+    bb: { def: "bollinger" },
+    vpvr: { def: "vpvr", params: { rows: 50 } },
+    dmi: { def: "dmi", colors: { diPlus: GREEN, diMinus: RED, dx: "#ff9800" } },
+    aroon: { def: "aroon" },
+    correlation: { def: "correlation", colors: { r: "#1e88e5" } },
+    ma200: average(200, "#ffffff"), ma100: average(100, "#ffeb3b"), ma50: average(50, "#f44336"),
+    bb22: { def: "bollinger", params: { period: 22 } },
+    supertrend: { def: "supertrend", params: { period: 12, factor: 2 }, colors: { up: "#1fd66b", down: "#b0563a" }, width: 3 }, // khác hẳn màu nến tăng, giảm
+    rvgi: { def: "rvgi", params: { period: 10 } },
+    vortex: { def: "vortex", params: { period: 12 } },
+  };
+  const GROUPS = [
+    { id: "volume", name: "Khối lượng", on: true, items: ["volume"] },
+    { id: "trade", name: "Nhóm 1: Trade", on: true, ichimoku: true, items: ["rsi", "mfi", "macd", "bb", "vpvr"] },
+    { id: "strength", name: "Nhóm 2: Cường độ", ichimoku: true, items: ["dmi", "aroon", "vpvr"] },
+    { id: "relation", name: "Nhóm 3: Tương quan", ichimoku: true, items: ["correlation", "vpvr"] },
+    { id: "west", name: "Nhóm 4: Phương tây", items: ["ma200", "ma100", "ma50", "bb", "rsi", "mfi", "macd", "vpvr"] },
+    { id: "market", name: "Nhóm 5: Thị trường", items: ["vpvr", "bb22", "supertrend", "rvgi", "vortex"] },
+  ];
+  const ALL_PARTS = PARTS.map((p) => p.id);
+  const SAVED = "stockboard.mophong.nhom.v2", SAVED_OLD = "stockboard.mophong.nhom.v1";
+  const HEX = /^#[0-9a-f]{6}$/i;
+  // Cặp so tương quan "A|B". i: chỉ số, s: ngành, m: mã, @ (chỉ ở A): mã đang xem, đổi mã thì cặp đổi theo.
+  const START_CORR = { list: ["@|i:VNINDEX", "@|i:VN30"], show: "@|i:VNINDEX" };
+
+  /* Các ô tham số của một chỉ báo: của chính công thức, rồi tới phần trang này thêm (more). */
+  const specsOf = (item) => [...Indicators.get(item.def).params, ...(item.more || [])];
+  /* Tham số và màu của một chỉ báo trong ITEMS; saved: bản người dùng đã chỉnh, số hỏng thì về mặc định. */
+  function lookOf(item, saved = {}) {
+    const def = Indicators.get(item.def), colors = {};
+    const all = [...def.plots.flatMap((plot) => [[plot.key, plot.color], [plot.key + "2", plot.color2]]), ...(item.tints || []).map(([key, , color]) => [key, color])];
+    for (const [key, color] of all) {
+      if (!color) continue;
+      const own = (saved.colors || {})[key];
+      colors[key] = HEX.test(own) ? own : (item.colors || {})[key] || color;
+    }
+    return { params: Indicators.defaults({ params: specsOf(item) }, { ...item.params, ...saved.params }), colors };
+  }
+  /* Phần khác mặc định của một chỉ báo; null = y như mặc định. Chỉ lưu phần này, để sau này đổi mặc định thì chỗ người dùng chưa chỉnh cũng đổi theo. */
+  function ownLook(key, look) {
+    const base = lookOf(ITEMS[key]), diff = (what) => Object.fromEntries(Object.entries(look[what]).filter(([k, v]) => v !== base[what][k]));
+    const out = { params: diff("params"), colors: diff("colors") };
+    return Object.keys({ ...out.params, ...out.colors }).length ? out : null;
+  }
+  /* Cài đặt của bản v1, lúc mỗi nhóm còn nhớ riêng và lưu theo thứ tự này. Nhiều nhóm cùng chỉnh một chỉ báo thì lấy nhóm đứng trước.
+   * v1 lưu cả giá trị mặc định: bỏ màu trùng màu gốc của chỉ báo và việc bật nhóm 1, để mặc định mới có tác dụng. */
+  const ORDER_V1 = {
+    volume: ["volume"], trade: ["rsi", "mfi", "macd", "bb", "vpvr"], strength: ["dmi", "vpvr"], relation: ["correlation", "vpvr"],
+    west: ["ma200", "ma100", "ma50", "bb", "rsi", "mfi", "vpvr"], market: ["vpvr", "bb22", "supertrend", "rvgi", "vortex"],
+  };
+  function fromV1(old) {
+    const out = { on: {}, looks: {}, corr: old.corr };
+    for (const [id, keys] of Object.entries(ORDER_V1)) {
+      const group = old[id] || {};
+      if (id !== "trade") out.on[id] = group.on;
+      keys.forEach((key, k) => {
+        const { params, colors } = (Array.isArray(group.items) && group.items[k]) || {}, plain = lookOf({ def: ITEMS[key].def }).colors;
+        const picked = Object.fromEntries(Object.entries(colors || {}).filter(([name, color]) => color !== plain[name]));
+        out.looks[key] ||= ownLook(key, lookOf(ITEMS[key], { params, colors: picked }));
+      });
+    }
+    return out;
+  }
+  /* mine = { on: {nhóm: đang bật?}, parts: các phần Ichimoku đang hiện, off: các chỉ báo đang ẩn bằng nút con mắt, legend: chú thích đang mở?,
+   *   looks: {chỉ báo: { params, colors }}, corr: { list, show } } */
+  function loadGroups() {
+    const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }; // không đọc được thì dùng mặc định
+    const saved = read(SAVED) || fromV1(read(SAVED_OLD) || {}), on = saved.on || {}, looks = saved.looks || {}, { list, show } = saved.corr || {};
+    const pair = (id) => (typeof id !== "string" ? "" : /^[ims]:[^|]+$/.test(id) ? "@|" + id : /^(@|[ims]:[^|]+)[|][ims]:[^|]+$/.test(id) ? id : ""); // v1 chỉ ghi vế B
+    return {
+      on: Object.fromEntries(GROUPS.map((g) => [g.id, typeof on[g.id] === "boolean" ? on[g.id] : Boolean(g.on)])),
+      parts: ALL_PARTS.filter((id) => !Array.isArray(saved.parts) || saved.parts.includes(id)),
+      off: Object.keys(ITEMS).filter((key) => Array.isArray(saved.off) && saved.off.includes(key)),
+      legend: typeof saved.legend === "boolean" ? saved.legend : innerWidth > 720, // màn hẹp: mở sẵn thì chú thích che nửa khung giá
+      looks: Object.fromEntries(Object.entries(ITEMS).map(([key, item]) => [key, lookOf(item, looks[key] || {})])),
+      corr: { list: Array.isArray(list) ? [...new Set(list.map(pair).filter(Boolean))] : [...START_CORR.list], show: pair(show) || START_CORR.show },
+    };
+  }
+  const mine = loadGroups();
+  function keep() {
+    const looks = Object.fromEntries(Object.entries(mine.looks).map(([key, look]) => [key, ownLook(key, look)]).filter(([, own]) => own));
+    try { localStorage.setItem(SAVED, JSON.stringify({ ...mine, looks })); } catch { /* trình duyệt chặn lưu: vẫn dùng được, chỉ không nhớ */ }
+  }
+
+  const activeItems = () => [...new Set(GROUPS.filter((g) => mine.on[g.id]).flatMap((g) => g.items))];
+  let studies = []; // chỉ báo đang vẽ: { key, item, def, params, colors, pane: khung thứ mấy (0 = khung giá), series: { plot: đường } }
+  const worked = new Map(); // kết quả đã tính của mã và khung đang xem
+  let lows = []; // chiều cao mong muốn (px) của từng khung phụ đang vẽ
+
+  /* Cách ghi số của một chỉ báo. Theo mức giá (MA, dải Bollinger, MACD) thì cùng đơn vị với giá. */
+  const compact = (v) => { const [size, unit] = Math.abs(v) >= 1e9 ? [1e9, " tỷ"] : Math.abs(v) >= 1e6 ? [1e6, " triệu"] : Math.abs(v) >= 1e3 ? [1e3, " nghìn"] : [1, ""]; return num(v / size, size > 1 ? 1 : 0) + unit; };
+  const DIGITS = { dmi: 1, correlation: 2 };
+  const digitsOf = (def) => def.precision ?? DIGITS[def.id];
+  const textOf = (def) => (v) => (!S ? "" : def.format === "volume" ? compact(v) : digitsOf(def) !== undefined ? num(v, digitsOf(def)) : money(v));
+  const titleOf = ({ def, params }) => (def.id === "correlation" ? `Tương quan ${pairName(mine.corr.show)} ${params.period}` : def.label(params));
+  const labelOf = (plot, params) => (typeof plot.label === "function" ? plot.label(params) : plot.label);
+  const isLine = (plot) => !plot.type || plot.type === "line" || plot.type === "histogram";
+
+  /* Dựng lại các đường theo nhóm đang bật. Chỉ báo có ở nhiều nhóm thì chỉ vẽ một lần. */
+  function buildStudies() {
+    for (const s of studies) for (const line of Object.values(s.series)) chart.removeSeries(line);
+    studies = [];
+    const panes = [];
+    for (const key of activeItems().filter((key) => !mine.off.includes(key))) {
+      const item = ITEMS[key], def = Indicators.get(item.def), { params, colors } = mine.looks[key];
+      let pane = 0;
+      if (def.pane === "own") {
+        const slot = item.pane || key;
+        pane = panes.findIndex((p) => p.slot === slot) + 1 || panes.push({ slot, height: def.paneHeight || 120 });
+      }
+      const study = { key, item, def, params, colors, pane, series: {} }, own = digitsOf(def);
+      for (const plot of def.plots.filter(isLine)) {
+        const bars = plot.type === "histogram";
+        study.series[plot.key] = chart.addSeries(bars ? LW.HistogramSeries : LW.LineSeries, {
+          ...quiet, color: colors[plot.key], ...(bars ? {} : { lineWidth: item.width || plot.width || (pane || def.id === "ma" ? 2 : 1) }),
+          priceFormat: { type: "custom", minMove: own === undefined ? 1 : 10 ** -own, formatter: textOf(def) },
+          // Mức tham chiếu (70/30, 0, ±1) luôn nằm trong khung, dù đường chưa tới đó.
+          autoscaleInfoProvider: (base) => {
+            const info = base(), marks = def.id === "correlation" ? [-1, 1] : def.levels;
+            if (!info || !info.priceRange || !marks) return info;
+            return { ...info, priceRange: { minValue: Math.min(info.priceRange.minValue, ...marks), maxValue: Math.max(info.priceRange.maxValue, ...marks) } };
+          },
+        }, pane);
+      }
+      const [first] = Object.values(study.series), [tint] = Object.values(colors);
+      for (const price of def.levels || []) first.createPriceLine({ price, color: fade(tint, 0.6), lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
+      if (pane && !studies.some((s) => s.pane === pane)) first.attachPrimitive(layer("top", (scope) => drawPaneTop(pane, scope)));
+      studies.push(study);
+    }
+    lows = panes.map((p) => p.height);
+    fitHeight();
+  }
+
+  /* ---------- Vừa một màn hình ----------
+   * Biểu đồ cao đúng phần còn lại của cửa sổ dưới các hàng nút. Khung giá nhường chỗ cho các khung chỉ báo nhưng giữ ít nhất một nửa;
+   * bật nhiều nhóm quá thì các khung chỉ báo lùn lại tới PANE_MIN, sau đó mới phải cuộn trang. Khung chính chỉ được một phần chiều cao
+   * (kiểu 4 ô) thì chia theo phần nó có, không đòi mức tối thiểu ấy. */
+  const AXIS = 28, PRICE_MIN = 230, PANE_MIN = 56, GRID_MIN = 480; // px: trục thời gian, khung giá, khung chỉ báo, cả lưới khi chia hàng
+  let priceRoom = 500; // chiều cao khung giá hiện tại
+  function fitHeight() {
+    const board = $("board"), above = board.classList.contains("full") || M.rank ? 0 : board.offsetTop; // có bảng mã mạnh ở trên thì tính từ thẻ biểu đồ
+    const share = cellsNow().main.h;
+    const total = Math.max(innerHeight - above - $("board-body").offsetTop - 10, share < 1 ? GRID_MIN : PRICE_MIN + lows.length * PANE_MIN + AXIS), own = total * share;
+    const want = lows.reduce((sum, h) => sum + h, 0), half = Math.min(want, (own - AXIS) / 2);
+    const given = share < 1 ? half : Math.max(Math.min(half, own - AXIS - PRICE_MIN), lows.length * PANE_MIN);
+    const heights = lows.map((h) => (h * given) / want);
+    priceRoom = own - AXIS - given;
+    grid.style.height = total + "px";
+    chart.panes().forEach((p, k) => p.setStretchFactor(k ? heights[k - 1] : priceRoom));
+  }
+  new ResizeObserver(fitHeight).observe($("above")); // các hàng nút xuống dòng, mở ô thử đoán
+  addEventListener("resize", fitHeight);
+
+  /* Thư viện giữ mép phải khi đổi bề rộng, nên thu hẹp là mốc dự báo trôi khỏi khung. Đổi bề rộng xong thì về vùng đã giữ (mark),
+   * không giữ gì thì về vùng mặc định; after(đã giữ?) chạy sau cùng. */
+  function steady(chart, box, home, after = () => {}) {
+    const view = () => (S ? chart.timeScale().getVisibleLogicalRange() : null);
+    let width = box.clientWidth, kept = null, frozen = null;
+    new ResizeObserver(() => {
+      if (box.clientWidth === width) return;
+      width = box.clientWidth;
+      const back = kept;
+      kept = null;
+      if (S && width) requestAnimationFrame(() => { chart.timeScale().setVisibleLogicalRange(back || home()); after(Boolean(back)); });
+    }).observe(box);
+    return {
+      freeze(on) { frozen = on ? view() : null; }, // đang kéo vạch ngăn: giữ vùng lúc bắt đầu kéo, không để lệch dần
+      mark() { kept = frozen || view(); }, // sắp đổi cỡ
+      drop() { if (box.clientWidth === width) kept = null; }, // rốt cuộc bề rộng không đổi
+    };
+  }
+  const keeper = steady(chart, $("chart"), () => home(), (kept) => (kept ? freshLegend() : fitPrice()));
+  const keepers = () => [keeper, ...Object.values(sides).filter((side) => !side.box.hidden).map((side) => side.keeper)];
+  /* Đổi cỡ các khung mà vẫn xem đúng đoạn cũ. */
+  function reshape(change) {
+    const all = keepers();
+    for (const k of all) k.mark();
+    change();
+    for (const k of all) k.drop();
+  }
+
+  let backTo = 0; // chỗ cuộn trang trước khi phóng to
+  const isFull = () => $("board").classList.contains("full");
+  /* Phủ kín cửa sổ trình duyệt, cùng cách làm với web (history-chart.js). Cần tràn cả màn hình thì bấm thêm F11. */
+  function setFull(on) {
+    if (on) backTo = scrollY;
+    reshape(() => {
+      $("board").classList.toggle("full", on);
+      document.body.classList.toggle("board-full", on);
+      showFull();
+      fitHeight();
+    });
+    if (!on) scrollTo(0, backTo);
+  }
+  function showFull() {
+    $("full").setAttribute("aria-pressed", String(isFull()));
+    $("full").textContent = isFull() ? "⤡ Về mặc định" : "⛶ Toàn màn hình";
+  }
+  showFull();
+  $("full").addEventListener("click", () => setFull(!isFull()));
+  // Esc: công cụ vẽ dùng trước (chart-drawings.js), rồi đóng bảng bố cục, bảng cài đặt, cuối cùng mới thu nhỏ.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!panel.hidden) { openPanel(false); $("layout-btn").focus(); } else if (editing) { editing = ""; drawGroups(); } else if (isFull()) setFull(false);
+  });
+
+  /* ---------- Bố cục ----------
+   * 6 kiểu chia, vạch ngăn và bảng chọn lấy từ web (chart-layout.js). Khác web: mỗi ô có việc cố định (PLACES), xếp theo thứ tự của
+   * slotsOf: hết hàng trên mới xuống hàng dưới. W, M: khung phụ Tuần, Tháng; free: khung phụ tự chọn. */
+  const PLACES = { one: ["main"], wide: ["main", "W"], three: ["main", "W", "M"], side: ["main", "W", "M"], four: ["main", "W", "free", "M"], center: ["W", "main", "M"] };
+  const PLACE_NAME = { main: "khung chính", W: "Tuần", M: "Tháng", free: "tự chọn" };
+  const START_KIND = "side";
+  const START_SIZES = { side: { cols: [0.66, 0.34], rows: [[1], [0.5, 0.5]] } }; // web chia đôi; ở đây khung chính còn phần dự phóng nên cần rộng hơn
+  const CELL_W = 180, CELL_H = 120; // px: khung nhỏ hơn thì trục giá chiếm gần hết
+  const LAYOUT = "stockboard.mophong.bocuc.v1";
+  const grid = $("grid"), narrow = matchMedia("(max-width: 720px)"); // màn hẹp: chia ra thì không khung nào xem được
+  const low = matchMedia("(max-height: 700px)"); // cửa sổ thấp (laptop 1366×768): khung giá còn khoảng 230 px
+  const sizesOf = (kind) => START_SIZES[kind] || ChartLayout.defaultSizes(kind);
+
+  /* layout = { kind, sizes: {kiểu: { cols, rows }}, free: khung của ô tự chọn, legend: {kiểu: chú thích đang mở?} } */
+  function loadLayout() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(LAYOUT)); } catch { /* không đọc được thì dùng mặc định */ }
+    if (!saved || typeof saved !== "object") saved = {};
+    const { sizes } = ChartLayout.readLayout({ sizes: { ...START_SIZES, ...saved.sizes } }), legend = saved.legend || {};
+    return {
+      kind: Object.hasOwn(PLACES, saved.kind) ? saved.kind : START_KIND, sizes,
+      free: Object.hasOwn(M.frames, saved.free) ? saved.free : M.frames["4h"] ? "4h" : START_TF,
+      legend: Object.fromEntries(Object.keys(PLACES).filter((kind) => typeof legend[kind] === "boolean").map((kind) => [kind, legend[kind]])),
+    };
+  }
+  const layout = loadLayout();
+  function keepLayout() {
+    try { localStorage.setItem(LAYOUT, JSON.stringify(layout)); } catch { /* vẫn dùng được, chỉ không nhớ */ }
+  }
+  const kindNow = () => (narrow.matches ? "one" : layout.kind);
+  /* Vị trí từng khung của kiểu đang dùng, tính theo phần của cả lưới: { main: { x, y, w, h }, … } */
+  const cellsNow = () => Object.fromEntries(ChartLayout.geometry(kindNow(), layout.sizes[kindNow()]).cells.map((rect, k) => [PLACES[kindNow()][k], rect]));
+
+  /* Danh sách chỉ báo ở khung chính nhớ riêng theo bố cục. Khung chính thấp hoặc hẹp thì mở sẵn sẽ che mất nến nên mặc định thu. */
+  const FOLDED = ["three", "four"];
+  const legendOn = () => (kindNow() === "one" ? mine.legend : layout.legend[kindNow()] ?? (mine.legend && !low.matches && !FOLDED.includes(kindNow())));
+  function foldLegend(on) {
+    if (kindNow() === "one") { mine.legend = on; keep(); } else { layout.legend[kindNow()] = on; keepLayout(); }
+  }
+
+  const pct = (v) => `${(v * 100).toFixed(3)}%`;
+  const setRect = (node, { x, y, w, h }) => { Object.assign(node.style, { left: pct(x), top: pct(y), width: pct(w), height: pct(h) }); return node; };
+  const sides = {}; // khung phụ đã dựng: {W, M, free}; dựng khi cần tới lần đầu
+  const bars = []; // vạch ngăn
+
+  function placeCells() {
+    const kind = kindNow(), cells = cellsNow(), { splits } = ChartLayout.geometry(kind, layout.sizes[kind]);
+    reshape(() => {
+      grid.classList.toggle("split", kind !== "one");
+      document.querySelector("main").classList.toggle("wide", kind !== "one");
+      for (const side of Object.values(sides)) side.box.hidden = !cells[side.id];
+      for (const [id, rect] of Object.entries(cells)) setRect(id === "main" ? $("wrap") : (sides[id] ||= makeSide(id)).box, rect);
+      splits.forEach(({ axis, x, y, length }, k) => {
+        const bar = bars[k] || addBar(k);
+        bar.hidden = false;
+        bar.className = "split-bar " + axis;
+        bar.setAttribute("aria-orientation", axis === "x" ? "vertical" : "horizontal");
+        Object.assign(bar.style, axis === "x" ? { left: pct(x), top: "0", width: "", height: "100%" } : { left: pct(x), top: pct(y), width: pct(length), height: "" });
+      });
+      bars.slice(splits.length).forEach((bar) => { bar.hidden = true; });
+      fitHeight();
+    });
+    if (S) { sayTrends(); freshLegend(); }
+    showSides();
+  }
+
+  function addBar(k) {
+    const bar = bars[k] = el("div", { role: "separator", tabindex: "0", title: "Kéo để đổi cỡ khung; bấm đúp để về cỡ ban đầu", "aria-label": "Vạch ngăn giữa hai khung" });
+    grid.append(bar);
+    const split = () => ChartLayout.geometry(layout.kind, layout.sizes[layout.kind]).splits[k];
+    const moveTo = (at) => {
+      const s = split(), min = s.axis === "x" ? CELL_W / grid.clientWidth : CELL_H / grid.clientHeight;
+      layout.sizes[layout.kind] = ChartLayout.moveSplit(layout.sizes[layout.kind], s, at, min);
+      placeCells();
+    };
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      bar.setPointerCapture(e.pointerId);
+      const all = keepers();
+      for (const keep of all) keep.freeze(true);
+      const move = (m) => {
+        const box = grid.getBoundingClientRect();
+        moveTo(split().axis === "x" ? (m.clientX - box.left) / box.width : (m.clientY - box.top) / box.height);
+        bar.classList.add("moving"); // placeCells vừa đặt lại className
+      };
+      bar.addEventListener("pointermove", move);
+      bar.addEventListener("lostpointercapture", () => {
+        bar.removeEventListener("pointermove", move);
+        bar.classList.remove("moving");
+        for (const keep of all) keep.freeze(false);
+        keepLayout();
+      }, { once: true });
+    });
+    bar.addEventListener("dblclick", () => { layout.sizes[layout.kind] = sizesOf(layout.kind); placeCells(); keepLayout(); });
+    bar.addEventListener("keydown", (e) => {
+      const s = split(), step = { ArrowLeft: -0.02, ArrowUp: -0.02, ArrowRight: 0.02, ArrowDown: 0.02 }[e.key];
+      if (!step || (s.axis === "x") !== /Left|Right/.test(e.key)) return;
+      e.preventDefault();
+      moveTo((s.axis === "x" ? s.x : s.y) + step);
+      keepLayout();
+    });
+    return bar;
+  }
+
+  /* Bảng chọn bố cục. */
+  const panel = el("div", { class: "snap", id: "layouts", role: "group", "aria-label": "Các kiểu chia khung" }, ...Object.entries(ChartLayout.KINDS).map(([kind, { name }]) => {
+    const say = `${name}: ${PLACES[kind].map((id) => PLACE_NAME[id]).join(", ")}`;
+    return el("button", { type: "button", "data-kind": kind, title: say, "aria-label": say }, ...ChartLayout.geometry(kind, sizesOf(kind)).cells.map((rect) => setRect(el("span"), rect)));
+  }));
+  panel.hidden = true;
+  $("layout-btn").after(panel);
+  function openPanel(on) {
+    panel.hidden = !on;
+    $("layout-btn").setAttribute("aria-expanded", String(on));
+    panel.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === layout.kind)));
+  }
+  $("layout-btn").addEventListener("click", () => openPanel(panel.hidden));
+  panel.addEventListener("click", (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    layout.kind = button.dataset.kind;
+    openPanel(false);
+    keepLayout();
+    placeCells();
+  });
+  document.addEventListener("pointerdown", (e) => { if (!panel.hidden && !panel.parentNode.contains(e.target)) openPanel(false); });
+  const showLayout = () => { $("layout-btn").hidden = narrow.matches; placeCells(); };
+  for (const media of [narrow, low]) media.addEventListener("change", showLayout);
+
+  /* ---------- Khung phụ ----------
+   * Biểu đồ gọn của mã đang xem ở một khung khác, chỉ để xem: không có dự phóng, không có công cụ vẽ. Nến khung đó đã đóng tại mốc dự báo
+   * của khung chính thì vẽ đậm, nến sau mốc vẽ mờ, lúc thử đoán thì che như khung chính. */
+  const SIDE_BACK = 60; // số nến trước mốc hiện lúc đầu; bên phải chừa đủ phần mây đã biết trước
+  const SIDE_ITEMS = ["bb", "volume"]; // chỉ báo của khung phụ, dùng chung tham số và màu với khung chính
+  /* Nến tuần, tháng đang chạy, ghép từ các nến ngày đã đóng sau nến `last` của khung đó và không muộn hơn lúc `limit`. null = chưa có ngày nào.
+   * from, to: các nến ngày đã ghép; end: lúc nến ngày cuối đóng. */
+  function runningBar(tf, data, last, limit) {
+    const days = (tf === "W" || tf === "M") && opened.D && opened.D[state.sym];
+    if (!days) return null;
+    const from = closedBy(days.end, data.end[last]), to = closedBy(days.end, limit);
+    if (from >= to) return null;
+    const { o, h, l, c, v } = Object.fromEntries(["o", "h", "l", "c", "v"].map((k) => [k, days[k].slice(from, to)]));
+    return { o: o[0], h: Math.max(...h), l: Math.min(...l), c: c[c.length - 1], v: v.reduce((a, b) => a + b, 0), end: days.end[to - 1] };
+  }
+  const showSides = (force) => { for (const side of Object.values(sides)) side.show(force); };
+
+  function makeSide(id) {
+    const holder = el("div", { class: "hist-chart" }), title = el("b"), pick = el("span", { class: "seg", role: "group", "aria-label": "Khung thời gian của ô này" }), numbers = el("span"), say = el("p", { class: "side-say" });
+    const box = el("section", { class: "side", "data-side": id, "aria-label": `Khung phụ: ${PLACE_NAME[id]}` }, holder, el("div", { class: "side-head" }, title, pick, numbers), say);
+    grid.append(box);
+    const chart = LW.createChart(holder, LOOK), candles = chart.addSeries(LW.CandlestickSeries, CANDLE);
+    chart.applyOptions({ layout: { attributionLogo: false }, rightPriceScale: { scaleMargins: { top: 0.14, bottom: 0.22 } } }); // logo đã có ở khung chính; đáy chừa cho khối lượng
+    const lines = Object.fromEntries(ROWS.slice(0, -1).map((key) => [key, chart.addSeries(LW.LineSeries, realLook(key))]));
+    const plots = SIDE_ITEMS.flatMap((key) => Indicators.get(ITEMS[key].def).plots.filter(isLine).map((plot) => {
+      const own = key === "volume" ? { priceScaleId: "volume", priceFormat: { type: "custom", minMove: 1, formatter: compact } } : {};
+      return { key, plot, series: chart.addSeries(plot.type === "histogram" ? LW.HistogramSeries : LW.LineSeries, { ...quiet, ...(plot.type === "histogram" ? {} : { lineWidth: 1 }), ...own }) };
+    }));
+    chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+
+    // Q: dữ liệu đang vẽ, chép từ source và có thêm nến đang chạy; cut, end: xem candlesOf; closed: nến cuối đã đóng tại mốc; drawn: đang vẽ mã, khung, mốc nào
+    let Q = null, source = null, tf = "", cut = 0, end = 0, closed = 0, drawn = "";
+    let worked = new Map(), redraw = () => {};
+    const x = (i) => chart.timeScale().logicalToCoordinate(i), y = (v) => candles.priceToCoordinate(v);
+    const visible = (key) => !mine.off.includes(key) && (key !== "volume" || mine.on.volume);
+    const lookAt = (key) => ({ item: ITEMS[key], def: Indicators.get(ITEMS[key].def), ...mine.looks[key] });
+    function outOf(key) {
+      const { def, params } = lookAt(key), name = JSON.stringify([key, params]);
+      if (!worked.has(name)) worked.set(name, def.compute(barsOf(0, Q.c.length - 1, Q), params));
+      return worked.get(name);
+    }
+    candles.attachPrimitive(layer("bottom", ({ context: ctx }) => {
+      const view = Q && chart.timeScale().getVisibleLogicalRange();
+      if (!view) return;
+      if (visible("bb")) {
+        const { def, colors } = lookAt("bb"), band = def.plots.find((p) => p.type === "cloud"), out = outOf("bb");
+        fillBand(ctx, x, y, out[band.upper], out[band.lower], Math.max(0, Math.floor(view.from)), Math.min(end, Math.ceil(view.to)), fade(colors[band.key], band.alpha));
+      }
+      if (mine.parts.includes("cloud")) fillCloud(ctx, x, y, SHIFT, closed + SHIFT, (i) => [Q.line.spanA[i - SHIFT], Q.line.spanB[i - SHIFT]], 0.2);
+    }, (update) => { redraw = update; }));
+    candles.attachPrimitive(layer("top", ({ context: ctx, mediaSize }) => { // vạch mốc dự báo như khung chính
+      if (!Q) return;
+      ctx.strokeStyle = css("--muted");
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x(cut), 0); ctx.lineTo(x(cut), mediaSize.height); ctx.stroke();
+    }, () => {}));
+
+    /* Giá của nến i như góc trên biểu đồ TradingView; không chỉ vào nến nào thì là nến cuối tới mốc dự báo. */
+    function read(i) {
+      if (!Q) return numbers.replaceChildren();
+      if (i === undefined || i < 0 || i > end) i = cut;
+      const change = i ? (Q.c[i] / Q.c[i - 1] - 1) * 100 : 0;
+      const day = dmy(Q.days[i], tf).replace(/^\D+/, ""); // tên khung đã có ở đầu dòng: bỏ chữ "tuần", "tháng"
+      numbers.replaceChildren(day + " ", el("span", { class: change < 0 ? "down" : "up" }, `O ${money(Q.o[i])} H ${money(Q.h[i])} L ${money(Q.l[i])} C ${money(Q.c[i])} (${signed(change, 2)}%)`));
+    }
+    chart.subscribeCrosshairMove((p) => read(p.point === undefined || p.logical === undefined ? undefined : Math.round(p.logical)));
+
+    const home = () => ({ from: cut - SIDE_BACK, to: cut + SHIFT + 4 });
+    function clear(text) {
+      for (const series of [candles, ...Object.values(lines), ...plots.map((p) => p.series)]) series.setData([]);
+      Q = source = null;
+      drawn = "";
+      say.textContent = text;
+      read();
+    }
+    /* Vẽ theo mã, mốc của khung chính. Mốc đổi mà khung này không đổi gì thì khỏi vẽ lại, trừ khi force (đổi màu, tham số, phần ẩn). */
+    function show(force) {
+      const next = id === "free" ? layout.free : id, name = (M.frames[next] || { name: PLACE_NAME[id] }).name;
+      if (box.hidden || !S) return;
+      title.textContent = state.sym + (id === "free" ? "" : ` · ${name}`);
+      pick.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tf === next)));
+      if (!M.frames[next]) return clear(`Trang này không có khung ${name}.`);
+      if (!opened[next]) { openFrame(next).then(() => show(force)); return; }
+      const data = opened[next][state.sym];
+      if (!data) return clear(`${state.sym} chưa đủ nến ở khung ${name}.`);
+      const known = S.end[state.cut], limit = state.trial ? S.end[seen()] : Infinity;
+      const at = closedBy(data.end, known) - 1, to = closedBy(data.end, limit) - 1;
+      if (at < 0) return clear(`Tại mốc này chưa có nến ${name} nào.`);
+      const extra = runningBar(next, data, to, limit), mark = extra && extra.end <= known ? to + 1 : at; // nến đang chạy có ngày nào sau mốc thì cũng vẽ mờ
+      const now = [next, state.sym, at, to, mark, extra && extra.end].join(" ");
+      if (now === drawn && !force) return;
+      const same = source === data, view = same && chart.timeScale().getVisibleLogicalRange(), move = mark - cut;
+      if (!same) {
+        if (tf !== next) { clear(""); chart.applyOptions({ timeScale: { timeVisible: typeof data.days[0] === "number", secondsVisible: false } }); } // hai khung có kiểu mốc thời gian khác nhau
+        chart.priceScale("right").applyOptions({ autoScale: true });
+      }
+      worked = new Map();
+      [source, tf, closed, cut, end, drawn] = [data, next, at, mark, to + (extra ? 1 : 0), now];
+      Q = extra ? { ...data, ...Object.fromEntries(["o", "h", "l", "c", "v"].map((k) => [k, [...data[k].slice(0, to + 1), extra[k]]])) } : data;
+      say.textContent = "";
+      candles.setData(candlesOf(Q, cut, end));
+      for (const part of PARTS) for (const key of part.keys) if (lines[key]) lines[key].setData(mine.parts.includes(part.id) ? lineOf(Q, key, cut, end) : []);
+      for (const { key, plot, series } of plots) {
+        const look = lookAt(key);
+        series.applyOptions({ color: look.colors[plot.key] });
+        series.setData(visible(key) ? pointsOf(look, plot, outOf(key), Q.days, cut, end) : []);
+      }
+      chart.timeScale().setVisibleLogicalRange(view ? { from: view.from + move, to: view.to + move } : home());
+      redraw();
+      read();
+    }
+
+    if (id === "free") {
+      pick.append(...Object.entries(M.frames).map(([tf, { name }]) => el("button", { type: "button", "data-tf": tf }, name)));
+      pick.addEventListener("click", (e) => {
+        if (!e.target.dataset.tf) return;
+        layout.free = e.target.dataset.tf;
+        keepLayout();
+        show();
+      });
+    } else pick.remove();
+    return { id, box, chart, show, keeper: steady(chart, holder, home), get now() { return { Q, tf, cut, end }; } };
+  }
+
+  /* Kết quả của một chỉ báo trên mọi nến đã đóng. Công thức chỉ nhìn về trước nên cắt ở nến nào cũng đúng như tính lúc đó. */
+  function outOf({ def, params }) {
+    const key = JSON.stringify([def.id, params, def.id === "correlation" ? mine.corr.show : ""]);
+    if (!worked.has(key)) worked.set(key, def.id === "correlation" ? relate(mine.corr.show, params, last()) : def.compute(barsOf(0, last()), params));
+    return worked.get(key);
+  }
+  const barsOf = (from, to, Q = S) => Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => { const i = from + k; return { time: i, open: Q.o[i], high: Q.h[i], low: Q.l[i], close: Q.c[i], volume: Q.v[i] }; });
+  const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+
+  /* Đưa số vào các đường, dừng ở nến được phép xem; phần sau mốc dự báo vẽ mờ như nến. */
+  function fillStudies() {
+    for (const s of studies) for (const plot of s.def.plots.filter(isLine)) fillPlot(s, plot);
+  }
+  function fillPlot(s, plot) {
+    const out = outOf(s), peak = plot.type === "histogram" && s.item.tones ? (s.peak = peakOf(out[plot.key])) : 0;
+    s.series[plot.key].setData(pointsOf(s, plot, out, S.days, state.cut, seen(), peak));
+  }
+  /* Các điểm của một đường trong chỉ báo s; peak: độ cao của cột đậm nhất, 0 = không tô theo độ cao. */
+  function pointsOf(s, plot, out, days, cut, end, peak = 0) {
+    const bars = plot.type === "histogram", values = out[plot.key], sign = plot.colorBy ? out[plot.colorBy] : values, data = [];
+    for (let i = 0; i <= end; i++) {
+      if (!isNum(values[i])) continue;
+      const name = bars && sign[i] < 0 ? plot.key + "2" : plot.key, dim = i > cut ? 0.5 : 1;
+      // Thư viện luôn nối hai điểm liền nhau, và tô đoạn nối theo màu điểm trước: muốn hở (SuperTrend đổi chiều) thì điểm trước chỗ hở để trong suốt.
+      const hole = plot.gaps && i < end && !isNum(values[i + 1]);
+      const color = peak ? toneOf(s, name, Math.abs(values[i]) / peak, dim) : fade(s.colors[name], hole ? 0 : ((bars && s.item.alpha) || plot.alpha || 1) * dim);
+      data.push({ time: days[i], value: values[i], color });
+    }
+    return data;
+  }
+
+  /* Cột MACD tô theo độ cao: cột cao nhất trong vùng đang xem (tính chung cột dương và cột âm) đậm hết cỡ, càng thấp càng nhạt.
+   * STEEP > 1: cột thấp ở hai rìa mỗi nhịp nhạt đi nhanh hơn hẳn so với đi đều theo độ cao. */
+  const STEEP = 1.7;
+  function toneOf({ colors, params }, name, part, dim) {
+    const k = Math.min(1, part) ** STEEP;
+    if (params.tone === TONES[0]) return fade(colors[name], (1 - ((1 - k) * params.faint) / 100) * dim);
+    const channel = (hex, at) => parseInt(hex.slice(at, at + 2), 16), pale = colors[name + "Pale"];
+    return fade("#" + [1, 3, 5].map((at) => Math.round(channel(pale, at) + (channel(colors[name], at) - channel(pale, at)) * k).toString(16).padStart(2, "0")).join(""), dim);
+  }
+  function peakOf(values) {
+    const view = chart.timeScale().getVisibleLogicalRange() || { from: 0, to: last() };
+    let top = 0;
+    for (let i = Math.max(0, Math.ceil(view.from)); i <= Math.min(seen(), Math.floor(view.to)); i++) if (isNum(values[i])) top = Math.max(top, Math.abs(values[i]));
+    return top;
+  }
+  /* Cuộn hoặc phóng to thì tô lại MACD và đọc lại số VPVR, vì hai thứ này tính trên vùng đang xem. */
+  let viewMoved = false;
+  chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+    if (viewMoved) return;
+    viewMoved = true;
+    requestAnimationFrame(() => {
+      viewMoved = false;
+      if (!S) return;
+      for (const s of studies.filter((x) => x.item.tones)) for (const plot of s.def.plots) if (plot.type === "histogram" && peakOf(outOf(s)[plot.key]) !== s.peak) fillPlot(s, plot);
+      if (studies.some((s) => s.def.id === "vpvr")) readout(reading);
+    });
+  });
+
+  /* Hồ sơ khối lượng (VPVR) của các nến đang hiện. Không lấy nến sau mốc dự báo, vì lúc đó chưa có chúng. */
+  function profileOf(s) {
+    const view = chart.timeScale().getVisibleLogicalRange();
+    if (!view) return null;
+    const from = Math.max(0, Math.ceil(view.from)), to = Math.min(state.cut, Math.floor(view.to)), key = JSON.stringify([from, to, s.params]);
+    if (s.seen !== key) [s.seen, s.profile] = [key, s.def.compute(barsOf(from, to), s.params)];
+    return s.profile.profile ? s.profile : null;
+  }
+
+  /* Phần vẽ tay trên khung giá: vùng giữa hai dải Bollinger và VPVR (bám mép trái để không che đường dự phóng). */
+  function drawStudies(ctx, mediaSize) {
+    const view = chart.timeScale().getVisibleLogicalRange();
+    if (!view) return;
+    for (const s of studies.filter((x) => !x.pane)) {
+      const band = s.def.plots.find((p) => p.type === "cloud");
+      if (band) {
+        const out = outOf(s);
+        fillBand(ctx, X, Y, out[band.upper], out[band.lower], Math.max(0, Math.floor(view.from)), Math.min(seen(), Math.ceil(view.to)), fade(s.colors[band.key], band.alpha));
+      }
+      if (s.def.id !== "vpvr") continue;
+      const found = profileOf(s);
+      if (!found) continue;
+      for (const row of found.profile.rows) {
+        const top = Y(row.to), height = Y(row.from) - top;
+        ctx.fillStyle = fade(s.colors[row.inValueArea ? "profile2" : "profile"], row.inValueArea ? 0.4 : 0.3);
+        ctx.fillRect(0, top + 0.5, (row.volume / found.profile.maxVolume) * mediaSize.width * 0.22, Math.max(1, height - 1));
+      }
+      ctx.strokeStyle = fade(s.colors.lines, 0.8);
+      ctx.lineWidth = 1;
+      for (const level of found.lines.levels) {
+        const y = Math.round(Y(level.price)) + 0.5;
+        ctx.setLineDash(level.dash ? [4, 3] : []);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(X(state.cut), y); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+  }
+
+  /* Góc trên của khung phụ: tên và số tại nến đang đọc (nến sau cùng đã có, nếu con trỏ ở phần tương lai); kèm vạch mốc dự báo như khung giá. */
+  function drawPaneTop(pane, { context: ctx, mediaSize }) {
+    if (!S) return;
+    const x = X(state.cut);
+    ctx.strokeStyle = css("--muted");
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, mediaSize.height); ctx.stroke();
+    ctx.font = '12px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    ctx.textBaseline = "middle";
+    const parts = studies.filter((s) => s.pane === pane).flatMap((s) => [[titleOf(s), css("--muted")], ...valuesOf(s, Math.min(reading, seen())).map(({ text, color }) => [text, color])]);
+    const width = parts.reduce((sum, [text]) => sum + ctx.measureText(text).width + 8, 0);
+    ctx.fillStyle = "rgba(30,34,45,.8)";
+    ctx.fillRect(4, 4, width + 4, 18);
+    let left = 8;
+    for (const [text, color] of parts) { ctx.fillStyle = color; ctx.fillText(text, left, 14); left += ctx.measureText(text).width + 8; }
+  }
+
+  /* Số của từng đường tại nến i: [{ text, color }]. Một đường thì chỉ ghi số, nhiều đường thì kèm tên. */
+  function valuesOf(s, i) {
+    const out = outOf(s), plots = s.def.plots.filter(isLine);
+    return plots.filter((plot) => isNum(out[plot.key][i])).map((plot) => ({
+      text: (plots.length > 1 && !plot.bare ? labelOf(plot, s.params) + " " : "") + textOf(s.def)(out[plot.key][i]),
+      color: plot.type === "histogram" && (plot.colorBy ? out[plot.colorBy] : out[plot.key])[i] < 0 ? s.colors[plot.key + "2"] : s.colors[plot.key],
+    }));
+  }
+
+  /* Số của một chỉ báo nằm trên khung giá, cho chú thích. */
+  function studyValues(s, i) {
+    const found = s.def.id === "vpvr" && profileOf(s);
+    const list = s.def.id === "vpvr" ? (found ? s.def.legend(found).map(({ label, value }) => ({ text: `${label} ${money(value)}`, color: s.colors.lines })) : []) : valuesOf(s, Math.min(i, seen()));
+    return list.map(({ text, color }) => el("b", { style: `color:${color}` }, text));
+  }
+
+  /* Để rê chuột vào đường của chỉ báo trên khung giá cũng có ô giải thích. */
+  const studyTraces = () => studies.filter((s) => !s.pane).flatMap((s) => s.def.plots.filter(isLine).map((plot) => {
+    const values = outOf(s)[plot.key], title = titleOf(s), label = labelOf(plot, s.params);
+    return { name: label === title ? title : `${title}: ${label}`, color: s.colors[plot.key], at: (i) => (i < 0 || i > seen() || !isNum(values[i]) ? null : values[i]), notes: () => [s.def.desc[0].toUpperCase() + s.def.desc.slice(1), "Chỉ để xem, không tham gia đường dự phóng."] };
+  }));
+
+  /* Nút bật tắt và bảng cài đặt của từng nhóm. */
+  let editing = ""; // nhóm đang mở cài đặt
+  for (const g of GROUPS) {
+    $("studies").append(el("span", { class: "study" },
+      el("button", { type: "button", "data-group": g.id, title: "Bật hoặc tắt. Chỉ để xem, không đổi đường dự phóng" }, g.name),
+      el("button", { type: "button", "data-set": g.id, "aria-label": `Cài đặt ${g.name}`, title: "Cài đặt tham số và màu" }, "⚙")));
+  }
+  function drawGroups() {
+    $("studies").querySelectorAll("button").forEach((b) => {
+      if (b.dataset.group) b.setAttribute("aria-pressed", String(mine.on[b.dataset.group]));
+      else b.setAttribute("aria-expanded", String(b.dataset.set === editing));
+    });
+    const g = GROUPS.find((x) => x.id === editing), box = $("study-set");
+    box.hidden = !g;
+    if (!g) return;
+    const rows = g.items.map((key) => {
+      const item = ITEMS[key], def = Indicators.get(item.def), { params, colors } = mine.looks[key], at = { "data-item": key };
+      const tonal = params.tone === TONES[1]; // đổi gam màu: ô trong suốt không dùng tới; ngược lại thì hai gam nhạt không dùng tới
+      const numbers = specsOf(item).filter((p) => p.type !== "symbol" && !(p.key === "faint" && tonal)).map((p) => {
+        const input = p.type === "select" ? el("select", { ...at, "data-param": p.key }, ...p.options.map((o) => el("option", o === params[p.key] ? { value: o, selected: "" } : { value: o }, o)))
+          : el("input", { ...at, "data-param": p.key, type: "number", min: p.min, max: p.max, step: p.step || 1, value: params[p.key] });
+        return el("label", {}, p.label, input);
+      });
+      const tints = def.plots.flatMap((plot) => [plot.key, plot.key + "2"].filter((key) => colors[key]).map((key) => {
+        const name = labelOf(plot, params) + (plot.color2 ? (key === plot.key ? { histogram: " dương", profile: " ngoài vùng chính" } : { histogram: " âm", profile: " trong vùng chính" })[plot.type] : "");
+        return el("label", {}, name, el("input", { ...at, "data-color": key, type: "color", value: colors[key] }));
+      }));
+      if (tonal) tints.push(...item.tints.map(([name, label]) => el("label", {}, label, el("input", { ...at, "data-color": name, type: "color", value: colors[name] }))));
+      if (key === "correlation") numbers.unshift(el("label", {}, "So với mã (gõ tay)", el("input", { id: "corr-with", list: "codes", autocomplete: "off", value: mine.corr.show.split("|")[1].slice(2) })));
+      return el("div", { class: "set" }, el("b", {}, def.id === "ma" ? `MA ${params.period}` : def.short), ...numbers, ...tints);
+    });
+    if (g.ichimoku) rows.unshift(el("div", { class: "set" }, el("b", {}, "Ichimoku"), ...PARTS.map((p) =>
+      el("button", { type: "button", class: "chip", "data-part": p.id, "aria-pressed": String(mine.parts.includes(p.id)) }, keyMark(p.keys[p.keys.length - 1]), p.label))));
+    box.replaceChildren(el("div", { class: "row" }, el("b", {}, `Cài đặt ${g.name}`), el("button", { type: "button", "data-reset": g.id }, "Về mặc định"),
+      el("span", { class: "muted" }, "Mỗi chỉ báo dùng chung một cài đặt ở mọi nhóm và mọi khung."), el("span", { class: "push" }), el("button", { type: "button", "data-close": "1" }, "Đóng")), ...rows);
+  }
+  /* Vẽ lại sau khi đổi nhóm, tham số hoặc màu. */
+  function studiesChanged() {
+    keep();
+    buildStudies();
+    drawGroups();
+    if (!S) return;
+    drawChart();
+    freshLegend();
+    drawCorr();
+    showSides(true);
+  }
+  $("studies").addEventListener("click", async (e) => {
+    const { group, set } = e.target.dataset;
+    if (group) {
+      if (group === "relation" && !mine.on.relation) await openFrame("compare-" + state.tf); // chuỗi so sánh chỉ giải nén khi cần
+      mine.on[group] = !mine.on[group];
+      studiesChanged();
+    } else if (set) { editing = editing === set ? "" : set; drawGroups(); }
+  });
+  $("study-set").addEventListener("click", (e) => {
+    const { reset, part, close } = (e.target.closest("button") || e.target).dataset;
+    if (close) { editing = ""; return drawGroups(); }
+    if (part) mine.parts = mine.parts.includes(part) ? mine.parts.filter((id) => id !== part) : [...mine.parts, part];
+    else if (reset) {
+      const g = GROUPS.find((x) => x.id === reset);
+      for (const key of g.items) mine.looks[key] = lookOf(ITEMS[key]);
+      mine.off = mine.off.filter((key) => !g.items.includes(key));
+      if (g.ichimoku) mine.parts = [...ALL_PARTS];
+    } else return;
+    studiesChanged();
+    if (part) $("study-set").querySelector(`[data-part="${part}"]`).focus(); // bảng vừa dựng lại: trả con trỏ bàn phím về nút cũ
+  });
+  $("study-set").addEventListener("change", (e) => {
+    const { item, param, color } = e.target.dataset, look = mine.looks[item];
+    if (e.target.id === "corr-with") return compareWith(e.target);
+    if (!look) return;
+    if (color) look.colors[color] = e.target.value;
+    else {
+      const spec = specsOf(ITEMS[item]).find((p) => p.key === param);
+      const { ok, value } = Indicators.check(spec, e.target.value);
+      e.target.setAttribute("aria-invalid", String(!ok));
+      e.target.title = ok ? "" : `Cần số từ ${spec.min} tới ${spec.max}`;
+      if (!ok) return; // giữ số cũ tới khi nhập đúng
+      look.params[param] = value;
+    }
+    studiesChanged();
+  });
+
+  /* ---------- Bảng tương quan (nhóm 3) ---------- */
+  const nameOf = (id) => (id === "@" ? state.sym : (id[0] === "s" ? "ngành " : "") + id.slice(2));
+  const pairName = (pair) => { const [a, b] = pair.split("|"); return (a === "@" ? "" : nameOf(a) + " ") + "với " + nameOf(b); };
+
+  /* Giá đóng cửa của một đối tượng so sánh, ghép theo từng nến đang xem; phiên nó không giao dịch thì giữ giá trước.
+   * Sau phiên cuối mà nguồn có thì để trống, không kéo giá cũ ra so với giá mới. null = khung này không có đối tượng đó. */
+  function closesOf(id) {
+    if (id === "@") return S.c;
+    const name = id.slice(2), pack = opened["compare-" + state.tf], here = id[0] === "m" && F[name]; // mã có trong trang thì có đủ mọi khung
+    const days = here ? here.days : pack && pack.days;
+    const closes = here ? here.c : pack && pack[{ i: "index", s: "sector", m: "stock" }[id[0]]][name];
+    if (!days || !closes) return null;
+    const at = new Map();
+    closes.forEach((v, i) => { if (v !== null) at.set(days[i], v); });
+    const end = [...at.keys()].pop();
+    let before = null;
+    return S.c.map((_, i) => (S.days[i] > end ? null : (before = at.get(S.days[i]) ?? before)));
+  }
+  /* Hệ số của một cặp trên các nến 0 … to. Nến nào thiếu một trong hai vế thì bỏ trống. */
+  function relate(pair, params, to) {
+    const [a, b] = pair.split("|").map(closesOf), bars = barsOf(0, to).map((bar, i) => ({ ...bar, close: a && a[i] }));
+    return Indicators.get("correlation").compute(bars, params, { closes: () => a && b && b.map((v, i) => (a[i] === null ? null : v)) });
+  }
+
+  const MEANS = (r) => (r >= 0.7 ? "cùng chiều rõ" : r >= 0.3 ? "cùng chiều vừa" : r > -0.3 ? "gần như không liên quan" : r > -0.7 ? "ngược chiều vừa" : "ngược chiều rõ");
+  function drawCorr() {
+    $("corr").hidden = !mine.on.relation;
+    if (!mine.on.relation || !S) return;
+    const { list, show } = mine.corr, { period } = mine.looks.correlation.params, { cut } = state;
+    $("corr-base").placeholder = `${state.sym} (mã đang xem)`;
+    const head = el("tr", {}, ...["Mã, ngành, chỉ số", "So với", `Hệ số ${period} ${unit()} tới mốc`, `${period} ${unit()} trước đó`, "Nghĩa là", ""].map((t) => el("th", {}, t)));
+    const body = el("tbody", {}, ...list.map((id) => {
+      const [a, b] = id.split("|"), lack = [a, b].find((side) => !closesOf(side));
+      const tr = el("tr", {}, el("td", {}, nameOf(a) + (a === "@" ? " (đang xem)" : "")), el("td", {}, nameOf(b) + (a === "@" && sameAs(b) ? " (chính mã này)" : "")));
+      if (lack) tr.append(el("td", { class: "muted", colspan: 3 }, lack[0] !== "i" && typeof S.days[0] === "number" ? `${nameOf(lack)} chỉ có ở khung Ngày, Tuần, Tháng` : `khung này chưa có dữ liệu của ${nameOf(lack)}`));
+      else {
+        const { r } = relate(id, { period }, cut), [now, before] = [r[cut], r[cut - period] ?? null];
+        const cell = (v) => el("td", v === null ? { class: "muted" } : {}, v === null ? "—" : num(v, 2));
+        tr.append(cell(now), cell(before), el("td", { class: "muted" }, now === null ? "chưa đủ dữ liệu ở mốc này" : MEANS(now)));
+      }
+      tr.append(el("td", {}, el("button", { type: "button", "data-show": id, "aria-pressed": String(id === show) }, "Vẽ"), " ", el("button", { type: "button", "data-drop": id, "aria-label": `Xóa ${nameOf(a)} với ${nameOf(b)} khỏi bảng` }, "Xóa")));
+      return tr;
+    }));
+    $("corr-table").replaceChildren(el("thead", {}, head), body);
+    $("corr-note").textContent = `Từ −1 tới 1: gần 1 là đi cùng chiều, gần −1 là ngược chiều, gần 0 là không liên quan. Tính trên giá đóng cửa của ${period} ${unit()}, dừng ở mốc dự báo; đổi số này ở ⚙ của nhóm 3. Đường trên biểu đồ là dòng đang bật “Vẽ”.`
+      + (M.sectors.length ? " Chỉ số ngành: bình quân theo vốn hóa của tối đa 15 mã lớn nhất ngành, mỗi mã không quá 35%. Ngành và các mã không có nút ở đầu trang chỉ có nến ngày nên không so được ở khung 15 phút, 1 giờ, 4 giờ." : " Lần chạy này không đọc được kho nến nên chưa có ngành và các mã khác.");
+  }
+  const sameAs = (id) => id !== "@" && id[0] !== "s" && id.slice(2) === state.sym; // đúng là mã đang xem
+  /* Chữ người dùng gõ → id; null = không có trong dữ liệu của trang. Gõ thường hay hoa đều được. */
+  const stocks = [...names.filter((n) => !M.indexes.includes(n)), ...M.peers];
+  function findId(text) {
+    const typed = text.trim().normalize("NFC").toUpperCase().replace(/^NGÀNH /, "");
+    for (const [kind, list] of [["i:", M.indexes], ["m:", stocks], ["s:", M.sectors]]) {
+      const name = list.find((n) => n.toUpperCase() === typed);
+      if (name) return kind + name;
+    }
+    return null;
+  }
+  const noSuch = (text) => `Không có “${text.trim()}”: chỉ nhận chỉ số, tên ngành và các mã giao dịch từ 100 triệu đồng mỗi phiên.`;
+  for (const [label, list] of [["chỉ số", M.indexes], ["mã", stocks], ["ngành", M.sectors]]) $("codes").append(...list.map((value) => el("option", { value, label })));
+
+  /* Vì sao cặp a, b không so được; "" = được. */
+  const badPair = (a, b) => (a === b || (a === "@" && sameAs(b)) ? "Hai vế là cùng một mã." : "");
+  /* Ô "So với mã" trong cài đặt nhóm 3: vẽ ngay hệ số của mã đang xem với mã vừa gõ, và thêm cặp đó vào bảng nếu chưa có. */
+  function compareWith(input) {
+    const b = findId(input.value), wrong = b ? badPair("@", b) : noSuch(input.value);
+    input.setAttribute("aria-invalid", String(Boolean(wrong)));
+    input.title = wrong;
+    if (wrong) return;
+    const pair = "@|" + b;
+    if (!mine.corr.list.includes(pair)) mine.corr.list.push(pair);
+    mine.corr.show = pair;
+    studiesChanged();
+  }
+  function addPair() {
+    const [base, pick] = [$("corr-base").value, $("corr-pick").value], a = base.trim() ? findId(base) : "@", b = findId(pick);
+    const had = mine.corr.list.some((id) => id === `${a}|${b}` || id === `${b}|${a}`);
+    const wrong = !a ? noSuch(base) : !pick.trim() ? "Gõ mã muốn so vào ô thứ hai." : !b ? noSuch(pick) : badPair(a, b) || (had ? "Cặp này đã có trong bảng." : "");
+    $("corr-say").textContent = wrong;
+    if (wrong) return;
+    mine.corr.list.push(`${a}|${b}`);
+    $("corr-pick").value = "";
+    keep();
+    drawCorr();
+  }
+  $("corr-add").addEventListener("click", addPair);
+  for (const id of ["corr-base", "corr-pick"]) $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") addPair(); });
+  $("corr-table").addEventListener("click", (e) => {
+    const { show, drop } = e.target.dataset;
+    if (drop) mine.corr.list = mine.corr.list.filter((id) => id !== drop);
+    if (show) mine.corr.show = show;
+    if (show || drop) studiesChanged();
+  });
+
+  /* ---------- Cảnh báo sớm: dải Bollinger của khung nhỏ hơn vừa mở hoặc vừa đóng ---------- */
+  let B = {}; // {mã: {khung: {from: từ lúc nào thì có dải để so, rows: [[từ, tới, 1 mở / -1 đóng]]}}}
+  function bandSay() {
+    const order = ["15m", "1h", "4h", "D", "W", "M"], now = S.end[state.cut], has = B[state.sym] || {};
+    const small = order.slice(0, order.indexOf(state.tf)).filter((tf) => has[tf] && has[tf].from <= now);
+    const name = (list) => list.map((tf) => M.frames[tf].name).join(", ");
+    const at = (way) => small.filter((tf) => has[tf].rows.some(([from, to, w]) => w === way && from <= now && (to === null || now < to)));
+    const open = at(1), shut = at(-1), parts = [open.length ? `vừa mở ở khung ${name(open)}` : "", shut.length ? `vừa đóng ở khung ${name(shut)}` : ""].filter(Boolean);
+    $("bb-say").classList.toggle("hot", parts.length > 0);
+    $("bb-say").title = `Mở: dải rộng ra từ 1,25 lần so với ${M.bands.back} nến trước; đóng: hẹp lại từng ấy. “Vừa” là trong ${M.bands.fresh} nến của khung đó. Chỉ là cảnh báo, không đổi đường giá và xác suất.`;
+    $("bb-say").textContent = parts.length ? `⚠ Dải Bollinger ${parts.join("; ")}: giá có thể điều chỉnh.`
+      : state.tf === "15m" ? "" : small.length ? `Dải Bollinger khung nhỏ hơn (${name(small)}): chưa vừa mở hay đóng.` : "Dải Bollinger khung nhỏ hơn: lúc đó chưa có nến để xét.";
+  }
 
   /* ---------- Bảng tại mốc đang xem ---------- */
   function tag(err) {
@@ -2220,7 +3585,7 @@ __FRAMES__
     const scene = sceneAt(cut);
     if (!scene) return "Kịch bản giá: lúc đó chưa đủ nến để mô phỏng.";
     const { still, real, when, aims, main } = scene;
-    const each = aims.map((a) => `${a === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản"} ${sign(a)}: chạm ${money(a.level)} trước, trong khoảng ${a.at} ${unit()} (${a.names}${a.walls ? `; giữa đường gặp ${a.walls}` : ""}).`);
+    const each = aims.map((a) => `${a === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản"} ${sign(a)}: chạm ${money(a.level)} trước, ở ${unit()} thứ ${a.arrive}, ${dmy(S.days[cut + a.arrive])} (${a.names}${a.walls ? `; giữa đường gặp ${a.walls}` : ""}; ${countSay(cut, a.arrive)}).`);
     each.push(`Còn ${still}% không chạm vùng nào trong ${H} ${unit()}.`);
     if (real !== null && when <= seen() - cut) each.push(`Thực tế: ${real === 2 ? "không chạm vùng nào" : `chạm vùng ${real ? "dưới" : "trên"} trước, sau ${when} ${unit()}`}.`);
     return each.join(" ");
@@ -2257,7 +3622,7 @@ __FRAMES__
     $("balance-say").textContent = `Kijun ${money(k)} (${far(k)} so với giá). ${sceneSay(cut)}`;
     // Khung tháng: oddsSay để trống vì quá ít mốc, nên ghi số đo trên mẫu lớn để người đọc không tin nhầm.
     $("balance-scene").textContent = state.tf === "M"
-      ? "Khung tháng quá ít dữ liệu, xác suất này thường cao hơn thực tế: đo trên khoảng 100 mã, báo 55% thì thật 49%, báo 64% thì thật 52%. Chỉ để tham khảo."
+      ? "Khung tháng quá ít dữ liệu: cả 100 mã chỉ có 558 mốc để đo, báo 54% thì thật 55%, báo 64% thì thật 69%. Chỉ để tham khảo."
       : oddsSay(M.scene[state.tf].main);
     $("balance-cloud").textContent = cloudSay(cut);
     $("balance-cross").textContent = oddsSay(M.cross[state.tf]);
@@ -2330,7 +3695,7 @@ __FRAMES__
       kids.push(s("text", { x: L - 8, y: py(v) + 4, "text-anchor": "end", fill: css("--muted"), "font-size": 12 }, v + "%"));
     }
     kids.push(s("line", { x1: L, x2: W - R, y1: py(TARGET), y2: py(TARGET), stroke: css("--muted"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }));
-    for (const h of [1, 2, 4, 6, 8, H]) kids.push(s("text", { x: px(h), y: HH - 12, "text-anchor": "middle", fill: css("--muted"), "font-size": 12 }, h === 1 ? "1 " + unit() : h));
+    for (const h of [1, 5, BOLD, 15, 20, H]) kids.push(s("text", { x: px(h), y: HH - 12, "text-anchor": "middle", fill: css("--muted"), "font-size": 12 }, h === 1 ? "1 " + unit() : h));
     for (const key of REL) {
       kids.push(s("path", {
         d: st[key].map((cell, k) => (cell ? `${k ? "L" : "M"}${px(k + 1).toFixed(1)},${py(hitOf(cell)).toFixed(1)}` : "")).join(""),
@@ -2440,29 +3805,28 @@ __FRAMES__
 
   /* ---------- Khe mây và xu hướng ở mọi khung ---------- */
   const WAY = { 1: "Tăng", 0: "Lẫn lộn", "-1": "Giảm" };
-  const BROKE = { 1: "Giá trên cả hai đường", 0: "Giá giữa hai đường", "-1": "Giá dưới cả hai đường" };
   const share = (a, b) => num((100 * a) / b) + "%";
 
   function drawGaps() {
     const rows = Object.entries(M.frames).map(([tf, f]) => ({ tf, f, now: M.now[tf][state.sym] }));
     const list = (d) => rows.filter((r) => r.now && r.now.gap && r.now.gap.dir === d).map((r) => r.f.name);
     const up = list(1), down = list(-1);
-    $("gap-title").textContent = `${state.sym}: khe mây, xu hướng và trendline ở mọi khung`;
+    $("gap-title").textContent = `${state.sym}: khe mây và xu hướng ở mọi khung`;
     const part = (names, text) => (names.length ? `${names.length} khung ${text} (${names.join(", ")})` : `không khung nào ${text}`);
     $("gap-say").textContent = !up.length && !down.length ? "Lúc này không khung nào thỏa điều kiện khe mây."
       : `Khe mây: ${part(up, "hướng lên")}, ${part(down, "hướng xuống")}. ` + "Chỉ để xem, không tham gia đường dự phóng.";
-    const top = el("tr", {}, el("th", { rowspan: 2 }, "Khung"), el("th", { class: "g gs", colspan: 4 }, "Nến mới nhất"), el("th", { class: "g gs", colspan: 5 }, `Quy tắc khe mây trên quá khứ, trong ${H} nến sau`));
+    const top = el("tr", {}, el("th", { rowspan: 2 }, "Khung"), el("th", { class: "g gs", colspan: 3 }, "Nến mới nhất"), el("th", { class: "g gs", colspan: 5 }, `Quy tắc khe mây trên quá khứ, trong ${H} nến sau`));
     const sub = el("tr");
-    ["Khe mây phía trước", "Cách giá", "Xu hướng đỉnh/đáy", "Trendline", "Số lần có khe", "Chạm khe", "Chạm mức đối xứng", "Đúng hướng", "Đoán bừa"].forEach((t, k) => sub.append(el("th", { class: k === 0 || k === 4 ? "gs" : "" }, t)));
+    ["Khe mây phía trước", "Cách giá", "Xu hướng đỉnh/đáy", "Số lần có khe", "Chạm khe", "Chạm mức đối xứng", "Đúng hướng", "Đoán bừa"].forEach((t, k) => sub.append(el("th", { class: k === 0 || k === 3 ? "gs" : "" }, t)));
     const body = el("tbody");
     for (const { tf, f, now } of rows) {
       const tr = el("tr", {}, el("td", {}, f.name));
-      if (!now) tr.append(el("td", { class: "muted gs", colspan: 4 }, "chưa đủ nến"));
+      if (!now) tr.append(el("td", { class: "muted gs", colspan: 3 }, "chưa đủ nến"));
       else {
         const g = now.gap;
         if (g) tr.append(el("td", { class: "gs" }, `${g.dir > 0 ? "▲" : "▼"} ${price(g.level, now.scale)}, sau ${g.k} ${f.unit}`), el("td", { class: g.dir > 0 ? "up" : "down" }, signed((g.level / now.c - 1) * 100, 1) + "%"));
         else tr.append(el("td", { class: "muted gs" }, "không có"), el("td", { class: "muted" }, "—"));
-        tr.append(...(now.trend ? [el("td", {}, WAY[now.trend[0]]), el("td", {}, BROKE[now.trend[1]])] : [el("td", { class: "muted", colspan: 2 }, "chưa đủ đỉnh, đáy")]));
+        tr.append(now.trend === null ? el("td", { class: "muted" }, "chưa đủ đỉnh, đáy") : el("td", {}, WAY[now.trend]));
       }
       const [u, d, hit, mirror, right, ups, all, most] = M.gap[tf], times = u + d, few = most / H < 5;
       const put = (text, first) => tr.append(el("td", { class: (first ? "gs" : "") + (few ? " muted" : "") }, text + (few ? " *" : "")));
@@ -2492,6 +3856,7 @@ __FRAMES__
     drawNow();
     readout();
     drawTrial();
+    showSides();
   }
 
   function drawTrial() {
@@ -2536,6 +3901,36 @@ __FRAMES__
       ? ` Trên ${num(cell[0])} mốc quá khứ của khung này, công thức đoán đúng hướng giá sau ${TRY} ${unit()} ${num(cell[4])}% số lần (tung đồng xu là 50%), nên một lượt đúng hay sai chưa nói lên điều gì.` : "");
   }
 
+  /* ---------- Kéo tự do hay khóa tự động ----------
+   * Khóa tự động: thang giá co giãn theo các nến đang xem, chỉ kéo ngang. Kéo tự do: thang giá đứng yên, kéo được cả lên xuống.
+   * Cùng cách làm với biểu đồ web (chart-cell.js): kéo trục giá thì thư viện tự thả thang giá, nhấp đúp trục giá thì khóa lại. */
+  const HOLD = "stockboard.mophong.thanggia";
+  const scale = () => chart.priceScale("right");
+  let hold = "auto";
+  try { if (localStorage.getItem(HOLD) === "free") hold = "free"; } catch { /* không có localStorage */ }
+  function keepHold(mode) {
+    hold = mode;
+    press($("hold"), (v) => v === hold);
+    try { localStorage.setItem(HOLD, mode); } catch { /* vẫn dùng được, chỉ không nhớ */ }
+  }
+  /* Vừa thang giá với vùng đang xem một lần; đang kéo tự do thì sau đó thả lại. */
+  function fitPrice() {
+    scale().applyOptions({ autoScale: true });
+    freshLegend(true);
+    if (hold === "free") requestAnimationFrame(() => requestAnimationFrame(() => hold === "free" && scale().applyOptions({ autoScale: false }))); // chờ thư viện vẽ xong
+  }
+  $("hold").addEventListener("click", (e) => {
+    const mode = e.target.dataset.v;
+    if (!mode) return;
+    scale().applyOptions({ autoScale: mode === "auto" });
+    keepHold(mode);
+  });
+  for (const type of ["pointerup", "dblclick"]) $("chart").addEventListener(type, () => setTimeout(() => {
+    const mode = scale().options().autoScale ? "auto" : "free";
+    if (mode !== hold) keepHold(mode);
+  }, 0));
+  press($("hold"), (v) => v === hold);
+
   function setCut(cut, keepView) {
     const before = state.cut;
     if (state.trial) state.trial = newTrial(); // đổi mốc, đổi mã, đổi khung: bắt đầu lượt mới
@@ -2551,8 +3946,13 @@ __FRAMES__
     chart.timeScale().setVisibleLogicalRange(range ? { from: range.from + move, to: range.to + move } : home());
     drawNow();
     drawBalance();
-    readout();
     drawTrial();
+    sayTrends();
+    bandSay();
+    if (range) readout();
+    else fitPrice();
+    drawCorr();
+    showSides();
   }
 
   /* back: số nến lùi từ nến cuối; giữ nguyên khi đổi mã hoặc đổi khung. */
@@ -2560,6 +3960,9 @@ __FRAMES__
     stop();
     state.sym = sym;
     S = F[sym];
+    redone.clear();
+    worked.clear();
+    openDrawings();
     $("cut").min = S.first;
     $("try").disabled = last() - TRY < S.first; // chạy với --phien quá nhỏ thì không đủ nến để che
     if ($("try").disabled) state.trial = null;
@@ -2580,7 +3983,9 @@ __FRAMES__
 
   async function setFrame(tf) {
     const data = await openFrame(tf);
-    for (const series of [candles, ...Object.values(real), ...Object.values(dash), ...Object.values(tail)]) series.setData([]); // hai khung có kiểu mốc thời gian khác nhau
+    if (mine.on.relation) await openFrame("compare-" + tf);
+    const every = [candles, ...[real, dash, tail, ...ways, ...studies.map((s) => s.series)].flatMap((group) => Object.values(group))];
+    for (const series of every) series.setData([]); // hai khung có kiểu mốc thời gian khác nhau
     const back = S ? last() - state.cut : H;
     state.tf = tf;
     F = data;
@@ -2597,18 +4002,16 @@ __FRAMES__
   for (const [tf, f] of Object.entries(M.frames)) $("tfs").append(el("button", { type: "button", "data-v": tf }, f.name));
   for (const id of ["tfs", "frames-table"]) $(id).addEventListener("click", (e) => e.target.dataset.v && setFrame(e.target.dataset.v));
 
-  for (const c of CHIPS) $("chips").append(el("button", { type: "button", class: "chip", "data-v": c.id, "aria-pressed": "true" }, keyMark(c.keys[c.keys.length - 1]), c.label));
+  $("chips").append(el("button", { type: "button", class: "chip", "data-v": "price", "aria-pressed": "true" }, keyMark("price"), "Giá"));
   $("chips").append(el("button", { type: "button", class: "chip", "data-v": "old", "aria-pressed": "false", title: `Vẽ thêm các dự phóng đã tính ở những mốc khác, cách nhau ${H} nến` }, "Chồng các dự phóng cũ"));
   $("chips").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    const v = b.dataset.v;
-    if (v === "old") state.old = !state.old;
-    else if (state.on.has(v)) state.on.delete(v);
-    else state.on.add(v);
-    b.setAttribute("aria-pressed", String(v === "old" ? state.old : state.on.has(v)));
+    const v = b.dataset.v; // "price" hoặc "old"
+    state[v] = !state[v];
+    b.setAttribute("aria-pressed", String(state[v]));
     drawChart();
-    readout();
+    freshLegend();
   });
 
   $("scope").append(el("button", { type: "button", "data-v": "all" }, "Tất cả mã"), el("button", { type: "button", "data-v": "one" }, ""));
@@ -2667,16 +4070,12 @@ __FRAMES__
     }, 600);
   });
   new ResizeObserver(() => S && drawRel()).observe($("rel"));
-  // Thư viện giữ mép phải khi đổi bề rộng, nên thu hẹp cửa sổ là ngày dự báo trôi khỏi khung.
-  let chartWidth = $("chart").clientWidth;
-  new ResizeObserver(() => {
-    if ($("chart").clientWidth === chartWidth) return;
-    chartWidth = $("chart").clientWidth;
-    requestAnimationFrame(() => chart.timeScale().setVisibleLogicalRange(home()));
-  }).observe($("chart"));
 
   if (M.rank) drawRank();
-  openFrame("zones").then((data) => { Z = data; return setFrame(START_TF); }).then(syncRel);
+  showLayout();
+  buildStudies();
+  drawGroups();
+  Promise.all(["zones", "bands"].map(openFrame)).then(([zones, bands]) => { [Z, B] = [zones, bands]; return setFrame(START_TF); }).then(syncRel);
 })();
 </script>
 </body>

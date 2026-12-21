@@ -7,6 +7,7 @@
  * trong cây DOM, không phải dựng lại.
  * Lưu trong trình duyệt ở STORE: { kind, last, slots: { kiểu: [id tab | null] }, sizes: { kiểu: { cols, rows } } }. Mỗi kiểu nhớ
  * riêng tab và cỡ ô, nên đổi về một ô rồi quay lại vẫn như cũ.
+ * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) mượn KINDS, phần tính và CSS của bảng chọn, vạch ngăn; không dùng create().
  */
 
 (function (root) {

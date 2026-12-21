@@ -2,6 +2,8 @@
  *
  * Một thanh dùng chung cho mọi ô biểu đồ: mỗi ô gọi create() một lần, nút và phím chỉ tác động tới ô đang chọn (isActive).
  * Nút nằm trong symbol.html (#draw-bar): data-tool là công cụ, data-act là việc khác (nam châm, thêm, xóa).
+ * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) mượn nguyên thanh nút, CSS và file này; settle, onChange, shapes có
+ * là để trang đó tính lại dự phóng theo đường xu hướng.
  * Mọi hình vẽ bằng MỘT primitive gắn vào series nến, nên tự chạy theo khi kéo, thu phóng và chỉ có trên pane nến.
  *
  * Một hình: { tool, points: [{ t, p, f }], color, width, text, res }
@@ -428,11 +430,13 @@
    *   body:    khung chứa cả thanh công cụ lẫn biểu đồ (đặt bảng "Thêm")
    *   bar:     thanh công cụ;  toggle: nút "Vẽ" bật / tắt thanh
    *   isActive: ô biểu đồ này có đang được chọn không
-   * Trả về { setData(candles, times, res), open(tab, ticker), release(), take(tool) }.
+   *   settle, onChange (không bắt buộc, trang backtest dùng): settle(hình, { indexOf, timeOf }) được sửa hình vừa vẽ hoặc
+   *   vừa kéo xong trước khi lưu; onChange() chạy sau mỗi lần trạng thái hình vẽ đổi.
+   * Trả về { setData(candles, times, res), open(tab, ticker), shapes(tool), release(), take(tool) }.
    */
   let prefs = null; // màu, nam châm, khóa...: chung cho mọi ô biểu đồ trên trang
 
-  function create({ chart, series, wrap, surface, body, bar, toggle, isActive }) {
+  function create({ chart, series, wrap, surface, body, bar, toggle, isActive, settle = () => {}, onChange = () => {} }) {
     prefs = prefs || readPrefs(load(PREFS), innerWidth > 720);
     let tab = null; // tab và mã đang hiện, chọn bộ hình nào được dùng
     let ticker = "";
@@ -504,6 +508,7 @@
     }
 
     const indexOf = (point) => toIndex(point.t, data.axis, data.res);
+    const places = { indexOf, timeOf: (i) => toTime(i, data.axis) };
 
     /* Vị trí con trỏ trong pane nến; null khi chưa có nến. */
     function locate(e) {
@@ -654,6 +659,7 @@
       if (isActive()) syncBar();
       syncBoxes();
       layer.redraw();
+      onChange();
     }
 
     function syncBar() {
@@ -784,6 +790,7 @@
         return sync();
       }
       if (kind === "position") d.points = fullPosition(d.points);
+      settle(d, places);
       change(() => list.push(d));
       if (!prefs.locked) select(d);
     }
@@ -952,6 +959,8 @@
         if (e.type === "pointercancel") {
           d.points = points;
           undo.pop();
+        } else {
+          settle(d, places);
         }
         save();
         return sync();
@@ -1099,6 +1108,7 @@
       recoloring = false;
       savePrefs();
       save();
+      onChange();
       if (e.target === widthInput) widthInput.blur(); // để phím Delete lại dành cho hình vẽ
     });
     editBox.addEventListener("click", (e) => {
@@ -1132,6 +1142,10 @@
         drag = ruler = selected = hovered = null;
         toastBox.hidden = true;
         setTool(null);
+      },
+      /* Các hình đang hiện của một công cụ: [{ color, points: [{ i: số thứ tự nến ở khung đang xem, p: giá }] }]. */
+      shapes(kind) {
+        return shown().filter((d) => d.tool === kind).map((d) => ({ color: d.color, points: d.points.map((p) => ({ i: indexOf(p), p: p.p })) }));
       },
       /* Ô khác vừa được chọn: bỏ chọn hình, cất công cụ và đưa nó cho ô kia. */
       release() {

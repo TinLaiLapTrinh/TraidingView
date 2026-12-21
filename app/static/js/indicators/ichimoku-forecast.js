@@ -39,6 +39,11 @@
  * nó phải học trên nhiều mã cùng lúc nên không chạy được ở trình duyệt, và backtest cho thấy gần như không giúp thêm.
  * Ưu tiên Kijun, khe mây, mây mỏng là cách đọc người dùng chọn: backtest chưa thấy chúng hút giá hơn mốc khác cùng khoảng cách.
  * Đường khe mây (giá vừa vượt mây), trendline và dòng "Tín hiệu" chỉ để xem, không tham gia phần dự phóng.
+ * Trang backtest nhúng nguyên file này để tính lại khi người xem tự vẽ trendline, qua ba mục của ctx mà trang web không dùng:
+ *   ctx.drawn   [{ name, at: (nến) → giá }]: trendline vẽ tay, là mốc di chuyển theo từng nến như Kijun (xem DRAWN)
+ *   ctx.frames  Kijun và mây mỏng của các khung đã tính sẵn (dạng multiFrame trả về), thay cho ctx.source
+ *   ctx.timing  true: đếm vùng thời gian Ichimoku để biết giá tới đích ở nến nào (turnsOf, arriveAt), và thêm mức Fibonacci của
+ *               đỉnh, đáy gần nhất vào các mốc 0,25 điểm. Chưa đưa lên web vì đo trên quá khứ chưa thấy đoán đúng hơn.
  */
 
 (function (I) {
@@ -73,6 +78,7 @@
   // Đo trên nến ngày với 5, 10, 15, 20, 26 nến: xác suất báo ra đều khớp.
   const reachOf = (p) => ({ least: Math.sqrt(p.ahead / 26), most: 8 * Math.sqrt(p.ahead / 26) });
   const OTHER = 0.25; // điểm của mốc không thuộc nhóm ưu tiên (Kijun, khe mây, mây mỏng = 1 điểm)
+  const DRAWN = 3; // điểm của trendline người xem tự vẽ: bằng mức tối đa MOST, vì họ đã chủ động chọn đường này
   const PULL = 0.1; // mỗi điểm làm kịch bản nặng thêm chừng 10%, mức mạnh nhất mà xác suất báo ra còn khớp quá khứ
   const MOST = 3; // chỉ tính tới 3 điểm
   const BLEND = 0.5; // phần của mô phỏng trong xác suất, còn lại là tỉ lệ khoảng cách
@@ -82,6 +88,15 @@
   const BAND_N = 20; // Bollinger Bands mặc định (20, 2), xem bollinger.js
   const BAND_K = 2;
   const BAND_PAST = 126; // dải co hay phình: so với trung bình khoảng nửa năm nến ngày
+
+  // Vùng thời gian Ichimoku và Fibonacci ngắn, chỉ dùng khi có ctx.timing. Số lấy từ docs/ky-thuat-ve-duong-du-doan.md, mục 3 và 5.
+  const COUNTS = [9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257];
+  const COUNTED = 3; // đếm từ 3 đỉnh và 3 đáy gần nhất
+  const SLIP = 1; // số đếm rơi lệch 1 nến vẫn tính
+  const TURNS = 3; // lấy tối đa 3 nến nhiều số đếm hội tụ nhất...
+  const APART = 4; // ...cách nhau ít nhất 4 nến...
+  const SOONEST = 3; // ...từ nến thứ 3 trở đi
+  const FIB = [0.236, 0.382, 0.5, 0.618, 0.786];
 
   const BOLD = 10; // Tenkan, Kijun vẽ đậm 10 nến đầu, dù TRUST bên dưới ngắn hơn; phần sau chỉ có khi người dùng chọn dự phóng xa hơn
 
@@ -227,13 +242,14 @@
     return { weights, through: passed / total };
   }
 
-  /* Khả năng giá đóng cửa vượt qua mức cách giá `level` ATR trong các nến dự phóng: tỉ lệ đoạn giá qua được, theo trọng số. */
-  function chanceOf(samples, weights, level) {
+  /* Khả năng giá đóng cửa vượt qua mức cách giá `level` ATR trong các nến dự phóng: tỉ lệ đoạn giá qua được, theo trọng số.
+   * path: mức đó ở từng nến tới, khi nó di chuyển (trendline); không có thì đứng yên ở `level`. */
+  function chanceOf(samples, weights, level, path) {
     let passed = 0;
     let total = 0;
     samples.forEach(({ close }, m) => {
       total += weights[m];
-      if (close.some((v) => (level > 0 ? v > level : v < level))) passed += weights[m];
+      if (close.some((v, k) => (level > 0 ? v > (path ? path[k] : level) : v < (path ? path[k] : level)))) passed += weights[m];
     });
     return passed / total;
   }
@@ -297,8 +313,8 @@
 
   /* Mọi mốc có thể làm đích. off: cách giá bao nhiêu ATR (dương = trên giá); main: nhóm ưu tiên; wall: dao găm, Senkou B mây dày,
    * gặp giữa đường thì ghi chú; skip: chỉ để ghi chú, không làm đích.
-   * Kijun của khung đang xem không nằm ở đây: nó di chuyển theo từng kịch bản, xem touchKijun. */
-  function marksOf(s, p, res, frames, cloud, bands, tops, bottoms, from) {
+   * Kijun của khung đang xem và trendline vẽ tay không nằm ở đây: chúng di chuyển, xem touchMoving. */
+  function marksOf(s, p, res, frames, cloud, bands, tops, bottoms, from, timing) {
     const last = s.close.length - 1;
     const price = s.close[last];
     const off = (v) => (v - price) / s.atr[last];
@@ -330,6 +346,10 @@
       nearest(edge, NEAR, { wall: true, skip: true });
     }
     nearest([...tops.map((j) => ({ name: "đỉnh cũ", price: s.high[j] })), ...bottoms.map((j) => ({ name: "đáy cũ", price: s.low[j] }))], start);
+    if (timing && tops.length && bottoms.length) {
+      const [high, low] = [s.high[tops[0]], s.low[bottoms[0]]];
+      if (high > low) nearest(FIB.map((r) => ({ name: `Fibonacci ${String(r).replace(".", ",")}`, price: low + r * (high - low) })), start);
+    }
 
     let hi = -Infinity;
     let lo = Infinity;
@@ -362,41 +382,42 @@
       return k < edge.length ? k + 1 : NEVER;
     });
 
-  /* Như touchOf, nhưng đích là Kijun của chính kịch bản đó (kijun: linesOf): giá đi thì Kijun cũng đi, thường hai bên gặp nhau
-   * giữa đường. Chỉ tính khi chỗ gặp vẫn ở phía `way` của giá hiện tại. level: các chỗ gặp, null = không gặp. */
-  function touchKijun(samples, kijun, way) {
+  /* Như touchOf, nhưng đích di chuyển. rows: [nến tới thứ k][kịch bản], là Kijun của chính kịch bản đó (linesOf): giá đi thì
+   * Kijun cũng đi, thường hai bên gặp nhau giữa đường; hoặc là trendline, giống nhau ở mọi kịch bản.
+   * Chỉ tính khi chỗ gặp vẫn ở phía `way` của giá hiện tại. level: các chỗ gặp, null = không gặp. */
+  function touchMoving(samples, rows, way) {
     const level = [];
     const touch = samples.map(({ high, low }, m) => {
       const edge = way > 0 ? high : low;
       let k = 0;
-      while (k < edge.length && !(way * kijun[k][m] >= NEAR && way * (edge[k] - kijun[k][m]) >= 0)) k++;
+      while (k < edge.length && !(way * rows[k][m] >= NEAR && way * (edge[k] - rows[k][m]) >= 0)) k++;
       const met = k < edge.length;
-      level.push(met ? way * kijun[k][m] : null);
+      level.push(met ? way * rows[k][m] : null);
       return met ? k + 1 : NEVER;
     });
     return { touch, level };
   }
 
   /* Vùng đích ở phía `way`: { away: mép gần giá nhất, marks, score, touch: nến từng kịch bản chạm vùng }.
-   * now: Kijun hiện tại của khung đang xem, ATR quanh giá. reach: reachOf. width: các mốc của một vùng cách nhau tối đa.
-   * half: nửa bề rộng dải Bollinger. */
-  function aimOf(way, samples, weights, kijun, now, marks, reach, width, half) {
+   * moving: các mốc di chuyển [{ name, now: mức hiện tại, ATR quanh giá, rows: xem touchMoving, score, own | drawn }].
+   * reach: reachOf. width: các mốc của một vùng cách nhau tối đa. half: nửa bề rộng dải Bollinger. */
+  function aimOf(way, samples, weights, moving, marks, reach, width, half) {
     const side = marks.filter((m) => !m.skip && way * m.off >= reach.least && way * m.off <= reach.most).map((m) => ({ ...m, away: way * m.off }));
-    let own = null;
-    if (kijun && way * now >= reach.least) {
-      own = touchKijun(samples, kijun, way);
-      const met = own.level.flatMap((v, m) => (v === null ? [] : [m]));
-      if (met.length) side.push({ name: "Kijun", main: true, own: true, away: quantiles(met.map((m) => own.level[m]), met.map((m) => weights[m]), [0.5])[0] });
+    for (const { rows, now, ...mark } of moving) {
+      if (way * now < reach.least) continue;
+      const { touch, level } = touchMoving(samples, rows, way);
+      const met = level.flatMap((v, m) => (v === null ? [] : [m]));
+      if (met.length) side.push({ ...mark, main: true, touch, away: quantiles(met.map((m) => level[m]), met.map((m) => weights[m]), [0.5])[0] });
     }
     side.sort((a, b) => a.away - b.away);
     let best = null;
     for (let i = 0; i < side.length; ) {
       const list = side.slice(i).filter((m) => m.away - side[i].away <= width);
       i += list.length;
-      const fixed = list.find((m) => !m.own);
-      let touch = fixed ? touchOf(samples, way, fixed.away) : own.touch;
-      if (fixed && list.some((m) => m.own)) touch = touch.map((k, m) => Math.min(k, own.touch[m]));
-      const score = list.reduce((acc, m) => acc + (m.main ? 1 : OTHER), 0);
+      const fixed = list.find((m) => !m.touch);
+      const each = [...(fixed ? [touchOf(samples, way, fixed.away)] : []), ...list.flatMap((m) => (m.touch ? [m.touch] : []))];
+      const touch = each.reduce((a, b) => a.map((k, m) => Math.min(k, b[m])));
+      const score = list.reduce((acc, m) => acc + (m.score || (m.main ? 1 : OTHER)), 0);
       const heavy = touch.reduce((acc, k, m) => acc + (k < NEVER ? weights[m] : 0), 0); // sức nặng của các kịch bản chạm vùng
       if (!best || score * heavy > best.score * best.heavy) best = { away: list[0].away, marks: list, score, touch, heavy };
     }
@@ -408,8 +429,8 @@
   /* Xác suất giá chạm vùng đích phía trên trước, phía dưới trước, hoặc không chạm bên nào trong các nến dự phóng.
    * → { aims: [trên, dưới] gồm { way, away, marks, chance, at: nến mà một nửa kịch bản của phía đó đã chạm, walls: mốc cản giữa đường },
    *     still: xác suất không chạm, weights: trọng số cuối của các kịch bản } */
-  function scenarioOf(samples, weights, kijun, now, marks, reach, width, half) {
-    const aims = [1, -1].map((way) => ({ way, ...aimOf(way, samples, weights, kijun, now, marks, reach, width, half) }));
+  function scenarioOf(samples, weights, moving, marks, reach, width, half) {
+    const aims = [1, -1].map((way) => ({ way, ...aimOf(way, samples, weights, moving, marks, reach, width, half) }));
     const side = samples.map(({ close }, m) => {
       const [up, down] = aims.map((x) => x.touch[m]);
       if (up === down) return up === NEVER ? null : close[up - 1] > 0 ? 0 : 1; // chạm cả hai trong một nến: theo giá đóng cửa
@@ -430,13 +451,57 @@
     return { aims, still: 1 - any, weights: final };
   }
 
+  /* ---------- Vùng thời gian Ichimoku: giá dễ tới đích ở nến nào ---------- */
+
+  /* Đếm tới từ 3 đỉnh, 3 đáy gần nhất theo COUNTS, nến đỉnh/đáy là nến số 1. tops, bottoms: chỉ số nến, mới về cũ. spot: thinCloud.
+   * → tối đa TURNS nến có nhiều số đếm hội tụ nhất, điểm cao đứng trước:
+   *   [{ h: số nến nữa, score, cloud: khe mây hoặc mây mỏng cũng ở đó, from: [{ i: nến đỉnh/đáy, n: số đếm, top }] }] */
+  function turnsOf(tops, bottoms, spot, last, count) {
+    const hits = [tops, bottoms].flatMap((list, k) =>
+      list.slice(0, COUNTED).flatMap((i) => COUNTS.map((n) => ({ i, n, top: k === 0, h: i + n - 1 - last }))).filter(({ h }) => h >= 1 && h <= count)
+    );
+    const all = [];
+    for (let h = SOONEST; h <= count; h++) {
+      const from = hits.filter((x) => Math.abs(x.h - h) <= SLIP);
+      const cloud = Boolean(spot) && Math.abs(spot.k - h) <= SLIP;
+      if (from.length || cloud) all.push({ h, score: from.length + (cloud ? 1 : 0), cloud, from });
+    }
+    const out = [];
+    for (const t of all.sort((a, b) => b.score - a.score || a.h - b.h)) {
+      if (out.length < TURNS && out.every((x) => Math.abs(x.h - t.h) >= APART)) out.push(t);
+    }
+    return out;
+  }
+
+  /* Nến tới đích: trong các nến của turnsOf, lấy nến gần nhất với lúc mô phỏng chạm đích (at). away: đích cách giá bao nhiêu ATR.
+   * Ưu tiên nến mà tới đó giá không phải đi quá 1 ATR mỗi nến. null = không có nến nào trùng số đếm. */
+  function arriveAt(turns, at, away) {
+    const fit = turns.filter((t) => t.h >= away);
+    return (fit.length ? fit : turns).reduce((a, b) => {
+      const gap = a && Math.abs(b.h - at) - Math.abs(a.h - at);
+      return !a || gap < 0 || (gap === 0 && b.score > a.score) ? b : a;
+    }, null);
+  }
+
+  /* Chỗ mũi tên giá dừng: nến arrive và mức goal (ATR quanh giá). Đích có mốc di chuyển (trendline vẽ tay, rồi tới Kijun của khung đang
+   * xem) thì dừng đúng trên đường đó ở nến ấy, miễn là nó còn nằm về phía đó của giá; không thì ở mép vùng gần giá. */
+  function landing(x, moving, weights, turns) {
+    const turn = arriveAt(turns, x.at, x.away);
+    const arrive = turn ? turn.h : x.at;
+    const mark = x.marks.find((m) => m.drawn) || x.marks.find((m) => m.own);
+    const level = mark ? x.way * weightedMedian(moving.find((m) => m.name === mark.name).rows[arrive - 1], weights) : 0;
+    return { turn, arrive, goal: x.way * (level >= NEAR ? level : x.away) };
+  }
+
   const average = (a, b) => a.map((v, k) => (v + b[k]) / 2);
 
   /* { tenkan, kijun, dg1, dg2 } → p.ahead giá trị tới; { senkouA, senkouB } → kumoOf(p) giá trị; null nếu đường chưa đủ nến.
    * cloud: mây phía trước (cloudToCome) kèm through, khả năng giá xuyên hẳn qua mây; null nếu không mô phỏng được.
    * pass: khả năng vượt từng dao găm. scene: scenarioOf, range: khoảng chứa 80% kịch bản ở từng nến; null nếu không mô phỏng được.
-   * marksAt(cloud) → marksOf. half: nửa bề rộng dải Bollinger, tính bằng ATR. */
-  function forecast(s, p, marksAt, half) {
+   * marksAt(cloud) → marksOf. half: nửa bề rộng dải Bollinger, tính bằng ATR. lines: ctx.drawn.
+   * drawn: [{ name, now: trendline cách giá bao nhiêu ATR, chance: khả năng giá đóng cửa sang bên kia }].
+   * turns: turnsOf, có thì mỗi vùng đích trong scene.aims thêm { turn, arrive, goal } (xem landing). */
+  function forecast(s, p, marksAt, half, lines = [], turns = null) {
     const last = s.close.length - 1;
     const price = s.close[last];
     const atr = s.atr[last];
@@ -460,14 +525,25 @@
     out.pass = { dg1: null, dg2: null };
     out.scene = null;
     out.range = null;
+    out.drawn = [];
     if (samples) {
       const { weights, through } = weigh(samples, ahead);
       if (ahead) out.cloud = { ...ahead, through };
       for (const key of ["dg1", "dg2"]) {
         if (s[key][last] !== null) out.pass[key] = chanceOf(samples, weights, off(s[key][last]));
       }
-      out.scene = scenarioOf(samples, weights, out.kijun, out.kijun && off(s.kijun[last]), marksAt(ahead), reachOf(p), p.zone, half);
+      const moving = out.kijun ? [{ name: "Kijun", own: true, now: off(s.kijun[last]), rows: out.kijun }] : [];
+      const marks = marksAt(ahead);
+      for (const { name, at } of lines) {
+        const now = off(at(last));
+        const path = Array.from({ length: p.ahead }, (_, k) => off(at(last + 1 + k)));
+        moving.push({ name, drawn: true, score: DRAWN, now, rows: path.map((v) => new Array(samples.length).fill(v)) });
+        marks.push({ name, off: now, wall: true, skip: true }); // không làm đích thì vẫn có thể cản giữa đường
+        out.drawn.push({ name, now, chance: chanceOf(samples, weights, now, path) });
+      }
+      out.scene = scenarioOf(samples, weights, moving, marks, reachOf(p), p.zone, half);
       const final = out.scene.weights;
+      if (turns) for (const x of out.scene.aims) Object.assign(x, landing(x, moving, final, turns));
       for (const key of SIMULATED) out[key] = out[key] && out[key].map((row) => price + atr * weightedMedian(row, final));
       out.range = Array.from({ length: p.ahead }, (_, k) => {
         const [from, to] = quantiles(samples.map(({ close }) => close[k]), final, [0.1, 0.9]);
@@ -879,12 +955,14 @@
     const tops = swings(s.high, 1, 0);
     const bottoms = swings(s.low, -1, 0);
     const recent = [tops, bottoms].map((list) => list.filter((j) => j >= old));
-    const frames = multiFrame(candles, res, s, p, ctx && ctx.source);
+    const frames = (ctx && ctx.frames) || multiFrame(candles, res, s, p, ctx && ctx.source);
     const bands = bandsOf(s.close);
     [out.bandUpper, out.bandLower] = [bands.upper, bands.lower];
 
     /* Đường dự phóng: nối từ giá trị hiện tại; Senkou nối từ đầu mút đã biết (p.shift nến tới). */
-    const ahead = forecast(s, p, (cloud) => marksOf(s, p, res, frames, cloud, bands, ...recent, old), (bands.upper[last] - bands.lower[last]) / 2 / atr);
+    const timing = Boolean(ctx && ctx.timing);
+    const turns = timing ? turnsOf(tops, bottoms, thinCloud(s, p), last, p.ahead) : null;
+    const ahead = forecast(s, p, (cloud) => marksOf(s, p, res, frames, cloud, bands, ...recent, old, timing), (bands.upper[last] - bands.lower[last]) / 2 / atr, (ctx && ctx.drawn) || [], turns);
     const start = { senkouA: last + p.shift, senkouB: last + p.shift };
     const label = {
       tenkan: "Tenkan", kijun: "Kijun", senkouA: "Senkou A", senkouB: "Senkou B",
@@ -1008,7 +1086,7 @@
       : null;
 
     const now = { dg1: out.dg1[last], dg2: out.dg2[last] };
-    out.info = { res, p, price, atr, now, ahead, level, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p) };
+    out.info = { res, p, price, atr, now, ahead, turns, level, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p) };
     return out;
   }
 
