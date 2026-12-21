@@ -1,0 +1,105 @@
+# Giao diện: trang, biểu đồ, chỉ báo
+
+JavaScript thuần chạy thẳng trên trình duyệt: không module ES, không TypeScript, không bundler. Mỗi file bọc trong một hàm tự gọi `(function () { ... })();`.
+
+## Thứ tự nạp
+
+`base.html` nạp `common.js` rồi `realtime.js` cho mọi trang, sau đó tới khối `scripts` của trang. Cấu hình từ server đi qua `window.APP` và `window.REALTIME`, luôn dùng `| tojson`.
+
+Trang chi tiết: `vendor` → `indicators/core.js` → các chỉ báo → `chart-indicators.js` → `history-chart.js` → `symbol.js`. Thứ tự thẻ `<script>` của chỉ báo cũng là thứ tự trong hộp tìm. `ichimoku-forecast.js` phải đứng sau `ichimoku.js`.
+
+## Dùng lại hàm có sẵn
+
+| Cần | Dùng | Ở |
+|---|---|---|
+| Chèn dữ liệu vào `innerHTML` | `esc()` | `common.js` |
+| Gọi API | `api("screener", {...})`, lỗi ném ra kèm `err.status` | `common.js` |
+| Định dạng số | `fmt.price`, `fmt.signed`, `fmt.pct`, `fmt.num`, `fmt.compact` | `common.js` |
+| Màu tăng/giảm | `changeClass(v)`; có trần/sàn thì `Realtime.colorClass(q)` | `common.js`, `realtime.js` |
+| Kiểm tra số | `isNum(v)` | `common.js` |
+| Báo lỗi trên trang | `showError(msg)`, cần phần tử `#error` | `common.js` |
+| Chờ người dùng gõ xong | `debounce(fn, ms)` | `common.js` |
+| Giá realtime | `Realtime.watch`, `onQuote`, `overlay` | `realtime.js` |
+
+`filter.js` và `groups.js` còn bản `esc` và định dạng riêng, đừng chép theo. Bản `esc` đó thiếu dấu nháy đơn.
+
+Mọi chuỗi từ API (tên công ty, mã, nhóm ngành) phải qua `esc()` trước khi vào `innerHTML`; mã đưa vào đường dẫn phải qua `encodeURIComponent()`.
+
+## Mẫu đã dùng trong repo
+
+- **Bỏ phản hồi cũ:** `const mine = ++seq;` trước khi gọi, sau `await` kiểm tra `if (mine !== seq) return;`.
+- **Trạng thái trang nằm trên URL** (bộ lọc, chu kỳ, ngành), sở thích cá nhân nằm trong localStorage.
+- **localStorage** đặt khóa `stockboard.<tên>`, luôn bọc `try/catch`, kiểm tra lại giá trị đọc ra. Đổi cấu trúc chỉ báo đã lưu thì tăng số phiên bản của `STORAGE_KEY`; việc này xóa lựa chọn của người dùng, nên cố gắng đọc được dữ liệu cũ trước.
+- **Tự làm mới** chỉ khi tab đang hiện: `if (!document.hidden)`.
+- **Giá TradingView chậm hơn DNSE:** khi vẽ lại bằng dữ liệu TradingView, đè giá realtime lên bằng `Realtime.overlay(row)`, nếu không giá sẽ nhảy lùi.
+- **Múi giờ:** nến ngày hiển thị với `timeZone: "UTC"`; giờ khớp lệnh với `"Asia/Ho_Chi_Minh"`.
+
+## Thêm một trang
+
+1. Route trong `routes/pages.py`, template kế thừa `base.html`.
+2. Thêm tab vào thanh điều hướng trong `base.html`, so `request.endpoint` để tô tab đang mở.
+3. File JavaScript riêng, nạp trong khối `scripts`.
+4. Test trang trả về 200 trong `tests/test_api.py`.
+
+## CSS
+
+Một file `style.css`, chia phần bằng chú thích `/* ---------- Tên ---------- */`. Giao diện chỉ có nền tối.
+
+- Dùng biến màu ở `:root` (`--bg`, `--panel`, `--border`, `--text`, `--muted`, `--accent`, `--up`, `--down`, `--flat`, `--ceil`, `--floor`), không viết mã màu mới nếu đã có biến tương ứng.
+- Quy ước bảng giá Việt Nam: tăng xanh, giảm đỏ, đứng giá vàng, trần tím, sàn xanh lơ.
+- Không chỉ dùng màu để truyền thông tin, luôn kèm chữ hoặc dấu.
+- Cột số dùng lớp `num` (căn phải, chữ số đều nhau).
+- Tôn trọng `prefers-reduced-motion`, kiểm tra màn hẹp.
+
+## Thêm một chỉ báo
+
+1. Viết công thức vào `docs/cong-thuc-chi-bao-ky-thuat.md`, gồm tham số mặc định và cách khởi tạo.
+2. Tạo `static/js/indicators/<id>.js`. Mẫu đơn giản: `ma.js` (vẽ trên giá), `rsi.js` (pane riêng). Có mây và dịch phiên: `ichimoku.js`. Có hình vẽ tự do: `ichimoku-forecast.js`. Danh sách trường đầy đủ ở đầu `core.js`.
+3. Thêm thẻ `<script>` vào `templates/symbol.html`, sau `core.js`, trước `chart-indicators.js`.
+4. Thêm tên file vào mảng `ALL` trong `tests/js/indicators.test.js` rồi viết test, có ít nhất một giá trị tính tay.
+
+Không cần sửa `history-chart.js`. Chỉ sửa `defaults` ở đó nếu muốn chỉ báo hiện sẵn cho người dùng mới.
+
+Khung chuẩn:
+
+```js
+/* Tên chỉ báo (tham số)
+ * Dùng để: ...
+ * Công thức: docs/cong-thuc-chi-bao-ky-thuat.md#muc
+ */
+
+(function (I) {
+  "use strict";
+
+  I.register({
+    id: "xyz", name: "Tên đầy đủ", short: "XYZ",
+    desc: "dùng để làm gì.",
+    keywords: "tu khoa khong dau",
+    pane: "own",                 // "price" = vẽ theo mức giá
+    params: [{ key: "period", short: "n", label: "Số phiên (n)", type: "int", default: 14, min: 2, max: 500 }],
+    plots: [{ key: "xyz", label: "XYZ", color: "#ab47bc" }],
+    label: (p) => `XYZ ${p.period}`,
+    compute: (candles, p) => ({ xyz: I.TA.sma(candles.map((c) => c.close), p.period) }),
+  });
+})(globalThis.Indicators);
+```
+
+Quy tắc của `compute`:
+
+- Hàm thuần: không DOM, không gọi mạng, không phụ thuộc biểu đồ. File phải chạy được trong Node để test.
+- Trả mảng dài bằng `candles`, ô chưa đủ dữ liệu là `null`.
+- Giá trị đặt tại đúng phiên tính ra nó. Muốn vẽ dịch tới hoặc lùi thì khai báo `offset`, không tự dịch mảng.
+- Dùng lại `TA` (`sma`, `ema`, `rma`, `wma`, `rsi`, ...) thay vì viết lại.
+- "n phiên gần nhất" luôn tính cả phiên hiện tại.
+- Phải nhanh: hàm chạy lại mỗi khi nến cuối đổi, tối đa khoảng 4 lần mỗi giây trên vài nghìn nến.
+
+Khác biệt có chủ ý, đừng "sửa" cho giống TradingView: Ichimoku Trịnh Phát dùng 9, 17, 26 và dịch đúng 26 phiên, kèm hai đường "dao găm" 65 và 129; Bollinger chia cho n.
+
+## Biểu đồ lịch sử
+
+- Dùng Lightweight Charts v5 (`chart.addSeries(LW.LineSeries, ...)`). API v4 như `addLineSeries` không còn.
+- Không đặt `localization.priceFormatter`: nó đè định dạng riêng của mọi series. Đặt `priceFormat` trên từng series.
+- Khung Tuần, Tháng server không có: gộp từ nến ngày bằng `TA.group`. Nến realtime ghép vào nến ngày trước rồi mới gộp.
+- `time` của nến phút/giờ/giây được cộng 7 giờ khi đưa vào biểu đồ. Dùng `timeOf(c)`, không dùng thẳng `c.time`.
+- Phiên tương lai cho mây Ichimoku bỏ thứ Bảy, Chủ nhật nhưng không biết ngày lễ.
+- Logo TradingView trên biểu đồ là yêu cầu của giấy phép, giữ nguyên.
