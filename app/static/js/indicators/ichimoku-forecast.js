@@ -1126,8 +1126,80 @@
       : null;
 
     const now = { dg1: out.dg1[last], dg2: out.dg2[last] };
+    out.past = ctx && ctx.past ? { lines: pastOf(candles, p, ctx, out) } : null;
     out.info = { res, p, price, atr, now, ahead, turns, level, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p) };
     return out;
+  }
+
+  /* ---------- Các dự phóng cũ ---------- */
+
+  const PAST = 40; // nhiều nhất 40 dự phóng cũ, cách nhau đúng một tầm dự báo: tính lần đầu khoảng 0,2 giây, sau đó dùng lại
+  const WARM = 270; // nến dư trước cửa sổ dài nhất, để ATR, đỉnh đáy cũ và 100 đoạn giá mẫu ra y như tính trên cả dãy
+  const SPAN = { "60": 3600, D: DAY }; // giây: nến của khung đi kèm kéo dài bao lâu
+
+  /* Dự phóng như khi đứng ở nến `cut`: chỉ dùng nến tới đó, khung khác cũng chỉ lấy nến đã đóng cửa trước nến kế tiếp.
+   * → { atr, lines: [{ ref, points: [{ h: cách nến cut bao nhiêu nến, price }] }] }, đường nào chưa đủ nến thì không có. */
+  function forecastAt(candles, cut, p, ctx) {
+    const from = Math.max(0, cut + 1 - Math.max(400, WARM + Math.max(p.dg1, p.dg2, p.senkouB + p.shift)));
+    const next = candles[cut + 1].time;
+    const source = (frame) => {
+      const rows = ctx.source && ctx.source(frame);
+      let end = rows ? rows.length : 0;
+      while (end && rows[end - 1].time + SPAN[frame] > next) end--;
+      return end ? rows.slice(0, end) : null;
+    };
+    const out = compute(candles.slice(from, cut + 1), p, { res: ctx.res, timing: ctx.timing, source });
+    const lines = [...(out.forecast ? out.forecast.lines : []), ...(out.pricePath ? [{ ref: "pricePath", points: out.pricePath.lines[0].points }] : [])];
+    return {
+      atr: out.info ? out.info.atr : null,
+      lines: lines.map(({ ref, points }) => ({ ref, points: points.map(({ i, price }) => ({ h: i - (cut - from), price })) })),
+    };
+  }
+
+  /* Đường của các dự phóng cũ, để so với giá và các đường đã xảy ra. ctx.past: Map do nơi gọi giữ hộ, thời điểm nến → forecastAt.
+   * Các mốc tính lùi từ mốc mới nhất đã có, không phải từ nến cuối: có nến mới thì hình cũ đứng yên và không phải tính lại.
+   * Trendline vẽ tay không tính vào đây: không biết lúc đó người xem đã vẽ hay chưa. */
+  function pastOf(candles, p, { past: memo, ...ctx }, real) {
+    const last = candles.length - 1;
+    const at = new Map(candles.map((c, i) => [c.time, i]));
+    let cut = Math.max(-1, ...[...memo.keys()].map((time) => at.get(time) ?? -1));
+    if (cut < 0 || cut > last - p.ahead) cut = last - p.ahead;
+    while (cut + p.ahead <= last - p.ahead) cut += p.ahead;
+
+    const daily = ["D", "W", "M"].includes(String(ctx.res));
+    const dayOf = (t) => new Date(t * 1000).toLocaleString("vi-VN", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric", ...(daily ? {} : { hour: "2-digit", minute: "2-digit" }) });
+    const names = { tenkan: "Tenkan", kijun: "Kijun", senkouA: "Senkou A", senkouB: "Senkou B", dg1: `DG${p.dg1}`, dg2: `DG${p.dg2}`, pricePath: "Kịch bản giá chính" };
+    const happened = (ref, i) => {
+      if (i > last) return null;
+      return ref === "pricePath" ? candles[i].close : real[ref][i - (ref.startsWith("senkou") ? p.shift : 0)] ?? null;
+    };
+    const lines = [];
+    const kept = new Set();
+    for (let k = 0; k < PAST && cut >= 0; k++, cut -= p.ahead) {
+      const { time } = candles[cut];
+      kept.add(time);
+      if (!memo.has(time)) memo.set(time, forecastAt(candles, cut, p, ctx));
+      const { atr, lines: old } = memo.get(time);
+      const start = cut;
+      for (const { ref, points } of old) {
+        const line = points.map(({ h, price }) => ({ i: start + h, price }));
+        lines.push({
+          ref,
+          points: line,
+          name: `${names[ref]} dự phóng cũ`,
+          note: (ahead) => {
+            const i = last + ahead;
+            const [guess, fact] = [line[i - line[0].i], happened(ref, i)];
+            const off = guess && fact !== null ? `Thực tế là ${sizeOf(fact >= 10000 ? Math.round(fact) : fact)}, lệch ${sizeOf(Math.abs(fact - guess.price) / atr)} ATR. ` : "";
+            return `Tính ${daily ? "ngày" : "lúc"} ${dayOf(time)}, chỉ bằng nến có tới lúc đó. ${off}` + (ref === "pricePath" ? "Mũi tên chỉ nơi đến, giá không đi thẳng như vậy." : "Chấm tròn là chỗ bắt đầu dự phóng.");
+          },
+          dash: true,
+          dot: true,
+        });
+      }
+    }
+    for (const time of memo.keys()) if (!kept.has(time)) memo.delete(time);
+    return lines;
   }
 
   function legend(out) {
@@ -1201,6 +1273,7 @@
       { key: "gap", label: "Khe mây", type: "draw", weight: 2, color: "#ffb300" },
       { key: "zones", label: "Vùng đỡ / vùng cản", type: "draw", color: "#26a69a", color2: "#ef5350", reach: (p) => p.ahead },
       { key: "trendlines", label: "Trendline tự nối (2 đỉnh, 2 đáy)", type: "draw", weight: 2, color: "#78909c", visible: false },
+      { key: "past", label: "Các dự phóng cũ", type: "draw", weight: 2, color: "#ffffff", visible: false },
       { key: "drawnAhead", label: "Trendline vẽ tay, đoạn kéo dài", type: "draw", weight: 2, color: "#9fb4d8", reach: (p) => p.ahead },
       ...["Upper", "Lower"].map((side, k) => ({
         key: `band${side}`,

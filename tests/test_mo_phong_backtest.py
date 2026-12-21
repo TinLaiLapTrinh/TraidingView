@@ -541,3 +541,34 @@ def test_comparison_lines_up_days_and_keeps_sectors_out_of_intraday():
     assert out["W"]["sector"]["Thép"][-1] == 70 and out["W"]["index"] == {}
     assert out["D"]["stock"]["SSI"][-1] == 105 and out["W"]["stock"]["SSI"][-1] == 105
     assert out["1h"]["sector"] == out["1h"]["stock"] == {} and out["1h"]["days"] == [c["key"] for c in hours]
+
+
+def js_items(text):
+    """ITEMS của một file JS → {tên mục: (chỉ báo, tham số, màu)}, chỉ đọc các phần hai bên phải giống nhau."""
+    body = re.search(r"const ITEMS = \{\n(.*?)\n  \};", text.replace("\r\n", "\n"), re.S)[1]
+    out = {}
+    for key, period, color in re.findall(r"(\w+): average\((\d+), \"(#\w+)\"\)", body):
+        out[key] = ("ma", f"period: {period}", f'ma: "{color}"')
+    starts = list(re.finditer(r"^    (\w+): \{", body, re.M))
+    for start, after in zip(starts, [m.start() for m in starts[1:]] + [len(body)]):
+        item = body[start.end():after]
+        part = lambda name: (re.search(name + r": \{ (.*?) \}", item) or ["", ""])[1]  # noqa: B023, E731
+        out[start[1]] = (re.search(r'def: "([\w-]+)"', item)[1], part("params"), part("colors"))
+    return out
+
+
+def test_web_chart_has_the_same_indicator_groups():
+    """Hàng nút khối lượng và 5 nhóm có ở cả trang này và biểu đồ của web: tên, thứ tự, chỉ báo, tham số, màu phải khớp."""
+    web = (PATH.parent.parent / "app" / "static" / "js" / "indicators" / "groups.js").read_text(encoding="utf-8")
+    groups = lambda text: re.findall(r'\{ id: "(\w+)", name: "([^"]+)",(.*?) items: \[([^\]]+)\]', text)  # noqa: E731
+    here = [(gid, name, "ichimoku: true" in flags, re.findall(r"\w+", items)) for gid, name, flags, items in groups(mp.TEMPLATE)]
+    there = []
+    for gid, name, _, items in groups(web):
+        keys = re.findall(r"\w+", items)
+        there.append((gid, name, "ichimoku" in keys, [k for k in keys if k != "ichimoku"]))
+    assert len(here) == 6
+    assert there == here
+
+    mine, live = js_items(mp.TEMPLATE), js_items(web)
+    assert live.pop("ichimoku") == ("ichimoku-forecast", "", "")
+    assert live == mine

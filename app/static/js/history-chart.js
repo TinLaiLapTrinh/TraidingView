@@ -3,6 +3,7 @@
  *   chart-tabs.js    các tab, mỗi tab một hay nhiều đồ thị; đồ thị là một bộ ghi nhớ (mã, khung, chỉ báo, hình vẽ)
  *   chart-layout.js  đồ thị nào của tab nằm ở ô nào, kéo thả, vạch ngăn
  *   chart-cell.js    một ô: biểu đồ thật của một đồ thị
+ *   chart-groups.js  hàng nút khối lượng, 5 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
  * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
  * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
  * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), bật sẵn Ichimoku dự phóng. */
@@ -269,11 +270,30 @@
     b.addEventListener("click", () => active.indicators.turn(FORECAST, Number(b.dataset.ahead) ? { ahead: Number(b.dataset.ahead) } : null));
   }
 
+  /* ---------- Khối lượng, các nhóm chỉ báo ---------- */
+
+  const groups = ChartGroups.create({
+    bar: $("study-bar"),
+    panel: $("study-set"),
+    cell: () => active,
+    /* Chữ người dùng gõ ("vcb", "HOSE:VCB") → mã đầy đủ. Chỉ nhận sàn mà biểu đồ này lấy được nến. */
+    async resolve(text) {
+      const typed = text.trim().toUpperCase();
+      const symbol = typed.split(":").pop();
+      if (!symbol) throw new Error("Gõ mã muốn so, ví dụ VCB.");
+      const { items } = await api("search", { q: symbol });
+      const found = items.find((it) => (it.ticker === typed || it.symbol === typed) && window.APP.historyExchanges.includes(it.exchange));
+      if (!found) throw new Error(`Không có mã ${typed} trên HOSE, HNX, UPCOM.`);
+      return found.ticker;
+    },
+  });
+
   const infoPanel = $("info-panel");
   const infoRows = $("info-forecast");
   let infoHtml = "";
 
   function syncForecast() {
+    groups.sync();
     const shown = active.indicators.find(FORECAST);
     const ahead = shown ? shown.params.ahead : 0;
     for (const b of aheadButtons) {
@@ -414,9 +434,10 @@
     remember(FULL_KEY, on);
   }
   fullBtn.addEventListener("click", () => chooseFull(!isFull()));
-  // Esc đóng hộp thoại, danh sách tìm mã hay nét đang vẽ trước, rồi thu ô đang phóng to; không còn gì thì mới thu nhỏ.
+  // Esc đóng hộp thoại, danh sách tìm mã hay nét đang vẽ trước, rồi bảng cài đặt nhóm, rồi thu ô đang phóng to; không còn gì thì mới thu nhỏ.
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    if (groups.close()) return;
     if (layout.zoom) {
       layout.setZoom(false);
       syncZoom();

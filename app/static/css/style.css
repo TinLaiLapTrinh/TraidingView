@@ -284,6 +284,56 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .chart-toolbar .ext { margin-left: auto; font-size: 12px; }
 .chart-toolbar .ext:hover { color: var(--text); }
 
+/* Hàng nút khối lượng và 5 nhóm chỉ báo (chart-groups.js). Luôn một dòng: hẹp quá thì cuộn ngang, để biểu đồ không bị đẩy xuống */
+.study-bar { display: flex; gap: 4px 16px; padding: 5px 12px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--border); }
+.study-bar .seg { flex: none; gap: 6px; }
+.study-bar button { padding: 2px 10px; font-size: 13px; white-space: nowrap; border-color: var(--border); }
+.study-bar button:hover:not(:disabled) { border-color: var(--border); }
+.study { display: inline-flex; }
+.study button:first-child { border-radius: 6px 0 0 6px; }
+.study button:last-child { padding: 2px 7px; border-left: 0; border-radius: 0 6px 6px 0; }
+.study-bar .study button.active, .study button[aria-expanded="true"] { color: #fff; border-color: var(--accent); background: rgba(41, 98, 255, .25); }
+.study button.active + button { border-color: var(--accent); }
+.chip { display: inline-flex; align-items: center; gap: 8px; }
+.chip .key { width: 18px; border-top: 3px solid var(--c, #fff); }
+.chip[aria-pressed="false"] { opacity: .55; }
+/* Bảng ⚙ của một nhóm: treo dưới hàng nút, đè lên biểu đồ */
+.study-drop { position: relative; z-index: 9; height: 0; }
+.study-set {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: min(1040px, 100% - 12px);
+  max-height: min(65vh, 520px);
+  padding: 10px 12px;
+  overflow: auto;
+  font-size: 13px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+}
+.study-set[hidden] { display: none; }
+.study-set button { padding: 3px 10px; background: var(--panel); }
+.study-set button[aria-pressed="true"] { border-color: var(--accent); }
+.set-head, .set { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 5px 0; }
+.set-head { gap: 6px 12px; }
+.set-head .push { margin-left: auto; }
+.set > b { min-width: 96px; }
+.study-set label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.study-set input, .study-set select { width: auto; padding: 3px 6px; font-size: 13px; }
+.study-set input[type="number"] { width: 72px; }
+.study-set input[type="text"] { width: 110px; }
+.study-set input[type="color"] { width: 34px; height: 26px; padding: 2px; cursor: pointer; }
+.study-set input[aria-invalid="true"] { border-color: var(--down); }
+.set-pairs { margin-top: 8px; overflow-x: auto; }
+.set-pairs table { border-collapse: collapse; }
+.set-pairs th, .set-pairs td { padding: 4px 12px 4px 0; text-align: left; white-space: nowrap; }
+.set-pairs th { font-weight: 400; color: var(--muted); }
+.set-pairs .num { font-variant-numeric: tabular-nums; }
+.set-pairs p { margin: 4px 0 0; }
+.set-say { color: var(--flat); }
+
 .full-btn, .info-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
 .info-btn[aria-pressed="true"] { color: #fff; border-color: var(--accent); background: rgba(41, 98, 255, .25); }
 .full-btn .shrink, .full-btn[aria-pressed="true"] .grow { display: none; }
@@ -311,7 +361,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .hist-card.full #tf-group [data-res$="S"]:not(.active) { display: none; }
 body.chart-full { overflow: hidden; }
 /* Lỗi tải dữ liệu nằm ở đầu trang, dưới lớp phủ: nhấc lên trên biểu đồ */
-body.chart-full #error { position: fixed; z-index: 101; top: 84px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 24px); }
+body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 24px); }
 @media (max-width: 900px) { .hist-card.full .full-btn .label { display: none; } } /* header còn một hàng */
 
 .hist-body { position: relative; display: flex; }
@@ -480,6 +530,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 84px; left: 50%; tr
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+.lg-pane:hover { z-index: 4; } /* hai chỉ báo chung một khung: dòng đang rê vào dài ra, đè lên dòng bên cạnh */
 .lg-pane .lg-ind { max-width: calc(100% + 6px); } /* bù lề trái -6px, nếu không tên và giá trị luôn bị tách hai dòng */
 
 /* ---------- Thanh công cụ vẽ (chart-drawings.js) ---------- */

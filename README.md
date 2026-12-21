@@ -40,8 +40,8 @@ app/
   routes/pages.py          trang HTML (/, /filter, /rrg, /symbol/<ticker>)
   templates/               base.html, index.html, filter.html, rrg.html, symbol.html
   static/css/style.css
-  static/js/               common, realtime (SSE giá DNSE), screener, symbol, history-chart (nối các phần của trang biểu đồ), chart-cell (một ô biểu đồ), chart-tabs (các tab), chart-layout (chia màn hình, kéo thả tab), chart-indicators, chart-drawings (thanh công cụ vẽ), filter, rrg (biểu đồ RRG SVG)
-  static/js/indicators/    core.js (hàm tính dùng chung + sổ đăng ký) và mỗi chỉ báo một file
+  static/js/               common, realtime (SSE giá DNSE), screener, symbol, history-chart (nối các phần của trang biểu đồ), chart-cell (một ô biểu đồ), chart-tabs (các tab), chart-layout (chia màn hình, kéo thả tab), chart-indicators, chart-groups (hàng nút khối lượng và 5 nhóm chỉ báo), chart-drawings (thanh công cụ vẽ), filter, rrg (biểu đồ RRG SVG)
+  static/js/indicators/    core.js (hàm tính dùng chung + sổ đăng ký), mỗi chỉ báo một file, groups.js (nhóm nào gồm chỉ báo nào)
   static/vendor/           lightweight-charts (TradingView, Apache-2.0)
 tests/                     test API + lịch sử (không gọi mạng); tests/js: test chỉ báo
 docs/                      công thức chỉ báo kỹ thuật
@@ -53,6 +53,19 @@ run.py                     entrypoint
 Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thuat.md). Có Khối lượng (Volume) và đủ 12 chỉ báo của tài liệu: Ichimoku Trịnh Phát, Moving Average (SMA/EMA/WMA/RMA), RSI, MACD, Aroon, DMI, RVGI, SuperTrend, Bollinger Bands, VPVR, Correlation Coefficient, Fibonacci. Thêm MFI và Vortex Indicator.
 
 - **Thêm chỉ báo:** nút **ƒx Chỉ báo** mở hộp tìm. Gõ để lọc (không cần dấu: "trung binh", "fibo"), bấm hoặc Enter để thêm. Thêm được nhiều lần cùng một chỉ báo (ví dụ hai đường MA); lần sau tự đổi màu cho dễ phân biệt.
+- **Bật cả nhóm chỉ báo một lần:** hàng nút dưới thanh công cụ có Khối lượng và 5 nhóm, giống trang backtest. Nút xanh là đang bật. Áp dụng cho biểu đồ đang chọn, mỗi biểu đồ nhớ riêng.
+
+  | Nút | Bật lên |
+  |---|---|
+  | Nhóm 1: Trade | Ichimoku dự phóng, RSI và MFI chung một khung, MACD (cột thấp thì nhạt), Bollinger 20, VPVR 50 hàng |
+  | Nhóm 2: Cường độ | Ichimoku dự phóng, DMI, Aroon, VPVR |
+  | Nhóm 3: Tương quan | Ichimoku dự phóng, Correlation, VPVR |
+  | Nhóm 4: Phương tây | MA 200, 100, 50, Bollinger 20, RSI và MFI, MACD, VPVR |
+  | Nhóm 5: Thị trường | VPVR, Bollinger 22, SuperTrend 12 – 2, RVGI 10, Vortex 12 |
+
+  - Chỉ báo có ở hai nhóm đang bật thì chỉ vẽ một lần. Bạn đã tự thêm sẵn (ví dụ MA 200) thì nhóm dùng luôn. Tắt nhóm thì biểu đồ về như trước khi bật.
+  - Nút **⚙** mở bảng tham số và màu của nhóm, nổi trên biểu đồ; sửa ô nào thấy ngay ô đó. Tắt nhóm rồi bật lại vẫn còn cài đặt. **Về mặc định** trả lại số và màu gốc. Độ đậm, vị trí và ẩn từng đường thì chỉnh ở popup của từng chỉ báo.
+  - ⚙ của Nhóm 3 có bảng hệ số tương quan: mã đang xem so với VNINDEX, VN30 và các mã bạn gõ thêm. Bấm **Vẽ** ở dòng nào thì đường Tương quan theo mã đó. Khác trang backtest: chưa so được với chỉ số ngành.
 - **Rê chuột vào một đường** (cách đường không quá 6 px) để xem giải thích: tên đường, giá trị và ngày của nến dưới con trỏ, đường đó tính thế nào. Đường dự phóng còn cho biết đoạn đang chỉ có đáng tin không. Dùng được cho mọi chỉ báo, ở khung nến, khung riêng và toàn màn hình; trên điện thoại thì nhấn giữ vào biểu đồ.
 - **Nhãn chữ trên biểu đồ** (tên đường dự phóng, vùng đỡ / cản, mức Fibonacci, POC…) được ẩn cho đỡ rối: rê chuột vào đường hoặc vùng giá nào thì hiện nhãn của nó.
 - **Chú thích ở góc** pane chứa chỉ báo (chỉ báo trên giá ở góc biểu đồ giá, RSI/MACD… ở góc pane riêng) chỉ ghi tên. Rê chuột vào tên để hiện giá trị ở nến cuối và nút **ẩn/hiện**, **cài đặt**, **xóa** (màn hình cảm ứng và chỉ báo Khối lượng thì giá trị luôn hiện); muốn xem giá trị ở nến khác thì rê vào chính đường đó; bấm vào tên cũng mở cài đặt. Nút **⌃** thu gọn chú thích các chỉ báo trên giá.
@@ -73,6 +86,8 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - Nút **Dự phóng 10 / 26 / Tắt** trên thanh công cụ áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn 26 thì 10 nến đầu vẽ mũi tên đậm, nến 11 đến 26 nhạt hơn.
 - Mũi tên trắng là đường giá dự phóng, kèm xác suất làm tròn 5% (`≈65%`). Mũi tên lớn là kịch bản dễ xảy ra nhất; kịch bản khác chỉ vẽ khi từ 25% trở lên.
 - **Xác suất là khả năng giá chạm vùng đó trước, không phải xác suất tăng giá.** Số này nhạy: giá nhích một bước giá có thể đổi vài điểm, có hôm hơn 20 điểm. Khung Tháng ít dữ liệu, chỉ để tham khảo.
+- Nút **Giá** (cuối hàng nút nhóm chỉ báo) ẩn hoặc hiện mũi tên giá, các đường Ichimoku vẫn còn.
+- Nút **Chồng các dự phóng cũ** vẽ lại tối đa 40 dự phóng trong quá khứ, cách nhau đúng một tầm dự phóng, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó; rê chuột vào để xem ngày tính, giá trị thật và lệch bao nhiêu. Không tính trendline vẽ tay. Lần bật đầu mất khoảng 0,2 giây.
 - Trendline vẽ tay được kéo dài qua đoạn dự phóng, và được tính là một mốc nếu đủ gần giá. Chưa đo trên quá khứ xem có giúp đoán đúng hơn không.
 - Nút **Thông số** mở bảng bên phải: giá, chỉ số cơ bản, số liệu dự phóng của ô đang chọn. Trình duyệt nhớ đang mở hay đóng.
 

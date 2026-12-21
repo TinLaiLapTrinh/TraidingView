@@ -2704,6 +2704,7 @@ __FRAMES__
 
   /* ---------- Khối lượng và 5 nhóm chỉ báo ----------
    * Chỉ để xem: không tham gia đường dự phóng và xác suất. Công thức dùng chung với trang web (static/js/indicators/).
+   * Biểu đồ của web có cùng hàng nút này (static/js/indicators/groups.js): sửa ITEMS, GROUPS thì sửa cả hai, test sẽ báo nếu lệch.
    * Mỗi chỉ báo có một bộ tham số và màu, dùng chung cho mọi nhóm và mọi khung; bb22 của nhóm 5 tách khỏi bb vì khác số nến.
    * ichimoku: nhóm có Ichimoku (các đường, mây và phần dự phóng của chúng, vẽ ở drawChart); không nhóm nào như vậy đang bật thì không vẽ. */
   const [PURPLE, GREEN, RED] = ["#ab47bc", "#4caf50", "#ef5350"];

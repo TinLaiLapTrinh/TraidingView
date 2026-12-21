@@ -93,6 +93,9 @@
       <span class="label">Toàn màn hình</span>
     </button>
   </div>
+  {# Khối lượng, 5 nhóm chỉ báo, ẩn hiện phần dự phóng; nút và bảng ⚙ do js/chart-groups.js dựng. Bảng nổi trên biểu đồ, không đẩy nó xuống #}
+  <div class="study-bar" id="study-bar"></div>
+  <div class="study-drop"><div class="study-set" id="study-set" role="region" aria-label="Cài đặt nhóm chỉ báo" hidden></div></div>
   <div class="hist-body" id="hist-body">
     {# Thanh công cụ vẽ: data-tool là công cụ, data-act là việc khác; cách hoạt động ở js/chart-drawings.js #}
     <div class="draw-bar" id="draw-bar" role="toolbar" aria-orientation="vertical" aria-label="Công cụ vẽ" hidden>
@@ -227,11 +230,13 @@
 <script src="{{ url_for('static', filename='js/indicators/fibonacci.js') }}"></script>
 <script src="{{ url_for('static', filename='js/indicators/mfi.js') }}"></script>
 <script src="{{ url_for('static', filename='js/indicators/vortex.js') }}"></script>
+<script src="{{ url_for('static', filename='js/indicators/groups.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chart-tabs.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chart-indicators.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chart-drawings.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chart-cell.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chart-layout.js') }}"></script>
+<script src="{{ url_for('static', filename='js/chart-groups.js') }}"></script>
 <script src="{{ url_for('static', filename='js/history-chart.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/symbol.js') }}"></script>
