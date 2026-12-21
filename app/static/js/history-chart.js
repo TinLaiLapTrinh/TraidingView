@@ -1,10 +1,12 @@
-/* Trang biểu đồ: nối thanh công cụ, dải tab, màn hình chia ô, ô tìm mã, toàn màn hình với các ô biểu đồ.
+/* Trang biểu đồ: nối thanh công cụ, dải tab, màn hình chia ô, ô tìm mã, bảng thông số, toàn màn hình với các ô biểu đồ.
  *
- *   chart-tabs.js    các đồ thị đang mở, mỗi tab một bộ ghi nhớ (mã, khung, chỉ báo, hình vẽ)
- *   chart-layout.js  tab nào nằm ở ô nào, kéo thả, vạch ngăn
- *   chart-cell.js    một ô: biểu đồ thật của một tab
- * arrange() là chỗ duy nhất đưa tab vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
- * Tìm mã khác ngay trên trang là đổi tại chỗ trong ô đang chọn, không tải lại trang. */
+ *   chart-tabs.js    các tab, mỗi tab một hay nhiều đồ thị; đồ thị là một bộ ghi nhớ (mã, khung, chỉ báo, hình vẽ)
+ *   chart-layout.js  đồ thị nào của tab nằm ở ô nào, kéo thả, vạch ngăn
+ *   chart-cell.js    một ô: biểu đồ thật của một đồ thị
+ *   chart-groups.js  hàng nút khối lượng, 5 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
+ * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
+ * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
+ * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), bật sẵn Ichimoku dự phóng. */
 
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -17,20 +19,25 @@
   const usable = (res) => (resButton(res) ? res : "D"); // khung tab đã nhớ nhưng nay không còn nút
 
   // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt.
+  const FORECAST = "ichimoku-forecast";
   const DEFAULTS = [
     { type: "volume" }, // chỉ báo mặc định (builtin): luôn có, ẩn được nhưng không xóa
-    { type: "ma", base: { type: "SMA", period: 20 }, colors: { ma: "#f5a623" } },
-    { type: "ma", base: { type: "SMA", period: 50 }, colors: { ma: "#2962ff" } },
+    { type: FORECAST },
   ];
+  const SIDES = ["W", "M"]; // khung thời gian của hai khung phụ khi mở lần đầu
 
   /* ---------- Các ô, các tab ---------- */
 
-  const cells = []; // mọi ô đã dựng; ô không dùng thì cất đi (tab = null), lần sau lấy ra dùng lại
+  const cells = []; // mọi ô đã dựng, cell.tab: id đồ thị trong ô; ô không dùng thì cất đi (tab = null), lần sau lấy ra dùng lại
   let active = null; // ô đang chọn
-  let names = []; // chữ trên từng tab: [{ id, name, note }]
+  let names = []; // chữ trên từng tab của dải: [{ id, name, note }]
   let layout = null;
+  let opened = null; // id tab đang mở mà layout đang giữ cách chia
   const cellOf = (id) => cells.find((c) => c.tab === id);
   const isFull = () => card.classList.contains("full");
+
+  let old = null; // cách chia chung cho mọi tab của bản cũ
+  try { old = ChartLayout.readOld(JSON.parse(localStorage.getItem(ChartLayout.OLD_STORE) || "null")); } catch (_) { /* hỏng thì như chưa có */ }
 
   const tabs = ChartTabs.create({
     box: $("chart-tabs"),
@@ -38,11 +45,9 @@
     ticker: window.APP.ticker,
     resLabel: (res) => resButton(usable(res)).textContent.trim(), // cùng chữ với nút: 4h, D, W
     stores: [ChartIndicators.store, ChartDrawings.store],
+    old,
+    splits: ChartLayout,
     onOpen: show,
-    onGone(ids) {
-      layout.drop(ids);
-      if (!ids.includes(active.tab)) arrange(); // đóng đúng ô đang chọn: onOpen gọi ngay sau đó sẽ sắp lại
-    },
     onRender(list) {
       names = list;
       drawNames();
@@ -54,31 +59,58 @@
     grid,
     strip: tabs.strip,
     toggle: $("layout-btn"),
-    ids: () => ({ all: tabs.ids, active: tabs.current.id }),
+    ids: () => ({ all: tabs.charts, active: tabs.current.id }),
+    nameOf: tabs.nameOf,
+    onSave: (split) => tabs.update(tabs.head, { split }),
     onChange: arrange,
-    onOpen: (id) => (id === tabs.current.id ? arrange() : tabs.select(id)),
-    onNew: (act) => tabs.add(act === "copy"),
+    onOpen(id) {
+      if (id === tabs.current.id) arrange();
+      else tabs.select(id);
+    },
+    onFill,
+    onNew: (act) => tabs.copyInto(act === "copy"),
+    onBring(id) {
+      const chart = tabs.embed(id);
+      // Đợi thả xong mới biết đồ thị nào không còn ô: tab vừa nhúng có nhiều ô, hoặc nó thay một ô đang có.
+      setTimeout(() => {
+        const hidden = layout.hidden().map(tabs.nameOf);
+        if (hidden.length) tabs.say(`${hidden.join(", ")} vẫn ở trong tab này nhưng đang ẩn. Bấm nút chia màn hình ở góc phải để chọn lại.`);
+      }, 0);
+      return chart;
+    },
     onMove: tabs.move,
+    onDetach: tabs.detach,
   });
   layout.draggable(tabs.strip, (target) => {
     const node = target.closest(".ct-open") && target.closest(".ct-tab");
-    return node && { id: node.dataset.id, text: nameOf(node.dataset.id) };
+    if (!node) return null;
+    const tab = node.dataset.id;
+    const title = names.find((t) => t.id === tab);
+    return { tab, id: tab === tabs.head ? tabs.current.id : tab, text: `${title.name} ${title.note}` };
   });
 
-  const nameOf = (id) => { const n = names.find((t) => t.id === id); return n ? `${n.name} ${n.note}` : ""; };
-
-  function drawNames() {
-    for (const cell of cells) if (cell.tab) cell.el.querySelector(".cell-name").textContent = nameOf(cell.tab);
-    if (layout) layout.drawSpare(names);
+  /* Kiểu chia nhiều ô hơn số đồ thị của tab: thêm các khung thời gian chưa có của mã đang xem, Tuần và Tháng trước. */
+  function onFill(n, slots) {
+    const { ticker } = tabs.current;
+    const seen = slots.map((id) => id && tabs.get(id)).filter((t) => t && t.ticker === ticker).map((t) => t.res);
+    return tabs.beside([...SIDES, "60", "D"].filter((res) => !seen.includes(res)).slice(0, n));
   }
 
-  /* Tab này thành tab đang mở. from: tab gốc khi vừa thêm hoặc sao chép, để tab mới mở đúng đoạn đang xem. */
-  function show(tab, from) {
-    if (from) {
+  function drawNames() {
+    for (const cell of cells) if (cell.tab) cell.el.querySelector(".cell-name").textContent = tabs.nameOf(cell.tab);
+    if (opened) layout.drawSpare(names);
+  }
+
+  /* Đồ thị này thành đồ thị đang chọn, tab của nó thành tab đang mở. pairs: [[gốc, bản mới]] khi vừa thêm hoặc sao chép, để đồ thị
+   * mới mở đúng đoạn đang xem. */
+  function show(chart, pairs = []) {
+    for (const [from, to] of pairs) {
       if (cellOf(from)) cellOf(from).keepView();
-      ChartCell.copyView(from, tab.id);
+      ChartCell.copyView(from, to);
     }
-    layout.show(tab.id);
+    layout.enter(tabs.get(tabs.head).split, tabs.head === opened);
+    opened = tabs.head;
+    layout.show(chart.id);
     arrange();
   }
 
@@ -92,27 +124,42 @@
       usable,
       isActive: () => active === cell,
       onChange: changed,
+      onIndicators: (c) => { if (c === active) syncForecast(); },
     });
     cells.push(cell);
+    // Mỗi ô một dãy nút khung thời gian riêng, đúng những nút của thanh công cụ. Cú nhấn chuột đã chọn ô này trước rồi.
+    const frames = el.querySelector(".cell-tf");
+    frames.append(...resButtons.map((b) => b.cloneNode(true)));
+    frames.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button) return;
+      if (cell !== active) tabs.select(cell.tab); // chọn bằng bàn phím thì không có cú nhấn chuột
+      if (button.dataset.res !== cell.res) cell.load(button.dataset.res);
+    });
     // Nhấn vào ô nào là chọn ô đó, trước khi cú nhấn tới biểu đồ: đang cầm công cụ vẽ thì vẽ được luôn ở ô mới.
     el.addEventListener("pointerdown", () => { if (cell.tab && cell !== active) tabs.select(cell.tab); }, true);
     const zoom = () => { layout.setZoom(!layout.zoom); syncZoom(); };
     const head = el.querySelector(".cell-head");
     head.querySelector(".cell-zoom").addEventListener("click", zoom);
-    head.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) zoom(); });
-    layout.draggable(head, (target) => !target.closest("button") && { id: cell.tab, text: nameOf(cell.tab) });
+    head.addEventListener("dblclick", (e) => { if (!e.target.closest("button, .cell-tf")) zoom(); });
+    head.querySelector(".cell-out").addEventListener("click", () => tabs.detach(cell.tab));
+    head.querySelector(".cell-close").addEventListener("click", () => tabs.closeChart(cell.tab));
+    layout.draggable(head, (target) => !target.closest("button") && { id: cell.tab, text: tabs.nameOf(cell.tab) });
     return cell;
   }
 
-  /* Đưa các tab vào đúng ô của chúng. Tab đã có biểu đồ thì chỉ dời chỗ; tab mới hiện thì lấy một ô đang rảnh. */
+  /* Đưa các đồ thị của tab đang mở vào đúng ô. Đồ thị đang hiện sẵn thì chỉ dời chỗ; mới hiện thì lấy một ô đang rảnh. */
   function arrange() {
     const ids = layout.slots;
     const idle = cells.filter((c) => !c.tab || !ids.includes(c.tab));
     const opening = [];
     const inSlot = ids.map((id) => {
       if (!id) return null;
-      if (cellOf(id)) return cellOf(id);
       const tab = tabs.get(id);
+      if (cellOf(id)) {
+        cellOf(id).setSymbol(tab.ticker); // tab trống vừa nhận mã, nút Lùi về mã cũ; cùng mã thì không làm gì
+        return cellOf(id);
+      }
       // Ưu tiên ô đang có sẵn nến của đúng mã, khung đó (thêm hay sao chép tab): hiện ngay, khỏi hỏi lại server.
       const cell = idle.find((c) => c.holds(tab)) || idle.find((c) => c.tab) || idle[0] || addCell();
       if (idle.includes(cell)) idle.splice(idle.indexOf(cell), 1);
@@ -130,8 +177,11 @@
     for (const [cell, tab] of opening) cell.open(tab);
     activate(cellOf(tabs.current.id));
     tabs.mark(ids.filter(Boolean));
+    for (const cell of inSlot) if (cell) cell.el.querySelectorAll(".cell-out, .cell-close").forEach((b) => { b.hidden = tabs.charts.length < 2; });
     drawNames();
     syncZoom();
+    syncLink();
+    for (const cell of inSlot) if (cell) syncFrames(cell);
     syncBars();
   }
 
@@ -155,6 +205,7 @@
   function changed(cell) {
     if (!cell.tab) return;
     tabs.update(cell.tab, { ticker: cell.ticker, res: cell.res, raw: cell.raw });
+    syncFrames(cell);
     if (cell === active) {
       syncHead();
       syncToolbar();
@@ -180,11 +231,18 @@
   const adjButtons = [...document.querySelectorAll("#adj-group button")];
   const scaleButtons = [...document.querySelectorAll("#scale-group [data-scale]")];
 
-  function syncToolbar() {
-    for (const b of resButtons) {
-      b.classList.toggle("active", b.dataset.res === active.res);
-      if (/^\d+S$/.test(b.dataset.res)) b.hidden = !active.seconds; // nến giây gom từ lệnh khớp DNSE
+  /* Nút khung thời gian của một ô: trên dòng tên của nó, hoặc trên thanh công cụ. */
+  function syncFrames(cell, buttons = cell.el.querySelectorAll(".cell-tf button")) {
+    for (const b of buttons) {
+      const on = b.dataset.res === cell.res;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+      if (/^\d+S$/.test(b.dataset.res)) b.hidden = !cell.seconds; // nến giây gom từ lệnh khớp DNSE
     }
+  }
+
+  function syncToolbar() {
+    syncFrames(active, resButtons);
     for (const b of adjButtons) {
       b.classList.toggle("active", (b.dataset.adj === "1") === active.adjusted);
       b.disabled = !active.adjustable;
@@ -196,6 +254,7 @@
       b.setAttribute("aria-pressed", String(on));
     }
     $("hist-note").textContent = active.note;
+    syncForecast();
   }
 
   for (const b of resButtons) b.addEventListener("click", () => { if (b.dataset.res !== active.res) active.load(b.dataset.res); });
@@ -203,6 +262,76 @@
   for (const b of scaleButtons) b.addEventListener("click", () => active.setScaleMode(b.dataset.scale)); // Cố định giữ đúng thang giá đang thấy
   $("view-reset").addEventListener("click", () => active.resetView());
   $("ind-picker-btn").addEventListener("click", () => active.indicators.openPicker());
+
+  /* ---------- Dự phóng: chọn 10 / 26 phiên, số liệu ở bảng bên phải ---------- */
+
+  const aheadButtons = [...document.querySelectorAll("#ahead-group [data-ahead]")];
+  for (const b of aheadButtons) {
+    b.addEventListener("click", () => active.indicators.turn(FORECAST, Number(b.dataset.ahead) ? { ahead: Number(b.dataset.ahead) } : null));
+  }
+
+  /* ---------- Khối lượng, các nhóm chỉ báo ---------- */
+
+  const groups = ChartGroups.create({
+    bar: $("study-bar"),
+    panel: $("study-set"),
+    cell: () => active,
+    /* Chữ người dùng gõ ("vcb", "HOSE:VCB") → mã đầy đủ. Chỉ nhận sàn mà biểu đồ này lấy được nến. */
+    async resolve(text) {
+      const typed = text.trim().toUpperCase();
+      const symbol = typed.split(":").pop();
+      if (!symbol) throw new Error("Gõ mã muốn so, ví dụ VCB.");
+      const { items } = await api("search", { q: symbol });
+      const found = items.find((it) => (it.ticker === typed || it.symbol === typed) && window.APP.historyExchanges.includes(it.exchange));
+      if (!found) throw new Error(`Không có mã ${typed} trên HOSE, HNX, UPCOM.`);
+      return found.ticker;
+    },
+  });
+
+  const infoPanel = $("info-panel");
+  const infoRows = $("info-forecast");
+  let infoHtml = "";
+
+  function syncForecast() {
+    groups.sync();
+    const shown = active.indicators.find(FORECAST);
+    const ahead = shown ? shown.params.ahead : 0;
+    for (const b of aheadButtons) {
+      const on = Number(b.dataset.ahead) === ahead; // số khác 10, 26 (đặt trong Cài đặt): không nút nào sáng
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+    if (infoPanel.hidden) return;
+    $("info-frame").textContent = `${active.ticker.split(":").pop()} · khung ${resButton(active.res)?.textContent.trim() || active.res}${ahead ? ` · ${ahead} nến tới` : ""}`;
+    const rows = !shown
+      ? `<dd class="muted">Đang tắt. Bấm 10 hoặc 26 ở mục Dự phóng trên thanh công cụ để bật.</dd>`
+      : shown.rows.map(({ label, text }) => `<dt>${esc(label)}</dt><dd>${esc(text)}</dd>`).join("") || `<dd class="muted">Chưa có số liệu.</dd>`;
+    if (rows === infoHtml) return; // giá realtime tính lại liên tục: chữ không đổi thì để yên cho người đọc bôi đen, cuộn
+    infoHtml = rows;
+    infoRows.innerHTML = rows;
+  }
+
+  /* ---------- Bảng thông số ---------- */
+
+  const remember = (key, on) => { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) { /* không nhớ được thì thôi */ } };
+  const recall = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
+  const INFO_KEY = "stockboard.infoPanel";
+  const FULL_KEY = "stockboard.chartFull";
+
+  function setInfo(on) {
+    infoPanel.hidden = !on;
+    $("info-btn").setAttribute("aria-pressed", String(on));
+    if (active) syncForecast();
+  }
+  $("info-btn").addEventListener("click", () => {
+    setInfo(infoPanel.hidden);
+    remember(INFO_KEY, !infoPanel.hidden);
+  });
+  $("info-close").addEventListener("click", () => {
+    setInfo(false);
+    remember(INFO_KEY, false);
+    $("info-btn").focus();
+  });
 
   function syncZoom() {
     for (const cell of cells) {
@@ -213,22 +342,40 @@
     }
   }
 
+  /* ---------- Đổi mã ---------- */
+
+  /* Tìm mã: sang tab của mã đó. Nút mắt xích đang tách thì chỉ ô đang chọn đổi mã, ví dụ để VNINDEX đứng cạnh. */
+  function openSymbol(next) {
+    if (layout.split && !layout.linked) active.setSymbol(next);
+    else tabs.go(next);
+  }
+
+  const linkBtn = $("link-btn");
+  function syncLink() {
+    linkBtn.hidden = !layout.split;
+    linkBtn.setAttribute("aria-pressed", String(layout.linked));
+    linkBtn.title = layout.linked
+      ? "Đang nối: tìm mã thì mở cả bộ ô của mã đó ở tab riêng. Bấm để tách: tìm mã chỉ đổi ô đang chọn"
+      : "Đang tách: tìm mã chỉ đổi ô đang chọn. Bấm để nối lại: tìm mã thì mở cả bộ ô ở tab riêng";
+  }
+  linkBtn.addEventListener("click", () => {
+    layout.linked = !layout.linked;
+    syncLink();
+  });
+
   /* ---------- Địa chỉ trang ---------- */
 
   function tickerOf(path) {
     return decodeURIComponent(path.split("/symbol/")[1] || "").toUpperCase();
   }
 
-  // Nút Lùi / Tiến của trình duyệt: về đúng mã, và đúng tab của lúc đó nếu tab còn mở.
+  // Nút Lùi / Tiến của trình duyệt: về đúng mã, và đúng đồ thị của lúc đó nếu còn mở.
   addEventListener("popstate", (e) => {
     const next = tickerOf(location.pathname);
     const id = e.state && e.state.tab;
-    if (id !== tabs.current.id && tabs.has(id)) {
-      if (cellOf(id)) cellOf(id).setSymbol(next); // đang hiện ở ô khác
-      tabs.select(id, { ticker: next });
-    } else {
-      active.setSymbol(next);
-    }
+    if (!tabs.has(id)) tabs.go(next);
+    else if (id === tabs.current.id) active.setSymbol(next);
+    else tabs.select(id, { ticker: next });
   });
 
   /* ---------- Toàn màn hình, tìm mã ---------- */
@@ -242,7 +389,7 @@
   const searchBox = topbar.querySelector(".search");
   const searchHome = searchBox.nextSibling;
 
-  // Chọn mã trong ô tìm là đổi mã của ô đang chọn, không tải trang mới: toàn màn hình thì vẫn toàn màn hình.
+  // Chọn mã trong ô tìm thì không tải trang mới: toàn màn hình thì vẫn toàn màn hình.
   searchBox.addEventListener("click", (e) => {
     const link = e.target.closest("a");
     if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -254,35 +401,58 @@
     input.blur();
     searchBox.querySelector("ul").hidden = true;
     if (next === active.ticker) return;
-    history.pushState({ tab: active.tab }, "", link.href);
-    active.setSymbol(next);
+    history.pushState({}, "", link.href);
+    openSymbol(next);
   });
+
+  // Đầu trang, bảng thông số và ghi chú nguồn giá cũng bị che khi toàn màn hình: mang vào bảng bên phải.
+  const [quoteHead, stats, histNote] = ["quote-head", "stats", "hist-note"].map($);
 
   function setFull(on) {
     if (on === isFull()) return;
     if (on) backTo = scrollY;
     card.classList.toggle("full", on);
     document.body.classList.toggle("chart-full", on);
-    if (on) card.querySelector(".chart-toolbar").prepend(searchBox);
-    else topbar.insertBefore(searchBox, searchHome);
+    if (on) {
+      card.querySelector(".chart-toolbar").prepend(searchBox);
+      $("info-page").append(quoteHead, stats);
+      $("info-note").append(histNote);
+    } else {
+      topbar.insertBefore(searchBox, searchHome);
+      card.before(quoteHead, stats);
+      card.append(histNote);
+    }
     fullBtn.setAttribute("aria-pressed", String(on));
     fullBtn.querySelector(".label").textContent = on ? "Thu nhỏ" : "Toàn màn hình";
     for (const cell of cells) if (cell.tab) cell.indicators.setFull(on || layout.split);
     if (!on) scrollTo(0, backTo);
   }
 
-  fullBtn.addEventListener("click", () => setFull(!isFull()));
-  // Esc đóng hộp thoại, danh sách tìm mã hay nét đang vẽ trước, rồi thu ô đang phóng to; không còn gì thì mới thu nhỏ.
+  /* Người dùng tự bấm: nhớ cho lần mở sau. */
+  function chooseFull(on) {
+    setFull(on);
+    remember(FULL_KEY, on);
+  }
+  fullBtn.addEventListener("click", () => chooseFull(!isFull()));
+  // Esc đóng hộp thoại, danh sách tìm mã hay nét đang vẽ trước, rồi bảng cài đặt nhóm, rồi thu ô đang phóng to; không còn gì thì mới thu nhỏ.
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    if (groups.close()) return;
     if (layout.zoom) {
       layout.setZoom(false);
       syncZoom();
     } else if (isFull()) {
-      setFull(false);
+      chooseFull(false);
     }
   });
 
-  layout.start();
-  arrange();
+  setInfo(recall(INFO_KEY) === "1");
+  setFull(recall(FULL_KEY) !== "0"); // trước khi dựng ô: chỉ báo ở khung riêng khỏi phải dựng hai lần
+  if (tabs.first) layout.choose(ChartLayout.START);
+  if (tabs.current.ticker === window.APP.ticker) show(tabs.current);
+  else tabs.go(window.APP.ticker);
+  addEventListener("pagehide", () => {
+    for (const cell of cells) cell.keepView();
+    ChartCell.saveViews();
+  });
 })();

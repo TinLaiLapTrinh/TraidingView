@@ -519,7 +519,7 @@ VI-  = SUM(VM-, 14) / SUM(TR, 14)
 | Senkou A | (Tenkan + Kijun) ÷ 2 | |
 | Mây dự phóng | 10 nến, nối sau 26 nến mây đã biết | Tới nến +36; chỉnh được trong cài đặt |
 
-Tenkan, Kijun vẽ đậm 10 nến đầu rồi nét đứt mảnh; đường khác đậm ở đoạn đáng tin.
+Mọi đường vẽ đậm 10 nến đầu, từ nến 11 nhạt và mảnh hơn. Đậm ở đây là theo tầm 10 nến người dùng chọn, không phải theo độ tin cậy: rê chuột vào đường để xem đường đó đáng tin tới nến thứ mấy.
 
 **Kịch bản giá (hai đường trắng)**
 
@@ -537,7 +537,7 @@ Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dư
 | Số nến tới đích | Trung vị có trọng số của nến chạm đầu tiên | |
 | Kịch bản chính | Phía có xác suất lớn hơn; không có nếu khả năng không chạm vùng nào còn lớn hơn | Độ tin cậy: từ 70% là cao, từ 60% là khá, dưới nữa là thấp. Khung Tháng luôn ghi thấp vì số báo ra cao hơn thực tế |
 
-Đường trắng đi thẳng tới đích rồi đi ngang; đậm là kịch bản chính, mảnh là kịch bản ngược. Mã có dưới 30 đoạn giá cũ (83 nến khi H = 10) thì không có kịch bản.
+Đường trắng là mũi tên đi thẳng tới đích rồi dừng, ghi xác suất làm tròn 5%; to và đậm là kịch bản chính, nhỏ là kịch bản khác (chỉ vẽ khi từ 25%). Mã có dưới 30 đoạn giá cũ (83 nến khi H = 10) thì không có kịch bản.
 
 **Phần còn lại**
 
@@ -553,11 +553,12 @@ Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dư
 | Dao găm | DG65, DG129 dưới giá = hỗ trợ, trên giá = kháng cự | "kháng cự → hỗ trợ": dự phóng sẽ sang phía bên kia giá |
 | Vùng đỡ / vùng cản | Từ 2 mốc trở lên cách nhau không quá 0,5 ATR, nằm dưới / trên giá | Chỉ vẽ. Mốc: DG65, DG129, Kijun, hai mép mây, đỉnh và đáy cũ trong 129 nến. Vẽ 2 vùng gần nhất mỗi phía |
 | Đỉnh / đáy cũ | Cao / thấp nhất trong 5 nến mỗi bên | Chỉ biết chắc sau 5 nến |
-| Trendline | Nối 2 đỉnh gần nhất, nối 2 đáy gần nhất | Chỉ vẽ. Cùng cao dần = tăng, cùng thấp dần = giảm |
-| Vùng thời gian (chỉ ở trang backtest) | Đếm 9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257 từ 3 đỉnh và 3 đáy gần nhất đã xác nhận, nến đỉnh/đáy là nến số 1. Điểm của nến h = số lần đếm rơi vào h ± 1, cộng 1 nếu khe mây hoặc mây mỏng của khung đang xem cũng ở đó. Lấy tối đa 3 nến điểm cao nhất, từ h = 3, cách nhau ít nhất 4 nến | Nến mà mũi tên giá dừng: vùng gần nhất với lúc mô phỏng chạm đích, ưu tiên nến không đòi giá đi quá 1 ATR mỗi nến. Không đổi xác suất |
-| Đích của mũi tên giá (chỉ ở trang backtest) | Đích có Kijun của khung đang xem: Kijun dự phóng ở nến tới đích, nếu còn cách giá từ 0,25 ATR về phía đó. Không thì mép vùng đích gần giá. Đi ngang: dừng ở vùng thời gian xa nhất | Đường đi thẳng từ giá hiện tại tới đích rồi dừng, 10 nến đầu đậm, nến 11 – 26 nhạt |
-| Fibonacci (chỉ ở trang backtest) | Mức 0,236; 0,382; 0,5; 0,618; 0,786 giữa đáy và đỉnh gần nhất đã xác nhận | Mỗi mức là một mốc 0,25 điểm của kịch bản giá |
-| Trendline vẽ tay (chỉ ở trang backtest) | Công cụ “Đường xu hướng” ở thanh vẽ: đường thẳng qua hai điểm người xem bấm, kéo dài thêm H nến. Điểm đặt trên nến sau mốc dự báo được dời về mốc, giữ nguyên đường; lùi mốc về trước điểm cuối thì không tính. Chưa vẽ thì không có trendline nào trong phép tính | Là một mốc di chuyển của kịch bản giá, 3 điểm, nên đổi cả Tenkan, Kijun. Chưa đo trên quá khứ |
+| Trendline tự nối | Nối 2 đỉnh gần nhất, nối 2 đáy gần nhất | Chỉ vẽ, mặc định ẩn. Cùng cao dần = tăng, cùng thấp dần = giảm |
+| Vùng thời gian | Đếm 9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257 từ 3 đỉnh và 3 đáy gần nhất đã xác nhận, nến đỉnh/đáy là nến số 1. Điểm của nến h = số lần đếm rơi vào h ± 1, cộng 1 nếu khe mây hoặc mây mỏng của khung đang xem cũng ở đó. Lấy tối đa 3 nến điểm cao nhất, từ h = 3, cách nhau ít nhất 4 nến | Nến mà mũi tên giá dừng: vùng gần nhất với lúc mô phỏng chạm đích, ưu tiên nến không đòi giá đi quá 1 ATR mỗi nến. Không đổi xác suất |
+| Đích của mũi tên giá | Đích có Kijun của khung đang xem: Kijun dự phóng ở nến tới đích, nếu còn cách giá từ 0,25 ATR về phía đó. Không thì mép vùng đích gần giá. Đi ngang: dừng ở vùng thời gian xa nhất | Đường đi thẳng từ giá hiện tại tới đích rồi dừng, 10 nến đầu đậm, nến 11 – 26 nhạt |
+| Các dự phóng cũ | Tính lại toàn bộ dự phóng tại các nến cách nhau H, chỉ với nến có tới lúc đó; nến khung khác cũng chỉ lấy nến đã đóng cửa | Chỉ vẽ, mặc định ẩn, tối đa 40 mốc. Lệch ghi theo ATR ở mốc đó. Không tính trendline vẽ tay |
+| Fibonacci | Mức 0,236; 0,382; 0,5; 0,618; 0,786 giữa đáy và đỉnh gần nhất đã xác nhận | Mỗi mức là một mốc 0,25 điểm của kịch bản giá |
+| Trendline vẽ tay | Công cụ “Đường xu hướng” ở thanh vẽ: đường thẳng qua hai điểm người xem bấm, kéo dài thêm H nến. Điểm đặt trên nến sau mốc dự báo được dời về mốc, giữ nguyên đường; lùi mốc về trước điểm cuối thì không tính. Chưa vẽ thì không có trendline nào trong phép tính | Là một mốc di chuyển của kịch bản giá, 3 điểm, nên đổi cả Tenkan, Kijun. Chưa đo trên quá khứ |
 | Tín hiệu | Vừa xuyên mây trong 5 nến; nến cuối đi hơn 0,5 ATR với khối lượng trên 1,5 lần trung bình 20 nến; đi hơn 2,5 ATR trong 10 nến về sát (dưới 0,7 ATR) DG hoặc Senkou B | Chỉ ghi chữ, không đổi đường dự phóng |
 
 ### Độ tin cậy
@@ -729,7 +730,7 @@ Trang backtest dự phóng 26 nến, có thêm Fibonacci và vùng thời gian. 
 | Lúc chạm đích lệch vùng thời gian: trung vị, trong ± 3 nến | 3 nến, 60% | 3 nến, 61% | 4 nến, 44% |
 | Lúc chạm đích lệch mô phỏng (không đếm số) | 2 nến, 69% | 2 nến, 71% | 4 nến, 45% |
 
-- **Số đếm Ichimoku chưa giúp đoán lúc nào chính xác hơn:** đỉnh, đáy không rơi vào nến trùng số đếm nhiều hơn nến bất kỳ. Trang backtest dùng vì người dùng chọn, trang web không dùng.
+- **Số đếm Ichimoku chưa giúp đoán lúc nào chính xác hơn:** đỉnh, đáy không rơi vào nến trùng số đếm nhiều hơn nến bất kỳ. Trang backtest và web (từ 21/12/2026) dùng vì người dùng chọn.
 - Fibonacci và Kijun trong vùng đích cũng không làm tỉ lệ đúng tăng rõ ở khung Ngày, Tuần. Khung Tháng có quá ít mốc để kết luận.
 
 #### Mốc nào có thật, mốc nào không

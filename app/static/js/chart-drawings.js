@@ -2,8 +2,8 @@
  *
  * Một thanh dùng chung cho mọi ô biểu đồ: mỗi ô gọi create() một lần, nút và phím chỉ tác động tới ô đang chọn (isActive).
  * Nút nằm trong symbol.html (#draw-bar): data-tool là công cụ, data-act là việc khác (nam châm, thêm, xóa).
- * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) mượn nguyên thanh nút, CSS và file này; settle, onChange, shapes có
- * là để trang đó tính lại dự phóng theo đường xu hướng.
+ * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) mượn nguyên thanh nút, CSS và file này. onChange, shapes có là để
+ * Ichimoku dự phóng tính lại theo đường xu hướng vẽ tay, ở cả hai trang.
  * Mọi hình vẽ bằng MỘT primitive gắn vào series nến, nên tự chạy theo khi kéo, thu phóng và chỉ có trên pane nến.
  *
  * Một hình: { tool, points: [{ t, p, f }], color, width, text, res }
@@ -413,6 +413,12 @@
       return all.filter((key) => key.startsWith(keyOf(tab, "")));
     },
     blank() { /* tab mới chưa có khóa nào nên đã trống */ },
+    /* Tab của mã `ticker` tách từ tab khác: hình đã vẽ cho mã đó ở đồ thị `from`, không có thì ở đồ thị cùng khung thời gian (alike). */
+    carry(from, to, ticker, alike) {
+      const saved = [from, ...alike].map((id) => localStorage.getItem(keyOf(id, ticker))).find(Boolean);
+      if (saved) localStorage.setItem(keyOf(to, ticker), saved);
+    },
+    beside() { /* khung phụ có hình vẽ riêng: đường vẽ ở khung Ngày đem sang khung Tháng thì chỉ còn dài vài nến */ },
     copy(from, to) {
       for (const key of store.keys(from)) {
         localStorage.setItem(keyOf(to, key.slice(keyOf(from, "").length)), localStorage.getItem(key));
@@ -430,8 +436,8 @@
    *   body:    khung chứa cả thanh công cụ lẫn biểu đồ (đặt bảng "Thêm")
    *   bar:     thanh công cụ;  toggle: nút "Vẽ" bật / tắt thanh
    *   isActive: ô biểu đồ này có đang được chọn không
-   *   settle, onChange (không bắt buộc, trang backtest dùng): settle(hình, { indexOf, timeOf }) được sửa hình vừa vẽ hoặc
-   *   vừa kéo xong trước khi lưu; onChange() chạy sau mỗi lần trạng thái hình vẽ đổi.
+   *   settle(hình, { indexOf, timeOf }) (không bắt buộc, chỉ trang backtest dùng): được sửa hình vừa vẽ hoặc vừa kéo xong
+   *   trước khi lưu; onChange() (không bắt buộc): chạy sau mỗi lần trạng thái hình vẽ đổi.
    * Trả về { setData(candles, times, res), open(tab, ticker), shapes(tool), release(), take(tool) }.
    */
   let prefs = null; // màu, nam châm, khóa...: chung cho mọi ô biểu đồ trên trang

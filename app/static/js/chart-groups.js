@@ -1,0 +1,265 @@
+/* Hàng nút khối lượng và 5 nhóm chỉ báo dưới thanh công cụ của biểu đồ, cùng bảng cài đặt ⚙ của từng nhóm.
+ *
+ * Nhóm có gì: js/indicators/groups.js. Bật, tắt, lưu: phần "Khối lượng và các nhóm chỉ báo" của js/chart-indicators.js.
+ * Như thanh công cụ, mọi nút ở đây chỉ tác động đồ thị của ô đang chọn, và mỗi đồ thị nhớ riêng.
+ * Bảng ⚙ nổi trên biểu đồ, không đẩy biểu đồ xuống; vẫn kéo và phóng biểu đồ được khi bảng đang mở. */
+
+(function () {
+  "use strict";
+
+  const { TONES, ITEMS, GROUPS, PARTS, groupOf } = IndicatorGroups;
+  const FORECAST = ITEMS.ichimoku.def;
+  // Ẩn hiện một phần của Ichimoku dự phóng mà không phải mở cài đặt; plot: tên plot của chỉ báo đó.
+  const CHIPS = [
+    { plot: "pricePath", name: "Giá", line: true, title: "Ẩn hoặc hiện mũi tên giá dự phóng. Các đường Ichimoku vẫn còn" },
+    { plot: "past", name: "Chồng các dự phóng cũ", title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
+  ];
+  const SECOND = { histogram: [" dương", " âm"], profile: [" ngoài vùng chính", " trong vùng chính"] }; // tên hai màu của một phần vẽ
+
+  const meaning = (r) => (r >= 0.7 ? "cùng chiều rõ" : r >= 0.3 ? "cùng chiều vừa" : r > -0.3 ? "gần như không liên quan" : r > -0.7 ? "ngược chiều vừa" : "ngược chiều rõ");
+  const shortOf = (ticker) => ticker.split(":").pop();
+
+  /**
+   * create({ bar, panel, cell, resolve })
+   *   bar, panel: chỗ đặt hàng nút và bảng ⚙
+   *   cell():     ô biểu đồ đang chọn
+   *   resolve(chữ người dùng gõ) → Promise<"SÀN:MÃ">, không có mã đó thì báo lỗi
+   * Trả về { sync(), close() }. sync: gọi mỗi khi chỉ báo của ô đang chọn đổi, kể cả mỗi lệnh khớp. close: đóng bảng ⚙, false = đang đóng sẵn.
+   */
+  function create({ bar, panel, cell, resolve }) {
+    let editing = null; // nhóm đang mở cài đặt
+    let drawn = ""; // bảng ⚙ đang vẽ cho những gì: chưa đổi thì không dựng lại, để ô đang gõ dở còn nguyên
+    let table = "";
+    const engine = () => cell().indicators;
+
+    bar.innerHTML =
+      `<div class="seg studies" role="group" aria-label="Bật hoặc tắt khối lượng và từng nhóm chỉ báo">` +
+      GROUPS.map(
+        ({ id, name }) =>
+          `<span class="study"><button type="button" data-group="${id}" title="Bật hoặc tắt cả nhóm trên biểu đồ đang chọn">${esc(name)}</button>` +
+          `<button type="button" data-set="${id}" aria-controls="${panel.id}" aria-label="Cài đặt ${esc(name)}" title="Cài đặt tham số và màu">⚙</button></span>`
+      ).join("") +
+      `</div><div class="seg" role="group" aria-label="Ẩn hoặc hiện phần dự phóng">` +
+      CHIPS.map(({ plot, name, line }) => `<button type="button" class="chip" data-plot="${plot}">${line ? `<span class="key" aria-hidden="true"></span>` : ""}${esc(name)}</button>`).join("") +
+      `</div>`;
+    const buttons = [...bar.querySelectorAll("button")];
+
+    /* ---------- Bảng ⚙ ---------- */
+
+    const attrs = (item, kind, key) => `data-item="${item}" data-${kind}="${esc(key)}"`;
+    const field = (name, control) => `<label>${esc(name)}${control}</label>`;
+    const choice = (at, options, value) => `<select ${at}>${options.map((o) => `<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    const number = (at, value, { min, max, type, step }) =>
+      `<input type="number" inputmode="decimal" ${at} value="${esc(value)}" min="${min}" max="${max}" step="${type === "int" ? 1 : step || "any"}">`;
+    const tint = (at, value) => `<input type="color" ${at} value="${esc(value)}">`;
+    const labelOf = (plot, params) => (typeof plot.label === "function" ? plot.label(params) : plot.label);
+
+    function rowOf(key) {
+      const { def, params, styles, tone } = engine().groups.look(key);
+      const numbers = def.params.map((p) => {
+        const at = attrs(key, "param", p.key);
+        if (p.type === "symbol") return field("So với mã", `<input type="text" ${at} value="${esc(shortOf(params[p.key]))}" autocomplete="off" spellcheck="false" placeholder="VCB">`);
+        const options = p.type === "select" && p.options.map((o) => (typeof o === "object" ? o.value : o));
+        return field(p.label, options ? choice(at, options, params[p.key]) : number(at, params[p.key], p));
+      });
+      const colors = def.plots.filter((plot) => styles[plot.key].visible).flatMap((plot) => {
+        const name = labelOf(plot, params);
+        const [first, second] = (plot.color2 && SECOND[plot.type]) || ["", " (màu 2)"];
+        return [
+          plot.color ? field(name + first, tint(attrs(key, "color", plot.key), styles[plot.key].color)) : "",
+          plot.color2 ? field(name + second, tint(attrs(key, "color2", plot.key), styles[plot.key].color2)) : "",
+        ];
+      });
+      const fading = !tone ? [] : [
+        field("Cột thấp", choice(attrs(key, "tone", "kind"), TONES, tone.kind)),
+        ...(tone.kind === TONES[0]
+          ? [field("Trong suốt tối đa (%)", number(attrs(key, "tone", "faint"), tone.faint, { min: 0, max: 100, type: "int" }))]
+          : [field("Dương, cột thấp", tint(attrs(key, "tone", "pale"), tone.pale)), field("Âm, cột thấp", tint(attrs(key, "tone", "pale2"), tone.pale2))]),
+      ];
+      return `<div class="set"><b>${esc(def.id === "ma" ? `MA ${params.period}` : def.short || def.name)}</b>${[...numbers, ...fading, ...colors].join("")}</div>`;
+    }
+
+    const partOn = (part, styles) => part.keys.some((key) => styles[key].visible);
+
+    function partsRow() {
+      const { params, styles } = engine().groups.look("ichimoku");
+      const chips = PARTS.map((part, k) => {
+        const color = styles[part.keys[0]].color;
+        return `<button type="button" class="chip" data-part="${k}" aria-pressed="${partOn(part, styles)}"><span class="key" style="--c:${esc(color)}" aria-hidden="true"></span>${esc(part.label(params))}</button>`;
+      });
+      return `<div class="set"><b>Ichimoku</b>${chips.join("")}</div>`;
+    }
+
+    /* Bảng tương quan của nhóm 3: mỗi dòng một mã đem so với mã đang xem. */
+    function tableRows() {
+      const { groups } = engine();
+      const { symbol, period } = groups.look("correlation").params;
+      const { ticker } = cell();
+      const num = (v) => (v === null ? "—" : v.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      const rows = groups.pairs.map((pair) => {
+        const { now, before, status } = pair === ticker ? { now: null, before: null, status: "chính mã đang xem" } : groups.relate(pair, period);
+        return (
+          `<tr><td>${esc(shortOf(pair))}</td><td class="num">${num(now)}</td><td class="num">${num(before)}</td>` +
+          `<td class="muted">${esc(now === null ? status || "chưa đủ nến" : meaning(now))}</td>` +
+          `<td><button type="button" data-show="${esc(pair)}" aria-pressed="${pair === symbol}">Vẽ</button> ` +
+          `<button type="button" data-drop="${esc(pair)}" aria-label="Bỏ ${esc(shortOf(pair))} khỏi bảng">Xóa</button></td></tr>`
+        );
+      });
+      return (
+        `<thead><tr><th>${esc(shortOf(ticker))} so với</th><th>${period} nến gần nhất</th><th>${period} nến trước đó</th><th>Nghĩa là</th><th></th></tr></thead>` +
+        `<tbody>${rows.join("") || `<tr><td colspan="5" class="muted">Chưa có mã nào. Gõ một mã vào ô bên dưới.</td></tr>`}</tbody>`
+      );
+    }
+
+    const pairsBox = () =>
+      `<div class="set-pairs"><table></table><div class="set"><label>Thêm mã để so <input type="text" class="pair-add" autocomplete="off" spellcheck="false" placeholder="VCB"></label>` +
+      `<button type="button" data-act="add">Thêm vào bảng</button><span class="set-say" role="status"></span></div>` +
+      `<p class="muted">Từ −1 tới 1: gần 1 là đi cùng chiều, gần −1 là ngược chiều, gần 0 là không liên quan. “Vẽ”: đường Tương quan trên biểu đồ theo mã đó.</p></div>`;
+
+    function drawPanel() {
+      const group = editing && groupOf(editing);
+      panel.hidden = !group;
+      if (!group) return void (drawn = table = "");
+      const { groups } = engine();
+      const { ticker, res, tab } = cell();
+      const now = JSON.stringify([editing, tab, ticker, res, group.items.map((key) => { const { params, styles, tone } = groups.look(key); return [params, styles, tone]; })]);
+      if (now !== drawn) {
+        drawn = now;
+        table = "";
+        const held = panel.contains(document.activeElement) && document.activeElement;
+        const pick = held && [...held.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
+        panel.innerHTML =
+          `<div class="set-head"><b>Cài đặt ${esc(group.name)}</b><button type="button" data-act="reset">Về mặc định</button>` +
+          `<span class="muted">Áp dụng cho biểu đồ ${esc(shortOf(ticker))} đang chọn. Chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt.</span>` +
+          `<button type="button" class="push" data-act="close">Đóng</button></div>` +
+          group.items.map((key) => (key === "ichimoku" ? partsRow() : rowOf(key))).join("") +
+          (group.items.includes("correlation") ? pairsBox() : "");
+        if (pick) panel.querySelector(pick)?.focus(); // bảng vừa dựng lại: trả con trỏ bàn phím về ô cũ
+      }
+      if (group.items.includes("correlation")) {
+        const rows = tableRows();
+        if (rows !== table) panel.querySelector("table").innerHTML = table = rows;
+      }
+    }
+
+    function sync() {
+      const { groups } = engine();
+      const shown = engine().find(FORECAST);
+      for (const b of buttons) {
+        const { group, set, plot } = b.dataset;
+        if (set) {
+          b.setAttribute("aria-expanded", String(set === editing));
+          continue;
+        }
+        const on = group ? groups.isOn(group) : !!shown && shown.styles[plot].visible;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", String(on));
+        if (plot) {
+          b.disabled = !shown;
+          b.title = shown ? CHIPS.find((c) => c.plot === plot).title : "Dự phóng đang tắt: bấm 10 hoặc 26 ở mục Dự phóng để bật";
+        }
+      }
+      drawPanel();
+    }
+
+    function open(id) {
+      editing = id;
+      sync();
+    }
+
+    function close() {
+      if (!editing) return false;
+      const button = bar.querySelector(`[data-set="${editing}"]`);
+      open(null);
+      button.focus();
+      return true;
+    }
+
+    /* ---------- Bấm, gõ ---------- */
+
+    bar.addEventListener("click", (e) => {
+      const { group, set, plot } = (e.target.closest("button") || e.target).dataset;
+      if (group) engine().groups.toggle(group); // đổi xong ô tự gọi sync
+      else if (set) open(set === editing ? null : set);
+      else if (plot) engine().show(FORECAST, plot, !engine().find(FORECAST).styles[plot].visible);
+    });
+
+    const invalid = (input, why) => {
+      input.setAttribute("aria-invalid", String(!!why));
+      input.title = why;
+    };
+
+    /* Mã người dùng gõ → thêm vào bảng tương quan nếu chưa có. Trả mã đầy đủ, hoặc null và nói lý do. */
+    async function addPair(input, say) {
+      const at = cell();
+      const { tab } = at;
+      say("đang tìm…");
+      try {
+        const symbol = await resolve(input.value);
+        if (cell() !== at || at.tab !== tab) return null; // đã sang biểu đồ khác trong lúc tìm
+        if (symbol === at.ticker) throw new Error("Đó là chính mã đang xem.");
+        const { groups } = engine();
+        if (!groups.pairs.includes(symbol)) groups.setPairs([...groups.pairs, symbol]);
+        invalid(input, "");
+        say("");
+        return symbol;
+      } catch (err) {
+        invalid(input, err.message);
+        say(err.message);
+        return null;
+      }
+    }
+
+    const say = (text) => { const el = panel.querySelector(".set-say"); if (el) el.textContent = text; };
+    async function addTyped() {
+      const input = panel.querySelector(".pair-add");
+      if (await addPair(input, say)) input.value = "";
+    }
+
+    const showParts = (parts, visible) =>
+      engine().groups.edit("ichimoku", { styles: Object.fromEntries(parts.flatMap((part) => part.keys).map((key) => [key, { visible }])) });
+
+    panel.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button) return;
+      const { act, part, show, drop } = button.dataset;
+      const { groups } = engine();
+      if (act === "close") close();
+      else if (act === "add") addTyped();
+      else if (act === "reset") {
+        for (const key of groupOf(editing).items) {
+          if (key === "ichimoku") showParts(PARTS, true); // chỉ các phần có trong bảng này; tầm dự phóng, màu là lựa chọn ở chỗ khác
+          else groups.reset(key);
+        }
+      } else if (part) showParts([PARTS[part]], !partOn(PARTS[part], groups.look("ichimoku").styles));
+      else if (show) groups.edit("correlation", { params: { symbol: show } });
+      else if (drop) groups.setPairs(groups.pairs.filter((pair) => pair !== drop));
+    });
+
+    panel.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.matches(".pair-add")) addTyped();
+    });
+
+    panel.addEventListener("change", async (e) => {
+      const input = e.target;
+      const { item, param, color, color2, tone } = input.dataset;
+      if (!item) return;
+      const { groups } = engine();
+      if (color || color2) return groups.edit(item, { styles: { [color || color2]: { [color ? "color" : "color2"]: input.value } } });
+      const spec = tone === "faint" ? { type: "int", min: 0, max: 100 } : param && groups.look(item).def.params.find((p) => p.key === param);
+      if (!spec) return groups.edit(item, { tone: { [tone]: input.value } }); // kiểu làm nhạt, gam nhạt: chỉ chọn được giá trị đúng
+      if (spec.type === "symbol") {
+        const symbol = await addPair(input, say);
+        if (symbol) engine().groups.edit(item, { params: { [param]: symbol } });
+        return;
+      }
+      const { ok, value } = Indicators.check(spec, input.value);
+      invalid(input, ok ? "" : `Cần số từ ${spec.min} tới ${spec.max}`);
+      if (ok) groups.edit(item, tone ? { tone: { [tone]: value } } : { params: { [param]: value } }); // chưa đúng thì giữ số cũ
+    });
+
+    return { sync, close };
+  }
+
+  window.ChartGroups = { create };
+})();

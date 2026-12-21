@@ -6,7 +6,7 @@ JavaScript thuần chạy thẳng trên trình duyệt: không module ES, không
 
 `base.html` nạp `common.js` rồi `realtime.js` cho mọi trang, sau đó tới khối `scripts` của trang. Cấu hình từ server đi qua `window.APP` và `window.REALTIME`, luôn dùng `| tojson`.
 
-Trang chi tiết: `vendor` → `indicators/core.js` → các chỉ báo → `chart-indicators.js` → `history-chart.js` → `symbol.js`. Thứ tự thẻ `<script>` của chỉ báo cũng là thứ tự trong hộp tìm. `ichimoku-forecast.js` phải đứng sau `ichimoku.js`.
+Trang chi tiết: `vendor` → `indicators/core.js` → các chỉ báo → `indicators/groups.js` → `chart-tabs.js` → `chart-indicators.js` → `chart-drawings.js` → `chart-cell.js` → `chart-layout.js` → `chart-groups.js` → `history-chart.js` → `symbol.js`. Thứ tự thẻ `<script>` của chỉ báo cũng là thứ tự trong hộp tìm. `ichimoku-forecast.js` phải đứng sau `ichimoku.js`.
 
 ## Dùng lại hàm có sẵn
 

@@ -16,6 +16,8 @@
   const GRID = "#2a2e39";
   const VN_OFFSET = 7 * 3600; // nến phút/giờ là UTC; cộng 7h để trục thời gian hiện giờ Việt Nam
   const VISIBLE_BARS = 250; // số nến hiển thị ban đầu, kéo/zoom để xem xa hơn
+  const LEAST_BARS = 60;
+  const BAR_ROOM = 5; // px mỗi nến: ô hẹp thì hiện ít nến hơn, nếu không phần dự phóng ở mép phải dồn thành một cục
   const SCALE_KEY = "stockboard.priceScale";
 
   // Nến đang chạy từ DNSE (realtime.js). Chỉ mã sàn VN có key DNSE mới có.
@@ -50,21 +52,23 @@
       "giây có khớp lệnh. Nguồn: DNSE.",
   };
 
-  // Đoạn đang xem lúc rời tab, tính từ nến cuối: id tab → { ticker, res, from, to }. Chung cho mọi ô, vì tab có thể
-  // mở lại ở ô khác; quên khi tải lại trang.
+  // Đoạn đang xem lúc rời đồ thị, tính từ nến cuối: id đồ thị → { ticker, res, from, to }. Chung cho mọi ô, vì đồ thị có thể
+  // mở lại ở ô khác. Sang trang khác thì gửi ở VIEWS (saveViews).
   const views = new Map();
+  const VIEWS = "stockboard.views";
 
   /**
-   * create({ el, draw, defaults, usable, isActive, onChange })
+   * create({ el, draw, defaults, usable, isActive, onChange, onIndicators })
    *   el:       phần tử .cell (dựng từ #cell-template trong symbol.html)
    *   draw:     { body, bar, toggle } – thanh công cụ vẽ dùng chung của trang
    *   defaults: chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu
    *   usable:   khung thời gian tab đã nhớ → khung còn nút trên thanh công cụ
    *   isActive: ô này có đang được chọn không
    *   onChange(cell): mã, khung, loại giá, thang giá hoặc trạng thái tải vừa đổi
+   *   onIndicators(cell): chỉ báo vừa thêm, ẩn, đổi tham số hoặc tính lại (mỗi nhịp giá realtime cũng gọi)
    * Ô mới tạo còn trống; open(tab) mới có nến.
    */
-  function create({ el, draw, defaults, usable, isActive, onChange }) {
+  function create({ el, draw, defaults, usable, isActive, onChange, onIndicators }) {
     const $ = (cls) => el.querySelector("." + cls);
     const wrap = $("hist-wrap");
     const surface = $("hist-chart");
@@ -221,11 +225,38 @@
       loadSymbol,
       // Giá gốc và giá điều chỉnh là hai bộ nến khác nhau, nên loại giá nằm trong key.
       ownSource: (res) => ticker && { key: `${ticker}|${res}|${isDaily(res) && state.wantRaw}`, load: () => loadSymbol(ticker, res) },
-      onChange: refreshLegend,
+      trendlines,
+      onChange() {
+        refreshLegend();
+        if (tabId) onIndicators(cell);
+      },
     });
 
+    // Các trendline vẽ tay ở lần tính dự phóng gần nhất. Thanh vẽ báo cả khi chỉ chọn hình hay đổi công cụ: đường không đổi thì
+    // không tính lại.
+    let trends = "[]";
+
     // Hình vẽ tay (đường xu hướng, Fibonacci, thước đo...), nhớ riêng từng mã ở từng tab.
-    const drawings = ChartDrawings.create({ chart, series: candleSeries, wrap, surface, ...draw, isActive });
+    const drawings = ChartDrawings.create({ chart, series: candleSeries, wrap, surface, ...draw, isActive, onChange: trendsChanged });
+
+    /* "Đường xu hướng" vẽ tay là một mốc của Ichimoku dự phóng: đường thẳng qua hai điểm, kéo dài về tương lai. */
+    function trendlines() {
+      const last = state.candles.length - 1;
+      const lines = drawings.shapes("trend")
+        .map(({ points }) => [...points].sort((a, b) => a.i - b.i))
+        .filter(([a, b]) => a.i < b.i && a.i < last);
+      return lines.map(([a, b], k) => ({
+        name: lines.length > 1 ? `trendline ${k + 1}` : "trendline",
+        at: (i) => a.p + ((b.p - a.p) * (i - a.i)) / (b.i - a.i),
+      }));
+    }
+
+    function trendsChanged() {
+      const now = tabId ? JSON.stringify(drawings.shapes("trend").map((d) => d.points)) : "[]";
+      if (now === trends) return;
+      trends = now;
+      if (state.loaded === state.res) indicators.redraw();
+    }
 
     /* ---------- Thang giá: Tự động / Cố định ---------- */
     // Tự động: thang giá co giãn theo vùng đang xem. Cố định: thang giá đứng yên, kéo biểu đồ để xem
@@ -261,7 +292,9 @@
     /* Về các phiên gần nhất (chừa chỗ cho phần chỉ báo vẽ tới trước như mây Ichimoku) và vừa thang giá. */
     function resetView() {
       const n = state.candles.length;
-      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - VISIBLE_BARS), to: n + indicators.futureBars() + 5 });
+      const ahead = indicators.futureBars() + 5;
+      const past = Math.min(VISIBLE_BARS, Math.max(LEAST_BARS, Math.round(surface.clientWidth / BAR_ROOM) - ahead));
+      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - past), to: n + ahead });
       fitPrice();
     }
 
@@ -316,8 +349,8 @@
       candleSeries.setData(candles.map((c, i) => ({ time: times[i], open: c.open, high: c.high, low: c.low, close: c.close })));
       const last = candles[candles.length - 1];
       if (pulse) pulse.setData(last ? [{ time: timeOf(last), value: last.close }] : []);
+      drawings.setData(candles, times, state.res); // trước chỉ báo: dự phóng hỏi vị trí các trendline vẽ tay
       indicators.setData(candles, times, state.res);
-      drawings.setData(candles, times, state.res);
     }
 
     function render(candles) {
@@ -412,8 +445,8 @@
       const c = candles[candles.length - 1];
       const t = timeOf(c);
       const times = candles.map(timeOf);
-      indicators.updateData(candles, times); // tính lại chỉ báo (SMA, RSI, khối lượng…), vẽ lại chú thích
       drawings.setData(candles, times, state.res);
+      indicators.updateData(candles, times); // tính lại chỉ báo (SMA, RSI, khối lượng…), vẽ lại chú thích
 
       // Dấu hiệu có lệnh khớp: chấm nhấp nháy ở giá cuối (màu theo hướng giá), giá C trên chú thích nháy.
       const dir = c.close > prevClose ? 1 : c.close < prevClose ? -1 : 0;
@@ -595,10 +628,18 @@
     return cell;
   }
 
-  /* Tab mới (thêm, sao chép) mở ra đúng đoạn đang xem của tab gốc. */
+  /* Đồ thị mới (thêm, sao chép) mở ra đúng đoạn đang xem của đồ thị gốc. */
   function copyView(from, to) {
     if (views.has(from)) views.set(to, views.get(from));
   }
 
-  root.ChartCell = { create, copyView };
+  /* Rời trang (về bảng giá rồi quay lại, tải lại trang): nhớ đoạn đang xem của mọi đồ thị, tới khi đóng tab trình duyệt. */
+  function saveViews() {
+    try { sessionStorage.setItem(VIEWS, JSON.stringify([...views])); } catch (_) { /* không nhớ được thì mở ở đoạn mặc định */ }
+  }
+  try {
+    for (const [id, v] of JSON.parse(sessionStorage.getItem(VIEWS) || "[]")) if (v && isNum(v.from) && isNum(v.to) && v.from < v.to) views.set(id, v);
+  } catch (_) { /* hỏng thì như chưa nhớ */ }
+
+  root.ChartCell = { create, copyView, saveViews };
 })(globalThis);

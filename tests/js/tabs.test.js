@@ -26,11 +26,17 @@ const use = (storage) => {
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
 require(JS + "indicators/volume.js");
-const { MAIN, tabKey, readTabs, chooseTab, titles } = require(JS + "chart-tabs.js");
+const { MAIN, tabKey, readTabs, chooseTab, patternOf, gather, leave, titles } = require(JS + "chart-tabs.js");
 const indicators = require(JS + "chart-indicators.js").store;
 const drawings = require(JS + "chart-drawings.js").store;
 
 const tab = (id, ticker, more = {}) => ({ id, ticker, res: "D", raw: false, ...more });
+const split = (kind, slots, last = 0) => ({ kind, last, slots: { [kind]: slots } });
+/* Tab HPG ba ô Ngày, Tuần, Tháng; tab VIC một ô. */
+const desk = () => [
+  tab("h", "HOSE:HPG", { split: split("side", ["h", "hw", "hm"], 1) }), tab("hw", "HOSE:HPG", { res: "W", in: "h" }), tab("hm", "HOSE:HPG", { res: "M", in: "h" }),
+  tab("v", "HOSE:VIC"),
+];
 
 test("Đọc danh sách tab: bỏ riêng tab hỏng, giữ tab lành", () => {
   const state = readTabs({
@@ -51,14 +57,58 @@ test("Đọc danh sách tab: bỏ riêng tab hỏng, giữ tab lành", () => {
   for (const hỏng of [null, 3, "x", [], {}]) assert.deepEqual(readTabs(hỏng), { active: null, list: [], closed: [] });
 });
 
+test("Đồ thị nhúng đi liền sau đồ thị đầu tab; mất tab thì đứng riêng, không biến mất", () => {
+  const [h, hw, hm, v] = desk();
+  const state = readTabs({
+    active: "hm",
+    list: [hw, v, h, { ...hm, split: split("one", ["hm"]) }, tab("lạc", "HOSE:FPT"), tab("x", "HOSE:FPT", { in: "mất" }), tab("y", "HOSE:FPT", { in: "hw" })],
+    closed: [{ ...tab("c", "HOSE:MWG", { at: 2 }), charts: [tab("cw", "HOSE:MWG", { res: "W", in: "c" }), tab("h", "HOSE:MWG")] }],
+  });
+  assert.deepEqual(state.list, [v, h, hw, hm, tab("x", "HOSE:FPT"), tab("y", "HOSE:FPT")]);
+  assert.equal(state.active, "hm");
+  assert.deepEqual(state.closed, [{ ...tab("c", "HOSE:MWG", { at: 2 }), charts: [tab("cw", "HOSE:MWG", { res: "W", in: "c" })] }]);
+  assert.equal(readTabs({ list: [tab("a", "HOSE:VIC", { split: { kind: "side", slots: {} } })] }).list[0].split, undefined);
+});
+
+test("Bản lưu cũ: các tab đang chung màn hình gộp thành một tab, tab khác giữ nguyên trên dải", () => {
+  const flat = [tab("main", "HOSE:HPG"), tab("w", "HOSE:HPG", { res: "W" }), tab("v", "HOSE:VCB"), tab("m", "HOSE:HPG", { res: "M" })];
+  const old = split("side", ["main", "w", "m"]);
+  const state = gather({ active: "w", list: flat, closed: [] }, old);
+  assert.deepEqual(state.list.map((t) => [t.id, t.in]), [["main", undefined], ["w", "main"], ["m", "main"], ["v", undefined]]);
+  assert.equal(state.list[0].split, old);
+  assert.equal(state.active, "w");
+  assert.deepEqual(gather({ active: "w", list: flat, closed: [] }, null).list, flat); // chưa từng chia màn hình
+  assert.equal(flat[1].in, undefined);
+});
+
+test("Tách đồ thị khỏi tab: đồ thị đầu tab rời đi thì đồ thị kế tiếp đứng đầu, giữ tên và cách chia", () => {
+  const s = { list: desk(), closed: [tab("c", "HOSE:HPG", { in: "h" })] };
+  s.list[0].name = "Thép";
+  assert.equal(leave(s, "hm"), "h"); // đồ thị nhúng: tab còn lại vẫn là h
+  assert.equal(s.list[2].in, undefined);
+  assert.equal(leave(s, "h"), "hw");
+  const [h, hw] = s.list;
+  assert.deepEqual([h.name, h.split, h.in], [undefined, undefined, undefined]);
+  assert.deepEqual([hw.name, hw.split.kind, hw.in], ["Thép", "side", undefined]);
+  assert.equal(s.closed[0].in, "hw"); // đồ thị đóng từ tab này vẫn mở lại được về đây
+});
+
 test("Mở một mã thì vào tab nào", () => {
   const state = { active: "a", list: [tab("a", "HOSE:VIC"), tab("b", "HOSE:HPG"), tab("c", "HOSE:HPG")] };
   assert.equal(chooseTab(state, "HOSE:VIC"), "a");
   assert.equal(chooseTab(state, "HOSE:HPG"), "b"); // đã có tab HPG: vào tab đó
   assert.equal(chooseTab({ ...state, active: "c" }, "HOSE:HPG"), "c"); // hai tab HPG: ưu tiên tab vừa dùng
-  assert.equal(chooseTab(state, "HOSE:FPT"), "a"); // chưa có: tab vừa dùng đổi sang FPT
+  assert.equal(chooseTab(state, "HOSE:FPT"), null); // chưa có: thêm tab, tab đang xem không bị thay
   assert.equal(chooseTab(state, "HOSE:HPG", "c"), "c"); // tải lại trang: ở nguyên tab
   assert.equal(chooseTab(state, "HOSE:HPG", "đã đóng"), "b");
+  assert.equal(chooseTab(state, "HOSE:HPG", "a"), "b"); // đồ thị cũ đã sang mã khác
+
+  const two = { active: "v", list: desk() };
+  assert.equal(chooseTab(two, "HOSE:HPG"), "hw"); // về đúng ô chọn lần trước của tab đó
+  two.list[1].ticker = "HOSE:VNINDEX";
+  assert.equal(chooseTab(two, "HOSE:HPG"), "h");
+  assert.equal(chooseTab(two, "HOSE:VNINDEX"), null); // chỉ là khung phụ để so: không kéo người dùng sang tab HPG
+  assert.equal(chooseTab({ ...two, active: "hw" }, "HOSE:VNINDEX"), "hw"); // đang xem chính nó thì ở yên
 });
 
 test("Chữ trên tab: hai tab giống nhau được đánh số, tab có tên thì hiện tên", () => {
@@ -68,6 +118,33 @@ test("Chữ trên tab: hai tab giống nhau được đánh số, tab có tên t
     { name: "VIC", note: "D" }, { name: "VIC", note: "D (2)" }, { name: "VIC", note: "4h" },
     { name: "Dài hạn", note: "VIC D" }, { name: "VIC", note: "D (3)" },
   ]);
+});
+
+test("Dải tab: mỗi tab một dòng, đồ thị nhúng chỉ góp khung thời gian hoặc mã vào dòng đó", () => {
+  const list = desk();
+  const notes = () => titles(list, (res) => res).map((t) => `${t.name} ${t.note}`);
+  assert.deepEqual(notes(), ["HPG D·W·M", "VIC D"]);
+  list[1].ticker = "HOSE:VNINDEX";
+  assert.deepEqual(notes(), ["HPG D·M + VNINDEX", "VIC D"]);
+  list[0].split = split("one", ["hm"]); // đang xem một ô: chỉ nói về ô đó
+  assert.deepEqual(notes(), ["HPG M", "VIC D"]);
+});
+
+test("Tab của mã mới sắp xếp như tab đang mở, trừ khi đó chỉ là một ô vừa tách ra", () => {
+  const list = [...desk(), tab("s", "HOSE:SSI"), tab("sw", "HOSE:SSI", { res: "W", in: "s" }), tab("r", "HOSE:SSI", { res: "M" })];
+  assert.equal(patternOf(list, "h"), "h");
+  assert.equal(patternOf(list, "r"), "s");
+  assert.equal(patternOf([tab("a", "HOSE:VIC"), tab("b", "HOSE:HPG")], "a"), "a"); // ai cũng một ô: theo tab đang mở
+});
+
+test("Tab của mã mới lấy hình đã vẽ cho mã đó, không lấy hình của mã khác", () => {
+  const storage = use(fakeStorage({ "stockboard.drawings.v1.HOSE:FPT": "[1]", "stockboard.drawings.v1@t1.HOSE:HPG": "[2]", "stockboard.drawings.v1@t1.HOSE:VCB": "[3]" }));
+  drawings.carry("t1", "t2", "HOSE:FPT", ["main"]); // tab đang mở chưa vẽ FPT, tab đầu tiên thì có
+  drawings.carry("t1", "t3", "HOSE:VCB", ["main"]);
+  drawings.carry("t1", "t4", "HOSE:MWG", ["main"]);
+  assert.deepEqual(drawings.keys("t2"), ["stockboard.drawings.v1@t2.HOSE:FPT"]);
+  assert.equal(storage.getItem("stockboard.drawings.v1@t3.HOSE:VCB"), "[3]");
+  assert.deepEqual(drawings.keys("t4"), []);
 });
 
 test("Tab đầu tiên dùng đúng khóa cũ: chỉ báo, hình vẽ có từ trước không mất", () => {
@@ -102,6 +179,13 @@ test("Sao chép tab: chép chỉ báo và hình vẽ của mọi mã, hai bên �
   assert.equal(storage.getItem("stockboard.drawings.v1@t1.HOSE:VIC"), "[1]");
   for (const id of ["t1", "t2"]) for (const store of [indicators, drawings]) store.drop(id);
   assert.deepEqual(storage.all(), before);
+});
+
+test("Khung phụ: lấy chỉ báo của khung chính, hình vẽ để riêng", () => {
+  const storage = use(fakeStorage({ "stockboard.indicators.v3": `{"version":7,"list":[{"type":"rsi"}]}`, "stockboard.drawings.v1.HOSE:VIC": "[1]" }));
+  for (const store of [indicators, drawings]) store.beside(MAIN, "t1");
+  assert.equal(storage.getItem("stockboard.indicators.v3@t1"), storage.getItem("stockboard.indicators.v3"));
+  assert.deepEqual(drawings.keys("t1"), []);
 });
 
 test("Hết chỗ lưu thì báo lỗi ra ngoài, không im lặng tạo bản sao thiếu hình", () => {

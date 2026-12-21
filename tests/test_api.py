@@ -5,7 +5,7 @@ import pytest
 from app import create_app
 from app.services.dnse import DnseError
 from app.services.history import HistoryError
-from app.services.tradingview import TradingViewError
+from app.services.tradingview import TradingViewClient, TradingViewError
 
 
 class FakeTV:
@@ -154,6 +154,25 @@ def test_symbol_not_found_and_upstream_error(client):
 def test_search_empty_query(client):
     assert client.get("/api/search?q=").get_json() == {"items": []}
     assert client.get("/api/search?q=vnm").get_json()["items"][0]["ticker"] == "HOSE:VNM"
+
+
+def test_search_puts_vn_indexes_before_tradingview_results(monkeypatch):
+    tv = TradingViewClient()
+    found = [{"exchange": "KRX", "symbol": f"VN30{k}", "description": "x", "currency_code": "KRW"} for k in range(12)]
+    monkeypatch.setattr(tv, "_request", lambda *a, **k: found)
+    tickers = lambda text: [it["ticker"] for it in tv.search(text)]  # noqa: E731
+    assert tickers("vnindex")[0] == "HOSE:VNINDEX"
+    assert tickers("VN-Index")[0] == "HOSE:VNINDEX"
+    assert tickers("vn30")[:2] == ["HOSE:VN30", "KRX:VN300"]
+    assert len(tickers("vn")) == 10  # vẫn đúng giới hạn
+    assert tickers("fpt")[0] == "KRX:VN300"  # không khớp chỉ số nào: giữ nguyên thứ tự của TradingView
+
+
+def test_search_puts_exact_vietnamese_symbol_first(monkeypatch):
+    tv = TradingViewClient()
+    found = [{"exchange": e, "symbol": s} for e, s in [("AMEX", "MWG"), ("BOATS", "MWG"), ("HOSE", "MWGX"), ("HOSE", "MWG")]]
+    monkeypatch.setattr(tv, "_request", lambda *a, **k: found)
+    assert [it["ticker"] for it in tv.search("mwg")] == ["HOSE:MWG", "AMEX:MWG", "BOATS:MWG", "HOSE:MWGX"]
 
 
 def test_unknown_api_route_returns_json_404(client):

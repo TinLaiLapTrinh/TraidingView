@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { KINDS, slotsOf, defaultSizes, readLayout, geometry, moveSplit, putTab, arrange } = require("../../app/static/js/chart-layout.js");
+const { KINDS, START, slotsOf, defaultSizes, readOld, readLayout, without, within, geometry, moveSplit, putTab, arrange } = require("../../app/static/js/chart-layout.js");
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} khác ${b}`);
 const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -66,16 +66,43 @@ test("Xếp tab vào ô", () => {
 });
 
 test("Đọc bản lưu: hỏng phần nào thì phần đó về mặc định", () => {
-  for (const hỏng of [null, 5, "x", [], { kind: "constructor" }]) assert.equal(readLayout(hỏng).kind, "one");
+  for (const hỏng of [null, 5, "x", [], { kind: "constructor" }]) assert.deepEqual([readLayout(hỏng).kind, readOld(hỏng)], ["one", null]);
   const v = readLayout({
     kind: "side", last: 2,
     slots: { side: ["a", 5, "b", "thừa"], four: "x" },
     sizes: { side: { cols: [3, 1], rows: [[1], [1, NaN]] }, wide: { cols: [1, 0], rows: [[1], [1]] } },
   });
-  assert.equal(v.kind, "side");
+  assert.deepEqual([v.kind, v.linked], ["side", true]);
   assert.deepEqual(v.slots.side, ["a", null, "b"]);
   assert.deepEqual(v.slots.four, [null, null, null, null]);
   assert.deepEqual(v.sizes.side, { cols: [0.75, 0.25], rows: [[1], [0.5, 0.5]] });
   assert.deepEqual(v.sizes.wide, defaultSizes("wide"));
   assert.deepEqual(readLayout(JSON.parse(JSON.stringify(v))), v); // lưu rồi đọc lại không đổi
+});
+
+test("Cách chia chung của bản cũ: một ô từ trước khi có bố cục ba ô thì coi như chưa chia, còn lại giữ nguyên", () => {
+  const old = { kind: "one", last: 0, slots: { one: ["a"] } };
+  assert.deepEqual([readOld(null), readOld(old)], [null, null]);
+  assert.equal(readOld({ ...old, version: 2 }).kind, "one"); // đã chọn lại một ô sau đó
+  for (const kind of ["four", "wide", "side"]) assert.equal(readOld({ kind }).kind, kind); // đã tự chia màn hình
+  assert.equal(readLayout({ kind: "four", linked: false }).linked, false);
+  assert.equal(START, "side");
+  const { cells } = geometry("side", defaultSizes("side")); // khung chính 2/3 bề ngang, hai khung phụ chồng nhau bên phải
+  assert.deepEqual(cells.map((c) => [c.x, c.y, c.w, c.h].map((v) => Math.round(v * 100))), [[0, 0, 67, 100], [67, 0, 33, 50], [67, 50, 33, 50]]);
+});
+
+test("Đồ thị rời tab thì các ô còn lại dồn vào kiểu chia vừa đủ, quay lại thì chia thêm ô", () => {
+  const side = readLayout({ kind: "side", last: 2, slots: { side: ["a", "b", "c"] } });
+  const two = without(side, "b");
+  assert.deepEqual([two.kind, two.slots.wide, two.last], ["wide", ["a", "c"], 1]);
+  const alone = without(two, "a");
+  assert.deepEqual([alone.kind, alone.slots.one, alone.last], ["one", ["c"], 0]);
+  assert.deepEqual(without(side, "đang ẩn"), side);
+  assert.deepEqual(side.slots.side, ["a", "b", "c"]); // không sửa vào bản gốc
+
+  const back = within(two, "b");
+  assert.deepEqual([back.kind, back.slots.side], ["side", ["a", "c", "b"]]);
+  const four = readLayout({ kind: "four", slots: { four: ["a", "b", "c", "d"] } });
+  assert.deepEqual(within(four, "e"), four); // đủ bốn ô: thay ô đang chọn, việc của arrange()
+  assert.deepEqual([within(undefined, "b").kind, within({ kind: "one", slots: { one: ["a"] } }, "b").slots.wide], ["one", ["a", "b"]]);
 });
