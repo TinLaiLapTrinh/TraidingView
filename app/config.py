@@ -50,6 +50,10 @@ class Config:
     # Mã vào chỉ số ngành phải có giá trị giao dịch bình quân 20 phiên >= mức này (VND).
     RRG_MIN_VALUE = float(os.getenv("RRG_MIN_VALUE", "1e9"))
 
+    # Server tự cập nhật danh sách mã, cơ bản, vốn hóa, nến ngày mỗi ngày lúc này (giờ VN, HH:MM); lỡ giờ thì chạy bù khi
+    # mở server. "off" = tắt. Chỉ run.py bật (xem services/autoupdate.py), CLI và test không chạy.
+    AUTO_UPDATE_AT = os.getenv("AUTO_UPDATE_AT", "15:30")
+
     # Sàn mà widget biểu đồ miễn phí của TradingView từ chối ("Mã giao dịch này chỉ có
     # trên TradingView") rồi tự đổi sang mã mặc định (Apple). Đã kiểm tra: HOSE bị chặn,
     # HNX và UPCOM thì không. Các sàn khác chưa kiểm tra — thêm vào đây nếu gặp lỗi tương tự.

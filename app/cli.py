@@ -1,7 +1,8 @@
 """Lệnh CLI thu thập dữ liệu cổ phiếu trong nước.
 
     flask refresh-universe                 # danh sách mã -> symbols
-    flask refresh-candles [--limit N] [--full]   # nến ngày -> candles
+    flask refresh-candles [--limit N] [--full] [--symbols TMB,CLM]   # nến ngày -> candles
+    flask refresh-fundamentals [--caps-only]     # cơ bản -> fundamentals; --caps-only: chỉ lấp vốn hóa trống
     flask dnse-watch FPT HPG [--seconds N]       # xem giá realtime DNSE trên terminal
     flask db-info                                # DB đang dùng (MySQL/SQLite) + số dòng mỗi bảng
 
@@ -49,13 +50,17 @@ def refresh_universe_cmd():
     default=False,
     help="Bỏ bước lấp mã TradingView không phủ bằng VNDirect.",
 )
+@click.option("--caps-only", is_flag=True, default=False, help="Chỉ lấp vốn hóa còn trống bằng VNDirect (không gọi TradingView).")
 @with_appcontext
-def refresh_fundamentals_cmd(no_vnd_fill):
+def refresh_fundamentals_cmd(no_vnd_fill, caps_only):
     """Dữ liệu cơ bản/định giá -> bảng fundamentals.
 
     Chính: TradingView (đủ ngành, EV/EBITDA, PEG cho ~1.2k mã lớn). Phụ: VNDirect lấp
-    các mã TradingView không phủ (UPCOM nhỏ) để đảm bảo đầy đủ.
+    các mã TradingView không phủ (UPCOM nhỏ) và vốn hóa còn trống để đảm bảo đầy đủ.
     """
+    if caps_only:
+        _fill_caps()
+        return
     tv = current_app.extensions["tradingview"]
     market = current_app.config.get("DEFAULT_MARKET", "vietnam")
     n = collector.refresh_fundamentals(tv, market=market)
@@ -64,16 +69,28 @@ def refresh_fundamentals_cmd(no_vnd_fill):
     if no_vnd_fill:
         return
     missing = store.tickers_without_fundamentals()
-    if not missing:
+    if missing:
+        click.echo(f"Lấp {len(missing)} mã TradingView không phủ bằng VNDirect...")
+        history = current_app.extensions["history"]
+        res = collector.refresh_fundamentals_vnd(history, missing, progress=click.echo)
+        click.echo(
+            f"VNDirect fill xong: ok={res['ok']} fail={res['fail']}. "
+            f"Tổng fundamentals = {store.fundamental_count()}"
+        )
+    else:
         click.echo("Không còn mã thiếu fundamentals.")
+    _fill_caps()
+
+
+def _fill_caps():
+    """Lấp vốn hóa còn trống (RRG chọn mã đầu ngành theo vốn hóa)."""
+    tickers = store.tickers_without_market_cap()
+    if not tickers:
+        click.echo("Không còn mã trống vốn hóa.")
         return
-    click.echo(f"Lấp {len(missing)} mã TradingView không phủ bằng VNDirect...")
-    history = current_app.extensions["history"]
-    res = collector.refresh_fundamentals_vnd(history, missing, progress=click.echo)
-    click.echo(
-        f"VNDirect fill xong: ok={res['ok']} fail={res['fail']}. "
-        f"Tổng fundamentals = {store.fundamental_count()}"
-    )
+    click.echo(f"Lấp vốn hóa cho {len(tickers)} mã bằng VNDirect...")
+    res = collector.fill_market_caps(current_app.extensions["history"], tickers, progress=click.echo)
+    click.echo(f"Lấp vốn hóa xong: ok={res['ok']} fail={res['fail']}.")
 
 
 @click.command("refresh-candles")
@@ -83,11 +100,18 @@ def refresh_fundamentals_cmd(no_vnd_fill):
     default=False,
     help="full = toàn bộ lịch sử; incremental = chỉ cập nhật gần đây (mặc định).",
 )
+@click.option("--symbols", default="", help="Chỉ các mã này, cách nhau dấu phẩy (VD nạp lại --full các mã lệch giá điều chỉnh).")
 @with_appcontext
-def refresh_candles_cmd(limit, full):
+def refresh_candles_cmd(limit, full, symbols):
     """Nạp/cập nhật nến ngày (VNDirect) cho các mã -> bảng candles."""
     history = current_app.extensions["history"]
+    wanted = [s.strip().upper() for s in symbols.split(",") if s.strip()]
     symbols = store.active_symbols()
+    if wanted:
+        unknown = sorted(set(wanted) - set(symbols))
+        if unknown:
+            raise click.BadParameter(f"Không có mã đang giao dịch: {', '.join(unknown)}", param_hint="--symbols")
+        symbols = [s for s in symbols if s in set(wanted)]
     if not symbols:
         click.echo("Chưa có mã nào. Chạy 'flask refresh-universe' trước.")
         return
@@ -96,7 +120,7 @@ def refresh_candles_cmd(limit, full):
     click.echo(f"Backfill {len(symbols)} mã ({'full' if full else 'incremental'})...")
     res = collector.backfill_candles(history, symbols, incremental=not full, progress=click.echo)
     click.echo(
-        f"Xong: ok={res['ok']} fail={res['fail']} rows~{res['rows']}. "
+        f"Xong: ok={res['ok']} fail={res['fail']} rows~{res['rows']} nạp lại vì giá điều chỉnh đổi={res['reloaded']}. "
         f"Tổng candles = {store.candle_count()}"
     )
 

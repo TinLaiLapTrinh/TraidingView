@@ -82,12 +82,14 @@ Thứ tự lần đầu: `db upgrade`, `refresh-universe`, `refresh-candles`, `r
 | Lệnh | Ghi chú |
 |---|---|
 | `refresh-universe` | Danh sách mã 3 sàn từ VNDirect, tự gán nhóm ngành sau khi xong |
-| `refresh-candles` | Mặc định chỉ nạp lại khoảng 15 ngày gần nhất; `--full` nạp toàn bộ; `--limit N` để thử |
-| `refresh-fundamentals` | TradingView trước, VNDirect lấp mã còn thiếu |
+| `refresh-candles` | Mặc định chỉ nạp lại khoảng 15 ngày gần nhất, tự nạp lại toàn bộ mã nào có giá điều chỉnh đổi; `--full` nạp toàn bộ; `--symbols A,B` chỉ các mã đó; `--limit N` để thử |
+| `refresh-fundamentals` | TradingView trước, VNDirect lấp mã còn thiếu và vốn hóa còn trống; `--caps-only` chỉ lấp vốn hóa (RRG chọn mã theo vốn hóa) |
 | `refresh-groups` | Gán lại nhóm. Chạy lại sau `refresh-fundamentals` lần đầu, vì ngành TradingView là nguồn dự phòng |
 | `dnse-watch FPT HPG --seconds 20` | Xem giá realtime trên terminal |
 
-**Giá điều chỉnh và nạp tăng dần:** khi một mã chia tách hoặc trả cổ tức bằng cổ phiếu, nguồn tính lại toàn bộ giá quá khứ, còn `refresh-candles` chỉ ghi đè 15 ngày cuối. Nến cũ hơn giữ hệ số cũ, tạo một bước nhảy giá giả trong kho. Nếu SMA, bộ lọc hay RRG của một mã bất thường, so nến trong kho với `/api/history` trước khi nghi công thức; cách sửa là nạp lại với `--full`.
+**Giá điều chỉnh và nạp tăng dần:** khi một mã chia tách hoặc trả cổ tức, nguồn tính lại toàn bộ giá quá khứ. Từ 23/12/2026 `refresh-candles` so các nến cũ trong cửa sổ 15 ngày với kho: lệch quá `ADJUST_TOLERANCE` (0,1%) thì xóa và nạp lại toàn bộ lịch sử của mã đó (`collector.adjustment_changed`). Chỉ bắt được khi chạy lại trong vòng 15 ngày sau ngày giao dịch không hưởng quyền; kho đã lệch từ trước (kiểm 23/12/2026: TMB, CLM, VNM...) phải nạp `--full` một lần. Nếu SMA, bộ lọc hay RRG của một mã bất thường, so nến trong kho với `/api/history` trước khi nghi công thức.
+
+**Tự cập nhật hằng ngày** (`services/autoupdate.py`, từ 23/12/2026): `run.py` bật một luồng chạy lần lượt `refresh-universe`, `refresh-fundamentals` (gồm lấp vốn hóa), `refresh-groups`, `refresh-candles` lúc `AUTO_UPDATE_AT` giờ VN (mặc định 15:30), lỡ giờ thì chạy bù một lần khi mở server. Mốc đã chạy và bước còn lỗi nằm ở `instance/auto_update.json`, file khóa `instance/auto_update.lock` chặn hai server chạy chồng. `create_app` không bật luồng này nên CLI và test không gọi mạng. Mở server thử nghiệm bằng `run.py` thì đặt `AUTO_UPDATE_AT=off` (cùng `VPS_ENABLED=0`), nếu không server đó có thể tự ghi vào database thật. `backfill_candles` bỏ nến của hôm nay khi phiên chưa đóng cửa (`SESSION_CLOSE` 15:00), vì nến dở trong kho làm lần nạp sau tưởng giá điều chỉnh đã đổi.
 
 Thêm lệnh mới: viết trong `app/cli.py`, gắn `@with_appcontext`, đăng ký ở `register_cli`, thêm vào docstring đầu file.
 

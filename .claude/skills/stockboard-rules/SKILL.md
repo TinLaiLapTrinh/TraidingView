@@ -94,6 +94,7 @@ Trước khi chạy server, xem cổng 5000 đã có người dùng chưa (`nets
 
 - Không in, không chép, không commit nội dung `.env` (mật khẩu MySQL, khóa DNSE). Muốn biết đang dùng database nào thì chạy `db-info`, lệnh này đã che mật khẩu.
 - Lệnh `refresh-*` và `db upgrade` ghi vào database thật và gọi mạng, có lệnh chạy hơn 10 phút. Chỉ chạy khi người dùng yêu cầu.
+- `run.py` tự chạy các bước `refresh-*` mỗi ngày (`AUTO_UPDATE_AT`, xem `references/backend.md`). Server thử nghiệm phải đặt `AUTO_UPDATE_AT=off`.
 - Không commit hoặc push khi chưa được yêu cầu.
 - Không trình bày kết quả dự phóng như khuyến nghị mua bán.
 

@@ -97,6 +97,28 @@ def upsert_fundamentals(items):
     return _bulk_upsert(Fundamental.__table__, rows, _FUND_FIELDS + ["updated_at"])
 
 
+def tickers_without_market_cap():
+    """Ticker ('SÀN:MÃ') của mã active đã có dòng fundamentals nhưng trống vốn hóa (TradingView không trả)."""
+    return list(
+        db.session.scalars(
+            select(Symbol.ticker)
+            .join(Fundamental, Fundamental.ticker == Symbol.ticker)
+            .where(Symbol.active.is_(True), Fundamental.market_cap.is_(None))
+            .order_by(Symbol.ticker)
+        )
+    )
+
+
+def set_market_caps(caps):
+    """Chỉ ghi cột market_cap cho {ticker: vốn hóa (đồng)}, giữ nguyên các trường khác. Chưa commit."""
+    now = dt.datetime.now(dt.timezone.utc)
+    for ticker, cap in caps.items():
+        db.session.query(Fundamental).filter(Fundamental.ticker == ticker).update(
+            {"market_cap": int(cap), "updated_at": now}, synchronize_session=False
+        )
+    return len(caps)
+
+
 def fundamental_count():
     return db.session.scalar(select(func.count()).select_from(Fundamental))
 
@@ -111,6 +133,18 @@ def candle_count():
 
 def latest_candle_time(symbol):
     return db.session.scalar(select(func.max(Candle.time)).where(Candle.symbol == symbol))
+
+
+def candle_closes(symbol, start):
+    """{time: close} của một mã từ `start` (unix giây) trở đi."""
+    return dict(db.session.execute(select(Candle.time, Candle.close).where(Candle.symbol == symbol, Candle.time >= start)).all())
+
+
+def replace_candles(symbol, candles):
+    """Xóa hết nến cũ của mã rồi ghi `candles`: dùng khi nạp lại toàn bộ lịch sử vì giá điều chỉnh đã đổi,
+    để không còn nến nào giữ hệ số điều chỉnh cũ. Chưa commit."""
+    db.session.query(Candle).filter(Candle.symbol == symbol).delete(synchronize_session=False)
+    return upsert_candles(symbol, candles)
 
 
 def active_symbols():

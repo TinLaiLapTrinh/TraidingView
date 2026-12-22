@@ -8,9 +8,34 @@ docs/ke-hoach-thay-nguon-gia.md). Chỉ báo KHÔNG tính ở bước này; ch�
 """
 
 import time
+from datetime import datetime, timedelta, timezone
 
 from .. import db
 from . import store
+
+# Giá điều chỉnh: khi mã chia cổ tức, thưởng cổ phiếu, VNDirect điều chỉnh lại TOÀN BỘ lịch sử. Nạp tăng dần chỉ lấy vài tuần
+# gần nhất nên phần cũ hơn trong kho giữ hệ số cũ, tạo một bước nhảy giả (kiểm 23/12/2026: TMB, CLM giá cũ trong kho gấp 3,9 lần
+# giá đúng, VNM cao hơn 2,9%). Nến cũ trong cửa sổ vừa lấy lệch kho quá chừng này thì nạp lại cả lịch sử của mã đó.
+ADJUST_TOLERANCE = 0.001  # 0,1%: giá điều chỉnh làm tròn tới đồng nên cùng hệ số thì gần như trùng khít
+
+# Nến ngày của hôm nay còn đổi tới khi phiên đóng cửa (giờ VN, sau giờ giao dịch thỏa thuận). Nạp trong phiên mà lưu nến dở
+# thì lần nạp sau thấy nến đó lệch kho và nạp lại cả lịch sử của gần như mọi mã (xem ADJUST_TOLERANCE).
+SESSION_CLOSE = (15, 0)
+VN_TZ = timezone(timedelta(hours=7))
+
+
+def _vn_now():
+    """Giờ Việt Nam (tách hàm để test thay được)."""
+    return datetime.now(VN_TZ)
+
+
+def settled(candles):
+    """Bỏ nến của phiên hôm nay khi phiên chưa đóng cửa (nến ngày đặt lúc 00:00 UTC của ngày giao dịch)."""
+    now = _vn_now()
+    if (now.hour, now.minute) >= SESSION_CLOSE:
+        return candles
+    today = int(datetime(now.year, now.month, now.day, tzinfo=timezone.utc).timestamp())
+    return [c for c in candles if c["time"] < today]
 
 
 def refresh_universe(tv, market="vietnam", page_limit=100, throttle=0.2):
@@ -195,19 +220,47 @@ def refresh_fundamentals_vnd(history, tickers, *, throttle=0.2, progress=None):
     return {"ok": ok, "fail": fail}
 
 
+def fill_market_caps(history, tickers, *, throttle=0.2, progress=None):
+    """Lấp vốn hóa còn trống (VNDirect MARKETCAP, đồng) cho ticker đã có fundamentals, chỉ ghi cột market_cap.
+
+    TradingView không trả vốn hóa cho một số mã (kiểm 23/12/2026: 73 mã thanh khoản từ 0,2 tỷ/phiên trống, có
+    VGI, OIL, BVB), nên RRG không xếp được chúng theo vốn hóa. Một mã lỗi không chặn cả mẻ. Trả {ok, fail}."""
+    caps, fail = {}, 0
+    for i, ticker in enumerate(tickers, 1):
+        try:
+            cap = history.ratios_latest(ticker.split(":", 1)[-1], ["MARKETCAP"]).get("MARKETCAP")
+            if cap:
+                caps[ticker] = cap
+            else:
+                fail += 1  # VNDirect cũng không có
+        except Exception as ex:  # noqa: BLE001 — bỏ qua mã lỗi, chạy tiếp
+            fail += 1
+            if progress:
+                progress(f"  [LỖI] {ticker}: {type(ex).__name__}: {str(ex)[:80]}")
+        if throttle:
+            time.sleep(throttle)
+        if progress and (i % 20 == 0 or i == len(tickers)):
+            progress(f"  ...{i}/{len(tickers)} (ok={len(caps)} fail={fail})")
+    if caps:
+        store.set_market_caps(caps)
+        db.session.commit()
+    return {"ok": len(caps), "fail": fail}
+
+
 def backfill_candles(
     history, symbols, *, incremental=True, recent_days=15, throttle=0.25, progress=None
 ):
     """Nạp/cập nhật nến ngày cho danh sách mã.
 
-    incremental=True: chỉ lấy ~recent_days phiên gần nhất tính từ nến mới nhất đã có
-        (nạp lại một cửa sổ để bắt thay đổi do giá điều chỉnh). Lần đầu (DB rỗng) thì
-        tự lấy toàn bộ lịch sử.
+    incremental=True: chỉ lấy ~recent_days phiên gần nhất tính từ nến mới nhất đã có. Nến cũ trong
+        cửa sổ đó khác kho (giá điều chỉnh đã đổi, xem ADJUST_TOLERANCE) thì nạp lại toàn bộ lịch sử
+        của mã. Lần đầu (DB rỗng) thì tự lấy toàn bộ lịch sử.
     incremental=False (full): luôn lấy toàn bộ lịch sử.
+    Chạy trong phiên thì không lưu nến dở của hôm nay (xem SESSION_CLOSE).
 
-    Một mã lỗi không chặn cả mẻ. Trả {ok, fail, rows}.
+    Một mã lỗi không chặn cả mẻ. Trả {ok, fail, rows, reloaded: số mã nạp lại vì giá điều chỉnh đổi}.
     """
-    ok = fail = rows = 0
+    ok = fail = rows = reloaded = 0
     n = len(symbols)
     for i, sym in enumerate(symbols, 1):
         try:
@@ -217,8 +270,16 @@ def backfill_candles(
                 if last:
                     start = last - recent_days * 86400
             res = history.candles(sym, "D", start=start, is_index=False, adjusted=True)
-            candles = res.get("candles") or []
-            store.upsert_candles(sym, candles)
+            candles = settled(res.get("candles") or [])
+            if start is not None and adjustment_changed(sym, candles):
+                res = history.candles(sym, "D", start=None, is_index=False, adjusted=True)
+                candles = settled(res.get("candles") or [])
+                store.replace_candles(sym, candles)
+                reloaded += 1
+                if progress:
+                    progress(f"  {sym}: giá điều chỉnh đã đổi, nạp lại toàn bộ lịch sử")
+            else:
+                store.upsert_candles(sym, candles)
             db.session.commit()
             rows += len(candles)
             ok += 1
@@ -232,4 +293,18 @@ def backfill_candles(
         if progress and (i % 20 == 0 or i == n):
             progress(f"  ...{i}/{n} (ok={ok} fail={fail} rows~{rows})")
 
-    return {"ok": ok, "fail": fail, "rows": rows}
+    return {"ok": ok, "fail": fail, "rows": rows, "reloaded": reloaded}
+
+
+def adjustment_changed(symbol, candles):
+    """True nếu nến đã có trong kho của cửa sổ vừa lấy có giá đóng cửa khác kho quá ADJUST_TOLERANCE.
+
+    Bỏ nến cuối: có thể là phiên đang chạy, giá còn đổi."""
+    if len(candles) < 2:
+        return False
+    stored = store.candle_closes(symbol, candles[0]["time"])
+    for c in candles[:-1]:
+        before, now = stored.get(c["time"]), c.get("close")
+        if before and now and abs(before / now - 1) > ADJUST_TOLERANCE:
+            return True
+    return False

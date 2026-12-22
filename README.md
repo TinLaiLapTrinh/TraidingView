@@ -22,6 +22,8 @@ flask --app run.py db upgrade   # tạo/cập nhật bảng cho DB đang chọn
 python run.py               # http://127.0.0.1:5000 (dòng " * DB: ..." cho biết đang dùng DB nào)
 ```
 
+**Tự cập nhật dữ liệu:** `python run.py` tự chạy lần lượt danh sách mã, dữ liệu cơ bản + vốn hóa, nhóm ngành, nến ngày mỗi ngày lúc 15:30 giờ Việt Nam (`AUTO_UPDATE_AT`, `off` để tắt). Lúc tới giờ mà server đang tắt thì lần mở server kế tiếp chạy bù một lần, khởi động lại nhiều lần không chạy lại. Mỗi lần khoảng 15-20 phút, tiến độ in ra cửa sổ server (dòng ` * Tự cập nhật: ...`), mốc đã chạy ghi ở `instance/auto_update.json`. Bước lỗi được thử lại sau 30 phút, tối đa 3 lần mỗi ngày. Nạp trong phiên thì không lưu nến dở của hôm nay.
+
 Chạy test: `pip install -r requirements-dev.txt` rồi `pytest`. Test phần tính chỉ báo (cần Node 18+, không cài thêm gói): `node --test "tests/js/*.test.js"`.
 
 ## Cấu trúc
@@ -36,6 +38,7 @@ app/
   services/vps.py          TOÀN BỘ phần gọi VPS: một kết nối Socket.IO giá toàn thị trường (cho RRG)
   services/rrg.py          tính RRG (chỉ số ngành, RS-Ratio, RS-Momentum) từ kho nến + giá VPS
   services/cache.py        cache TTL trong bộ nhớ
+  services/autoupdate.py   tự cập nhật dữ liệu mỗi ngày lúc AUTO_UPDATE_AT (run.py bật)
   routes/api.py            JSON API  (/api/...)
   routes/pages.py          trang HTML (/, /filter, /rrg, /symbol/<ticker>)
   templates/               base.html, index.html, filter.html, rrg.html, symbol.html

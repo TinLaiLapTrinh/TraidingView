@@ -3,6 +3,7 @@ import os
 from sqlalchemy import text
 
 from app import create_app, database_label, db
+from app.services import autoupdate
 
 app = create_app()
 
@@ -21,8 +22,12 @@ def check_database():
 
 if __name__ == "__main__":
     check_database()
+    debug = os.getenv("FLASK_DEBUG", "0") == "1"
+    # Chế độ debug có tiến trình theo dõi file và tiến trình chạy app: chỉ tiến trình chạy app tự cập nhật.
+    if not debug or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        autoupdate.start(app)
     app.run(
         host=os.getenv("HOST", "127.0.0.1"),
         port=int(os.getenv("PORT", "5000")),
-        debug=os.getenv("FLASK_DEBUG", "0") == "1",
+        debug=debug,
     )
