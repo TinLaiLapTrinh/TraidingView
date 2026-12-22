@@ -57,7 +57,10 @@
       Chỉ số nhóm gia quyền vốn hóa, mỗi mã tối đa 35%. Vòng nét đứt giữa tâm là vùng trung tính (mũi tên mờ: chưa rõ xu hướng);
       mũi tên rỗng là nhóm "dẫn dắt hẹp" — RS-Ratio trên 100 nhưng dưới một nửa số mã trong nhóm vượt VNINDEX, hoặc một mã gánh từ một nửa biến động của nhóm.
       Mỗi nhóm ngành một màu (cổ phiếu mang màu ngành của nó; ở chế độ Cổ phiếu chỉ hiện mã của các ngành đã chọn, tối đa 3 leader mỗi ngành tô tím —
-      mã ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ và đủ thanh khoản).
+      mã ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ, đủ thanh khoản và có dòng tiền xác nhận).
+      Nhãn gạch chân vàng là trụ ngành: các mã vốn hóa lớn nhất, cộng lại chiếm một nửa chỉ số ngành.
+      Cột Tỷ trọng: ngành = % vốn hóa các mã trên RRG, mã = % trong chỉ số ngành; mã và ngành vốn hóa lớn kéo VNINDEX nhiều hơn.
+      Cột Dòng tiền: giá trị khớp phiên tăng trừ phiên giảm trên tổng giá trị khớp của chu kỳ (phiên đã đóng cửa), kèm giá trị khớp so với 20 phiên trước.
       Đuôi nối các điểm trước, mỗi chấm nhỏ cách nhau một giờ giao dịch (5 chấm là một phiên),
       mũi tên là điểm mới nhất và chỉ hướng đang đi; các nhóm thường quay theo chiều kim đồng hồ:
       Cải thiện → Dẫn dắt → Suy yếu → Tụt hậu. <span id="rrg-hint">Bấm vào một ngành để xem cổ phiếu trong ngành.</span>
@@ -86,6 +89,8 @@
         <th class="num">RS-Ratio</th>
         <th class="num">RS-Momentum</th>
         <th class="num">% phiên này</th>
+        <th class="num" id="rrg-col-weight">Tỷ trọng</th>
+        <th class="num" title="Dòng tiền trong chu kỳ: (giá trị khớp phiên tăng − phiên giảm) / tổng giá trị khớp; ×: giá trị khớp so với 20 phiên trước">Dòng tiền</th>
         <th class="num" id="rrg-col-extra">Số mã</th>
       </tr>
     </thead>

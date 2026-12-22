@@ -932,9 +932,15 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .rrg-strong .rrg-head, .rrg-strong .rrg-dot { stroke: rgba(255, 255, 255, .8); }
 .rrg-strong .rrg-head { stroke-width: 1.4; }
 .rrg-label.rrg-label-strong { fill: #e7b8ff; font-weight: 600; }
+.rrg-label.rrg-label-pillar { font-weight: 700; text-decoration: underline; text-decoration-color: #f5c542; }
 .rrg-topbadge {
   display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 11px; line-height: 16px;
   background: #c43cf5; color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .5);
+}
+/* Trụ ngành: các mã vốn hóa lớn nhất của ngành, viền thay vì nền để khác Leader */
+.rrg-pillar {
+  display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 11px; line-height: 14px;
+  color: #f5c542; border: 1px solid #f5c542;
 }
 .rrg-strong-note { margin: 0 0 8px; padding: 6px 8px; border-radius: 4px; background: var(--panel-2); font-size: 12px; line-height: 1.5; }
 .rrg-strong-note .rrg-color { margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }

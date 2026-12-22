@@ -24,6 +24,10 @@ bị bỏ qua mà không parse: riêng board đã ~1000 gói/phút cho 20 mã, v
 Gói `stock` chỉ có trường vừa đổi (không có r/c/f): tham chiếu lấy từ ảnh chụp REST.
 REST ảnh chụp: https://bgapidatafeed.vps.com.vn/getliststockdata/<mã,...>, /getlistindexdetail/<mã chỉ số>
 
+Giá tham chiếu, trần, sàn của PHIÊN (session_quotes): chỉ nhận từ ảnh chụp chụp trong REF_FROM – REF_UNTIL giờ Việt Nam và
+ghi kèm ngày. Ngoài khoảng đó bảng giá có thể còn tham chiếu của phiên trước (sáng sớm) hoặc đã có tham chiếu của phiên sau
+(tối, DNSE công bố khoảng 20:45). Kết nối mở từ trước giờ đó thì khi vào khoảng này tự chụp lại một lần, không cần nối lại.
+
 Đơn vị: giá cổ phiếu theo nghìn đồng (x1000); chỉ số giữ nguyên điểm.
 """
 
@@ -32,6 +36,7 @@ import json
 import logging
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -55,6 +60,8 @@ INDEX_CODES = {"10": "VNINDEX", "11": "VN30", "02": "HNXINDEX", "03": "UPCOMINDE
 BACKOFF = (3, 6, 15, 30, 60)  # giây, theo số lần thất bại liên tiếp
 BLOCKED_WAIT = 600  # giây: VPS trả 429/403 (đang chặn IP) -> chờ hẳn 10 phút
 SNAPSHOT_EVERY = 300  # giây: ảnh chụp REST tối đa một lần mỗi 5 phút
+VN_TZ = timezone(timedelta(hours=7))
+REF_FROM, REF_UNTIL = (8, 45), (20, 0)  # giờ Việt Nam: ảnh chụp trong khoảng này mới là tham chiếu của phiên hôm nay
 _WANTED = ('42["stock"', '42["index"')  # chỉ hai sự kiện này được parse (stockps không khớp: thiếu dấu ")
 
 
@@ -98,6 +105,16 @@ def stock_fields(d):
         "high": _vnd(d.get("highPrice", d.get("hp"))),  # REST: highPrice; sự kiện stock: hp
         "low": _vnd(d.get("lowPrice", d.get("lp"))),
     }
+
+
+def _vn_now():
+    return datetime.now(VN_TZ)
+
+
+def ref_day():
+    """Ngày (ISO, giờ Việt Nam) mà giá tham chiếu chụp lúc này thuộc về; None nếu ngoài REF_FROM – REF_UNTIL."""
+    now = _vn_now()
+    return now.date().isoformat() if REF_FROM <= (now.hour, now.minute) < REF_UNTIL else None
 
 
 def index_fields(d):
@@ -158,13 +175,14 @@ class VpsFeed:
 
         self._lock = threading.Lock()
         self._symbols = []  # danh sách mã cần theo dõi
-        self._stocks = {}  # mã -> {price, ref, ceiling, floor, high, low, time}
+        self._stocks = {}  # mã -> {price, ref, ceiling, floor, high, low, time, session: {day, ref, ceiling, floor}}
         self._indexes = {}  # tên chỉ số -> {value, prior, time}
         self._status = {"state": "idle", "error": None}
         self._last_access = 0.0
         self._last_event = None  # time.time() gói realtime gần nhất
         self._version = 0  # tăng mỗi khi giá/trạng thái đổi — để luồng SSE biết khi nào cần đẩy
         self._last_snapshot = float("-inf")
+        self._refs_day = None  # ngày của lần chụp tham chiếu phiên gần nhất (xem ref_day)
         self._thread = None
         self._closing = False
         self._sleep_event = None  # threading.Event để close() đánh thức luồng đang chờ
@@ -199,6 +217,18 @@ class VpsFeed:
                     out[sym] = p
             return out
 
+    def session_quotes(self, day):
+        """{mã: {price, ref, ceiling, floor}} (VND) của các mã có tham chiếu chụp trong phiên ngày `day` (ISO).
+
+        price: giá khớp gần nhất, chưa khớp thì bằng tham chiếu. Như bảng giá: % phiên = price / ref − 1."""
+        with self._lock:
+            out = {}
+            for sym, st in self._stocks.items():
+                ses = st.get("session")
+                if ses and ses["day"] == day:
+                    out[sym] = {"price": st.get("price") or ses["ref"], "ref": ses["ref"], "ceiling": ses.get("ceiling"), "floor": ses.get("floor")}
+            return out
+
     def version(self):
         """Số tăng dần mỗi khi có giá mới hoặc trạng thái kết nối đổi."""
         with self._lock:
@@ -216,6 +246,7 @@ class VpsFeed:
                 symbols=len(self._symbols),
                 priced=sum(1 for s in self._stocks.values() if s.get("price") or s.get("ref")),
                 last_event=self._last_event,
+                refs_day=self._refs_day,
             )
 
     def close(self):
@@ -229,13 +260,16 @@ class VpsFeed:
             self._status = {"state": state, "error": error}
             self._version += 1
 
-    def _merge_stock(self, d, realtime):
+    def _merge_stock(self, d, realtime, day=None):
+        """day: ngày của phiên mà tham chiếu trong gói này thuộc về (ảnh chụp trong giờ, xem ref_day)."""
         f = stock_fields(d)
         if not f:
             return
         with self._lock:
             st = self._stocks.setdefault(f["symbol"], {})
             st.update({k: v for k, v in f.items() if v is not None and k != "symbol"})
+            if day and f["ref"]:
+                st["session"] = {"day": day, "ref": f["ref"], "ceiling": f["ceiling"], "floor": f["floor"]}
             st["time"] = time.time()
             self._version += 1
             if realtime:
@@ -274,18 +308,29 @@ class VpsFeed:
 
     def snapshot(self, symbols):
         """Lấy giá hiện tại qua REST (theo cụm, nghỉ giữa các cụm). Ném VpsBlocked nếu bị chặn."""
+        self._last_snapshot = time.monotonic()
+        day = ref_day()
         for i in range(0, len(symbols), self._rest_chunk):
             if self._closing:
                 return
             chunk = symbols[i : i + self._rest_chunk]
             for row in self._get("/getliststockdata/" + ",".join(chunk)) or []:
                 if isinstance(row, dict):
-                    self._merge_stock(row, realtime=False)
+                    self._merge_stock(row, realtime=False, day=day)
             if i + self._rest_chunk < len(symbols):
                 time.sleep(self._chunk_delay)
         for row in self._get("/getlistindexdetail/" + ",".join(INDEX_CODES)) or []:
             if isinstance(row, dict):
                 self._merge_index(row, realtime=False)
+        if day:
+            with self._lock:
+                self._refs_day = day
+                self._version += 1
+
+    def _refs_due(self):
+        """Đang trong giờ lấy tham chiếu mà chưa chụp cho hôm nay, và đã qua SNAPSHOT_EVERY từ lần chụp trước."""
+        day = ref_day()
+        return bool(day) and day != self._refs_day and time.monotonic() - self._last_snapshot >= SNAPSHOT_EVERY
 
     # ----- Luồng nền -----
     def _sleep(self, seconds):
@@ -309,7 +354,6 @@ class VpsFeed:
                 if time.monotonic() - self._last_snapshot >= SNAPSHOT_EVERY:
                     try:
                         self.snapshot(symbols)
-                        self._last_snapshot = time.monotonic()
                     except VpsBlocked:
                         raise
                     except VpsError as exc:
@@ -374,7 +418,16 @@ class VpsFeed:
             log.info("VPS: đã đăng ký %d mã trên một kết nối", len(symbols))
 
             last_seen = time.monotonic()
+            refs = None  # ảnh chụp tham chiếu đang chạy trong luồng phụ, để vẫn trả lời ping
             while not self._closing:
+                if refs is None and self._refs_due():
+                    refs = asyncio.ensure_future(asyncio.to_thread(self.snapshot, symbols))
+                elif refs is not None and refs.done():
+                    exc, refs = refs.exception(), None
+                    if isinstance(exc, VpsBlocked):
+                        raise exc
+                    if exc:
+                        log.warning("VPS: không chụp được tham chiếu của phiên: %s", exc)
                 try:
                     pkt = await asyncio.wait_for(ws.recv(), timeout=5)
                 except asyncio.TimeoutError:

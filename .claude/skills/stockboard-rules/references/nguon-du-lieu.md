@@ -74,6 +74,8 @@ Nguồn này dễ bị chặn nhất. Giữ nguyên các giới hạn:
 
 Gói realtime chỉ chứa trường vừa đổi: trường thiếu thì giữ giá trị cũ. Giá 0 nghĩa là chưa khớp, không phải giá bằng 0. Chỉ dùng sự kiện `stock` và `index`; `soddlot` là lô lẻ, giá khác giá khớp.
 
+Tham chiếu, trần, sàn chỉ có trong ảnh chụp REST. Tham chiếu của phiên (`session_quotes`) chỉ nhận từ ảnh chụp trong 08:45 – 20:00 giờ Việt Nam và ghi kèm ngày, vì sáng sớm có thể còn tham chiếu phiên trước, tối có thể đã có tham chiếu phiên sau. Kết nối mở từ trước 08:45 thì tự chụp lại một lần khi tới giờ, không nối lại.
+
 Không viết script thử kết nối thật tới VPS khi app đang chạy, vì đó là kết nối thứ hai từ cùng IP.
 
 ## Thêm một nguồn mới
