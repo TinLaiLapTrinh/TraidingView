@@ -148,6 +148,15 @@ RESIST = 0.2  # mức cản của mây, mạnh nhất mà sai số 10 nến đ�
 # căn bậc hai của số nến.
 AWAY, FAR = math.sqrt(H / 26), 8 * math.sqrt(H / 26)
 OTHER = 0.25  # điểm của mốc không thuộc nhóm ưu tiên (Kijun, khe mây, mây mỏng = 1 điểm)
+# Chọn đích (người dùng chọn ngày 22/12/2026, cùng luật với web): vùng có khe mây / mây mỏng đứng trước mọi vùng khác, xếp theo điểm
+# phần mây × sức nặng các đoạn chạm vùng; Kijun cùng chỗ làm vùng nặng điểm hơn. Ba khung quanh khung đang xem được ưu tiên (favored),
+# khung khác AWAY_FRAME điểm. Giá đã ở bên kia Kijun của khung ưu tiên so với đích thì vùng mây phía đó cộng BEYOND điểm mỗi khung.
+# Phía nào không có vùng mây thì chọn theo điểm như cũ. Đo trên 60 mã khung ngày (2014-2026): BEYOND làm xác suất kém đi 0,1%, giữ
+# vì là cách đọc người dùng chọn.
+ORDER = ("1h", "4h", "D", "W", "M")
+LONG_FROM = 18  # tầm từ 18 nến là dài hạn (web: giữa hai nút 10 và 26 nến); ở đây H = 26 nên luôn là dài hạn
+AWAY_FRAME = 0.5
+BEYOND = 0.5
 ZONE = 0.5  # các mốc cách nhau tối đa chừng này thì gom thành một vùng
 PULL, MOST = 0.1, 3  # kịch bản tới vùng v điểm nặng thêm e^(PULL·v), tính tối đa MOST điểm
 BLEND = 0.5  # phần của mô phỏng trong xác suất, còn lại là tỉ lệ khoảng cách
@@ -428,8 +437,17 @@ def chance_of(scene, level):
 
 
 # ---------- Kịch bản giá: chạm vùng nào trước ----------
+def favored(frame, ahead=H):
+    """Ba khung được ưu tiên khi chọn đích: tầm ngắn lấy các khung nhỏ quanh khung đang xem, tầm dài lấy các khung lớn. 15 phút như 1 giờ."""
+    at = ORDER.index(frame) if frame in ORDER else 0
+    start = min(at, 2) if ahead >= LONG_FROM else max(at, 2) - 2
+    return ORDER[start : start + 3]
+
+
 def marks_of(s, i, cloud):
-    """Các mốc có thể làm đích -> ([(cách giá bao nhiêu ATR, tên, thuộc nhóm ưu tiên?)], các mốc cản có thể gặp giữa đường).
+    """Các mốc có thể làm đích -> ([(cách giá bao nhiêu ATR, tên, điểm, là khe mây / mây mỏng?)], các mốc cản có thể gặp giữa đường).
+
+    Điểm: Kijun, mây của khung ưu tiên 1, khung khác AWAY_FRAME; mốc khác OTHER.
 
     Kijun của khung đang xem không nằm ở đây: nó di chuyển theo từng đoạn giá, xem meet_kijun.
     """
@@ -444,16 +462,18 @@ def marks_of(s, i, cloud):
             side = [m for m in levels if way * off(m[0]) >= least]
             if side:
                 level, label = min(side, key=lambda m: way * m[0])
-                to.append((off(level), label, False))
+                to.append((off(level), label, OTHER, False))
 
+    top = favored(s.frame)
     for frame, kijun, spot in s.frames_at(i):
+        pts = 1 if frame in top else AWAY_FRAME
         if frame != s.frame:
-            out.append((off(kijun), f"Kijun {ZONE_FRAMES[frame]}", True))
+            out.append((off(kijun), f"Kijun {ZONE_FRAMES[frame]}", pts, False))
         if spot:
-            out.append((off((spot["from"] + spot["to"]) / 2), f"{'khe mây' if spot['twist'] else 'mây mỏng'} {ZONE_FRAMES[frame]}", True))
+            out.append((off((spot["from"] + spot["to"]) / 2), f"{'khe mây' if spot['twist'] else 'mây mỏng'} {ZONE_FRAMES[frame]}", pts, True))
     for key in ("dg65", "dg129"):
         if s.line[key][i] is not None:
-            out.append((off(s.line[key][i]), f"DG{PERIOD[key]}", False))
+            out.append((off(s.line[key][i]), f"DG{PERIOD[key]}", OTHER, False))
             walls.append(out[-1])
     if cloud:
         edge = [c + atr * b for t, u, b in zip(cloud["top"][1:], cloud["bottom"][1:], cloud["spanB"][1:]) if t - u >= THIN]
@@ -480,7 +500,7 @@ def marks_of(s, i, cloud):
     # Dải trên nằm dưới giá (giá đã vượt dải) thì không còn là đích.
     for way, name, band in ((1, "dải trên Bollinger", s.bands[0][i]), (-1, "dải dưới Bollinger", s.bands[1][i])):
         if band is not None and way * off(band) > 0:
-            out.append((off(band), name, False))
+            out.append((off(band), name, OTHER, False))
     return out, walls
 
 
@@ -508,37 +528,40 @@ def meet_kijun(way, edges, kijun):
     return touch, level
 
 
-def aim_of(way, scene, kijun, now, marks, half, own_name="Kijun"):
-    """Vùng đích ở phía `way`: nhóm mốc có điểm × khả năng chạm lớn nhất.
+def aim_of(way, scene, kijun, now, marks, half, own_name="Kijun", beyond=0):
+    """Vùng đích ở phía `way`: vùng có khe mây / mây mỏng trước, rồi điểm phần mây × khả năng chạm lớn nhất; không vùng nào có mây
+    thì điểm × khả năng chạm lớn nhất.
 
     now: Kijun hiện tại của khung đang xem, ATR quanh giá. half: nửa bề rộng dải Bollinger, dùng khi phía này không có mốc nào.
-    away: mép vùng gần giá nhất, fixed: mốc đứng yên gần nhất trong vùng, own: vùng có Kijun của khung đang xem.
+    beyond: điểm cộng cho vùng có mây (BEYOND, xem plan_of).
+    away: mép vùng gần giá nhất, fixed: mốc đứng yên gần nhất trong vùng, own: vùng có Kijun của khung đang xem, cloud: điểm phần mây.
     """
     edges = scene["high"] if way > 0 else [[-v for v in row] for row in scene["low"]]
     runs, weights = [tuple(accumulate(run, max)) for run in zip(*edges)], scene["weights"]
-    side, meet = [(way * off, name, main, False) for off, name, main in marks if AWAY <= way * off <= FAR], None
+    side, meet = [(way * off, name, pts, cloud, False) for off, name, pts, cloud in marks if AWAY <= way * off <= FAR], None
     if way * now >= AWAY:
         meet, level = meet_kijun(way, edges, kijun)
         met = [(v, w) for v, w in zip(level, weights) if v is not None]
         if met:
-            side.append((quantile(*zip(*met), 0.5), own_name, True, True))
+            side.append((quantile(*zip(*met), 0.5), own_name, 1, False, True))
     side.sort(key=lambda m: m[0])
     best = None
     while side:
         group = [m for m in side if m[0] - side[0][0] <= ZONE]
         side = side[len(group) :]
-        fixed, own = next((m[0] for m in group if not m[3]), None), any(m[3] for m in group)
+        fixed, own = next((m[0] for m in group if not m[4]), None), any(m[4] for m in group)
         touch = meet if fixed is None else touch_of(runs, fixed)
         if own and fixed is not None:
             touch = list(map(min, touch, meet))
-        score = sum(1 if main else OTHER for _, _, main, _ in group)
-        worth = score * sum(w for w, k in zip(weights, touch) if k <= H)
-        if not best or worth > best["worth"]:
-            names = [name for _, name, *_ in sorted(group, key=lambda m: not m[2])]
-            best = {"way": way, "away": group[0][0], "names": names, "score": score, "fixed": fixed, "own": own, "touch": touch, "worth": worth}
+        cloud = sum(m[2] for m in group if m[3])
+        score = sum(m[2] for m in group) + (beyond if cloud else 0)
+        worth = (cloud or score) * sum(w for w, k in zip(weights, touch) if k <= H)
+        if not best or (cloud and not best["cloud"]) or (bool(cloud) == bool(best["cloud"]) and worth > best["worth"]):
+            names = [name for _, name, *_ in sorted(group, key=lambda m: m[2] <= OTHER)]  # Kijun, mây đứng trước
+            best = {"way": way, "away": group[0][0], "names": names, "score": score, "cloud": cloud, "fixed": fixed, "own": own, "touch": touch, "worth": worth}
     if not best:
         away = max(AWAY, half)
-        best = {"way": way, "away": away, "names": [], "score": 0, "fixed": away, "own": False, "touch": touch_of(runs, away)}
+        best = {"way": way, "away": away, "names": [], "score": 0, "cloud": 0, "fixed": away, "own": False, "touch": touch_of(runs, away)}
     return best
 
 
@@ -595,7 +618,10 @@ def plan_of(s, i, scene, kijun):
     weights, half = scene["weights"], (s.bands[0][i] - s.bands[1][i]) / 2 / s.atr[i]
     marks, walls = marks_of(s, i, scene["cloud"])
     now, own_name = (s.line["kijun"][i] - s.close[i]) / s.atr[i], f"Kijun {ZONE_FRAMES.get(s.frame, 'khung này')}"
-    aims = [aim_of(way, scene, kijun, now, marks, half, own_name) for way in (1, -1)]
+    top, offs = favored(s.frame), [(frame, (k - s.close[i]) / s.atr[i]) for frame, k, _ in s.frames_at(i)]
+    # Kijun của khung ưu tiên nằm sau giá so với phía đó (cách giá NEAR – FAR ATR, như web): giá đi về phía đó là đi tiếp sau khi đã vượt Kijun.
+    behind = lambda way: BEYOND * sum(frame in top and NEAR <= abs(v) <= FAR and way * v < 0 for frame, v in offs)  # noqa: E731
+    aims = [aim_of(way, scene, kijun, now, marks, half, own_name, behind(way)) for way in (1, -1)]
     side = []
     for m, (up, down) in enumerate(zip(*(a["touch"] for a in aims))):
         if up == down:  # chạm cả hai trong một nến: theo giá đóng cửa
@@ -610,7 +636,7 @@ def plan_of(s, i, scene, kijun):
     for q, a in enumerate(aims):
         near = aims[1 - q]["away"] / (a["away"] + aims[1 - q]["away"])
         mine = [(k, w) for k, w, p in zip(a["touch"], final, side) if p == q]
-        between = [name for off, name, _ in walls if NEAR <= a["way"] * off < a["away"] and name not in a["names"]]
+        between = [name for off, name, *_ in walls if NEAR <= a["way"] * off < a["away"] and name not in a["names"]]
         out.append({**{k: a[k] for k in ("way", "away", "names", "fixed", "own")},
                     "chance": moved and moved * (BLEND * share[q] / (share[0] + share[1]) + (1 - BLEND) * near),
                     "at": quantile(*zip(*mine), 0.5) if mine else H, "walls": list(dict.fromkeys(between))})
@@ -2723,7 +2749,7 @@ __FRAMES__
       ],
     },
     bb: { def: "bollinger" },
-    vpvr: { def: "vpvr", params: { rows: 50 } },
+    vpvr: { def: "vpvr", params: { rows: 50, side: "Trái" } },
     dmi: { def: "dmi", colors: { diPlus: GREEN, diMinus: RED, dx: "#ff9800" } },
     aroon: { def: "aroon" },
     correlation: { def: "correlation", colors: { r: "#1e88e5" } },
@@ -3250,7 +3276,7 @@ __FRAMES__
     return s.profile.profile ? s.profile : null;
   }
 
-  /* Phần vẽ tay trên khung giá: vùng giữa hai dải Bollinger và VPVR (bám mép trái để không che đường dự phóng). */
+  /* Phần vẽ tay trên khung giá: vùng giữa hai dải Bollinger và VPVR (mặc định bám mép trái để không che đường dự phóng). */
   function drawStudies(ctx, mediaSize) {
     const view = chart.timeScale().getVisibleLogicalRange();
     if (!view) return;
@@ -3263,10 +3289,17 @@ __FRAMES__
       if (s.def.id !== "vpvr") continue;
       const found = profileOf(s);
       if (!found) continue;
-      for (const row of found.profile.rows) {
+      const { rows, maxVolume, left } = found.profile, most = mediaSize.width * (left ? 0.22 : 0.3);
+      for (const row of rows) {
         const top = Y(row.to), height = Y(row.from) - top;
-        ctx.fillStyle = fade(s.colors[row.inValueArea ? "profile2" : "profile"], row.inValueArea ? 0.4 : 0.3);
-        ctx.fillRect(0, top + 0.5, (row.volume / found.profile.maxVolume) * mediaSize.width * 0.22, Math.max(1, height - 1));
+        let from = 0; // phần mua bám mép, phần bán nối tiếp vào trong, như biểu đồ của web
+        for (const [part, color] of [[row.buy, s.colors.profile], [row.sell, s.colors.profile2]]) {
+          const width = (part / maxVolume) * most;
+          if (!(width > 0)) continue;
+          ctx.fillStyle = fade(color, row.inValueArea ? 0.58 : 0.42);
+          ctx.fillRect(left ? from : mediaSize.width - from - width, top + 0.5, width, Math.max(1, height - 1));
+          from += width;
+        }
       }
       ctx.strokeStyle = fade(s.colors.lines, 0.8);
       ctx.lineWidth = 1;
@@ -3342,7 +3375,7 @@ __FRAMES__
         return el("label", {}, p.label, input);
       });
       const tints = def.plots.flatMap((plot) => [plot.key, plot.key + "2"].filter((key) => colors[key]).map((key) => {
-        const name = labelOf(plot, params) + (plot.color2 ? (key === plot.key ? { histogram: " dương", profile: " ngoài vùng chính" } : { histogram: " âm", profile: " trong vùng chính" })[plot.type] : "");
+        const name = labelOf(plot, params) + (plot.color2 ? (key === plot.key ? { histogram: " dương", profile: " mua" } : { histogram: " âm", profile: " bán" })[plot.type] : "");
         return el("label", {}, name, el("input", { ...at, "data-color": key, type: "color", value: colors[key] }));
       }));
       if (tonal) tints.push(...item.tints.map(([name, label]) => el("label", {}, label, el("input", { ...at, "data-color": name, type: "color", value: colors[name] }))));

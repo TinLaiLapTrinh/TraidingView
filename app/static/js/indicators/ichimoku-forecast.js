@@ -2,8 +2,9 @@
  * Dùng để: xem các đường Ichimoku có thể đi tới đâu và giá đang có chỗ đỡ, chỗ cản nào.
  * Công thức: docs/cong-thuc-chi-bao-ky-thuat.md#phụ-lục-ichimoku-dự-phóng
  *
- *   Bộ số mặc định 17 – 26 – 52, dài hơn Ichimoku Trịnh Phát (9 – 17 – 26): đường chậm hơn vài nến nhưng dễ đoán hơn hẳn,
- *     và mây đủ dày để phân biệt mây dày với mây mỏng (với 9 – 17 – 26 gần như không bao giờ có mây dày từ 2 ATR).
+ *   Bộ số mặc định giống Ichimoku Trịnh Phát: 9 – 17 – 26 – 26 – 26; 65 – 129, cùng màu và độ đậm (người dùng chọn ngày 22/12/2026,
+ *     bỏ bộ 17 – 26 – 52 trước đây). Bộ 17 – 26 – 52 dễ đoán hơn vài phần nhưng lệch số với Ichimoku Trịnh Phát người dùng đang đọc.
+ *     Trang backtest (mo_phong_backtest.py) vẫn chạy bộ 17 – 26 – 52 riêng của nó: các con số đo độ tin cậy dưới đây lấy từ đó.
  *   Tầm dự báo là một số chung cho mọi thứ: p.ahead, mặc định 10 nến (trước đây 26). Quá 10 nến thì đường Ichimoku sai nhanh:
  *     Kijun khung ngày trúng trong 1 ATR 79% số lần ở nến 10, còn 35% ở nến 26. Mây vẫn dịch tới p.shift = 26 nến theo luật
  *     Ichimoku, nên 26 nến mây đầu đã biết trước và mây dự phóng là p.ahead nến nối sau đó.
@@ -21,9 +22,15 @@
  *     đường thì ghi ở câu giải thích khi rê chuột.
  *   Kịch bản giá (scenarioOf): không đoán một đường, mà đếm trong các kịch bản của cách M xem giá chạm vùng nào TRƯỚC.
  *     1. Mỗi phía của giá chọn một vùng đích, cách giá chừng 0,6 – 5 ATR (xem reachOf). Các mốc sát nhau gom thành một vùng. Điểm của vùng:
- *        Kijun, khe mây, mây mỏng của 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng mỗi mốc 1 điểm (nhiều khung trùng nhau thì điểm cao);
+ *        Kijun, khe mây, mây mỏng của 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng: 1 điểm nếu thuộc ba khung ưu tiên (tầm 10 nến: các
+ *        khung nhỏ, đang xem Ngày thì 1 giờ, 4 giờ, Ngày; tầm 26 nến: Ngày, Tuần, Tháng; xem favored), khung khác 0,5 điểm;
  *        mốc khác (dao găm, Senkou B mây dày, đỉnh/đáy cũ, vùng phân phối giá, hai dải Bollinger) mỗi mốc 0,25 điểm.
- *        Đích là vùng có điểm × khả năng chạm lớn nhất.
+ *        Đích (người dùng chọn 22/12/2026): vùng có khe mây / mây mỏng đứng trước mọi vùng khác, xếp theo điểm phần mây × khả năng
+ *        chạm; Kijun cùng vùng làm vùng nặng điểm hơn. Giá đã ở bên kia Kijun của khung ưu tiên (vừa vượt Kijun, hướng về mây) thì
+ *        vùng mây phía đó thêm 0,5 điểm mỗi khung. Phía nào không có vùng mây thì đích là vùng có điểm × khả năng chạm lớn nhất.
+ *        Đo trên 60 mã khung ngày 2014-2026 (kiểm từ 2023): xác suất báo ra vẫn khớp (báo 65% đúng 66% ở tầm 10 nến); phần cộng
+ *        khi giá đã qua Kijun làm số báo ra kém đi chừng 0,1%, giữ vì là cách đọc người dùng chọn. Khung 1 giờ, 4 giờ chưa đo được
+ *        trên quá khứ (web chỉ tải 180 ngày nến giờ).
  *     2. Kịch bản đi tới vùng nhiều điểm được nặng thêm e^(0,1·điểm); Tenkan, Kijun dùng chung trọng số này nên nghiêng cùng giá.
  *     3. Xác suất = trung bình của tỉ lệ kịch bản và tỉ lệ khoảng cách (vùng gần hơn dễ chạm trước hơn): chỉ 200 kịch bản nên
  *        tỉ lệ đếm được còn nhiễu, trộn như vậy thì số báo ra khớp với quá khứ (báo 64% thì đúng khoảng 63%).
@@ -45,6 +52,9 @@
  * nó phải học trên nhiều mã cùng lúc nên không chạy được ở trình duyệt, và backtest cho thấy gần như không giúp thêm.
  * Ưu tiên Kijun, khe mây, mây mỏng là cách đọc người dùng chọn: backtest chưa thấy chúng hút giá hơn mốc khác cùng khoảng cách.
  * Đường khe mây (giá vừa vượt mây), hai trendline tự nối và dòng "Tín hiệu" chỉ để xem, không tham gia phần dự phóng.
+ * Đã thử cho RSI, MACD, DMI, MFI, Aroon, Vortex, Supertrend, RVGI, Bollinger, MA200, vị trí so với Kijun, mây và nến + khối lượng
+ * (nến nhấn chìm, búa / sao băng, nến tăng giảm kèm khối lượng lớn) nghiêng xác suất (22/12/2026, 60 mã khung ngày, chọn trên
+ * 2019-2022, kiểm 2023-2025): 2023, 2024 kém đi (tới 0,9%), chỉ 2025 tốt hơn dưới 0,5%, nên không đưa vào công thức.
  * Trang backtest nhúng nguyên file này để tính lại khi người xem tự vẽ trendline. Các mục của ctx ngoài phần chung (core.js):
  *   ctx.drawn   [{ name, at: (nến) → giá }]: trendline vẽ tay, là mốc di chuyển theo từng nến như Kijun (xem DRAWN)
  *   ctx.timing  true: tính vùng thời gian và Fibonacci
@@ -64,11 +74,10 @@
   const SWING = 5; // đỉnh/đáy cũ: cao/thấp nhất trong 5 nến mỗi bên
   const MAX_ZONES = 2; // chỉ vẽ 2 vùng gần giá nhất ở mỗi phía
   const DAY = 86400;
-  const PERIODS = { tenkan: 17, kijun: 26, senkouB: 52 };
 
-  // Màu theo trang backtest, và cũng như trang đó mặc định không vẽ Chikou, trendline tự nối (dễ lẫn với trendline vẽ tay, là
-  // đường duy nhất có tham gia phép tính): hai dao găm vàng, cam tách hẳn khỏi Tenkan, Kijun; mép mây trầm để nhường chỗ cho đường dự phóng.
-  const COLORS = { tenkan: "#3d8bff", kijun: "#e5544f", senkouA: "#8a93a6", senkouB: "#d28e05", dg1: "#ffd600", dg2: "#ff8f00" };
+  // Tenkan, Kijun, Chikou, hai dao găm lấy nguyên màu và độ đậm của Ichimoku Trịnh Phát (ichimoku.js). Riêng mép mây trầm hơn để
+  // nhường chỗ cho đường dự phóng. Trendline tự nối mặc định ẩn: dễ lẫn với trendline vẽ tay, là đường duy nhất có tham gia phép tính.
+  const COLORS = { senkouA: "#8a93a6", senkouB: "#d28e05" };
 
   // Chọn trên nến ngày trước 2023 của 99 mã rồi kiểm từ 2023: ít sai hơn cách cũ ở mọi năm 2014-2026.
   const WIDE = 0.4; // sau h nến, đỉnh/đáy mới cách giá cỡ WIDE·ATR·√h
@@ -87,6 +96,13 @@
   // Đo trên nến ngày với 5, 10, 15, 20, 26 nến: xác suất báo ra đều khớp.
   const reachOf = (p) => ({ least: Math.sqrt(p.ahead / 26), most: 8 * Math.sqrt(p.ahead / 26) });
   const OTHER = 0.25; // điểm của mốc không thuộc nhóm ưu tiên (Kijun, khe mây, mây mỏng = 1 điểm)
+  // Chọn đích (người dùng chọn ngày 22/12/2026): vùng có khe mây / mây mỏng của nhiều khung đứng trước mọi vùng khác, Kijun cùng chỗ
+  // làm vùng nặng điểm hơn, tức xác suất cao hơn. Ba khung quanh khung đang xem được ưu tiên: tầm ngắn lấy các khung nhỏ (đang xem
+  // Ngày thì 1 giờ, 4 giờ, Ngày), tầm dài lấy các khung lớn (Ngày, Tuần, Tháng); khung khác vẫn tính, nhẹ hơn. Giá đã ở bên kia Kijun
+  // so với đích (vừa vượt Kijun, hướng về mây) thì phía đó nặng thêm. Phía nào không có vùng mây thì lùi về cách chọn theo điểm.
+  const LONG_FROM = 18; // tầm từ 18 nến trở lên là dài hạn: giữa hai nút 10 và 26 nến
+  const AWAY_FRAME = 0.5; // điểm của Kijun, mây ở khung ngoài ba khung ưu tiên
+  const BEYOND = 0.5; // mỗi khung ưu tiên có Kijun nằm sau giá (giá đi về phía đích đã qua Kijun) cộng chừng này điểm cho vùng mây phía đó
   const DRAWN = 3; // điểm của trendline người xem tự vẽ: bằng mức tối đa MOST, vì họ đã chủ động chọn đường này
   const PULL = 0.1; // mỗi điểm làm kịch bản nặng thêm chừng 10%, mức mạnh nhất mà xác suất báo ra còn khớp quá khứ
   const MOST = 3; // chỉ tính tới 3 điểm
@@ -324,6 +340,13 @@
   /* Mọi mốc có thể làm đích. off: cách giá bao nhiêu ATR (dương = trên giá); main: nhóm ưu tiên; wall: dao găm, Senkou B mây dày,
    * gặp giữa đường thì ghi chú; skip: chỉ để ghi chú, không làm đích.
    * Kijun của khung đang xem và trendline vẽ tay không nằm ở đây: chúng di chuyển, xem touchMoving. */
+  /* Ba khung được ưu tiên khi chọn đích, theo khung đang xem và tầm dự báo (xem LONG_FROM). Khung phút, giây xét như 1 giờ. */
+  function favored(res, p) {
+    const at = Math.max(0, ORDER.indexOf(String(res)));
+    const from = p.ahead >= LONG_FROM ? Math.min(at, 2) : Math.max(at, 2) - 2;
+    return ORDER.slice(from, from + 3);
+  }
+
   function marksOf(s, p, res, frames, cloud, bands, tops, bottoms, from, timing) {
     const last = s.close.length - 1;
     const price = s.close[last];
@@ -342,9 +365,11 @@
       }
     };
 
+    const top = favored(res, p);
     for (const f of frames) {
-      if (f.key !== res) add("Kijun", f.kijun, { main: true, frame: f.label });
-      if (f.spot) add(f.spot.twist ? "khe mây" : "mây mỏng", (f.spot.from + f.spot.to) / 2, { main: true, frame: f.label });
+      const pts = top.includes(f.key) ? 1 : AWAY_FRAME;
+      if (f.key !== res) add("Kijun", f.kijun, { main: true, pts, frame: f.label });
+      if (f.spot) add(f.spot.twist ? "khe mây" : "mây mỏng", (f.spot.from + f.spot.to) / 2, { main: true, cloud: true, pts, frame: f.label });
     }
     for (const key of ["dg1", "dg2"]) add(`DG${p[key]}`, s[key][last], { wall: true });
     if (cloud) {
@@ -408,10 +433,13 @@
     return { touch, level };
   }
 
-  /* Vùng đích ở phía `way`: { away: mép gần giá nhất, marks, score, touch: nến từng kịch bản chạm vùng }.
+  /* Vùng đích ở phía `way`: { away: mép gần giá nhất, marks, score, cloud, touch: nến từng kịch bản chạm vùng }.
    * moving: các mốc di chuyển [{ name, now: mức hiện tại, ATR quanh giá, rows: xem touchMoving, score, own | drawn }].
-   * reach: reachOf. width: các mốc của một vùng cách nhau tối đa. half: nửa bề rộng dải Bollinger. */
-  function aimOf(way, samples, weights, moving, marks, reach, width, half) {
+   * reach: reachOf. width: các mốc của một vùng cách nhau tối đa. half: nửa bề rộng dải Bollinger.
+   * Điểm của mốc: score, không có thì pts (Kijun, mây theo khung, xem favored), không có nữa thì OTHER. cloud: điểm phần khe mây,
+   * mây mỏng. Vùng có mây hoặc trendline vẽ tay (người xem đã chủ động chọn) luôn đứng trước, xếp theo điểm phần đó × sức nặng các
+   * kịch bản chạm vùng; không vùng nào như vậy thì theo score × sức nặng. beyond: điểm cộng cho vùng có mây (BEYOND, xem forecast). */
+  function aimOf(way, samples, weights, moving, marks, reach, width, half, beyond = 0) {
     const side = marks.filter((m) => !m.skip && way * m.off >= reach.least && way * m.off <= reach.most).map((m) => ({ ...m, away: way * m.off }));
     for (const { rows, now, ...mark } of moving) {
       if (way * now < reach.least) continue;
@@ -427,20 +455,23 @@
       const fixed = list.find((m) => !m.touch);
       const each = [...(fixed ? [touchOf(samples, way, fixed.away)] : []), ...list.flatMap((m) => (m.touch ? [m.touch] : []))];
       const touch = each.reduce((a, b) => a.map((k, m) => Math.min(k, b[m])));
-      const score = list.reduce((acc, m) => acc + (m.score || (m.main ? 1 : OTHER)), 0);
+      const cloud = list.reduce((acc, m) => acc + (m.cloud ? m.pts : 0), 0);
+      const score = list.reduce((acc, m) => acc + (m.score || m.pts || (m.main ? 1 : OTHER)), 0) + (cloud ? beyond : 0);
       const heavy = touch.reduce((acc, k, m) => acc + (k < NEVER ? weights[m] : 0), 0); // sức nặng của các kịch bản chạm vùng
-      if (!best || score * heavy > best.score * best.heavy) best = { away: list[0].away, marks: list, score, touch, heavy };
+      const lead = cloud + list.reduce((acc, m) => acc + (m.drawn ? m.score : 0), 0);
+      const worth = (lead || score) * heavy;
+      if (!best || (lead > 0 && !best.lead) || (lead > 0 === best.lead > 0 && worth > best.worth)) best = { away: list[0].away, marks: list, score, cloud, lead, touch, heavy, worth };
     }
     if (best) return best;
     const away = Math.max(reach.least, half); // không có mốc nào ở phía này
-    return { away, marks: [], score: 0, touch: touchOf(samples, way, away) };
+    return { away, marks: [], score: 0, cloud: 0, lead: 0, touch: touchOf(samples, way, away) };
   }
 
   /* Xác suất giá chạm vùng đích phía trên trước, phía dưới trước, hoặc không chạm bên nào trong các nến dự phóng.
    * → { aims: [trên, dưới] gồm { way, away, marks, chance, at: nến mà một nửa kịch bản của phía đó đã chạm, walls: mốc cản giữa đường },
    *     still: xác suất không chạm, weights: trọng số cuối của các kịch bản } */
-  function scenarioOf(samples, weights, moving, marks, reach, width, half) {
-    const aims = [1, -1].map((way) => ({ way, ...aimOf(way, samples, weights, moving, marks, reach, width, half) }));
+  function scenarioOf(samples, weights, moving, marks, reach, width, half, beyond = {}) {
+    const aims = [1, -1].map((way) => ({ way, ...aimOf(way, samples, weights, moving, marks, reach, width, half, beyond[way]) }));
     const side = samples.map(({ close }, m) => {
       const [up, down] = aims.map((x) => x.touch[m]);
       if (up === down) return up === NEVER ? null : close[up - 1] > 0 ? 0 : 1; // chạm cả hai trong một nến: theo giá đóng cửa
@@ -510,8 +541,9 @@
    * pass: khả năng vượt từng dao găm. scene: scenarioOf, range: khoảng chứa 80% kịch bản ở từng nến; null nếu không mô phỏng được.
    * marksAt(cloud) → marksOf. half: nửa bề rộng dải Bollinger, tính bằng ATR. lines: ctx.drawn.
    * drawn: [{ name, now: trendline cách giá bao nhiêu ATR, chance: khả năng giá đóng cửa sang bên kia }].
-   * turns: turnsOf, có thì mỗi vùng đích trong scene.aims thêm { turn, arrive, goal } (xem landing). */
-  function forecast(s, p, marksAt, half, lines = [], turns = null) {
+   * turns: turnsOf, có thì mỗi vùng đích trong scene.aims thêm { turn, arrive, goal } (xem landing).
+   * beyond: { 1: điểm, −1: điểm } cộng cho vùng mây ở phía trên / dưới, xem BEYOND. */
+  function forecast(s, p, marksAt, half, lines = [], turns = null, beyond = {}) {
     const last = s.close.length - 1;
     const price = s.close[last];
     const atr = s.atr[last];
@@ -551,7 +583,7 @@
         marks.push({ name, off: now, wall: true, skip: true }); // không làm đích thì vẫn có thể cản giữa đường
         out.drawn.push({ name, now, chance: chanceOf(samples, weights, now, path) });
       }
-      out.scene = scenarioOf(samples, weights, moving, marks, reachOf(p), p.zone, half);
+      out.scene = scenarioOf(samples, weights, moving, marks, reachOf(p), p.zone, half, beyond);
       const final = out.scene.weights;
       if (turns) for (const x of out.scene.aims) Object.assign(x, landing(x, moving, final, turns));
       for (const key of SIMULATED) out[key] = out[key] && out[key].map((row) => price + atr * weightedMedian(row, final));
@@ -988,7 +1020,10 @@
     /* Đường dự phóng: nối từ giá trị hiện tại; Senkou nối từ đầu mút đã biết (p.shift nến tới). */
     const timing = Boolean(ctx && ctx.timing);
     const turns = timing ? turnsOf(tops, bottoms, thinCloud(s, p), last, p.ahead) : null;
-    const ahead = forecast(s, p, (cloud) => marksOf(s, p, res, frames, cloud, bands, ...recent, old, timing), (bands.upper[last] - bands.lower[last]) / 2 / atr, (ctx && ctx.drawn) || [], turns);
+    // Kijun của các khung ưu tiên nằm dưới giá thì giá đi lên là đi tiếp sau khi đã vượt Kijun, và ngược lại (xem BEYOND).
+    const top = favored(res, p);
+    const behind = (way) => BEYOND * frames.filter((f) => top.includes(f.key) && f.kijunWay === -way).length;
+    const ahead = forecast(s, p, (cloud) => marksOf(s, p, res, frames, cloud, bands, ...recent, old, timing), (bands.upper[last] - bands.lower[last]) / 2 / atr, (ctx && ctx.drawn) || [], turns, { 1: behind(1), [-1]: behind(-1) });
     const start = { senkouA: last + p.shift, senkouB: last + p.shift };
     const label = {
       tenkan: "Tenkan", kijun: "Kijun", senkouA: "Senkou A", senkouB: "Senkou B",
@@ -1010,6 +1045,7 @@
         bold: Math.min(BOLD, values.length),
         dash: true,
         arrow: true,
+        straight: true, // vẽ thành vài đoạn ngang / chéo thẳng như đường trong lịch sử (người dùng chọn ngày 22/12/2026)
         fit: true,
       });
     }
@@ -1195,6 +1231,7 @@
           },
           dash: true,
           dot: true,
+          straight: ref !== "pricePath", // mũi tên giá vốn đã thẳng tới đích
         });
       }
     }
@@ -1240,21 +1277,21 @@
     name: "Ichimoku dự phóng",
     short: "Ichimoku dự phóng",
     desc:
-      "Ichimoku bộ số 17 – 26 – 52 kèm đường dự phóng, các kịch bản giá 10 hoặc 26 nến tới có xác suất (chạm vùng Kijun, khe mây, mây mỏng nào trước), khả năng xuyên mây và vượt dao găm, mây mỏng của 5 khung từ 1 giờ tới Tháng, vùng đỡ / vùng cản. " +
+      "Ichimoku bộ số 9 – 17 – 26 kèm đường dự phóng, các kịch bản giá 10 hoặc 26 nến tới có xác suất (chạm vùng Kijun, khe mây, mây mỏng nào trước), khả năng xuyên mây và vượt dao găm, mây mỏng của 5 khung từ 1 giờ tới Tháng, vùng đỡ / vùng cản. " +
       "Để tham khảo, không phải tín hiệu mua bán.",
     keywords:
       "tenkan kijun senkou chikou kumo may khe may may mong dao gam can bang dg65 dg129 ho tro khang cu vung do vung can trendline xu huong du bao du doan gia tuong lai forecast kich ban xac suat bollinger",
     pane: "price",
     frames: true,
     params: [
-      ...base.params.map((x) => (PERIODS[x.key] ? { ...x, default: PERIODS[x.key] } : x)),
+      ...base.params,
       { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 10, min: 1, max: 26 },
       { key: "kumo", short: "Mây tới", label: "Mây dự phóng, nối sau phần mây đã biết (nến, không dài hơn số nến dự phóng)", type: "int", default: 10, min: 1, max: 26 },
       { key: "thin", short: "Mây mỏng", label: "Mây mỏng khi dày dưới (ATR)", type: "number", default: 1, min: 0.1, max: 5, step: 0.1 },
       { key: "zone", short: "Vùng", label: "Vùng đỡ/cản: các mốc cách nhau tối đa (ATR)", type: "number", default: 0.5, min: 0.1, max: 3, step: 0.1 },
     ],
     plots: [
-      ...base.plots.map((x) => (COLORS[x.key] ? { ...x, color: COLORS[x.key] } : x.key === "chikou" ? { ...x, visible: false } : x)),
+      ...base.plots.map((x) => (COLORS[x.key] ? { ...x, color: COLORS[x.key] } : x)),
       { key: "priceRange", label: "Khoảng giá dự phóng (80% số lần)", type: "draw", color: "#ffffff", visible: false, reach: (p) => p.ahead },
       { key: "pricePath", label: "Kịch bản giá", type: "draw", weight: 4, color: "#ffffff", reach: (p) => p.ahead },
       { key: "forecast", label: "Đường Ichimoku dự phóng", type: "draw", weight: 3, reach: (p) => p.ahead },

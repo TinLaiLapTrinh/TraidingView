@@ -6,6 +6,7 @@
  *   chart-groups.js  hàng nút khối lượng, 5 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
  * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
  * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
+ * Riêng khi bật nút gạt "Liên kết mã" (nhớ trong trình duyệt): mọi đồ thị ở mọi tab cùng sang mã đó (tabs.retick).
  * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), bật sẵn Ichimoku dự phóng. */
 
 (function () {
@@ -141,6 +142,11 @@
     const zoom = () => { layout.setZoom(!layout.zoom); syncZoom(); };
     const head = el.querySelector(".cell-head");
     head.querySelector(".cell-zoom").addEventListener("click", zoom);
+    // Menu chỉ báo của riêng ô này; như nút khung thời gian, chọn ô trước (bàn phím thì chưa có cú nhấn chuột chọn hộ).
+    head.querySelector(".cell-ind").addEventListener("click", (e) => {
+      if (cell !== active) tabs.select(cell.tab);
+      groups.menu(e.currentTarget);
+    });
     head.addEventListener("dblclick", (e) => { if (!e.target.closest("button, .cell-tf")) zoom(); });
     head.querySelector(".cell-out").addEventListener("click", () => tabs.detach(cell.tab));
     head.querySelector(".cell-close").addEventListener("click", () => tabs.closeChart(cell.tab));
@@ -344,15 +350,37 @@
 
   /* ---------- Đổi mã ---------- */
 
-  /* Tìm mã: sang tab của mã đó. Nút mắt xích đang tách thì chỉ ô đang chọn đổi mã, ví dụ để VNINDEX đứng cạnh. */
+  /* Tìm mã: sang tab của mã đó. Nút mắt xích đang tách thì chỉ ô đang chọn đổi mã, ví dụ để VNINDEX đứng cạnh.
+   * Nút gạt "Liên kết mã" đang bật thì mọi đồ thị ở mọi tab cùng sang mã đó, tab đang mở vẫn là tab đang mở. */
   function openSymbol(next) {
-    if (layout.split && !layout.linked) active.setSymbol(next);
+    if (synced) syncAll(next);
+    else if (layout.split && !layout.linked) active.setSymbol(next);
     else tabs.go(next);
   }
 
+  /* ---------- Nút gạt "Liên kết mã": đồng bộ mã ở mọi tab ---------- */
+
+  const SYNC_KEY = "stockboard.syncSymbols";
+  const syncBox = $("sync-symbols");
+  let synced = recall(SYNC_KEY) === "1";
+  syncBox.checked = synced;
+
+  function syncAll(next) {
+    tabs.retick(next);
+    arrange(); // ô đang hiện đổi mã ngay; đồ thị ở tab khác đổi khi mở tab đó
+  }
+
+  // Bật lên thì mọi tab theo ngay mã của ô đang chọn, như nút đồng bộ mã của TradingView.
+  syncBox.addEventListener("change", () => {
+    synced = syncBox.checked;
+    remember(SYNC_KEY, synced);
+    if (synced) syncAll(active.ticker);
+    syncLink();
+  });
+
   const linkBtn = $("link-btn");
   function syncLink() {
-    linkBtn.hidden = !layout.split;
+    linkBtn.hidden = !layout.split || synced; // đang liên kết mã thì mọi ô cùng mã, nút mắt xích không còn tác dụng
     linkBtn.setAttribute("aria-pressed", String(layout.linked));
     linkBtn.title = layout.linked
       ? "Đang nối: tìm mã thì mở cả bộ ô của mã đó ở tab riêng. Bấm để tách: tìm mã chỉ đổi ô đang chọn"
@@ -373,7 +401,10 @@
   addEventListener("popstate", (e) => {
     const next = tickerOf(location.pathname);
     const id = e.state && e.state.tab;
-    if (!tabs.has(id)) tabs.go(next);
+    if (synced) {
+      if (tabs.has(id) && id !== tabs.current.id) tabs.select(id);
+      syncAll(next);
+    } else if (!tabs.has(id)) tabs.go(next);
     else if (id === tabs.current.id) active.setSymbol(next);
     else tabs.select(id, { ticker: next });
   });
@@ -450,6 +481,7 @@
   setFull(recall(FULL_KEY) !== "0"); // trước khi dựng ô: chỉ báo ở khung riêng khỏi phải dựng hai lần
   if (tabs.first) layout.choose(ChartLayout.START);
   if (tabs.current.ticker === window.APP.ticker) show(tabs.current);
+  else if (synced) { tabs.retick(window.APP.ticker); show(tabs.current); } // mở trang của mã khác từ bảng giá: mọi tab theo mã đó
   else tabs.go(window.APP.ticker);
   addEventListener("pagehide", () => {
     for (const cell of cells) cell.keepView();

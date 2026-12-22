@@ -2,7 +2,8 @@
  *
  * Nhóm có gì: js/indicators/groups.js. Bật, tắt, lưu: phần "Khối lượng và các nhóm chỉ báo" của js/chart-indicators.js.
  * Như thanh công cụ, mọi nút ở đây chỉ tác động đồ thị của ô đang chọn, và mỗi đồ thị nhớ riêng.
- * Bảng ⚙ nổi trên biểu đồ, không đẩy biểu đồ xuống; vẫn kéo và phóng biểu đồ được khi bảng đang mở. */
+ * Bảng ⚙ nổi trên biểu đồ, không đẩy biểu đồ xuống; vẫn kéo và phóng biểu đồ được khi bảng đang mở.
+ * Khi chia màn hình, nút ƒx trên dòng tên mỗi ô mở một menu nhỏ làm cùng các việc đó cho riêng ô ấy (menu). */
 
 (function () {
   "use strict";
@@ -14,7 +15,7 @@
     { plot: "pricePath", name: "Giá", line: true, title: "Ẩn hoặc hiện mũi tên giá dự phóng. Các đường Ichimoku vẫn còn" },
     { plot: "past", name: "Chồng các dự phóng cũ", title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
   ];
-  const SECOND = { histogram: [" dương", " âm"], profile: [" ngoài vùng chính", " trong vùng chính"] }; // tên hai màu của một phần vẽ
+  const SECOND = { histogram: [" dương", " âm"] }; // tên hai màu của một phần vẽ, khi chỉ báo không tự đặt (plot.names)
 
   const meaning = (r) => (r >= 0.7 ? "cùng chiều rõ" : r >= 0.3 ? "cùng chiều vừa" : r > -0.3 ? "gần như không liên quan" : r > -0.7 ? "ngược chiều vừa" : "ngược chiều rõ");
   const shortOf = (ticker) => ticker.split(":").pop();
@@ -24,7 +25,8 @@
    *   bar, panel: chỗ đặt hàng nút và bảng ⚙
    *   cell():     ô biểu đồ đang chọn
    *   resolve(chữ người dùng gõ) → Promise<"SÀN:MÃ">, không có mã đó thì báo lỗi
-   * Trả về { sync(), close() }. sync: gọi mỗi khi chỉ báo của ô đang chọn đổi, kể cả mỗi lệnh khớp. close: đóng bảng ⚙, false = đang đóng sẵn.
+   * Trả về { sync(), close(), menu(nút) }. sync: gọi mỗi khi chỉ báo của ô đang chọn đổi, kể cả mỗi lệnh khớp. close: đóng menu của ô
+   * hoặc bảng ⚙, false = đang đóng sẵn. menu: mở / đóng menu chỉ báo dưới nút ƒx trên dòng tên của ô đang chọn.
    */
   function create({ bar, panel, cell, resolve }) {
     let editing = null; // nhóm đang mở cài đặt
@@ -64,7 +66,7 @@
       });
       const colors = def.plots.filter((plot) => styles[plot.key].visible).flatMap((plot) => {
         const name = labelOf(plot, params);
-        const [first, second] = (plot.color2 && SECOND[plot.type]) || ["", " (màu 2)"];
+        const [first, second] = !plot.color2 ? ["", ""] : plot.names ? plot.names.map((n) => ` ${n}`) : SECOND[plot.type] || ["", " (màu 2)"];
         return [
           plot.color ? field(name + first, tint(attrs(key, "color", plot.key), styles[plot.key].color)) : "",
           plot.color2 ? field(name + second, tint(attrs(key, "color2", plot.key), styles[plot.key].color2)) : "",
@@ -142,7 +144,82 @@
       }
     }
 
+    /* ---------- Menu chỉ báo trên dòng tên của từng ô (màn hình chia ô) ----------
+     * Cùng việc với hàng nút trên: bật tắt nhóm, mở ⚙ của nhóm, thêm chỉ báo; nhưng bấm ngay trên ô nhỏ, khỏi phải lên thanh trên.
+     * Nút của ô đã chọn ô đó trước khi gọi menu(), nên mọi việc ở đây vẫn làm trên ô đang chọn. */
+
+    const card = bar.closest(".hist-card");
+    const menuBox = document.createElement("div");
+    menuBox.className = "draw-menu cell-menu";
+    menuBox.setAttribute("role", "menu");
+    menuBox.setAttribute("aria-label", "Chỉ báo của ô này");
+    menuBox.hidden = true;
+    card.appendChild(menuBox);
+    let menuFor = null; // nút đã mở menu
+
+    function menu(anchor) {
+      if (menuFor === anchor) return void closeMenu();
+      closeMenu();
+      menuFor = anchor;
+      menuBox.innerHTML =
+        GROUPS.map(
+          ({ id, name }) =>
+            `<div class="cm-row"><button type="button" role="menuitemcheckbox" data-group="${id}" aria-checked="false">${esc(name)}</button>` +
+            `<button type="button" role="menuitem" data-set="${id}" aria-label="Cài đặt ${esc(name)}" title="Cài đặt tham số và màu">⚙</button></div>`
+        ).join("") +
+        `<hr><button type="button" role="menuitem" data-act="picker"><span class="fx" aria-hidden="true">ƒx</span> Thêm chỉ báo…</button>`;
+      menuBox.hidden = false;
+      anchor.setAttribute("aria-expanded", "true");
+      syncMenu();
+      // Thả xuống dưới nút, mép phải thẳng mép phải nút; ô nằm sát đáy thì lật lên trên.
+      const [a, b] = [anchor.getBoundingClientRect(), card.getBoundingClientRect()];
+      const { offsetWidth: w, offsetHeight: h } = menuBox;
+      menuBox.style.left = `${Math.max(4, Math.min(a.right - b.left - w, b.width - w - 4))}px`;
+      const below = a.bottom - b.top + 2;
+      menuBox.style.top = `${below + h > b.height && a.top - b.top - h - 2 >= 0 ? a.top - b.top - h - 2 : below}px`;
+      menuBox.querySelector("button").focus();
+    }
+
+    function closeMenu(focus) {
+      if (!menuFor) return false;
+      menuBox.hidden = true;
+      menuFor.setAttribute("aria-expanded", "false");
+      if (focus) menuFor.focus();
+      menuFor = null;
+      return true;
+    }
+
+    function syncMenu() {
+      if (!menuFor) return;
+      if (!cell().el.contains(menuFor)) return void closeMenu(); // đã chọn ô khác
+      const { groups } = engine();
+      for (const b of menuBox.querySelectorAll("[data-group]")) b.setAttribute("aria-checked", String(groups.isOn(b.dataset.group)));
+    }
+
+    menuBox.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button) return;
+      const { group, set, act } = button.dataset;
+      if (group) engine().groups.toggle(group); // menu để mở, bật tắt tiếp nhóm khác được; dấu ✓ đổi theo sync
+      else if (set) {
+        closeMenu();
+        open(set);
+      } else if (act === "picker") {
+        closeMenu();
+        engine().openPicker();
+      }
+    });
+    menuBox.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation(); // Esc này chỉ đóng menu, chưa thu nhỏ biểu đồ toàn màn hình
+      closeMenu(true);
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (menuFor && !menuBox.contains(e.target) && !menuFor.contains(e.target)) closeMenu();
+    });
+
     function sync() {
+      syncMenu();
       const { groups } = engine();
       const shown = engine().find(FORECAST);
       for (const b of buttons) {
@@ -168,6 +245,7 @@
     }
 
     function close() {
+      if (closeMenu(true)) return true;
       if (!editing) return false;
       const button = bar.querySelector(`[data-set="${editing}"]`);
       open(null);
@@ -258,7 +336,7 @@
       if (ok) groups.edit(item, tone ? { tone: { [tone]: value } } : { params: { [param]: value } }); // chưa đúng thì giữ số cũ
     });
 
-    return { sync, close };
+    return { sync, close, menu };
   }
 
   window.ChartGroups = { create };

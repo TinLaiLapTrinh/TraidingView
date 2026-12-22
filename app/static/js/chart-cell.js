@@ -19,6 +19,12 @@
   const LEAST_BARS = 60;
   const BAR_ROOM = 5; // px mỗi nến: ô hẹp thì hiện ít nến hơn, nếu không phần dự phóng ở mép phải dồn thành một cục
   const SCALE_KEY = "stockboard.priceScale";
+  // Cột giá gọn (người dùng yêu cầu 22/12/2026): chữ trục nhỏ hơn mặc định 12px của thư viện, và giá cổ phiếu (đồng, bước giá ≥ 10)
+  // không ghi phần lẻ. Thư viện đo độ rộng trục bằng một nhãn có thêm phần lẻ, nên ",11" cũng làm cột giá rộng ra. Chỉ số giữ 2 số lẻ.
+  const AXIS_FONT = 11;
+  const STOCK_DIGITS = 0;
+  const INDEX_DIGITS = 2;
+  const priceFormatOf = (digits) => ({ type: "custom", formatter: (p) => fmt.num(p, digits), minMove: 1 / 10 ** digits });
 
   // Nến đang chạy từ DNSE (realtime.js). Chỉ mã sàn VN có key DNSE mới có.
   const REALTIME = typeof Realtime !== "undefined" && Realtime.enabled;
@@ -89,6 +95,7 @@
     const state = { res: "D", loaded: null, source: [], candles: [], index: new Map(), wantRaw: false, adjusted: true, adjustable: false, provider: "VNDirect", seconds: false };
     let seq = 0;
     let hover = null; // thời điểm dưới con trỏ (null = con trỏ ngoài biểu đồ)
+    let priceDigits = INDEX_DIGITS; // số lẻ trên trục giá, theo loại mã của lần tải gần nhất
 
     const changed = () => onChange(cell);
 
@@ -98,6 +105,7 @@
       layout: {
         background: { type: LW.ColorType.Solid, color: "#1e222d" },
         textColor: "#d1d4dc",
+        fontSize: AXIS_FONT,
         panes: { separatorColor: GRID },
       },
       grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
@@ -111,7 +119,7 @@
 
     const candleSeries = chart.addSeries(LW.CandlestickSeries, {
       upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN,
-      priceFormat: { type: "custom", formatter: (p) => fmt.num(p, 2), minMove: 0.01 },
+      priceFormat: priceFormatOf(priceDigits),
     });
 
     // Chấm nhấp nháy ở giá cuối mỗi lần có lệnh khớp (như TradingView): một series đường chỉ có đúng
@@ -226,6 +234,7 @@
       // Giá gốc và giá điều chỉnh là hai bộ nến khác nhau, nên loại giá nằm trong key.
       ownSource: (res) => ticker && { key: `${ticker}|${res}|${isDaily(res) && state.wantRaw}`, load: () => loadSymbol(ticker, res) },
       trendlines,
+      priceDigits: () => priceDigits,
       onChange() {
         refreshLegend();
         if (tabId) onIndicators(cell);
@@ -531,6 +540,12 @@
         state.adjusted = data.adjusted;
         state.adjustable = data.adjustable;
         state.provider = data.source;
+        // Chỉ số: không điều chỉnh và không chuyển được (nến giây chỉ có cổ phiếu, cờ luôn false).
+        const digits = data.adjusted || data.adjustable || isSeconds(res) ? STOCK_DIGITS : INDEX_DIGITS;
+        if (digits !== priceDigits) {
+          priceDigits = digits;
+          candleSeries.applyOptions({ priceFormat: priceFormatOf(digits) });
+        }
         // Nến ngày trả về loại giá: chỉ số = không điều chỉnh và không chuyển được (xem NOTES.index).
         if (isDaily(res)) state.seconds = live && (data.adjusted || data.adjustable);
         if (!data.candles.length) {

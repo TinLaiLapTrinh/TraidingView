@@ -4,10 +4,9 @@
  * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) có cùng các nhóm này: sửa GROUPS, ITEMS ở đây thì sửa cả ở đó.
  * Đừng nhầm với js/groups.js: file đó là trang Nhóm ngành.
  *
- *   ITEMS   { tên mục: { def, params, colors, weight, slot, left, tone, same } }
+ *   ITEMS   { tên mục: { def, params, colors, weight, slot, tone, same } }
  *           def: id chỉ báo; params: tham số khác mặc định của chỉ báo; colors: màu khác mặc định (tên đường, thêm "2" là màu thứ hai);
  *           weight: độ đậm các đường (1–4); slot: các mục cùng tên thì chung một khung riêng;
- *           left: hồ sơ khối lượng bám mép trái, để không che đường dự phóng ở mép phải;
  *           tone: cột tô theo độ cao, cột thấp thì nhạt (xem toneColor trong chart-indicators.js);
  *           same: tham số phải trùng thì mới coi chỉ báo người dùng tự thêm là chính mục này (MA 50 không phải MA 200)
  *   GROUPS  items: các mục của nhóm; một mục có ở nhiều nhóm thì chỉ vẽ một lần, chung một cài đặt
@@ -32,7 +31,7 @@
       tone: { kind: TONES[0], faint: 96, pale: "#fff59d", pale2: "#ffcc80" }, // faint: độ trong suốt (%) của cột thấp nhất; pale: gam nhạt của kiểu đổi gam màu
     },
     bb: { def: "bollinger", same: ["period"] },
-    vpvr: { def: "vpvr", params: { rows: 50 }, left: true },
+    vpvr: { def: "vpvr", params: { rows: 50, side: "Trái" } }, // bám mép trái, để không che đường dự phóng ở mép phải; đổi được ở ⚙
     dmi: { def: "dmi", colors: { diPlus: GREEN, diMinus: RED, dx: "#ff9800" }, weight: 3 },
     aroon: { def: "aroon", weight: 3 },
     correlation: { def: "correlation", colors: { r: "#1e88e5" }, weight: 3 },
@@ -57,6 +56,7 @@
   const PARTS = [
     { label: (p) => `Tenkan ${p.tenkan}`, keys: ["tenkan"] },
     { label: (p) => `Kijun ${p.kijun}`, keys: ["kijun"] },
+    { label: () => "Chikou", keys: ["chikou"] },
     { label: () => "Mây (Senkou A, B)", keys: ["senkouB", "senkouA", "cloud", "cloudAhead"] },
     { label: (p) => `Dao găm ${p.dg1}`, keys: ["dg1"] },
     { label: (p) => `Dao găm ${p.dg2}`, keys: ["dg2"] },

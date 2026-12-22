@@ -27,6 +27,27 @@
   const PANE_SEPARATOR = 1; // px giữa hai pane
   const REF = "~close"; // đường giá đóng cửa trong pane riêng của chỉ báo vẽ theo giá
   const REF_COLOR = "#9598a1";
+  // Chỉ báo có thang riêng (MACD của cổ phiếu ~1.500): từ mức này trở lên trục bỏ phần lẻ. Trục giá rộng theo nhãn dài nhất của mọi
+  // khung, thêm ",25" là cả cột giá rộng ra (người dùng muốn cột giá gọn, 22/12/2026).
+  const WHOLE_FROM = 100;
+  // Khối lượng: một đơn vị cho mọi con số của một mã, chọn theo mức thường thấy (trung vị UNIT_BARS nến gần nhất), để cột hôm nay
+  // và MA đọc cùng một thước (trước đây "769,1 K" đứng cạnh "11,72 M"). Người dùng yêu cầu ngày 22/12/2026.
+  const UNIT_BARS = 60;
+  const UNITS = [[1e9, "B"], [1e6, "M"], [1e3, "K"], [1, ""]]; // cùng chữ với fmt.compact
+
+  /* Đơn vị [cỡ, chữ] cho dãy khối lượng: theo trung vị các nến gần nhất có khối lượng. */
+  function unitOf(values) {
+    const recent = values.slice(-UNIT_BARS).filter((v) => finite(v) && v > 0).sort((a, b) => a - b);
+    const usual = recent.length ? recent[Math.floor(recent.length / 2)] : 0;
+    return UNITS.find(([size]) => usual >= size) || UNITS[UNITS.length - 1];
+  }
+
+  /* Khối lượng ghi theo một đơn vị cố định, ví dụ 0,77 M khi mã thường giao dịch hàng triệu cổ phiếu. */
+  function inUnit(v, [size, suffix]) {
+    if (!finite(v)) return "—";
+    const text = (v / size).toLocaleString("vi-VN", { maximumFractionDigits: size === 1 ? 0 : 2 });
+    return suffix ? `${text} ${suffix}` : text;
+  }
 
   /* ---------- Trục thời gian, kéo dài về tương lai khi cần ---------- */
 
@@ -304,41 +325,54 @@
     }
   }
 
-  /* Các hàng khối lượng nằm ngang, bám mép phải, rộng tối đa 30% pane. left (VPVR của nhóm chỉ báo): bám mép trái và hẹp hơn, để
-   * không che đường dự phóng. */
+  // Độ rõ của hàng khối lượng ngoài / trong vùng chính (Value Area). Trước 22/12/2026 là 0,3 / 0,4: người dùng thấy quá mờ.
+  const PROFILE_ALPHA = [0.42, 0.58];
+  const BOLD_EXTRA = 2; // px: mức giá đánh dấu bold (POC của VPVR) dày hơn các mức khác của cùng chỉ báo
+
+  /* Các hàng khối lượng nằm ngang, bám mép phải, rộng tối đa 30% pane; left (tham số Vị trí = Trái, mặc định của VPVR trong nhóm
+   * chỉ báo): bám mép trái và hẹp hơn, để không che đường dự phóng. Mỗi hàng: phần mua (color) bám mép, phần bán (color2) nối tiếp
+   * vào trong. Hàng trong Value Area rõ hơn hàng ngoài. */
   function drawProfile({ context: ctx, mediaSize }, prim) {
-    const { rows, maxVolume } = prim.data;
+    const { rows, maxVolume, left } = prim.data;
     if (!rows || !maxVolume) return;
-    const { left } = prim.options;
     const maxWidth = mediaSize.width * (left ? 0.22 : 0.3);
     for (const row of rows) {
       const yTop = prim.series.priceToCoordinate(row.to);
       const yBottom = prim.series.priceToCoordinate(row.from);
       if (yTop === null || yBottom === null || !row.volume) continue;
-      const width = (row.volume / maxVolume) * maxWidth;
-      const top = Math.min(yTop, yBottom);
-      ctx.fillStyle = withAlpha(row.inValueArea ? prim.options.color2 : prim.options.color, row.inValueArea ? 0.4 : 0.3);
-      ctx.fillRect(left ? 0 : mediaSize.width - width, top + 0.5, width, Math.max(1, Math.abs(yBottom - yTop) - 1));
+      const top = Math.min(yTop, yBottom) + 0.5;
+      const height = Math.max(1, Math.abs(yBottom - yTop) - 1);
+      const alpha = PROFILE_ALPHA[row.inValueArea ? 1 : 0];
+      let from = 0; // px tính từ mép đang bám
+      for (const [part, color] of [[row.buy, prim.options.color], [row.sell, prim.options.color2]]) {
+        const width = (part / maxVolume) * maxWidth;
+        if (!(width > 0)) continue;
+        ctx.fillStyle = withAlpha(color, alpha);
+        ctx.fillRect(left ? from : mediaSize.width - from - width, top, width, height);
+        from += width;
+      }
     }
   }
 
   /* Đường giá nằm ngang từ thời điểm `from` (không có → mép trái) tới mép phải,
-   * và các điểm mốc (A, B, C của Fibonacci). Rê chuột vào một mức thì hiện nhãn của cả bộ, để so các mức với nhau. */
+   * và các điểm mốc (A, B, C của Fibonacci). Rê chuột vào một mức thì hiện nhãn của cả bộ, để so các mức với nhau.
+   * level.dash: nét đứt; level.bold: nét liền, dày hơn và rõ hẳn (POC của VPVR). */
   function drawLevels({ context: ctx, mediaSize }, prim) {
     const { levels = [], points = [] } = prim.data;
     const { color, weight } = prim.options;
     const ts = prim.chart.timeScale();
     const font = "11px -apple-system, 'Segoe UI', Roboto, sans-serif";
-    ctx.lineWidth = weight.width;
     for (const level of levels) {
       const y = prim.series.priceToCoordinate(level.price);
       if (y === null) continue;
       const fromX = level.from === undefined ? 0 : ts.timeToCoordinate(level.from);
       const x = Math.max(0, fromX === null ? 0 : fromX);
       if (x >= mediaSize.width) continue;
-      const yy = Math.round(y) + (weight.width % 2 ? 0.5 : 0); // nét nằm trọn trong hàng điểm ảnh thì mới sắc
-      ctx.strokeStyle = withAlpha(color, 0.85 * weight.alpha);
-      ctx.setLineDash(level.dash ? [4, 3] : []);
+      const width = weight.width + (level.bold ? BOLD_EXTRA : 0);
+      ctx.lineWidth = width;
+      const yy = Math.round(y) + (width % 2 ? 0.5 : 0); // nét nằm trọn trong hàng điểm ảnh thì mới sắc
+      ctx.strokeStyle = withAlpha(color, level.bold ? 1 : 0.85 * weight.alpha);
+      ctx.setLineDash(level.dash && !level.bold ? [4, 3] : []);
       ctx.beginPath();
       ctx.moveTo(x, yy);
       ctx.lineTo(mediaSize.width, yy);
@@ -375,12 +409,44 @@
     return ref ? ref.color : options.color;
   }
 
+  // px: đường dự phóng gộp thành vài đoạn thẳng thì lệch số tính ra tối đa chừng này ở mỗi đỉnh. Số dự phóng đổi chút ít mỗi nến:
+  // nối thẳng từng nến thì méo, vẽ bậc thang thì lắt nhắt (người dùng chọn kiểu ngang + chéo thẳng ngày 22/12/2026).
+  const STRAIGHT = 3;
+
+  /* Gộp đường gấp khúc [{ x, y }] (px, x tăng dần) thành vài đoạn thẳng: Ramer–Douglas–Peucker theo độ lệch dọc STRAIGHT px, rồi
+   * đoạn nào gần như không lên xuống (dưới STRAIGHT px) thì nằm ngang hẳn, như Tenkan, Kijun trong lịch sử. keep: chỉ số điểm luôn
+   * giữ làm đỉnh (chỗ đổi nét đậm sang nhạt). Trả các đỉnh [{ k, x, y }], k: chỉ số điểm gốc. */
+  function straighten(pts, keep = []) {
+    const last = pts.length - 1;
+    const marks = new Set([0, last, ...keep.filter((k) => k > 0 && k < last)]);
+    const split = (a, b) => {
+      const [p, q] = [pts[a], pts[b]];
+      let far = -1;
+      let most = STRAIGHT;
+      for (let k = a + 1; k < b; k++) {
+        const off = Math.abs(pts[k].y - (p.y + ((q.y - p.y) * (pts[k].x - p.x)) / (q.x - p.x || 1)));
+        if (off > most) [far, most] = [k, off];
+      }
+      if (far < 0) return;
+      marks.add(far);
+      split(a, far);
+      split(far, b);
+    };
+    const fixed = [...marks].sort((a, b) => a - b);
+    for (let j = 1; j < fixed.length; j++) split(fixed[j - 1], fixed[j]);
+    const out = [...marks].sort((a, b) => a - b).map((k) => ({ k, x: pts[k].x, y: pts[k].y }));
+    // So với mức đã nắn của đỉnh trước, không phải số gốc của nó: nhiều đoạn gần phẳng liền nhau cũng không trôi dần.
+    for (let j = 1; j < out.length; j++) if (Math.abs(out[j].y - out[j - 1].y) < STRAIGHT) out[j].y = out[j - 1].y;
+    return out;
+  }
+
   /* Hình vẽ tự do. Vị trí ngang là chỉ số nến i (i ≥ số nến = nến tương lai), không phải thời gian.
    * name, note (chuỗi hoặc hàm của số nến kể từ nến cuối): tên và câu giải thích khi rê chuột, dùng được cho cả ba loại.
-   *   lines: [{ points: [{ i, price }], ref, dash, dot, bold, thin, arrow, label, tag, fit }]
+   *   lines: [{ points: [{ i, price }], ref, dash, dot, bold, thin, arrow, straight, label, tag, fit }]
    *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ);
    *          dot: chấm tròn ở đầu đường, chỗ bắt đầu dự phóng; bold: số nến đầu vẽ đậm, phần sau (kể cả đầu mũi tên) vẽ nhạt; thin: cả đường mảnh và dịu hơn đường chính;
-   *          arrow: mũi tên ở cuối; label: nhãn cuối đường, tự kèm giá, chỉ hiện khi rê chuột vào;
+   *          arrow: mũi tên ở cuối; straight: gộp thành vài đoạn thẳng, ngang hoặc chéo (straighten); label: nhãn cuối đường,
+   *          tự kèm giá, chỉ hiện khi rê chuột vào;
    *          tag: chữ ngắn luôn hiện ở cuối đường (xác suất), rê chuột vào thì nhường chỗ cho label; fit: tính vào thang giá tự động
    *   zones: [{ i, until, from, to, alt, label, detail }] vùng giá from–to, từ nến i tới nến until;
    *          alt: dùng màu thứ hai; detail: phần nhãn bỏ bớt khi biểu đồ hẹp
@@ -439,7 +505,9 @@
         ctx.arc(pts[0].x, pts[0].y, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
-      const split = line.bold === undefined ? pts.length - 1 : Math.min(line.bold, pts.length - 1);
+      const bold = line.bold === undefined ? pts.length - 1 : Math.min(line.bold, pts.length - 1);
+      const path = line.straight ? straighten(pts, [bold]) : pts; // các đỉnh sẽ nối thẳng với nhau
+      const split = line.straight ? path.findIndex((p) => p.k === bold) : bold;
       const { draw, alpha, tail } = line.thin ? { draw: weight.draw * 0.6, alpha: weight.alpha * 0.75, tail: weight.tail * 0.75 } : weight;
       const stroke = (from, to, width, alpha) => {
         if (to <= from) return;
@@ -447,20 +515,20 @@
         ctx.strokeStyle = withAlpha(color, alpha);
         ctx.setLineDash(line.dash ? [4 + width, 3 + width] : []); // nét dày thì khe cũng rộng, khỏi dính thành nét liền
         ctx.beginPath();
-        ctx.moveTo(pts[from].x, pts[from].y);
-        for (let k = from + 1; k <= to; k++) ctx.lineTo(pts[k].x, pts[k].y);
+        ctx.moveTo(path[from].x, path[from].y);
+        for (let k = from + 1; k <= to; k++) ctx.lineTo(path[k].x, path[k].y);
         ctx.stroke();
       };
       stroke(0, split, draw, alpha);
-      stroke(split, pts.length - 1, Math.max(1, draw * 0.75), tail);
-      const end = pts[pts.length - 1];
+      stroke(split, path.length - 1, Math.max(1, draw * 0.75), tail);
+      const end = path[path.length - 1];
       if (line.arrow) {
         // Hướng mũi tên lấy theo đoạn cuối dài ít nhất 12px, vì đường Ichimoku đi từng bậc.
-        let k = pts.length - 2;
-        while (k > 0 && end.x - pts[k].x < 12) k--;
-        const angle = Math.atan2(end.y - pts[k].y, end.x - pts[k].x);
+        let k = path.length - 2;
+        while (k > 0 && end.x - path[k].x < 12) k--;
+        const angle = Math.atan2(end.y - path[k].y, end.x - path[k].x);
         ctx.setLineDash([]);
-        ctx.fillStyle = withAlpha(color, split < pts.length - 1 ? Math.min(1, tail + 0.15) : alpha); // đầu nhỏ, nhạt bằng thân thì khó thấy
+        ctx.fillStyle = withAlpha(color, split < path.length - 1 ? Math.min(1, tail + 0.15) : alpha); // đầu nhỏ, nhạt bằng thân thì khó thấy
         const size = line.tag ? 9 + 2 * draw : 7 + draw / 1.5; // mũi tên giá to hơn mũi tên các đường khác. Đầu thon dài: đích cách vài nến thì thân rất ngắn, hướng phải đọc được từ đầu mũi tên
         ctx.beginPath();
         ctx.moveTo(end.x + 4 * Math.cos(angle), end.y + 4 * Math.sin(angle));
@@ -493,7 +561,8 @@
   }
 
   /* Khoảng cách (px) từ con trỏ tới một đường, xét các đoạn trong vòng `span` nến quanh nến i.
-   * at(k): { x, y } của đường tại nến k, null = chỗ đó không có đường. Không có đoạn nào → Infinity. */
+   * at(k): { x, y } của đường tại nến k, null = chỗ đó không có đường. Không có đoạn nào → Infinity.
+   * Đường đã nắn thẳng (straighten) lệch đường gốc vài px, vẫn trong tầm HIT nên dò theo đường gốc. */
   function distanceToLine(point, i, span, at) {
     let best = Infinity;
     let a = at(i - span);
@@ -682,6 +751,13 @@
       .join("") +
     `</span>`;
 
+  /* Chỗ đặt mặc định của một chỉ báo: def.home nếu có (Khối lượng nằm trong khung nến); mục có thang riêng của nhóm chỉ báo
+   * (RSI, MACD...) luôn có khung riêng, như trang backtest; còn lại theo PLACES. look: nét riêng của mục nhóm, null nếu không phải. */
+  function homesOf(def, look) {
+    if (def.home) return { page: def.home, full: def.home };
+    return look && def.pane === "own" ? { page: "own", full: "own" } : PLACES[def.pane];
+  }
+
   function readPlaces(saved, pane, homes = PLACES[pane]) {
     const out = { ...homes };
     for (const mode of Object.keys(out)) {
@@ -718,8 +794,10 @@
       this.def = Indicators.get(spec.type);
       this.item = Object.hasOwn(Groups.ITEMS, spec.item) ? spec.item : null; // mục của nhóm chỉ báo; null = người dùng tự thêm
       this.lent = this.item && ["shown", "hidden"].includes(spec.lent) ? spec.lent : null; // chỉ báo của người dùng mà nhóm mượn, xem toggleGroup
-      this.look = this.item && !this.lent ? Groups.ITEMS[this.item] : null; // nét riêng của mục: slot, left, tone, màu...
-      this.base = spec.base || (this.look && this.look.params) || {}; // tham số mặc định riêng (ví dụ SMA 50), dùng cho nút Mặc định
+      this.look = this.item && !this.lent ? Groups.ITEMS[this.item] : null; // nét riêng của mục: slot, tone, màu...
+      // Tham số mặc định riêng (ví dụ SMA 50), dùng cho nút Mặc định. Mục của nhóm luôn lấy theo groups.js, để bản đã lưu
+      // nhận mặc định mới (ví dụ VPVR bám trái từ 22/12/2026); tham số người dùng đã chỉnh nằm ở spec.params, không mất.
+      this.base = (this.look && this.look.params) || spec.base || {};
       this.colors = spec.colors || (this.look && this.look.colors) || {}; // màu mặc định riêng
       this.weight = this.look ? this.look.weight : undefined; // độ đậm mặc định riêng
       this.params = Indicators.defaults(this.def, { ...this.base, ...spec.params });
@@ -728,7 +806,7 @@
       this.toned = null; // cột đang tô theo độ cao: { key, values, data, peak }
       this.past = new Map(); // các dự phóng cũ đã tính, Ichimoku dự phóng tự ghi vào
       this.hidden = !!spec.hidden;
-      this.homes = this.look && this.ownScale ? { page: "own", full: "own" } : PLACES[this.def.pane]; // chỗ đặt mặc định: mục của nhóm luôn có khung riêng, như trang backtest
+      this.homes = homesOf(this.def, this.look);
       this.places = readPlaces(spec.places, this.def.pane, this.homes);
       this.band = null; // dải đang chiếm ở đáy khung nến khi chồng lên nến
       this.handles = new Map(); // plot.key → series hoặc primitive
@@ -758,6 +836,27 @@
     /* Chỉ báo có thang đo riêng (RSI 0–100), không vẽ theo mức giá. */
     get ownScale() {
       return this.def.pane === "own";
+    }
+
+    /* Số kiểu Việt Nam trên trục / nhãn: khối lượng dạng gọn (40 M); chỉ báo vẽ theo giá cùng số lẻ với nến (mây Ichimoku nằm
+     * dưới cùng nên trục giá lấy định dạng của nó); còn lại theo độ chính xác, số lớn thì bỏ phần lẻ (WHOLE_FROM). */
+    priceFormat() {
+      if (this.def.format === "volume") return { type: "custom", formatter: (v) => (this.unit ? inUnit(v, this.unit) : fmt.compact(v)), minMove: 1 };
+      if (!this.ownScale) {
+        const digits = this.host.priceDigits();
+        return { type: "custom", formatter: (v) => fmt.num(v, digits), minMove: 1 / 10 ** digits };
+      }
+      const precision = this.def.precision ?? 2;
+      return { type: "custom", formatter: (v) => fmt.num(v, Math.abs(v) >= WHOLE_FROM ? 0 : precision), minMove: 1 / 10 ** precision };
+    }
+
+    /* Áp lại định dạng số sau khi đổi mã (cổ phiếu ↔ chỉ số đổi số lẻ). */
+    reformat() {
+      if (!this.attached) return;
+      const priceFormat = this.priceFormat();
+      for (const handle of [this.ref, ...this.handles.values()]) {
+        if (handle && !(handle instanceof OverlayPrimitive)) handle.applyOptions({ priceFormat });
+      }
     }
 
     get mode() {
@@ -859,12 +958,7 @@
       const mate = own ? this.host.mateOf(this) : null;
       const pane = own && !mate ? chart.addPane() : null;
       const paneIndex = mate ? mate.paneIndex() : pane ? pane.paneIndex() : 0;
-      const precision = this.def.precision ?? 2;
-      // Số kiểu Việt Nam trên trục / nhãn: khối lượng dạng gọn (40 M), còn lại theo độ chính xác.
-      const priceFormat =
-        this.def.format === "volume"
-          ? { type: "custom", formatter: (v) => fmt.compact(v), minMove: 1 }
-          : { type: "custom", formatter: (v) => fmt.num(v, precision), minMove: 1 / 10 ** precision };
+      const priceFormat = this.priceFormat();
 
       // Chồng lên nến: thang giá ẩn của riêng chỉ báo (RSI 0–100 không kéo méo thang giá cổ phiếu).
       const scale = over ? { priceScaleId: this.uid } : {};
@@ -907,7 +1001,7 @@
             { priceLineVisible: false, lastValueVisible: own, priceFormat, ...scale },
             paneIndex
           );
-          if (over) handle.setSeriesOrder(0); // cột nằm sau nến
+          if (over && !this.def.front) handle.setSeriesOrder(0); // cột nằm sau nến; Khối lượng (front) nằm trên nến
         } else if (DRAWERS[type]) {
           handle = new OverlayPrimitive(DRAWERS[type], group);
           (this.ref || priceSeries).attachPrimitive(handle);
@@ -1010,6 +1104,7 @@
         if (input.length) out = this.def.compute(input, this.params, this.host.context(this)) || {};
         if (this.def.legend) this.statics = this.def.legend(out, this.params);
       }
+      if (this.def.format === "volume") this.unit = out.volume ? unitOf(out.volume) : null; // null: chưa có nến, ghi kiểu gọn
 
       // Chỉ báo chỉ tính trên đoạn đang xem (VPVR) tính lại mỗi lần kéo biểu đồ: nến không đổi thì khỏi vẽ lại đường giá.
       if (this.ref) {
@@ -1022,7 +1117,8 @@
         if (data) this.values.set(REF, new Map(candles.map((c) => [c.time, c.close])));
       }
 
-      const fade = this.banded ? 0.6 : 1; // cột chồng lên nến thì nhạt bớt để nến vẫn rõ
+      // Cột chồng lên nến thì nhạt bớt để nến vẫn rõ; chỉ báo vốn đặt sẵn trên nến (def.home, Khối lượng) giữ nguyên độ rõ của nó.
+      const fade = this.banded && !this.def.home ? 0.6 : 1;
       for (const plot of this.def.plots) {
         const handle = this.handles.get(plot.key);
         const st = this.styles[plot.key];
@@ -1036,7 +1132,6 @@
             color2: st.color2,
             weight: WEIGHTS[st.weight],
             styles: this.styles,
-            left: this.look && this.look.left,
           });
         } else if (!show) {
           handle.setData([]);
@@ -1081,7 +1176,8 @@
     /* Dựng lại dòng chú thích (tên, nút, chỗ chứa giá trị). Giá trị theo thời gian điền ở updateValues. */
     /* Số trên chú thích: khối lượng dạng gọn (8,77 M), còn lại theo độ chính xác của chỉ báo. */
     formatValue(value) {
-      return this.def.format === "volume" ? fmt.compact(value) : fmt.num(value, this.def.precision ?? 2);
+      if (this.def.format === "volume") return this.unit ? inUnit(value, this.unit) : fmt.compact(value);
+      return fmt.num(value, this.def.precision ?? 2);
     }
 
     staticText(s) {
@@ -1201,21 +1297,29 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 8;
+  const VERSION = 10;
 
-  // Màu mặc định của Ichimoku dự phóng trước bản 7, khi còn lấy nguyên màu của Ichimoku Trịnh Phát.
-  const OLD_COLORS = { tenkan: "#2962ff", kijun: "#b71c1c", senkouA: "#a5d6a7", senkouB: "#ef9a9a", dg1: "#e040fb", dg2: "#00bcd4" };
+  // Bản 9: hai Ichimoku chỉ dùng một bộ số, một bộ màu và độ đậm (xem ichimoku.js).
+  const ICHIMOKU_PERIODS = ["tenkan", "kijun", "senkouB", "shift", "chikou", "dg1", "dg2"];
+  const ICHIMOKU_LINES = ["tenkan", "kijun", "chikou", "dg1", "dg2"];
+  const OLD_POC = "#ef5350"; // bản 10: màu POC cũ của VPVR, trùng màu nến giảm
+
+  /* Thay các mục `keys` của một nhóm trong bản lưu (params hoặc styles) bằng pick(mục cũ), để lấy mặc định mới. */
+  const unset = (saved, keys, pick) =>
+    Object.fromEntries(Object.entries(saved).map(([key, v]) => [key, keys.includes(key) ? pick(v) : v]));
 
   /* Bản lưu (bản cũ là mảng, bản mới là { version, list }) → danh sách chỉ báo; null nếu chưa lưu / hỏng.
    * Trước bản 3, chỉ báo vẽ theo giá chưa tách khung được mà vẫn bị ghi kèm chỗ đặt "khung riêng":
    * bỏ giá trị đó đi, nếu không Ichimoku, MA của người dùng tự nhảy xuống khung dưới.
-   * Trước bản 4, Ichimoku dự phóng mặc định 9 – 17 – 26: ai chưa tự đổi số thì chuyển sang mặc định mới. Chỉ một lần,
-   * sau đó đặt lại 9 – 17 – 26 thì vẫn giữ.
    * Trước bản 5, khoảng giá dự phóng 80% mặc định hiện: nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ.
    * Trước bản 6, dự phóng mặc định 26 nến: nay là 10, ai chưa tự đổi thì chuyển theo một lần, chọn lại 26 thì giữ.
-   * Trước bản 7, các đường của Ichimoku dự phóng cùng màu với Ichimoku Trịnh Phát: đường nào còn màu cũ thì theo màu mới.
-   * Chikou và trendline tự nối nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ.
-   * Trước bản 8, MA khối lượng mặc định ẩn: nay mặc định hiện, bản lưu cũ cũng hiện theo, tắt đi thì giữ. */
+   * Trước bản 7, trendline tự nối mặc định hiện: nay mặc định ẩn, bản lưu cũ cũng ẩn theo, bật lại thì giữ.
+   * Trước bản 8, MA khối lượng mặc định ẩn: nay mặc định hiện, bản lưu cũ cũng hiện theo, tắt đi thì giữ.
+   * Trước bản 9 (22/12/2026, người dùng yêu cầu): Ichimoku dự phóng có bộ số 17 – 26 – 52 và màu riêng. Nay cả hai Ichimoku về
+   * đúng 9 – 17 – 26 – 26 – 26; 65 – 129 (số tự đặt cũng bỏ), Tenkan, Kijun, Chikou, hai dao găm về màu và độ đậm mới, Chikou
+   * hiện. Khối lượng về nằm trong khung nến. Chỉ một lần: sau đó người dùng đổi lại thì giữ.
+   * Trước bản 10 (22/12/2026, người dùng yêu cầu): hai màu của VPVR là ngoài / trong vùng chính, nay là mua / bán (xanh biển,
+   * vàng) nên màu cũ bỏ đi; đường POC đỏ cũ trùng màu nến giảm về đỏ tươi mới, màu tự chọn khác thì giữ. */
   function readList(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
     const version = list && (value.version || 0);
@@ -1225,20 +1329,27 @@
       if (!def) return spec;
       const out = { ...spec };
       if (version < 3 && def.pane === "price") out.places = undefined;
-      if (def.id === "volume" && spec.styles && spec.styles.ma && spec.styles.ma.visible === false) out.styles = { ...spec.styles, ma: { ...spec.styles.ma, visible: undefined, weight: undefined } };
-      if (def.id !== "ichimoku-forecast" || version >= 7) return out;
-      const p = spec.params;
-      if (version < 4 && p && p.tenkan === 9 && p.kijun === 17 && p.senkouB === 26) {
-        out.params = { ...p, tenkan: undefined, kijun: undefined, senkouB: undefined };
+      if (def.id === "volume") {
+        if (spec.styles && spec.styles.ma && spec.styles.ma.visible === false && version < 8) out.styles = { ...spec.styles, ma: { ...spec.styles.ma, visible: undefined, weight: undefined } };
+        if (version < 9) delete out.places;
       }
-      if (version < 6 && p && p.ahead === 26) out.params = { ...out.params, ahead: undefined };
-      if (version < 5 && spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
-      for (const [key, old] of Object.entries(OLD_COLORS)) {
-        const st = out.styles && out.styles[key];
-        if (st && String(st.color).toLowerCase() === old) out.styles = { ...out.styles, [key]: { ...st, color: undefined } };
+      if (def.id === "vpvr" && version < 10 && out.styles) {
+        const { profile, lines } = out.styles;
+        out.styles = { ...out.styles };
+        if (profile) out.styles.profile = { ...profile, color: undefined, color2: undefined };
+        if (lines && String(lines.color).toLowerCase() === OLD_POC) out.styles.lines = { ...lines, color: undefined };
       }
-      for (const key of ["chikou", "trendlines"]) {
-        if (out.styles && out.styles[key]) out.styles = { ...out.styles, [key]: { ...out.styles[key], visible: undefined } };
+      if (def.id === "ichimoku-forecast") {
+        const p = spec.params;
+        if (version < 6 && p && p.ahead === 26) out.params = { ...p, ahead: undefined };
+        if (version < 5 && spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
+        if (version < 7 && out.styles && out.styles.trendlines) out.styles = { ...out.styles, trendlines: { ...out.styles.trendlines, visible: undefined } };
+        if (out.params && version < 9) out.params = unset(out.params, ICHIMOKU_PERIODS, () => undefined);
+      }
+      if ((def.id === "ichimoku-forecast" || def.id === "ichimoku") && out.styles && version < 9) {
+        out.styles = unset(out.styles, ICHIMOKU_LINES, (st) => st && { ...st, color: undefined, weight: undefined });
+        // Chikou của Ichimoku dự phóng trước đây mặc định ẩn; của Ichimoku Trịnh Phát vẫn hiện, ai đã tắt thì giữ.
+        if (def.id === "ichimoku-forecast" && out.styles.chikou) out.styles.chikou = { ...out.styles.chikou, visible: undefined };
       }
       return out;
     });
@@ -1296,11 +1407,13 @@
    *                 key đổi khi đổi mã hoặc loại giá
    *   trendlines(): [{ name, at: (nến) → giá }] – trendline vẽ tay đang hiện, là mốc của Ichimoku dự phóng
    *   onChange():   gọi sau mỗi thay đổi (để vẽ lại chú thích)
+   *   priceDigits(): số chữ số lẻ của giá nến đang xem (cổ phiếu 0, chỉ số 2), chỉ báo vẽ theo giá dùng cùng số này
    * Trả về { setData(candles, times, res), updateData(candles, times), updateLegend(time), futureBars(), setFull(on), open(tab), openPicker(),
    *          find(type), turn(type, params), show(type, plot, on), redraw(), groups }. groups: khối lượng và các nhóm chỉ báo, xem chart-groups.js.
    */
-  function create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, trendlines = () => [], onChange }) {
-    const host = { chart, LW, priceSeries, data: { candles: [], axis: makeTimeAxis([], "D"), res: "D" }, full: false };
+  function create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, trendlines = () => [], onChange, priceDigits = () => 2 }) {
+    const host = { chart, LW, priceSeries, data: { candles: [], axis: makeTimeAxis([], "D"), res: "D" }, full: false, priceDigits };
+    let digits = priceDigits(); // số lẻ lúc các series được định dạng lần cuối
     const instances = [];
     let tab = null; // tab đang hiện, chọn danh sách chỉ báo nào được dùng
     const byUid = (uid) => instances.find((i) => i.uid === uid);
@@ -1584,8 +1697,11 @@
       showTip();
     });
 
-    /* Mỗi pane riêng làm khung biểu đồ cao thêm đúng chiều cao của nó, để pane giá không bị ép.
+    /* Nến và mọi pane riêng nằm chung một khung cao cố định (chiều cao do CSS lo), ở cả trang thường, toàn màn hình và màn hình
+     * chia ô: pane giá nhường chỗ cho các pane riêng, các pane riêng chia nhau tối đa PANES_SHARE khung. Trước 22/12/2026, ở trang
+     * thường mỗi pane riêng làm khung cao thêm, phải cuộn trang mới thấy hết; người dùng muốn thấy cả trong một khung hình.
      * Chỉ chạy khi danh sách pane đổi, nên kích thước người dùng kéo tay giữa các pane được giữ. */
+    const PANES_SHARE = 0.5;
     let paneLayout = null;
     function layoutPanes() {
       layoutBands();
@@ -1595,18 +1711,10 @@
       paneLayout = key;
       let heights = own.map((i) => i.def.paneHeight || (i.ownScale ? 120 : 260)); // đường theo giá cần khung cao mới tách được nhau
       const sum = heights.reduce((a, b) => a + b, 0);
-      wrap.style.height = ""; // về chiều cao của CSS rồi mới đo
-      const baseHeight = wrap.clientHeight || 560;
-      let price = baseHeight - 30; // trừ trục thời gian
-      if (host.full) {
-        // Toàn màn hình, màn hình chia ô: chiều cao do CSS lo, các khung riêng chia nhau tối đa một nửa.
-        const room = Math.max(100, baseHeight - 30);
-        const shrink = Math.min(1, (room * 0.5) / (sum || 1));
-        heights = heights.map((h) => h * shrink);
-        price = room - sum * shrink;
-      } else {
-        wrap.style.height = `${baseHeight + sum}px`;
-      }
+      const room = Math.max(100, (wrap.clientHeight || 560) - 30); // trừ trục thời gian
+      const shrink = Math.min(1, (room * PANES_SHARE) / (sum || 1));
+      heights = heights.map((h) => h * shrink);
+      const price = room - sum * shrink;
       // Chiều cao pane theo tỉ lệ (stretch factor).
       const panes = chart.panes();
       if (panes[0]) panes[0].setStretchFactor(price);
@@ -1955,7 +2063,7 @@
           return (
             `<li role="option" class="ip-item${k === active ? " active" : ""}" data-id="${esc(d.id)}" aria-selected="${k === active}">` +
             `<span class="ip-main"><span class="ip-name">${esc(d.name)}</span>` +
-            `<span class="ip-tag" title="Chỗ đặt mặc định ở trang thường">${PLACES[d.pane].page === "own" ? "Pane riêng" : "Pane nến"}</span>` +
+            `<span class="ip-tag" title="Chỗ đặt mặc định ở trang thường">${homesOf(d, null).page === "own" ? "Pane riêng" : "Pane nến"}</span>` +
             (d.builtin ? `<span class="ip-tag">Mặc định</span>` : "") +
             (count ? `<span class="ip-count">${status}</span>` : "") +
             `</span><span class="ip-desc">${esc(d.desc ? d.desc[0].toUpperCase() + d.desc.slice(1) : "")}</span></li>`
@@ -2045,8 +2153,8 @@
       const color = (attr, value, title) =>
         `<input type="color" ${attr}="${esc(plot.key)}" value="${esc(value)}" title="${esc(title)}" aria-label="${esc(title)}">`;
       const colors =
-        (plot.color ? color("data-color", st.color, plot.color2 ? `${name}: màu chính` : `Màu ${name}`) : "") +
-        (plot.color2 ? color("data-color2", st.color2, `${name}: màu thứ hai`) : "");
+        (plot.color ? color("data-color", st.color, plot.color2 ? `${name}: ${(plot.names && plot.names[0]) || "màu chính"}` : `Màu ${name}`) : "") +
+        (plot.color2 ? color("data-color2", st.color2, `${name}: ${(plot.names && plot.names[1]) || "màu thứ hai"}`) : "");
       const levels = Object.entries(WEIGHTS)
         .map(([level, w]) => `<option value="${level}"${Number(level) === st.weight ? " selected" : ""}>${level} · ${w.name}</option>`)
         .join("");
@@ -2243,7 +2351,10 @@
           res,
         };
         extra.clear();
+        const reformat = digits !== priceDigits();
+        digits = priceDigits();
         for (const i of instances) {
+          if (reformat) i.reformat();
           i.past.clear();
           i.recompute();
           i.renderRow();
@@ -2271,7 +2382,7 @@
         for (const i of instances) i.updateValues(time);
         positionPaneLegends();
       },
-      /* Vào / ra toàn màn hình hoặc màn hình chia ô: khung biểu đồ cao cố định thay vì dài ra theo số pane. Mỗi chế độ nhớ chỗ đặt riêng của từng chỉ báo. Gọi sau khi khung biểu đồ đã đổi cỡ. */
+      /* Vào / ra toàn màn hình hoặc màn hình chia ô. Mỗi chế độ nhớ chỗ đặt riêng của từng chỉ báo. Gọi sau khi khung biểu đồ đã đổi cỡ. */
       setFull(on) {
         if (on === host.full) return;
         // Dựng lại cả chỉ báo ở khung riêng trong hai chế độ, để thứ tự các khung luôn theo danh sách.
@@ -2304,6 +2415,6 @@
     };
   }
 
-  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, barLabel, withAlpha, toneColor, readTone, readGroups, WEIGHTS };
+  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);

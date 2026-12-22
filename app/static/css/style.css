@@ -210,6 +210,19 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 
 .hist-card .link-btn[aria-pressed="false"] { color: var(--muted); background: transparent; opacity: .6; }
 .link-btn[hidden] { display: none; }
+
+/* Nút gạt "Liên kết mã" (history-chart.js): ô checkbox thật nằm chồng, trong suốt, để bàn phím và trình đọc màn hình dùng được */
+.sync-switch { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 0 8px; padding: 4px 6px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; user-select: none; }
+.sync-switch:hover { color: var(--text); }
+.sync-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sync-track { position: relative; width: 28px; height: 16px; border-radius: 8px; background: var(--border); transition: background .15s; }
+.sync-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+.sync-switch input:checked + .sync-track { background: var(--accent); }
+.sync-switch input:checked + .sync-track::after { transform: translateX(12px); background: #fff; }
+.sync-switch input:checked ~ .sync-text { color: var(--text); }
+.sync-switch input:focus-visible + .sync-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .sync-track, .sync-track::after { transition: none; } }
+@media (max-width: 720px) { .sync-text { display: none; } }
 .home-link { display: none; padding: 4px 10px 4px 6px; color: var(--muted); }
 .home-link:hover { color: var(--text); }
 .hist-card.full .home-link { display: block; }
@@ -366,7 +379,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 
 .hist-body { position: relative; display: flex; }
 .hist-grid { position: relative; flex: 1; min-width: 0; }
-.hist-wrap { position: relative; height: 560px; }
+/* Nến và các pane chỉ báo chung một khung cao cố định, vừa một màn hình (chart-indicators.js chia chiều cao bên trong) */
+.hist-wrap { position: relative; height: clamp(560px, calc(100vh - 210px), 900px); } /* 210px: dải tab, thanh công cụ hai hàng, hàng nhóm chỉ báo, dòng nguồn giá */
 
 /* Bảng thông số bên phải: đứng cạnh biểu đồ chứ không đè lên trục giá. Phần chữ cuộn riêng nên không đẩy biểu đồ cao thêm. */
 .info-panel { position: relative; flex: none; width: 280px; border-left: 1px solid var(--border); }
@@ -424,6 +438,15 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .cell-head > button { flex: none; display: inline-flex; padding: 3px; color: inherit; background: transparent; border-color: transparent; }
 .cell-head > button:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: transparent; }
 .cell-head > button[hidden] { display: none; }
+.cell-ind { min-width: 22px; justify-content: center; font-size: 12px; line-height: 13px; }
+.cell-ind .fx, .cell-menu .fx { font-style: italic; font-weight: 600; font-family: Georgia, "Times New Roman", serif; }
+.cell-ind[aria-expanded="true"] { color: var(--text); background: var(--panel-2); }
+/* Menu chỉ báo của một ô (chart-groups.js): mỗi dòng một nhóm, nút ⚙ bên phải */
+.cell-menu { z-index: 10; min-width: 230px; }
+.cm-row { display: flex; }
+.cm-row button:first-child { flex: 1; }
+.cm-row button[data-set] { flex: none; padding: 7px 9px; color: var(--muted); }
+.cm-row button[data-set]:hover { color: var(--text); }
 .cell-zoom .shrink, .cell-zoom[aria-pressed="true"] .grow { display: none; }
 .cell-zoom[aria-pressed="true"] .shrink { display: inline; }
 .hist-grid.split .lg-name { display: none; } /* đã có ở dòng tên của ô */

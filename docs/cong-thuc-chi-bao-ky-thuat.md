@@ -32,7 +32,7 @@ Ngoài 12 chỉ báo của tài liệu gốc, app có thêm:
 |---|---------|------------------|---------|
 | 13 | [MFI](#13-mfi) | 14 | Dòng tiền vào so với dòng tiền ra |
 | 14 | [Vortex Indicator](#14-vortex-indicator) (VI+, VI−) | 14 | Lực đi lên so với lực đi xuống |
-| | [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng) | 17 – 26 – 52 | Các đường và giá có thể đi tới đâu |
+| | [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng) | 9 – 17 – 26 – 26 – 26; 65 – 129 | Các đường và giá có thể đi tới đâu |
 
 ---
 
@@ -353,6 +353,7 @@ Lower  = Middle - 2 * Sigma
 |------|-----------|
 | Chiều cao 1 hàng | (Giá cao nhất − Giá thấp nhất của đoạn đang xem) ÷ 24 |
 | Khối lượng mỗi hàng | Cộng khối lượng các phiên; khối lượng mỗi phiên chia đều theo đoạn Đỉnh–Đáy, phần nào rơi vào hàng nào thì cộng vào hàng đó |
+| Mua / bán của mỗi hàng | Phần khối lượng của phiên tăng (Đóng cửa ≥ Mở cửa, như cột Khối lượng) là mua, của phiên giảm là bán; mua + bán = khối lượng hàng |
 | POC | Giá giữa của hàng có khối lượng lớn nhất |
 | Value Area | Bắt đầu từ hàng POC, lần lượt thêm hàng kề bên (trên hoặc dưới) có khối lượng lớn hơn, đến khi đủ 70% tổng khối lượng |
 | VAH / VAL | Mép trên / mép dưới của Value Area |
@@ -366,6 +367,7 @@ RowHeight = (MaxH - MinL) / 24
 Với mỗi phiên i trong đoạn đang xem:
     Với mỗi hàng r giao với khoảng [L_i, H_i]:
         Vol[r] += V_i * (phần của [L_i, H_i] nằm trong hàng r) / (H_i - L_i)
+        cộng cùng phần đó vào Buy[r] nếu C_i >= O_i, không thì vào Sell[r]
 
 POC = giá giữa của hàng có Vol lớn nhất
 
@@ -376,6 +378,8 @@ Lặp cho đến khi tổng Vol của VA >= 70% tổng Vol:
 VAH = mép trên của VA
 VAL = mép dưới của VA
 ```
+
+Trên biểu đồ (người dùng chọn ngày 22/12/2026): mỗi hàng gồm phần mua màu xanh biển bám mép khung, nối tiếp phần bán màu vàng; hàng trong Value Area rõ hơn. POC là nét liền đỏ tươi, đậm hơn VAH / VAL. Tham số **Vị trí** chọn hồ sơ bám mép phải hay trái; trong nhóm chỉ báo mặc định bám trái để không che đường dự phóng.
 
 ---
 
@@ -501,7 +505,7 @@ VI-  = SUM(VM-, 14) / SUM(TR, 14)
 > Không có trong tài liệu gốc. Code ở `app/static/js/indicators/ichimoku-forecast.js`, cùng công thức với `ichimoku_forecast/mo_phong_backtest.py` (bản có backtest). Giải thích dễ hiểu về kịch bản giá: [Kịch bản giá](ly-thuyet-duong-gia-du-phong.md).
 
 - **Dùng để:** xem các đường Ichimoku có thể đi tới đâu, giá dễ chạm vùng nào trước, và đang có chỗ đỡ, chỗ cản nào. Để tham khảo, không phải tín hiệu mua bán.
-- **Tham số mặc định:** Tenkan **17**, Kijun **26**, Senkou B **52** (dài hơn [Ichimoku Trịnh Phát](#1-ichimoku-trịnh-phát) 9 – 17 – 26); dịch mây 26, Chikou 26, dao găm 65 và 129 như cũ. **Dự phóng 10 nến** (H, chỉnh được 1 – 26; trước 20/12/2026 là 26), dùng chung cho mọi đường, kịch bản giá và các khả năng; mây dự phóng 10 nến, không dài hơn H; mây mỏng khi dày dưới 1 ATR; các mốc của một vùng cách nhau tối đa 0,5 ATR.
+- **Tham số mặc định:** giống [Ichimoku Trịnh Phát](#1-ichimoku-trịnh-phát): Tenkan **9**, Kijun **17**, Senkou B **26**, dịch mây 26, Chikou 26, dao găm 65 và 129 (trên web từ 22/12/2026, trước đó 17 – 26 – 52; trang backtest vẫn chạy 17 – 26 – 52 nên các số đo trong phụ lục này là của bộ đó). Cùng màu với Ichimoku Trịnh Phát: Tenkan xanh biển, Kijun nâu đỏ, Chikou xanh lá (đậm nhất), DG65 vàng, DG129 cam. **Dự phóng 10 nến** (H, chỉnh được 1 – 26; trước 20/12/2026 là 26), dùng chung cho mọi đường, kịch bản giá và các khả năng; mây dự phóng 10 nến, không dài hơn H; mây mỏng khi dày dưới 1 ATR; các mốc của một vùng cách nhau tối đa 0,5 ATR.
 - `ATR` = RMA(TR, 14). Mọi khoảng cách đều đo bằng ATR ở nến cuối. `h` = số nến tính từ nến cuối.
 
 ### Công thức
@@ -527,10 +531,11 @@ Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dư
 
 | Bước | Công thức | Ghi chú |
 |------|-----------|---------|
-| Mốc ưu tiên (1 điểm mỗi mốc) | Kijun của 5 khung; khe mây hoặc mây mỏng của 5 khung, lấy ở giữa khe | Kijun của khung đang xem tính lại trên từng đoạn mô phỏng: chạm khi giá gặp nó mà nó còn cách giá hiện tại từ 0,25 ATR về phía đó. Chỉ dùng khi đang cách giá từ √(H ÷ 26) ATR |
+| Mốc ưu tiên (1 hoặc 0,5 điểm) | Kijun của 5 khung; khe mây hoặc mây mỏng của 5 khung, lấy ở giữa khe. Mốc của ba khung ưu tiên 1 điểm, khung khác 0,5 điểm. Ba khung ưu tiên: H dưới 18 nến lấy khung đang xem và hai khung nhỏ hơn liền kề, từ 18 nến lấy khung đang xem và hai khung lớn hơn liền kề; thiếu thì bù ở đầu hoặc cuối dãy 1 giờ, 4 giờ, Ngày, Tuần, Tháng (đang xem Ngày: tầm 10 nến là 1 giờ, 4 giờ, Ngày; tầm 26 nến là Ngày, Tuần, Tháng). Khung phút, giây xét như 1 giờ | Kijun của khung đang xem tính lại trên từng đoạn mô phỏng: chạm khi giá gặp nó mà nó còn cách giá hiện tại từ 0,25 ATR về phía đó. Chỉ dùng khi đang cách giá từ √(H ÷ 26) ATR. Kijun này luôn 1 điểm |
 | Mốc khác (0,25 điểm mỗi mốc) | DG65, DG129; Senkou B ở chỗ mây phía trước dày từ 1 ATR; đỉnh hoặc đáy cũ gần nhất và vùng phân phối giá gần nhất ở mỗi phía, trong 129 nến; hai dải Bollinger (20, 2) | Vùng phân phối giá: chia khoảng giá của 129 nến thành 24 bậc, lấy bậc có khối lượng từ 1,5 lần trung bình |
 | Vùng | Các mốc cách nhau không quá 0,5 ATR gom thành một vùng; điểm v = tổng điểm các mốc | Chỉ lấy mốc cách giá từ √(H ÷ 26) tới 8 × √(H ÷ 26) ATR: 10 nến là **0,62 – 4,96**, 26 nến là 1 – 8. Quãng giá đi được tỉ lệ với căn bậc hai của số nến; đo với H = 5, 10, 15, 20, 26 thì xác suất đều khớp. Mức của vùng là mép gần giá nhất |
-| Vùng đích mỗi phía | Vùng có v × (tổng trọng số các đoạn chạm vùng) lớn nhất | Không có mốc nào thì lấy mức cách giá max(√(H ÷ 26) ATR, nửa bề rộng dải Bollinger) |
+| Vùng đích mỗi phía | Vùng có khe mây hoặc mây mỏng đứng trước mọi vùng khác: trong các vùng đó lấy vùng có (điểm phần mây) × (tổng trọng số các đoạn chạm vùng) lớn nhất. Không vùng nào có mây thì lấy vùng có v × (tổng trọng số các đoạn chạm vùng) lớn nhất | Người dùng chọn ngày 22/12/2026: đích là chỗ nhiều khung có mây mỏng hoặc khe mây, Kijun cùng chỗ thì vùng nặng điểm hơn. Trendline vẽ tay đứng cùng hàng với vùng mây. Không có mốc nào thì lấy mức cách giá max(√(H ÷ 26) ATR, nửa bề rộng dải Bollinger) |
+| Giá đã qua Kijun | Mỗi khung ưu tiên có Kijun ở phía ngược lại, cách giá 0,25 tới 8 × √(H ÷ 26) ATR: vùng mây phía này thêm 0,5 điểm vào v | Cách đọc của người dùng: giá vượt Kijun rồi hướng về mây thì đáng tin hơn. Đo thì không giúp (xem phần đo luật chọn đích) |
 | Xếp loại từng đoạn | Chạm vùng trên trước, vùng dưới trước, hoặc không chạm bên nào trong H nến | Chạm cả hai trong một nến thì theo giá đóng cửa của nến đó |
 | Ưu tiên | Trọng số đoạn × e^(0,1 × min(3, v)), v là điểm của vùng mà đoạn đó chạm trước | Tenkan, Kijun lấy trung vị bằng đúng trọng số này nên nghiêng cùng phía |
 | Xác suất | P(phía này) = C × [½ × N + ½ × D]. C = tỉ lệ trọng số các đoạn có chạm một bên; N = phần của phía này trong số đó; D = khoảng cách vùng bên kia ÷ tổng hai khoảng cách | 1 − C là khả năng không chạm vùng nào. Chỉ đếm (bỏ D) thì số báo ra quá tự tin |
@@ -732,6 +737,23 @@ Trang backtest dự phóng 26 nến, có thêm Fibonacci và vùng thời gian. 
 
 - **Số đếm Ichimoku chưa giúp đoán lúc nào chính xác hơn:** đỉnh, đáy không rơi vào nến trùng số đếm nhiều hơn nến bất kỳ. Trang backtest và web (từ 21/12/2026) dùng vì người dùng chọn.
 - Fibonacci và Kijun trong vùng đích cũng không làm tỉ lệ đúng tăng rõ ở khung Ngày, Tuần. Khung Tháng có quá ít mốc để kết luận.
+
+#### Luật chọn đích ưu tiên mây (22/12/2026)
+
+Đo ngày 22/12/2026 bằng chính code của web, trên 60 mã HOSE, HNX giao dịch nhiều nhất 2016–2020, nến ngày từ kho 2014–2026, mỗi 5 nến một mốc: khoảng 35.000 mốc mỗi tầm (các mốc gối lên nhau nên số mẫu độc lập ít hơn). Ngưỡng chọn trên dữ liệu trước 2023, kiểm từ 2023. Chỉ có khung Ngày và Tuần, Tháng gộp từ đó; khung 1 giờ, 4 giờ chưa đo được vì web chỉ tải 180 ngày nến giờ.
+
+| | Tầm 10 nến | Tầm 26 nến |
+|------|------|------|
+| Có vùng mây làm đích ở ít nhất một phía | 81% số mốc | 92% số mốc |
+| Kịch bản chính từ 2023, báo → thật | 46 → 48, 55 → 53, 65 → 66, 75 → 72 | 55 → 52, 65 → 64, 75 → 72 |
+| Kết quả thật từ 2023: chạm trên trước / dưới trước / không chạm | 41 / 36 / 23% | |
+| Log loss thấp hơn cách chỉ dùng khoảng cách tới hai đích | 12,6% | 8,6% |
+| Bỏ phần cộng khi giá đã qua Kijun thì | tốt hơn 0,03% | tốt hơn 0,13% |
+
+- Xác suất báo ra vẫn khớp, riêng những lần báo từ 75% thì thật thấp hơn khoảng 3 điểm %.
+- Không so thẳng được với luật cũ: đích khác nên sự kiện cần đoán khác (luật cũ chọn đích gần hơn, chỉ 9% không chạm vùng nào ở tầm 10 nến). Cách chỉ dùng khoảng cách cũng yếu hơn khi có nhiều lần không chạm, nên 12,6% không có nghĩa là tốt gấp đôi luật cũ (5,4%).
+- Phần cộng khi giá đã qua Kijun làm số báo ra kém đi chút ít; vẫn giữ vì là cách đọc người dùng chọn.
+- **Chỉ báo khác không đưa vào công thức.** Đã thử dùng RSI, MACD, DMI, MFI, Aroon, Vortex, Supertrend, RVGI, Bollinger, MA200, vị trí giá so với Kijun và mây, và tín hiệu nến + khối lượng (nến nhấn chìm, búa hoặc sao băng, nến tăng giảm kèm khối lượng từ 1,5 lần trung bình 20 phiên) để nghiêng xác suất, chọn chỉ báo trên 2019–2022. Kiểm 2023 / 2024 / 2025, log loss tầm 10 nến: kém đi 0,37% / 0,01%, tốt hơn 0,46%; tầm 26 nến: kém đi 0,81% / 0,57%, tốt hơn 0,21%. Hệ số của các tín hiệu nến + khối lượng gần 0. Dòng "Tín hiệu" vẫn hiện để tham khảo, không tham gia phần dự phóng.
 
 #### Mốc nào có thật, mốc nào không
 

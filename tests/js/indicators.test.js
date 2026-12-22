@@ -7,7 +7,7 @@ const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
 const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
-const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, barLabel, toneColor, readTone, readGroups, WEIGHTS } = require(JS + "chart-indicators.js");
+const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, WEIGHTS } = require(JS + "chart-indicators.js");
 const { ITEMS, GROUPS, PARTS, PAIRS, TONES, itemsOf, fits } = require(JS + "indicators/groups.js");
 const { TA, Indicators } = globalThis;
 
@@ -244,18 +244,19 @@ test("Bản lưu trước khi Ichimoku, MA tách khung được: chúng vẫn n�
   for (const bad of [null, 5, "x", {}, { list: 1 }]) assert.equal(readList(bad), null);
 });
 
-test("Bản lưu có Ichimoku dự phóng 9 – 17 – 26 (mặc định cũ) chuyển sang 17 – 26 – 52 một lần; số người dùng tự đặt thì giữ", () => {
+test("Bản lưu trước bản 9: Ichimoku dự phóng về đúng 9 – 17 – 26 – 26 – 26; 65 – 129, kể cả số tự đặt, một lần; Ichimoku Trịnh Phát giữ số", () => {
   const def = Indicators.get("ichimoku-forecast");
   const open = (version, params, type = def.id) => {
     const [spec] = readList({ version, list: [{ type, params, places: { page: "over" } }] });
-    const { tenkan, kijun, senkouB, dg1 } = Indicators.defaults(Indicators.get(type), spec.params);
-    return [tenkan, kijun, senkouB, dg1];
+    const { tenkan, kijun, senkouB, shift, chikou, dg1, dg2, ahead } = Indicators.defaults(Indicators.get(type), spec.params);
+    return [tenkan, kijun, senkouB, shift, chikou, dg1, dg2, ahead];
   };
-  const old = { tenkan: 9, kijun: 17, senkouB: 26, dg1: 60 };
-  assert.deepEqual(open(3, old), [17, 26, 52, 60]);
-  assert.deepEqual(open(4, old), [9, 17, 26, 60]); // đặt lại số cũ sau khi đã chuyển
-  assert.deepEqual(open(3, { ...old, kijun: 20 }), [9, 20, 26, 60]);
-  assert.deepEqual(open(3, old, "ichimoku"), [9, 17, 26, 60]); // Ichimoku Trịnh Phát không đổi
+  const old = { tenkan: 17, kijun: 26, senkouB: 52, shift: 30, chikou: 30, dg1: 60, dg2: 120, ahead: 15 };
+  for (const version of [0, 3, 8]) assert.deepEqual(open(version, old), [9, 17, 26, 26, 26, 65, 129, 15]); // tầm dự phóng tự đặt vẫn giữ
+  assert.deepEqual(open(9, old), [17, 26, 52, 30, 30, 60, 120, 15]); // đặt lại số khác sau khi đã chuyển thì giữ
+  assert.deepEqual(open(3, { tenkan: 7 }, "ichimoku").slice(0, 3), [7, 17, 26]);
+  // Hai Ichimoku cùng một bộ số mặc định.
+  for (const id of ["ichimoku", "ichimoku-forecast"]) assert.deepEqual(open(9, {}, id).slice(0, 7), [9, 17, 26, 26, 26, 65, 129]);
 });
 
 test("Khoảng giá dự phóng 80% mặc định ẩn, bản lưu cũ cũng ẩn theo một lần; bật lại thì giữ, kiểu các đường khác không đổi", () => {
@@ -266,8 +267,8 @@ test("Khoảng giá dự phóng 80% mặc định ẩn, bản lưu cũ cũng ẩ
     const styles = mergeStyles(def, {}, spec.styles);
     return [styles.priceRange.visible, styles.kijun.visible, Indicators.defaults(def, spec.params).kijun];
   };
-  assert.deepEqual(open(3), [false, false, 26]);
-  assert.deepEqual(open(4), [false, false, 17]); // bộ số chỉ chuyển khi bản lưu cũ hơn 4
+  assert.deepEqual(open(3), [false, false, 17]);
+  assert.deepEqual(open(4), [false, false, 17]);
   assert.deepEqual(open(5), [true, false, 17]);
   assert.equal(mergeStyles(def, {}, {}).priceRange.visible, false);
 });
@@ -280,28 +281,69 @@ test("Bản lưu có dự phóng 26 nến (mặc định cũ) chuyển sang 10 n
     return [tenkan, ahead, kumo, dg1];
   };
   const old = { tenkan: 17, kijun: 26, senkouB: 52, ahead: 26, kumo: 12, dg1: 60 };
-  assert.deepEqual(open(5, old), [17, 10, 12, 60]);
-  assert.deepEqual(open(6, old), [17, 26, 12, 60]); // chọn lại 26 sau khi đã chuyển
-  assert.deepEqual(open(5, { ...old, ahead: 15 }), [17, 15, 12, 60]);
-  assert.deepEqual(open(3, { ...old, tenkan: 9, kijun: 17, senkouB: 26 }), [17, 10, 12, 60]); // bản lưu cũ hơn: chuyển cả hai
-  assert.deepEqual(open(5), [17, 10, 10, 65]);
+  assert.deepEqual(open(5, old), [9, 10, 12, 65]); // bộ số Ichimoku cũng về 9 – 17 – 26; 65 – 129 (bản 9)
+  assert.deepEqual(open(6, old), [9, 26, 12, 65]); // chọn lại 26 sau khi đã chuyển
+  assert.deepEqual(open(5, { ...old, ahead: 15 }), [9, 15, 12, 65]);
+  assert.deepEqual(open(9, old), [17, 26, 12, 60]);
+  assert.deepEqual(open(5), [9, 10, 10, 65]);
 });
 
-test("Bản lưu có màu cũ của Ichimoku dự phóng (trùng Ichimoku Trịnh Phát) chuyển sang màu mới một lần; màu người dùng tự chọn thì giữ", () => {
-  const def = Indicators.get("ichimoku-forecast");
+test("Hai Ichimoku chung màu, độ đậm (Chikou đậm nhất); bản lưu trước bản 9 về màu, độ đậm mới một lần, Chikou dự phóng hiện lên", () => {
   const color = (id, key) => Indicators.get(id).plots.find((x) => x.key === key).color;
-  const saved = { dg1: { visible: false, color: "#E040FB", weight: 4 }, dg2: { color: "#123456" }, tenkan: { color: color("ichimoku", "tenkan") } };
-  const open = (version, type = def.id) => {
-    const { dg1, dg2, tenkan } = mergeStyles(Indicators.get(type), {}, readList({ version, list: [{ type, styles: saved }] })[0].styles);
-    return [dg1.visible, dg1.weight, dg1.color, dg2.color, tenkan.color];
+  const LINES = ["tenkan", "kijun", "chikou", "dg1", "dg2"];
+  assert.deepEqual(LINES.map((key) => color("ichimoku", key)), ["#2962ff", "#b71c1c", "#43a047", "#ffd600", "#ff8f00"]); // xanh biển, nâu đỏ, xanh lá, vàng, cam
+  for (const key of LINES) assert.equal(color("ichimoku-forecast", key), color("ichimoku", key), key);
+  const weights = (id) => LINES.map((key) => weightOf(Indicators.get(id).plots.find((x) => x.key === key)));
+  for (const id of ["ichimoku", "ichimoku-forecast"]) assert.deepEqual(weights(id), [3, 3, 4, 3, 3]);
+
+  const saved = { dg1: { visible: false, color: "#E040FB", weight: 2 }, dg2: { color: "#123456" }, chikou: { visible: false, weight: 1 }, senkouB: { color: "#654321" } };
+  const open = (version, type) => mergeStyles(Indicators.get(type), {}, readList({ version, list: [{ type, styles: saved }] })[0].styles);
+  for (const type of ["ichimoku-forecast", "ichimoku"]) {
+    const s = open(8, type);
+    // Ẩn / hiện các đường và màu của đường khác (mép mây) vẫn giữ.
+    assert.deepEqual([s.dg1.visible, s.dg1.color, s.dg1.weight, s.dg2.color, s.chikou.weight, s.senkouB.color], [false, "#ffd600", 3, "#ff8f00", 4, "#654321"], type);
+    const kept = open(9, type); // chọn lại sau khi đã chuyển thì giữ
+    assert.deepEqual([kept.dg1.color, kept.dg1.weight, kept.dg2.color, kept.chikou.weight, kept.chikou.visible], ["#e040fb", 2, "#123456", 1, false], type);
+  }
+  assert.equal(open(8, "ichimoku-forecast").chikou.visible, true); // trước đây ẩn sẵn: nay hiện ở mọi nhóm có Ichimoku
+  assert.equal(open(8, "ichimoku").chikou.visible, false); // Chikou Trịnh Phát vốn hiện: ai đã tắt thì giữ
+  assert.equal(mergeStyles(Indicators.get("ichimoku-forecast"), {}, {}).chikou.visible, true);
+  // Trendline tự nối: mặc định ẩn, bản lưu trước bản 7 ẩn theo một lần, bật lại thì giữ.
+  const trend = (version) => mergeStyles(Indicators.get("ichimoku-forecast"), {}, readList({ version, list: [{ type: "ichimoku-forecast", styles: { trendlines: { visible: true } } }] })[0].styles).trendlines.visible;
+  assert.deepEqual([trend(6), trend(7), trend(8)], [false, true, true]);
+});
+
+test("Khối lượng mặc định nằm trong khung nến ở cả trang thường và toàn màn hình; bản lưu trước bản 9 cũng về đó một lần", () => {
+  const volume = Indicators.get("volume");
+  assert.deepEqual(homesOf(volume, null), { page: "over", full: "over" });
+  assert.deepEqual(homesOf(volume, ITEMS.volume), { page: "over", full: "over" }); // cả khi là mục của nhóm Khối lượng
+  assert.deepEqual(homesOf(Indicators.get("rsi"), ITEMS.rsi), { page: "own", full: "own" }); // mục khác của nhóm vẫn có khung riêng
+  assert.deepEqual(homesOf(Indicators.get("rsi"), null), { page: "own", full: "over" });
+  const places = (version) => {
+    const [spec] = readList({ version, list: [{ type: "volume", places: { page: "own", full: "own" } }] });
+    return readPlaces(spec.places, volume.pane, homesOf(volume, null));
   };
-  assert.deepEqual(open(6), [false, 4, color(def.id, "dg1"), "#123456", color(def.id, "tenkan")]);
-  assert.notEqual(color(def.id, "dg1"), "#e040fb");
-  assert.equal(open(7)[2], "#e040fb"); // chọn lại màu cũ sau khi đã chuyển
-  assert.equal(open(6, "ichimoku")[2], "#e040fb"); // Ichimoku Trịnh Phát không đổi
-  // Chikou, trendline tự nối: nay mặc định ẩn, bản lưu cũ ẩn theo một lần.
-  const seen = (version) => ["chikou", "trendlines", "kijun"].map((key) => mergeStyles(def, {}, readList({ version, list: [{ type: def.id, styles: { chikou: { visible: true }, trendlines: { visible: true } } }] })[0].styles)[key].visible);
-  assert.deepEqual([seen(6), seen(7)], [[false, false, true], [true, true, true]]);
+  assert.deepEqual(places(8), { page: "over", full: "over" });
+  assert.deepEqual(places(9), { page: "own", full: "own" }); // người dùng tách ra pane riêng sau đó thì giữ
+  // Cột rõ như khi còn ở khung riêng, trong suốt và vẽ đè lên nến (người dùng yêu cầu 22/12/2026): chỗ giá và khối lượng chồng
+  // nhau vẫn thấy cả hai; không bị làm nhạt thêm vì nằm trên nến (def.home).
+  assert.equal(volume.plots.find((p) => p.key === "volume").alpha, 0.6);
+  assert.equal(volume.home, "over");
+  assert.equal(volume.front, true);
+  assert.ok(ALL.filter((name) => name !== "volume").every((name) => !Indicators.get(name).front)); // chỉ báo khác vẫn nằm sau nến
+});
+
+test("Khối lượng: một đơn vị cho cả mã theo mức thường gặp 60 phiên gần nhất, trục và chú giải cùng đơn vị", () => {
+  const unit = (values) => unitOf(values)[1];
+  assert.equal(unit([...new Array(100).fill(5e6), ...new Array(60).fill(800)]), ""); // chỉ xét 60 phiên gần nhất
+  assert.equal(unit(new Array(60).fill(12_500)), "K");
+  assert.equal(unit([...new Array(31).fill(3e6), ...new Array(29).fill(900)]), "M"); // trung vị, không phải trung bình
+  assert.equal(unit([2e9, 3e9, null, 0, 4e9]), "B"); // bỏ ô trống và phiên không khớp
+  assert.equal(unit([]), "");
+  assert.equal(inUnit(1_234_567, unitOf([2e6])), "1,23 M");
+  assert.equal(inUnit(500, unitOf([2e6])), "0 M");
+  assert.equal(inUnit(12_345, unitOf([9])), "12.345");
+  assert.equal(inUnit(null, unitOf([2e6])), "—");
 });
 
 test("Nhãn cuối đường: không đè nhau, đúng thứ tự giá, và không tràn khỏi đáy khung", () => {
@@ -334,13 +376,14 @@ test("Độ đậm nhạt: mọi đường chỉnh được 4 mức, mặc đị
   assert.deepEqual(Object.keys(WEIGHTS), ["1", "2", "3", "4"]);
   const plotsOf = (id) => Object.fromEntries(Indicators.get(id).plots.map((p) => [p.key, p]));
   const forecast = plotsOf("ichimoku-forecast");
-  assert.equal(weightOf(forecast.tenkan), 2);
+  assert.equal(weightOf(forecast.tenkan), 3); // Tenkan, Kijun, dao găm Đậm; Chikou Rất đậm (người dùng chọn 22/12/2026)
+  assert.equal(weightOf(forecast.chikou), 4);
   assert.equal(weightOf(forecast.forecast), 3);
   assert.equal(weightOf(plotsOf("supertrend").up), 3); // width 2
   for (const key of ["cloud", "cloudAhead", "zones"]) assert.equal(weightOf(forecast[key]), 0); // không phải đường
   for (const def of Indicators.list()) {
     for (const plot of def.plots) {
-      if ((plot.type || "line") === "line") assert.equal(WEIGHTS[weightOf(plot)].width, plot.width || 1, `${def.id}.${plot.key}`);
+      if ((plot.type || "line") === "line" && !plot.weight) assert.equal(WEIGHTS[weightOf(plot)].width, plot.width || 1, `${def.id}.${plot.key}`); // đường không khai weight giữ nét cũ
     }
   }
   const def = Indicators.get("ichimoku-forecast");
@@ -370,8 +413,12 @@ test("Khối lượng, Ichimoku dự phóng, MFI, Vortex + đủ 12 chỉ báo c
 
 /* ---------- Ichimoku dự phóng ---------- */
 
+/* Bộ số của trang backtest (mo_phong_backtest.py, LINES). Từ 22/12/2026 web mặc định 9 – 17 – 26 như Ichimoku Trịnh Phát, nhưng
+ * công thức không đổi: các test công thức dưới đây vẫn chạy trên bộ này để so được với bản Python và giữ mẫu thử có mây dày. */
+const BACKTEST = { tenkan: 17, kijun: 26, senkouB: 52 };
+
 /* source(khung): nến "60" hoặc "D" của cùng mã, như ctx.source trên web; không có thì chỉ gộp được từ nến đang xem. */
-const forecastOf = (candles, params, res = "D", source) => Indicators.compute("ichimoku-forecast", candles, params, { res, source });
+const forecastOf = (candles, params, res = "D", source) => Indicators.compute("ichimoku-forecast", candles, { ...BACKTEST, ...params }, { res, source });
 
 /* Trung bình của max(a, s·|Z|) bằng tích phân số, để không dùng lại công thức trong code. */
 function meanMax(a, s) {
@@ -426,6 +473,8 @@ test("Ichimoku dự phóng: Senkou B, dao găm = trung điểm kỳ vọng khi g
 });
 
 /* Tính lại 200 kịch bản và hai vùng đích theo định nghĩa, từng đoạn một, để đối chiếu. Mọi mức tính bằng ATR quanh giá.
+ * Đích: vùng có khe mây / mây mỏng (hoặc trendline vẽ tay) đứng trước, xếp theo điểm phần đó × sức nặng các đoạn chạm vùng.
+ * Đang xem khung Ngày: tầm dưới 18 nến ưu tiên 1 giờ, 4 giờ, Ngày; tầm dài ưu tiên Ngày, Tuần, Tháng; khung khác nửa điểm.
  * line: trendline vẽ tay, mức ở nến cuối rồi ở từng nến tới; không có thì bỏ trống.
  * → { paths: [{ all: nến cũ rồi nến của đoạn, weight: theo mây, final: cộng phần ưu tiên, through }], aims: [trên, dưới], still } */
 function naiveScene(candles, out, line) {
@@ -460,10 +509,14 @@ function naiveScene(candles, out, line) {
     }
   }
 
+  const favored = H >= 18 ? ["D", "W", "M"] : ["60", "240", "D"];
+  const pointOf = (f) => (favored.includes(f.key) ? 1 : 0.5);
   const marks = frames.flatMap((f) => [
-    ...(f.key === res ? [] : [{ name: `Kijun ${f.label}`, at: off(f.kijun), point: 1 }]),
-    ...(f.spot ? [{ name: `${f.spot.twist ? "khe mây" : "mây mỏng"} ${f.label}`, at: off((f.spot.from + f.spot.to) / 2), point: 1 }] : []),
+    ...(f.key === res ? [] : [{ name: `Kijun ${f.label}`, at: off(f.kijun), point: pointOf(f) }]),
+    ...(f.spot ? [{ name: `${f.spot.twist ? "khe mây" : "mây mỏng"} ${f.label}`, at: off((f.spot.from + f.spot.to) / 2), point: pointOf(f), cloud: true }] : []),
   ]);
+  // Mỗi khung ưu tiên có Kijun ở phía ngược lại (cách giá 0,25 – 8 ATR theo tầm): vùng có mây phía này thêm nửa điểm.
+  const behind = (way) => 0.5 * frames.filter((f) => favored.includes(f.key) && -way * off(f.kijun) >= 0.25 && -way * off(f.kijun) <= most).length;
   const minor = (name, v) => v !== null && marks.push({ name, at: v, point: 0.25 });
   const nearest = (list) => [1, -1].forEach((way) => {
     const [best] = list.filter((x) => way * x.at >= least).sort((x, y) => way * (x.at - y.at));
@@ -513,11 +566,17 @@ function naiveScene(candles, out, line) {
     const done = zones.map((zone) => {
       const still = zone.filter((x) => !x.own && !x.drawn).map((x) => x.away);
       const touch = paths.map((x, m) => Math.min(first((k) => edge(x.bars[k]) >= Math.min(...still)), zone.some((y) => y.own) ? meet[m] : 99, zone.some((y) => y.drawn) ? cross[m] : 99));
-      const score = sum(zone.map((x) => x.point));
-      return { away: zone[0].away, names: zone.map((x) => x.name), score, touch, worth: score * sum(paths.map((x, m) => (touch[m] < 99 ? x.weight : 0))) };
+      const cloud = sum(zone.filter((x) => x.cloud).map((x) => x.point));
+      const score = sum(zone.map((x) => x.point)) + (cloud ? behind(way) : 0);
+      const lead = cloud + sum(zone.filter((x) => x.drawn).map((x) => x.point));
+      const heavy = sum(paths.map((x, m) => (touch[m] < 99 ? x.weight : 0)));
+      return { away: zone[0].away, names: zone.map((x) => x.name), score, lead, touch, heavy, worth: (lead || score) * heavy, plus: cloud ? behind(way) : 0 };
     });
     const away = Math.max(least, 2 * sigma);
-    return done.sort((x, y) => y.worth - x.worth)[0] || { away, names: [], score: 0, touch: paths.map((x) => first((k) => edge(x.bars[k]) >= away)) };
+    const [best] = [...done].sort((x, y) => (y.lead > 0) - (x.lead > 0) || y.worth - x.worth);
+    // jumped: theo điểm × sức nặng như trước 22/12/2026 thì đã chọn vùng khác.
+    if (best) best.jumped = best !== [...done].sort((x, y) => y.score * y.heavy - x.score * x.heavy)[0];
+    return best || { away, names: [], score: 0, touch: paths.map((x) => first((k) => edge(x.bars[k]) >= away)) };
   });
 
   const went = paths.map((x, m) => {
@@ -652,7 +711,7 @@ test("Ichimoku dự phóng: cùng số với bản Python (tests/test_mo_phong_b
   });
   // Nến giờ cũng là dãy này: 1 giờ, 4 giờ, Ngày có Kijun, mây mỏng ở cùng một chỗ; Tuần gộp từ dãy này; Tháng chưa đủ nến.
   // Trang backtest dùng tầm 26 nến kèm vùng thời gian, Fibonacci; tầm 10 nến của web có các test đếm tay ở trên và dưới.
-  const outAt = (n) => Indicators.compute("ichimoku-forecast", rows.slice(0, n), { ahead: 26, kumo: 26 }, { res: "D", source: () => rows.slice(0, n), timing: true });
+  const outAt = (n) => Indicators.compute("ichimoku-forecast", rows.slice(0, n), { ...BACKTEST, ahead: 26, kumo: 26 }, { res: "D", source: () => rows.slice(0, n), timing: true });
   const seenAt = (n) => outAt(n).info;
   const { ahead } = seenAt(300);
   const expected = { // đường không đi theo kịch bản giá
@@ -667,15 +726,19 @@ test("Ichimoku dự phóng: cùng số với bản Python (tests/test_mo_phong_b
     [161, [1219.5574, 1240.929, 1253.9948], [1160.1116, 1224.0343, 1253.9948], [0.048594, 0.054408], 0.037715, [1152.4191, 1513.4731],
       [1260.4633, 0.516926, 4, 9, 1260.4633, "dải trên Bollinger + vùng phân phối giá", ""],
       [1214.9751, 0.445359, 7, 9, 1220.0318, "Kijun Ngày", ""]],
+    // Vùng trên là khe mây dù vùng Kijun Ngày gần giá hơn: vùng có mây luôn đứng trước.
+    [220, [1232.3256, 1190.3095, 1171.571], [1292.4176, 1227.0323, 1172.4332], [0.17053, 0.569965], 0.237971, [952.8737, 1401.2371],
+      [1338.3278, 0.147798, 14, 12, 1338.3278, "khe mây 1 giờ, 4 giờ, Ngày", "DG65, Senkou B mây dày"],
+      [1160.7757, 0.61423, 6, 8, 1160.7757, "Kijun Tuần + DG129 + Fibonacci 0,5", ""]],
     [231, [1188.4002, 1181.5838, 1141.6978], [1216.3884, 1182.2245, 1147.5038], [0.076396, 0.692956], 0.012128, [957.7634, 1272.4256],
       [1197.9918, 0.488835, 4, 3, 1204.5289, "Kijun Ngày + Fibonacci 0,786 + dải trên Bollinger + đỉnh cũ", ""],
       [1160.7757, 0.499037, 3, 3, 1160.7757, "Kijun Tuần + DG129", ""]],
-    [276, [1124.9596, 1186.4368, 1221.1788], [1107.7714, 1128.7303, 1221.1788], [0.317696, 0.614758], 0.108433, [960.0721, 1498.5743],
-      [1250.683, 0.646725, 4, 11, 1250.683, "dải trên Bollinger", ""],
-      [1093.8602, 0.244842, 12, 11, 1093.8602, "khe mây 1 giờ, 4 giờ, Ngày", "DG65, Senkou B mây dày"]],
-    [300, [1290.9949, 1306.9618, 1371.5647], [1269.3564, 1298.6821, 1363.8928], [0.081953, 0.150325], 0.236831, [1176.8717, 1554.8201],
-      [1438.4476, 0.336434, 12, 15, 1438.4476, "vùng phân phối giá", ""],
-      [1265.173, 0.426735, 9, 15, 1265.173, "Kijun 1 giờ, 4 giờ + vùng phân phối giá", ""]],
+    [276, [1124.9904, 1186.9261, 1227.0862], [1107.8022, 1129.2197, 1229.515], [0.317696, 0.614758], 0.111814, [962.294, 1498.5743],
+      [1250.683, 0.654307, 4, 11, 1250.683, "dải trên Bollinger", ""],
+      [1093.8602, 0.23388, 12, 11, 1093.8602, "khe mây 1 giờ, 4 giờ, Ngày", "DG65, Senkou B mây dày"]],
+    [300, [1290.9949, 1307.7427, 1377.6935], [1269.3564, 1299.463, 1367.3829], [0.081953, 0.150325], 0.245163, [1190.0807, 1555.6638],
+      [1438.4476, 0.34212, 12, 15, 1438.4476, "vùng phân phối giá", ""],
+      [1265.173, 0.412716, 9, 15, 1265.173, "Kijun 1 giờ, 4 giờ + vùng phân phối giá", ""]],
   ];
   for (const [n, tenkan, kijun, pass, still, range, ...aims] of scenes) {
     const { ahead: a, price, atr } = seenAt(n);
@@ -718,7 +781,7 @@ test("Ichimoku dự phóng: vùng thời gian đếm đúng bộ số từ 3 đ�
     const swing = (key, sign, j) => [1, 2, 3, 4, 5].every((k) => sign * (candles[j][key] - candles[j - k][key]) > 0 && sign * (candles[j][key] - candles[j + k][key]) >= 0);
     const three = (key, sign) => Array.from({ length: last - 9 }, (_, k) => last - 5 - k).filter((j) => j >= 5 && swing(key, sign, j)).slice(0, 3);
     const marks = [...three("high", 1), ...three("low", -1)];
-    const { info, pricePath } = Indicators.compute("ichimoku-forecast", candles, { ahead: 26 }, { res: "D", timing: true });
+    const { info, pricePath } = Indicators.compute("ichimoku-forecast", candles, { ...BACKTEST, ahead: 26 }, { res: "D", timing: true });
     const { turns, ahead, frames, atr } = info;
     const spot = frames.find((f) => f.label === "Ngày").spot;
     // Đếm tay: nến đỉnh/đáy là nến số 1.
@@ -732,7 +795,7 @@ test("Ichimoku dự phóng: vùng thời gian đếm đúng bộ số từ 3 đ�
       seen.turn += x.arrive !== x.at;
       if (x.marks.some((m) => m.own) && x.goal !== x.way * x.away) {
         seen.kijun++;
-        within(x.goal, (ahead.kijun[x.arrive - 1] - candles[last].close) / Indicators.compute("ichimoku-forecast", candles, {}, { res: "D" }).info.atr, 1e-9);
+        within(x.goal, (ahead.kijun[x.arrive - 1] - candles[last].close) / Indicators.compute("ichimoku-forecast", candles, BACKTEST, { res: "D" }).info.atr, 1e-9);
       }
       seen.fib += x.marks.some((m) => m.name.startsWith("Fibonacci"));
     }
@@ -742,7 +805,7 @@ test("Ichimoku dự phóng: vùng thời gian đếm đúng bộ số từ 3 đ�
       assert.equal(end.i - last, x ? x.arrive : Math.max(...turns.map((t) => t.h), turns.length ? 0 : 26));
       within(end.price, candles[last].close + (x ? x.goal * atr : 0), 1e-9);
     }
-    const plain = Indicators.compute("ichimoku-forecast", candles, { ahead: 26 }, { res: "D" }).info;
+    const plain = Indicators.compute("ichimoku-forecast", candles, { ...BACKTEST, ahead: 26 }, { res: "D" }).info;
     assert.equal(plain.turns, null);
     assert.ok(plain.ahead.scene.aims.every((x) => x.arrive === undefined && !x.marks.some((m) => m.name.startsWith("Fibonacci"))));
   }
@@ -758,7 +821,7 @@ test("Ichimoku dự phóng: trendline vẽ tay là một mốc 3 điểm di chuy
     const { price, atr } = plain.info;
     for (const [start, slope] of [[-1.5, 0.06], [1.2, -0.03], [2.5, 0], [-3.5, -0.1], [0.4, 0.02]]) {
       const at = (i) => price + atr * (start + slope * (i - last));
-      const out = Indicators.compute("ichimoku-forecast", candles, {}, { res: "D", drawn: [{ name: "trendline", at }] });
+      const out = Indicators.compute("ichimoku-forecast", candles, BACKTEST, { res: "D", drawn: [{ name: "trendline", at }] });
       const { scene, drawn, kijun } = out.info.ahead;
       const line = Array.from({ length: 11 }, (_, k) => start + slope * k);
       const want = naiveScene(candles, plain, line);
@@ -784,7 +847,7 @@ test("Ichimoku dự phóng: trendline vẽ tay là một mốc 3 điểm di chuy
       if (kijun.some((v, k) => Math.abs(v - plain.info.ahead.kijun[k]) > 1e-9)) seen.moved++;
     }
     // Không vẽ gì thì không đổi gì; đưa sẵn các khung đã tính cũng ra đúng như tự gộp khung.
-    const same = Indicators.compute("ichimoku-forecast", candles, {}, { res: "D", drawn: [], frames: plain.info.frames });
+    const same = Indicators.compute("ichimoku-forecast", candles, BACKTEST, { res: "D", drawn: [], frames: plain.info.frames });
     assert.deepEqual(same.info.ahead, plain.info.ahead);
     assert.equal(same.drawnAhead, null);
   }
@@ -977,6 +1040,29 @@ test("Ichimoku dự phóng: dao găm dưới giá là hỗ trợ, trên giá là
   assert.equal(down.info.trend.way, -1);
 });
 
+test("Nắn thẳng đường dự phóng: lắt nhắt thì đi ngang, dốc đều thì một đoạn chéo, chỗ gãy rõ thì giữ; lệch số gốc không quá vài px", () => {
+  const line = (ys) => ys.map((y, k) => ({ x: k * 10, y }));
+  const shape = (ys, keep) => straighten(line(ys), keep).map(({ k, y }) => [k, y]);
+  // Đổi vài phần px mỗi nến: một đoạn nằm ngang hẳn.
+  assert.deepEqual(shape([100, 100.8, 99.6, 101.2, 100.4, 101.9]), [[0, 100], [5, 100]]);
+  // Đi xuống đều 4 px mỗi nến (kể cả lệch nhẹ): một đoạn chéo từ đầu tới cuối.
+  assert.deepEqual(shape([100, 104, 108.6, 112, 116.3, 120]), [[0, 100], [5, 120]]);
+  // Đi ngang rồi tụt ở nến cuối (Kijun khi đỉnh cũ rơi khỏi cửa sổ): đoạn ngang, rồi một đoạn chéo.
+  assert.deepEqual(shape([100, 100.5, 100, 101, 100.5, 112]), [[0, 100], [4, 100], [5, 112]]);
+  // Chỗ đổi nét đậm sang nhạt luôn là đỉnh, kể cả giữa đoạn thẳng.
+  assert.deepEqual(shape([100, 104, 108, 112, 116, 120], [3]).map(([k]) => k), [0, 3, 5]);
+  // Đường dài bất kỳ: mọi điểm gốc cách đường đã nắn không quá 2 lần STRAIGHT (3 px), vẫn trong tầm rê chuột HIT = 6 px.
+  const ys = Array.from({ length: 27 }, (_, k) => 200 + 40 * Math.sin(k / 4) + ((k * 7) % 5) - 2);
+  const path = straighten(line(ys));
+  assert.ok(path.length < ys.length / 2);
+  ys.forEach((y, k) => {
+    const j = path.findIndex((p) => p.k >= k);
+    const [a, b] = path[j].k === k ? [path[j], path[j]] : [path[j - 1], path[j]];
+    const at = a === b ? a.y : a.y + ((b.y - a.y) * (k * 10 - a.x)) / (b.x - a.x);
+    assert.ok(Math.abs(at - y) <= 6, `nến ${k}: ${at} khác ${y}`);
+  });
+});
+
 test("Rê chuột vào đường: giá tại nến, khoảng cách tới đường, tên nến theo khung", () => {
   const points = [{ i: 2, price: 10 }, { i: 6, price: 18 }, { i: 7, price: 18 }];
   assert.deepEqual([1, 2, 4, 6, 7, 8].map((i) => priceAt(points, i)), [null, 10, 14, 18, 18, null]);
@@ -1001,15 +1087,17 @@ test("Ichimoku dự phóng: mọi đường và hình đều có tên, câu gi�
   const p = Indicators.defaults(def);
   const note = (key, ahead) => def.plots.find((x) => x.key === key).note(p, ahead);
   for (const plot of def.plots.filter((x) => !x.type)) assert.ok(note(plot.key, 0).length > 20, plot.key);
-  assert.match(note("kijun", 0), /26 nến/);
+  assert.match(note("kijun", 0), /17 nến/); // Kijun mặc định 17, như Ichimoku Trịnh Phát
   assert.match(note("senkouB", 10), /không phải dự báo/); // 26 nến mây đầu tiên tính từ giá đã có
   assert.doesNotMatch(note("senkouB", 0), /không phải dự báo/);
 
   const candles = fakeCandles(300);
   const out = forecastOf(candles);
+  for (const line of out.pricePath.lines) assert.ok(!line.straight); // mũi tên giá vốn đã thẳng tới đích
   for (const line of out.forecast.lines) {
     const start = line.points[0].i - (candles.length - 1); // Senkou nối từ nến +26
     assert.match(line.name, /dự phóng$/);
+    assert.equal(line.straight, true, line.ref); // vẽ thành vài đoạn ngang / chéo thẳng như đường trong lịch sử
     // Tenkan, Kijun đậm 10 nến nhưng câu giải thích vẫn theo số đo: quá đoạn đáng tin là nói rõ.
     const sure = { tenkan: 9, kijun: 11, senkouA: 10, senkouB: 16, dg1: 18, dg2: 25 }[line.ref];
     assert.match(line.note(start + sure), /Đoạn đáng tin/);
@@ -1034,7 +1122,7 @@ test("Ichimoku dự phóng: mã mới niêm yết, ít nến vẫn tính đượ
 test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từng đoạn giá; Kijun, mây mỏng của nhiều khung trùng nhau thì nặng điểm hơn", () => {
   const def = Indicators.get("ichimoku-forecast");
   const seen = new Set();
-  let [shared, flat, hidden] = [0, 0, 0];
+  let [shared, flat, hidden, jumped, plus] = [0, 0, 0, 0, 0];
   for (let seed = 1; seed <= 30; seed++) {
     const candles = fakeCandles(300, seed).map((c, k) => ({ ...c, volume: 1000 + 137 * ((k * seed) % 11) }));
     const last = candles.length - 1;
@@ -1055,6 +1143,8 @@ test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từn
       assert.deepEqual(names.sort(), b.names.sort());
       names.forEach((name) => seen.add(name.replace(/ (1 giờ|4 giờ|Ngày|Tuần)$/, "")));
       if (b.score > 2) shared++;
+      jumped += Boolean(b.jumped);
+      plus += b.plus > 0;
     });
 
     // Mũi tên: thẳng từ giá tới vùng đích, đi ngang thì hết tầm; luôn có kịch bản dễ xảy ra nhất, kịch bản khác từ 25% mới vẽ.
@@ -1095,6 +1185,7 @@ test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từn
     assert.ok(seen.has(name), `mẫu thử chưa gặp ${name}`);
   }
   assert.ok(shared > 3, "mẫu thử phải có vùng mà nhiều khung trùng nhau");
+  assert.ok(jumped > 3 && plus > 0, `mẫu thử phải có lúc vùng mây được chọn thay vùng nhiều điểm hơn (${jumped}) và lúc Kijun ở sau giá (${plus})`);
 });
 
 test("Ichimoku dự phóng: kịch bản giá rút ngắn theo số nến dự phóng; chưa đủ nến thì nói rõ, không vẽ; có dòng Bollinger", () => {
@@ -1306,6 +1397,40 @@ test("VPVR: chia khối lượng theo đoạn Đỉnh–Đáy, POC và Value Are
   assert.deepEqual(out.profile.rows.map((r) => r.inValueArea), [false, true, true, false]);
   close(out.vah, 13);
   close(out.val, 11);
+  // POC vẽ nét liền, đậm; VAH, VAL nét đứt.
+  assert.deepEqual(out.lines.levels.map((l) => [l.label, !!l.bold, !!l.dash]), [["POC", true, false], ["VAH", false, true], ["VAL", false, true]]);
+});
+
+test("VPVR: khối lượng phiên tăng là mua, phiên giảm là bán; vị trí trái / phải; màu xanh biển, vàng, POC đỏ tươi", () => {
+  const candles = [
+    { open: 10, high: 14, low: 10, close: 14, volume: 400 }, // phiên tăng: mua 100 mỗi hàng
+    { open: 12, high: 12, low: 11, close: 11, volume: 300 }, // phiên giảm: bán 300 ở hàng 11–12
+    { open: 13, high: 13, low: 13, close: 13, volume: 50 }, // C = O tính là mua, như cột Khối lượng
+  ];
+  const def = Indicators.get("vpvr");
+  const out = Indicators.compute("vpvr", candles, Indicators.defaults(def, { rows: 4 }));
+  assert.deepEqual(out.profile.rows.map((r) => [r.buy, r.sell, r.volume]), [[100, 0, 100], [100, 300, 400], [100, 0, 100], [150, 0, 150]]);
+  assert.equal(out.profile.left, false); // mặc định bám phải
+  assert.equal(Indicators.compute("vpvr", candles, Indicators.defaults(def, { rows: 4, side: "Trái" })).profile.left, true);
+  assert.equal(ITEMS.vpvr.params.side, "Trái"); // trong nhóm chỉ báo bám trái, không che đường dự phóng
+
+  const plot = (key) => def.plots.find((x) => x.key === key);
+  assert.deepEqual([plot("profile").color, plot("profile").color2, plot("profile").names], ["#2962ff", "#fdd835", ["mua", "bán"]]);
+  assert.equal(plot("lines").color, "#ff3b3b");
+  const red = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  const [poc, candle] = [red("#ff3b3b"), red("#ef5350")];
+  assert.ok(poc[0] > candle[0] && poc[1] < candle[1] && poc[2] < candle[2]); // đỏ tươi hơn màu nến giảm
+});
+
+test("Bản lưu VPVR trước bản 10: hai màu cũ (ngoài / trong vùng chính) về mua / bán mới, POC đỏ cũ về đỏ tươi; màu tự chọn khác thì giữ", () => {
+  const def = Indicators.get("vpvr");
+  const open = (version, styles) => mergeStyles(def, {}, readList({ version, list: [{ type: "vpvr", styles }] })[0].styles);
+  const saved = { profile: { visible: true, color: "#5d606b", color2: "#2962ff" }, lines: { visible: false, color: "#EF5350" } };
+  const s = open(9, saved);
+  assert.deepEqual([s.profile.color, s.profile.color2, s.profile.visible, s.lines.color, s.lines.visible], ["#2962ff", "#fdd835", true, "#ff3b3b", false]);
+  assert.equal(open(9, { lines: { color: "#00ff00" } }).lines.color, "#00ff00");
+  const kept = open(10, saved); // chọn lại sau khi đã chuyển thì giữ
+  assert.deepEqual([kept.profile.color, kept.profile.color2, kept.lines.color], ["#5d606b", "#2962ff", "#ef5350"]);
 });
 
 test("Correlation: cùng chiều → 1, ngược chiều → −1, thiếu dữ liệu so sánh → null", () => {
@@ -1348,9 +1473,10 @@ test("MA khối lượng: bản lưu trước bản 8 còn ghi là ẩn thì hi�
   const read = (version) => mergeStyles(Indicators.get("volume"), {}, readList({ version, list: [{ type: "volume", styles }] })[0].styles);
   for (const version of [0, 3, 7]) assert.deepEqual([read(version).ma.visible, read(version).ma.color, read(version).volume.color], [true, "#ff8800", "#00ff00"]); // màu tự chọn vẫn còn
   assert.equal(read(8).ma.visible, false);
-  // Chikou của Ichimoku dự phóng: bản 7 đã chuyển rồi, lên bản 8 không ẩn lại đường người dùng vừa bật.
-  const chikou = (version) => mergeStyles(Indicators.get("ichimoku-forecast"), {}, readList({ version, list: [{ type: "ichimoku-forecast", styles: { chikou: { visible: true } } }] })[0].styles).chikou.visible;
-  assert.deepEqual([6, 7, 8].map(chikou), [false, true, true]);
+  // Chikou của Ichimoku dự phóng: từ bản 9 mặc định hiện, bản lưu nào cũng hiện; sau đó người dùng tắt thì giữ.
+  const chikou = (version, visible) => mergeStyles(Indicators.get("ichimoku-forecast"), {}, readList({ version, list: [{ type: "ichimoku-forecast", styles: { chikou: { visible } } }] })[0].styles).chikou.visible;
+  assert.deepEqual([6, 7, 8].map((v) => chikou(v, false)), [true, true, true]);
+  assert.equal(chikou(9, false), false);
 });
 
 test("Khối lượng: cột tô theo hướng nến, MA khối lượng là SMA", () => {
@@ -1491,4 +1617,6 @@ test("Các dự phóng cũ: khung khác chỉ lấy nến đã đóng cửa; câ
   assert.match(text, /Thực tế là .*lệch .* ATR/);
   assert.equal(line.dot && line.dash, true);
   assert.ok(Number.isFinite(price));
+  // Dự phóng cũ cũng nắn thẳng như dự phóng mới; mũi tên giá cũ vốn đã thẳng.
+  assert.ok(out.past.lines.every((l) => l.straight === (l.ref !== "pricePath")));
 });

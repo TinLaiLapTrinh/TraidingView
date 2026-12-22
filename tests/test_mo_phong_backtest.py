@@ -262,14 +262,17 @@ def test_marks_are_every_frame_then_the_nearest_old_and_crowded_prices(walk):
         marks, walls = mp.marks_of(s, i, mp.cloud_ahead(s, i))
         level = lambda off: c + off * s.atr[i]  # noqa: E731
         spot = mp.thin_cloud(s, i)
-        main = [(name, level(off)) for off, name, main in marks if main]
-        thin = [("khe mây" if spot["twist"] else "mây mỏng", pytest.approx((spot["from"] + spot["to"]) / 2))] if spot else []
-        each = [("Kijun", pytest.approx(s.line["kijun"][i])), *thin]
-        assert main == [(f"{name} {frame}", v) for frame in ("1 giờ", "4 giờ") for name, v in each] + [(f"{name} Ngày", v) for name, v in thin]
-        rest = [(name, level(off)) for off, name, main in marks if not main]
+        main = [(name, level(off), pts, cloud) for off, name, pts, cloud in marks if pts > mp.OTHER]
+        thin = [("khe mây" if spot["twist"] else "mây mỏng", pytest.approx((spot["from"] + spot["to"]) / 2), True)] if spot else []
+        each = [("Kijun", pytest.approx(s.line["kijun"][i]), False), *thin]
+        # Tầm 26 nến là dài hạn: khung Ngày (đang xem), Tuần, Tháng được 1 điểm, 1 giờ và 4 giờ chỉ AWAY_FRAME điểm.
+        assert main == [(f"{name} {frame}", v, mp.AWAY_FRAME, cloud) for frame in ("1 giờ", "4 giờ") for name, v, cloud in each] + [
+            (f"{name} Ngày", v, 1, cloud) for name, v, cloud in thin]
+        rest = [(name, level(off), cloud) for off, name, pts, cloud in marks if pts <= mp.OTHER]
         bands = [v for v, way in ((s.bands[0][i], 1), (s.bands[1][i], -1)) if way * (v - c) > 0]
-        assert [v for _, v in rest] == pytest.approx([s.line["dg65"][i], s.line["dg129"][i], *want, *bands])
-        assert [name for _, name, _ in walls[:2]] == ["DG65", "DG129"]
+        assert [v for _, v, _ in rest] == pytest.approx([s.line["dg65"][i], s.line["dg129"][i], *want, *bands])
+        assert not any(cloud for *_, cloud in rest)
+        assert [name for _, name, *_ in walls[:2]] == ["DG65", "DG129"]
 
 
 def test_same_numbers_as_the_web_version():
@@ -294,15 +297,19 @@ def test_same_numbers_as_the_web_version():
         (160, [1219.5574, 1240.929, 1253.9948], [1160.1116, 1224.0343, 1253.9948], (0.048594, 0.054408), 0.037715, (1152.4191, 1513.4731),
          (1260.4633, 0.516926, 4, 9, 1260.4633, "dải trên Bollinger + vùng phân phối giá", ""),
          (1214.9751, 0.445359, 7, 9, 1220.0318, "Kijun Ngày", "")),
+        # Vùng trên là khe mây dù vùng Kijun Ngày gần giá hơn: vùng có mây luôn đứng trước.
+        (219, [1232.3256, 1190.3095, 1171.571], [1292.4176, 1227.0323, 1172.4332], (0.17053, 0.569965), 0.237971, (952.8737, 1401.2371),
+         (1338.3278, 0.147798, 14, 12, 1338.3278, "khe mây 1 giờ + khe mây 4 giờ + khe mây Ngày", "DG65, Senkou B mây dày"),
+         (1160.7757, 0.61423, 6, 8, 1160.7757, "Kijun Tuần + DG129 + Fibonacci 0,5", "")),
         (230, [1188.4002, 1181.5838, 1141.6978], [1216.3884, 1182.2245, 1147.5038], (0.076396, 0.692956), 0.012128, (957.7634, 1272.4256),
          (1197.9918, 0.488835, 4, 3, 1204.5289, "Kijun Ngày + Fibonacci 0,786 + dải trên Bollinger + đỉnh cũ", ""),
          (1160.7757, 0.499037, 3, 3, 1160.7757, "Kijun Tuần + DG129", "")),
-        (275, [1124.9596, 1186.4368, 1221.1788], [1107.7714, 1128.7303, 1221.1788], (0.317696, 0.614758), 0.108433, (960.0721, 1498.5743),
-         (1250.683, 0.646725, 4, 11, 1250.683, "dải trên Bollinger", ""),
-         (1093.8602, 0.244842, 12, 11, 1093.8602, "khe mây 1 giờ + khe mây 4 giờ + khe mây Ngày", "DG65, Senkou B mây dày")),
-        (299, [1290.9949, 1306.9618, 1371.5647], [1269.3564, 1298.6821, 1363.8928], (0.081953, 0.150325), 0.236831, (1176.8717, 1554.8201),
-         (1438.4476, 0.336434, 12, 15, 1438.4476, "vùng phân phối giá", ""),
-         (1265.173, 0.426735, 9, 15, 1265.173, "Kijun 1 giờ + Kijun 4 giờ + vùng phân phối giá", "")),
+        (275, [1124.9904, 1186.9261, 1227.0862], [1107.8022, 1129.2197, 1229.515], (0.317696, 0.614758), 0.111814, (962.294, 1498.5743),
+         (1250.683, 0.654307, 4, 11, 1250.683, "dải trên Bollinger", ""),
+         (1093.8602, 0.23388, 12, 11, 1093.8602, "khe mây 1 giờ + khe mây 4 giờ + khe mây Ngày", "DG65, Senkou B mây dày")),
+        (299, [1290.9949, 1307.7427, 1377.6935], [1269.3564, 1299.463, 1367.3829], (0.081953, 0.150325), 0.245163, (1190.0807, 1555.6638),
+         (1438.4476, 0.34212, 12, 15, 1438.4476, "vùng phân phối giá", ""),
+         (1265.173, 0.412716, 9, 15, 1265.173, "Kijun 1 giờ + Kijun 4 giờ + vùng phân phối giá", "")),
     )
     for i, tenkan, kijun, odds, still, span, *aims in scenes:
         s, (ways, _, cloud, scene) = at(i)
@@ -358,6 +365,28 @@ def flat_series(moves):
     """Giá đứng ở 100, ATR 10, rồi đi theo `moves` = [(đỉnh, đáy, đóng cửa)] từ nến 1. Kijun đứng ở 130."""
     bars = [(100, 100, 100), *moves]
     return SimpleNamespace(high=[b[0] for b in bars], low=[b[1] for b in bars], close=[b[2] for b in bars], atr=[10.0] * len(bars), line={"kijun": [130.0] * len(bars)})
+
+
+def test_favored_frames_are_small_for_short_reach_and_large_for_long_reach():
+    assert mp.favored("D") == ("D", "W", "M")  # H = 26 nến: dài hạn
+    assert mp.favored("D", 10) == ("1h", "4h", "D")
+    assert mp.favored("W", 10) == ("4h", "D", "W")
+    assert mp.favored("1h", 26) == mp.favored("15m", 26) == ("1h", "4h", "D")
+    assert mp.favored("M", 26) == ("D", "W", "M")
+
+
+def test_target_prefers_a_cloud_zone_even_when_a_nearer_zone_scores_more():
+    # Hai đoạn giá, theo ATR: đoạn 0 lên tới 3, đoạn 1 chỉ tới 1,5. Vùng gần (1,2 – 1,4) cả hai đoạn chạm, vùng mây ở 2,5 chỉ đoạn 0 chạm.
+    rows = [[min(3.0, 0.2 * (k + 1)), min(1.5, 0.2 * (k + 1))] for k in range(mp.H)]
+    scene = {"high": rows, "low": [[-v for v in row] for row in rows], "weights": [1.0, 1.0]}
+    near = [(1.2, "DG65", mp.OTHER, False), (1.3, "đỉnh cũ", mp.OTHER, False), (1.4, "vùng phân phối giá", mp.OTHER, False)]
+    cloud = [(2.5, "mây mỏng Ngày", 1, True)]
+    aim = lambda marks, beyond=0: mp.aim_of(1, scene, None, 0, marks, 1, beyond=beyond)  # noqa: E731
+    assert aim(near)["names"] == ["DG65", "đỉnh cũ", "vùng phân phối giá"]
+    best = aim(near + cloud)  # theo điểm × sức nặng thì vùng gần hơn (0,75 × 2 > 1 × 1), nhưng vùng có mây đứng trước
+    assert (best["names"], best["away"], best["cloud"], best["score"]) == (["mây mỏng Ngày"], 2.5, 1, 1)
+    assert aim(near + cloud, beyond=0.5)["score"] == 1.5  # Kijun khung ưu tiên đã ở sau giá: vùng mây thêm điểm
+    assert aim(near, beyond=0.5)["score"] == pytest.approx(0.75)  # vùng không có mây thì không cộng
 
 
 def test_scene_score_asks_which_zone_was_touched_first():

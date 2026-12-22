@@ -12,21 +12,24 @@
  *   desc      "Dùng để" theo tài liệu; keywords: từ khóa tìm kiếm thêm
  *   pane      "price" = vẽ theo mức giá (mặc định nằm trên nến), "own" = có thang đo riêng (mặc định pane riêng bên dưới).
  *             Người dùng đổi chỗ được cho cả hai loại (chart-indicators.js lo, chỉ báo không cần biết)
- *   format    "volume" = số dạng gọn (8,77 M) trên chú thích và trục; precision: số chữ số thập phân
+ *   home      chỗ đặt mặc định khác với pane: "over" = chồng lên khung nến, nền trong suốt (Khối lượng); "own" = pane riêng
+ *   format   "volume" = số dạng gọn (8,77 M) trên chú thích và trục; precision: số chữ số thập phân
+ *   front    true – chồng lên nến thì nằm trên nến (Khối lượng); không có thì cột chồng lên nến nằm sau nến
  *   paneHeight chiều cao pane riêng (px); pinBottom: pane riêng luôn nằm dưới cùng (Khối lượng)
  *   builtin   chỉ báo mặc định: luôn có trên biểu đồ, chỉ một bản, ẩn được nhưng không xóa
  *   pinValues giá trị luôn hiện trên chú thích; không khai báo thì chỉ hiện khi rê chuột, cho đỡ rối
  *   collapseHidden  ẩn = tắt hẳn: gỡ pane riêng thay vì để trống
  *   params    [{ key, short, label, type: "int" | "number" | "select" | "symbol", default, min, max, step, options }]
  *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX)
- *   plots     [{ key, label, type, color, color2, alpha, width, weight, offset(p), gaps, upper, lower,
+ *   plots     [{ key, label, type, color, color2, names, alpha, width, weight, offset(p), gaps, upper, lower,
  *                colorBy, bare, visible, reach(p) }]
+ *             names: [tên màu chính, tên màu thứ hai] hiện ở hộp chỉnh màu (VPVR: mua, bán)
  *             type: "line" (mặc định) | "histogram" (color: dương, color2: âm) | "cloud" (tô giữa upper, lower)
- *                   | "profile" (hồ sơ khối lượng) | "levels" (các mức giá nằm ngang)
+ *                   | "profile" (hồ sơ khối lượng; color: mua, color2: bán) | "levels" (các mức giá nằm ngang)
  *                   | "draw" (hình vẽ tự do: đường gấp khúc, vùng giá; xem drawShapes trong chart-indicators.js)
  *             offset(p): số phiên dịch đi khi vẽ (dương = tới trước, âm = lùi lại)
  *             weight: mức đậm mặc định 1–4 của đường trong hình "draw"; không khai báo = hình không có đường nào.
- *                     Plot "line" lấy theo width (1 px = mức 2)
+ *                     Plot "line" lấy theo weight nếu có, không thì theo width (1 px = mức 2)
  *             gaps: ngắt đường ở chỗ không có giá trị (SuperTrend)
  *             colorBy: tô histogram theo dấu của chuỗi khác (Khối lượng: hướng nến)
  *             bare: chú thích chỉ ghi số; visible: false = mặc định ẩn

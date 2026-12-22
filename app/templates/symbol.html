@@ -27,6 +27,12 @@
     {# Thanh trên cùng của trang bị biểu đồ phủ kín: lối về bảng giá nằm ở đây #}
     <a class="home-link" href="{{ url_for('pages.index') }}" title="Về bảng giá" aria-label="Về bảng giá">←</a>
     <div class="chart-tabs" id="chart-tabs" role="group" aria-label="Các tab biểu đồ"></div>
+    {# Nút gạt liên kết mã: bật thì đổi mã ở một tab là mọi tab đổi theo (history-chart.js) #}
+    <label class="sync-switch" title="Liên kết các mã chứng khoán: bật thì đổi mã ở một tab, mọi tab và mọi ô đổi theo (mỗi ô giữ khung thời gian, chỉ báo của nó)">
+      <input type="checkbox" role="switch" id="sync-symbols">
+      <span class="sync-track" aria-hidden="true"></span>
+      <span class="sync-text">Liên kết mã</span>
+    </label>
     <button type="button" class="layout-btn link-btn" id="link-btn" aria-pressed="true" aria-label="Tìm mã thì mở cả bộ ô của mã đó">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
@@ -157,6 +163,10 @@
       <div class="cell-head">
         <span class="cell-name" title="Kéo lên dải tab để tách thành tab riêng, kéo sang ô khác để đổi chỗ, bấm đúp để phóng to"></span>
         <span class="cell-tf" role="group" aria-label="Khung thời gian của ô này"></span>
+        {# Chỉ báo riêng của ô này: bật tắt nhóm, ⚙ từng nhóm, thêm chỉ báo (menu do js/chart-groups.js dựng) #}
+        <button type="button" class="cell-ind" aria-haspopup="menu" aria-expanded="false" title="Chỉ báo của ô này: bật tắt nhóm, cài đặt, thêm chỉ báo" aria-label="Chỉ báo của ô này">
+          <span class="fx" aria-hidden="true">ƒx</span>
+        </button>
         <button type="button" class="cell-zoom" aria-pressed="false">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"
                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
