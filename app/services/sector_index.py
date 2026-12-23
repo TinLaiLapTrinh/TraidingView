@@ -65,7 +65,8 @@ khớp mã nào trên sàn (NVL bị loại: phiên 9/10/2026 NVL khớp 73 tri�
   rộng hơn thật một chút), rồi nới để luôn chứa giá mở và đóng cửa.
 - Khối lượng: tổng khối lượng các mã thành viên (cổ phiếu, đã điều chỉnh như nến trong kho).
 - Nguồn là nến ngày giá điều chỉnh trong kho, nên chỉ có khung Ngày (Tuần, Tháng do biểu đồ gộp), không có nến
-  phút/giờ và không chạy realtime: phiên đang giao dịch chỉ hiện sau khi kho nạp nến cuối ngày.
+  phút/giờ và không chạy realtime: phiên đang giao dịch chỉ hiện sau khi kho nạp nến cuối ngày và chỉ số được tính
+  lại (bảng sectors, sector_candles; tự chạy sau bước nạp nến hằng ngày, hoặc `flask refresh-sectors`).
 """
 
 import calendar
@@ -76,10 +77,13 @@ import threading
 import time
 import unicodedata
 
-from sqlalchemy import func, select
+from datetime import datetime, timezone
+
+from sqlalchemy import delete, func, select
 
 from .. import db
-from ..models import Candle, Fundamental, Symbol
+from ..models import Candle, Fundamental, Sector, SectorCandle, Symbol
+from . import store
 from .groups import GROUPS
 from .indicators import sma
 
@@ -87,7 +91,9 @@ EXCHANGE = "NGANH"  # phần trước dấu hai chấm của mã chỉ số ngà
 BASE_VALUE = 100.0  # điểm của phiên mốc
 BASE_TIME = calendar.timegm((2024, 1, 2, 0, 0, 0))  # phiên mốc: phiên đầu tiên từ ngày này (khớp ảnh ^BDS_TM, docstring)
 DECIMALS = 4  # số lẻ của nến: mốc 2024 nên năm 2013 chỉ còn vài điểm, làm tròn 2 số lẻ sẽ thành bậc thang
-CACHE_TTL = 1800  # giây, như dữ liệu nền của RRG: nạp nến hoặc đổi nhóm xong phải chờ hoặc khởi động lại app
+# Giây giữ bản trong RAM. Hết hạn thì đọc lại bảng sectors (~30 ms), nên lệnh refresh-sectors chạy ở tiến trình
+# khác thì trang có số mới sau tối đa chừng này.
+CACHE_TTL = 300
 YEAR_SESSIONS = 250  # số phiên của "52 tuần" trên bảng thông số
 LIQUID_VALUE = 20e9  # đồng/phiên: giá trị khớp bình quân tối thiểu để vào chỉ số (xem docstring: khớp ảnh nhất)
 LIQUID_SESSIONS = 60  # số phiên gần nhất để tính thanh khoản
@@ -325,8 +331,38 @@ def _last(values):
     return _r2(values[-1] if values else None)
 
 
+def _group_caps(name):
+    """{symbol: vốn hóa (đồng) hoặc None} của các mã active thuộc nhóm `name`."""
+    return dict(
+        db.session.execute(
+            select(Symbol.symbol, Fundamental.market_cap)
+            .outerjoin(Fundamental, Fundamental.ticker == Symbol.ticker)
+            .where(Symbol.active.is_(True), Symbol.group_name == name)
+        ).all()
+    )
+
+
+def _latest(symbols):
+    """Thời gian nến mới nhất trong kho của các mã `symbols`, None nếu không mã nào có nến.
+
+    Gom theo mã để MySQL nhảy trên khóa chính: nhóm Xây dựng (184 mã) mất 11 ms, còn MAX(time) gộp một lần với
+    symbol IN (...) mất 430-930 ms (đo trên MySQL thật ngày 23/12/2026)."""
+    if not symbols:
+        return None
+    return max(
+        db.session.scalars(select(func.max(Candle.time)).where(Candle.symbol.in_(list(symbols))).group_by(Candle.symbol)),
+        default=None,
+    )
+
+
 class SectorIndexService:
-    """Tính và cache chỉ số của từng nhóm ngành từ kho nến."""
+    """Chỉ số của từng nhóm ngành: đọc bản đã tính sẵn trong bảng sectors và sector_candles, giữ thêm trong RAM.
+
+    Lúc mở biểu đồ chỉ đọc bản lưu (~30 ms), không tính và không đụng bảng candles: chỉ kiểm tra kho có nến mới hơn
+    hay không cũng đã mất tới 435 ms khi MySQL chưa nạp các trang khóa chính đó vào bộ nhớ (nhóm Xây dựng, đo ngày
+    23/12/2026). Bản lưu được tính lại sau bước nạp nến hằng ngày (refresh(), lệnh `flask refresh-sectors`); nhóm
+    chưa có bản lưu thì tính ngay lần đầu rồi lưu.
+    """
 
     def __init__(self, ttl=CACHE_TTL):
         self._ttl = ttl
@@ -336,7 +372,7 @@ class SectorIndexService:
     def data(self, code):
         """{name, members, market_cap, candles} của một nhóm; None nếu không có nhóm đó.
 
-        Giữ khóa cả lúc tính: ba ô biểu đồ (Ngày, Tuần, Tháng) và đầu trang mở cùng lúc chỉ tính một lần."""
+        Giữ khóa cả lúc đọc hoặc tính: ba ô biểu đồ (Ngày, Tuần, Tháng) và đầu trang mở cùng lúc chỉ làm một lần."""
         name = SECTORS.get(code)
         if name is None:
             return None
@@ -345,21 +381,60 @@ class SectorIndexService:
             hit = self._cache.get(code)
             if hit and hit[0] > now:
                 return hit[1]
-            built = self._build(name)
-            self._cache[code] = (now + self._ttl, built)
-            return built
+            row = db.session.get(Sector, code)
+            if row is not None and row.name == name:
+                data = self._read(row)
+            else:
+                caps = _group_caps(name)
+                data = self._save(code, name, caps, _latest(caps))
+            self._cache[code] = (now + self._ttl, data)
+            return data
+
+    def refresh(self, codes=None):
+        """Tính lại và lưu chỉ số của các nhóm `codes` (mặc định tất cả). Trả [(code, số mã, số nến)]."""
+        out = []
+        for code in codes or list(SECTORS):
+            name = SECTORS.get(code)
+            if name is None:
+                raise ValueError(f"Không có nhóm ngành {code!r}")
+            with self._locks[code]:
+                caps = _group_caps(name)
+                data = self._save(code, name, caps, _latest(caps))
+                self._cache[code] = (time.monotonic() + self._ttl, data)
+            out.append((code, len(data["members"]), len(data["candles"])))
+        return out
 
     @staticmethod
-    def _build(name):
-        caps = dict(
-            db.session.execute(
-                select(Symbol.symbol, Fundamental.market_cap)
-                .outerjoin(Fundamental, Fundamental.ticker == Symbol.ticker)
-                .where(Symbol.active.is_(True), Symbol.group_name == name)
-            ).all()
+    def _read(row):
+        candles = [
+            {"time": t, "open": o, "high": h, "low": l, "close": c, "volume": v}
+            for t, o, h, l, c, v in db.session.execute(
+                select(SectorCandle.time, SectorCandle.open, SectorCandle.high, SectorCandle.low, SectorCandle.close,
+                       SectorCandle.volume)
+                .where(SectorCandle.code == row.code)
+                .order_by(SectorCandle.time)
+            )
+        ]
+        return {"name": row.name, "members": row.members.split(), "market_cap": row.market_cap, "candles": candles}
+
+    def _save(self, code, name, caps, last):
+        """Tính rồi ghi đè bản lưu của nhóm (xóa nến cũ trước: công thức hoặc thành viên đổi thì phiên đầu cũng đổi)."""
+        data = self._build(name, caps, last)
+        db.session.execute(delete(SectorCandle).where(SectorCandle.code == code))
+        store._bulk_upsert(
+            SectorCandle.__table__,
+            [{"code": code, **c} for c in data["candles"]],
+            ["open", "high", "low", "close", "volume"],
         )
+        row = {"code": code, "name": name, "members": " ".join(data["members"]), "market_cap": data["market_cap"],
+               "last_time": last, "updated_at": datetime.now(timezone.utc)}
+        store._bulk_upsert(Sector.__table__, [row], ["name", "members", "market_cap", "last_time", "updated_at"])
+        db.session.commit()
+        return data
+
+    @staticmethod
+    def _build(name, caps, last):
         members, bars = [], {}
-        last = db.session.scalar(select(func.max(Candle.time)).where(Candle.symbol.in_(list(caps)))) if caps else None
         if last is not None:
             # Hai bước: chọn mã theo khoảng một năm gần nhất, rồi mới đọc cả lịch sử của riêng các mã được chọn.
             recent = {}

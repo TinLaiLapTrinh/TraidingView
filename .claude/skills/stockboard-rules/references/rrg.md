@@ -60,6 +60,7 @@ Thứ tự gán: ETF → danh sách chọn tay trong `GROUPS` → tên công ty 
 - Thứ tự trong `GROUPS` cũng là thứ tự hiển thị.
 - Đổi tên nhóm thì sửa `SECTOR_COLORS`. Link cũ dạng `/rrg?sector=Tên` và lựa chọn đã lưu trong trình duyệt sẽ không còn khớp.
 - Tên nhóm không được chứa dấu phẩy, vì tham số `sector` tách các ngành bằng dấu phẩy.
+- Trang Nhóm ngành tải theo trang: `/api/groups?offset=&limit=&q=` trả 6 nhóm mỗi lần (`PAGE_SIZE`), kèm `index` là mọi nhóm khớp để vẽ chip, và `next` là offset trang sau. `js/groups.js` tự gọi trang sau khi cuộn gần cuối. Bấm chip nhóm chưa tải thì tải dồn trong một lần gọi. Ô tìm kiếm lọc ở server. % của nhóm (`change_pct`, bình quân theo vốn hóa) tính ở server trên cả nhóm, nên không đổi khi lọc. Các trang cắt từ bảng đầy đủ mà `GroupBoard` giữ 10 phút.
 
 ## Chỉ số nhóm ngành trên trang biểu đồ (`services/sector_index.py`)
 
@@ -72,4 +73,5 @@ Mỗi nhóm trong `GROUPS` (trừ ETF, Khác) là một mã `NGANH:<tên bỏ d�
 - Khối lượng ảnh cao hơn tổng 9 mã khoảng 13–17 triệu cổ phiếu/phiên, gần như hằng số, chưa rõ nguồn; không phải NVL.
 - Chỉ có khung D từ kho nến (Tuần, Tháng do biểu đồ gộp); server trả 400 với khung khác, giao diện tắt nút phút/giờ. Không realtime.
 - `/api/history` trả thêm `kind: "sector"` để biểu đồ hiện 2 số lẻ và ghi chú riêng. `/api/symbol` của mã ngành không hỏi TradingView.
-- Cache 30 phút mỗi nhóm. Đọc kho hai bước (vài tháng gần nhất để chọn mã, rồi cả lịch sử của mã được chọn) để nhóm nhiều mã như Xây dựng không phải đọc hơn nửa triệu nến.
+- **Tính sẵn rồi lưu** vào bảng `sectors` (thành viên, vốn hóa, `last_time`) và `sector_candles` (nến chỉ số, điểm). Lúc mở biểu đồ chỉ đọc bản lưu (~40 ms, so với 0,6–1,5 giây khi tính) rồi giữ trong RAM 5 phút; request không đụng bảng `candles`. Bản lưu được tính lại bằng `refresh-sectors` (39 nhóm, ~30 giây), và tự chạy sau bước nạp nến hằng ngày. Nhóm chưa có bản lưu thì request đầu tự tính rồi lưu. Sửa công thức, ngưỡng chọn mã, hoặc nạp nến/gán nhóm bằng lệnh tay thì phải chạy `refresh-sectors`, nếu không biểu đồ vẫn hiện bản cũ.
+- Lúc tính, đọc kho hai bước (vài tháng gần nhất để chọn mã, rồi cả lịch sử của mã được chọn) để nhóm nhiều mã như Xây dựng không phải đọc hơn nửa triệu nến.

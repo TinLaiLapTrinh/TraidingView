@@ -20,6 +20,8 @@ MAX_QUOTES = 50
 MAX_BARS = 5  # nến realtime chỉ dành cho trang chi tiết: tối đa 4 ô biểu đồ
 SSE_KEEPALIVE = 15  # giây: gửi dòng chú thích để proxy/trình duyệt không cắt kết nối im lặng
 RRG_PUSH_INTERVAL = 1.0  # giây: RRG realtime đẩy tối đa một lần mỗi giây (mỗi lần tính ~50 ms)
+MAX_GROUP_QUERY = 50  # ký tự: từ khóa lọc của trang Nhóm ngành
+MAX_GROUP_OFFSET = 1000  # nhóm: chặn offset vô lý (hiện có 40 nhóm)
 
 log = logging.getLogger(__name__)
 
@@ -96,13 +98,19 @@ def _attach_groups(items):
 
 @bp.get("/groups")
 def groups_list():
-    """GET /api/groups — toàn bộ mã xếp theo nhóm ngành kiểu CTCK (Họ Vin, Ngân hàng, BĐS_KCN...).
+    """GET /api/groups?offset=0&limit=6&q=ngân — mã xếp theo nhóm ngành kiểu CTCK (Họ Vin, Ngân hàng, BĐS_KCN...), theo trang.
 
     Mỗi mã kèm giá đóng cửa phiên gần nhất trong kho nến, % thay đổi so với phiên trước và vốn hóa.
     Trong nhóm, mã xếp theo vốn hóa giảm dần. `ticker` của nhóm: mã chỉ số ngành mở được trên trang
-    biểu đồ (NGANH:BDS_TM), null với ETF và Khác. Kết quả được giữ 10 phút (services/groups.py).
+    biểu đồ (NGANH:BDS_TM), null với ETF và Khác. `next` là offset của trang sau (null khi hết), `index` là
+    mọi nhóm khớp để vẽ chip. Bảng đầy đủ được giữ 10 phút, các trang cắt từ bản đó (services/groups.py).
     """
-    return jsonify(current_app.extensions["groups"].data())
+    from ..services import groups as groups_svc
+
+    q = request.args.get("q", "")[:MAX_GROUP_QUERY]
+    offset = _int_arg("offset", 0, 0, MAX_GROUP_OFFSET)
+    limit = _int_arg("limit", groups_svc.PAGE_SIZE, 1, groups_svc.MAX_PAGE)
+    return jsonify(groups_svc.board_page(current_app.extensions["groups"].data(), q, offset, limit))
 
 
 @bp.get("/markets")

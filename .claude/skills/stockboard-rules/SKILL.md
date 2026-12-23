@@ -27,7 +27,7 @@ Chỉ đọc file liên quan. Công thức chỉ báo nằm ở `docs/cong-thuc-
 ```
 app/__init__.py          create_app(), chọn database, gắn service vào app.extensions, đổi exception thành mã HTTP
 app/config.py            mọi biến môi trường
-app/models.py            symbols, candles, fundamentals, signal_cache, assistant_chats, assistant_messages
+app/models.py            symbols, candles, fundamentals, signal_cache, assistant_chats, assistant_messages, sectors, sector_candles
 app/routes/api.py        JSON và SSE; chỉ kiểm tra tham số rồi gọi service
 app/routes/pages.py      trang HTML
 app/services/
@@ -75,7 +75,7 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | `indicators/ichimoku-forecast.js` | `ichimoku_forecast/mo_phong_backtest.py` (cùng công thức) |
 | `ITEMS`, `GROUPS` trong `indicators/groups.js` | cùng tên trong `mo_phong_backtest.py`, bảng nhóm trong `README.md` (`js/groups.js` là trang Nhóm ngành, không liên quan) |
 | `rrg_series`, `quadrant` trong `rrg.py` | `mo_phong_backtest.py` import hai hàm này |
-| Tên nhóm trong `groups.py` | `SECTOR_COLORS` trong `rrg.js`; chạy lại `refresh-groups`; mã `NGANH:...` của nhóm đổi theo (link, tab đã lưu hỏng) |
+| Tên nhóm trong `groups.py` | `SECTOR_COLORS` trong `rrg.js`; chạy lại `refresh-groups` rồi `refresh-sectors`; mã `NGANH:...` của nhóm đổi theo (link, tab đã lưu hỏng) |
 | `Candle`, `Symbol`, `Fundamental` | migration, `store.py` (danh sách cột ghi), `collector.py` |
 | Trường trả về của `/api/stream` | `realtime.js` (hàm `overlay`), `history-chart.js`, `screener.js`, `symbol.js` |
 | Biến trong `config.py` | `.env.example` |

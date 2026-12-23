@@ -88,6 +88,34 @@ def test_groups_list_has_latest_close_and_change_per_member(client):
     assert other["members"][0]["close"] is None and other["members"][0]["market_cap"] is None
 
 
+def test_groups_list_comes_in_pages_with_every_group_in_the_index(client):
+    first = client.get("/api/groups?limit=2").get_json()
+    assert [g["name"] for g in first["groups"]] == ["Ngân hàng", "Thép"]
+    assert first["offset"] == 0 and first["next"] == 2 and first["groups_total"] == 3
+    assert first["index"] == [{"name": "Ngân hàng", "matched": 2}, {"name": "Thép", "matched": 1},
+                              {"name": "Khác", "matched": 1}]
+    last = client.get("/api/groups?offset=2&limit=2").get_json()
+    assert [g["name"] for g in last["groups"]] == ["Khác"] and last["next"] is None
+    assert client.get("/api/groups?offset=9").get_json()["groups"] == []
+    assert len(client.get("/api/groups").get_json()["groups"]) == 3  # mặc định 6 nhóm một trang
+    assert client.get("/api/groups?limit=0").get_json()["next"] == 1  # limit kẹp về 1
+    assert client.get("/api/groups?offset=x").status_code == 400
+
+
+def test_groups_list_filters_on_the_server_and_keeps_the_whole_group_change(client):
+    body = client.get("/api/groups?q=aaa").get_json()
+    assert body["matched"] == 1 and body["groups_total"] == 1 and body["total"] == 4
+    bank = body["groups"][0]
+    assert [m["symbol"] for m in bank["members"]] == ["AAA"]
+    assert bank["count"] == 2 and bank["matched"] == 1
+    assert bank["change_pct"] == 2.0  # cả nhóm: (20 nghìn tỷ × −2% + 10 nghìn tỷ × 10%) / 30 nghìn tỷ
+    steel = client.get("/api/groups?q=THÉP").get_json()["groups"]  # khớp tên nhóm: giữ đủ mã
+    assert [m["symbol"] for m in steel[0]["members"]] == ["DDD"] and steel[0]["change_pct"] is None
+    assert client.get("/api/groups?q=công ty").get_json()["matched"] == 4  # khớp tên công ty
+    none = client.get("/api/groups?q=zzz").get_json()
+    assert none["groups"] == [] and none["index"] == [] and none["next"] is None and none["matched"] == 0
+
+
 def test_groups_list_is_kept_until_the_ttl_runs_out(app, client):
     assert client.get("/api/groups").get_json()["groups"][0]["members"][1]["close"] == 110_000.0
     with app.app_context():

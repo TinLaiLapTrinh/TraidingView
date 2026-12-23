@@ -8,7 +8,7 @@ import pytest
 
 from app import create_app, db
 from app.config import Config
-from app.models import Candle, Fundamental, Symbol
+from app.models import Candle, Fundamental, Sector, SectorCandle, Symbol
 from app.routes.api import TICKER_RE
 from app.services import sector_index as si
 from app.services.groups import GROUPS
@@ -270,3 +270,51 @@ def test_symbol_page_redirects_a_hand_typed_sector_ticker(client):
     assert res.status_code == 302 and res.headers["Location"].endswith("/symbol/NGANH:BDS_TM")
     assert client.get("/symbol/nganh:bds_tm").headers["Location"].endswith("/symbol/NGANH:BDS_TM")
     assert client.get("/symbol/NGANH:BDS_TM").status_code == 200
+
+
+def test_sector_index_is_saved_then_read_back_without_computing(client, monkeypatch):
+    app = client.application
+    first = client.get("/api/history/NGANH:BDS_TM").get_json()
+    with app.app_context():
+        row = db.session.get(Sector, "BDS_TM")
+        assert row.name == "BĐS_TM" and row.members == "DXG API PDR" and row.market_cap == 15_000_000_000_000
+        assert row.last_time == T0 + 59 * DAY
+        assert SectorCandle.query.filter_by(code="BDS_TM").count() == 60
+
+        def no_build(*args):
+            raise AssertionError("đã có bản lưu, không được tính lại")
+
+        monkeypatch.setattr(si.SectorIndexService, "_build", staticmethod(no_build))
+        fresh = si.SectorIndexService()  # RAM trống, như vừa khởi động lại server
+        data = fresh.data("BDS_TM")
+    assert data["members"] == ["DXG", "API", "PDR"] and data["market_cap"] == 15e12
+    assert data["candles"] == first["candles"]
+
+
+def test_sector_index_serves_the_saved_copy_until_it_is_refreshed(client):
+    app = client.application
+    client.get("/api/history/NGANH:BDS_TM")
+    with app.app_context():
+        for sym in ("NVL", "DXG", "API", "PDR"):  # nạp thêm một phiên
+            db.session.add(Candle(symbol=sym, time=T0 + 60 * DAY, open=1e4, high=1e4, low=1e4, close=1e4, volume=100))
+        db.session.commit()
+        service = si.SectorIndexService()
+        assert service.data("BDS_TM")["candles"][-1]["time"] == T0 + 59 * DAY  # lúc xem chỉ đọc bản lưu
+        [(code, _, count)] = service.refresh(["BDS_TM"])  # số mã có thể đổi: phiên mới làm đổi tương quan
+        assert (code, count) == ("BDS_TM", 61)
+        assert service.data("BDS_TM")["candles"][-1]["time"] == T0 + 60 * DAY  # RAM cũng có bản mới ngay
+        assert db.session.get(Sector, "BDS_TM").last_time == T0 + 60 * DAY
+        assert SectorCandle.query.filter_by(code="BDS_TM").count() == 61
+
+
+def test_refresh_sectors_command_saves_the_chosen_groups(client):
+    app = client.application
+    runner = app.test_cli_runner()
+    res = runner.invoke(args=["refresh-sectors", "--codes", "bds_tm,ngan_hang"])
+    assert res.exit_code == 0, res.output
+    assert "BDS_TM" in res.output and "3 mã     60 nến" in res.output and "Xong 2 nhóm" in res.output
+    with app.app_context():
+        assert db.session.get(Sector, "NGAN_HANG").members == ""  # VCB không có nến
+        assert db.session.get(Sector, "THEP") is None
+    bad = runner.invoke(args=["refresh-sectors", "--codes", "KHONG_CO"])
+    assert bad.exit_code == 2 and "KHONG_CO" in bad.output

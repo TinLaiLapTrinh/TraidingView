@@ -1115,6 +1115,10 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .group-chart { display: inline-flex; align-self: center; margin-left: -4px; padding: 2px; color: var(--muted); border-radius: 4px; }
 .group-chart:hover, .group-chart:focus-visible { color: var(--accent); background: var(--panel-2); }
 .group-body { max-height: 360px; overflow-y: auto; }
+/* Mốc cuối lưới: cuộn tới gần thì groups.js tải thêm nhóm; lúc tải hiện chữ, lỗi thì có nút Thử lại. */
+.groups-more { min-height: 1px; padding: 16px 0 24px; text-align: center; }
+.groups-more:empty { padding: 0; }
+.groups-more .btn { margin-left: 8px; }
 .grid.compact th, .grid.compact td { padding: 6px 12px; }
 .grid.compact .desc { max-width: 200px; }
 

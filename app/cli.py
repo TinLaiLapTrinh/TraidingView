@@ -3,6 +3,7 @@
     flask refresh-universe                 # danh sách mã -> symbols
     flask refresh-candles [--limit N] [--full] [--symbols TMB,CLM]   # nến ngày -> candles
     flask refresh-fundamentals [--caps-only]     # cơ bản -> fundamentals; --caps-only: chỉ lấp vốn hóa trống
+    flask refresh-sectors [--codes BDS_TM,NGAN_HANG]   # chỉ số nhóm ngành tính sẵn -> sectors, sector_candles
     flask dnse-watch FPT HPG [--seconds N]       # xem giá realtime DNSE trên terminal
     flask db-info                                # DB đang dùng (MySQL/SQLite) + số dòng mỗi bảng
 
@@ -123,6 +124,7 @@ def refresh_candles_cmd(limit, full, symbols):
         f"Xong: ok={res['ok']} fail={res['fail']} rows~{res['rows']} nạp lại vì giá điều chỉnh đổi={res['reloaded']}. "
         f"Tổng candles = {store.candle_count()}"
     )
+    click.echo("Biểu đồ nhóm ngành vẫn là bản tính trước đó: chạy 'flask refresh-sectors' để tính lại.")
 
 
 @click.command("dnse-watch")
@@ -180,6 +182,23 @@ def refresh_groups_cmd():
     for name in sorted(counts, key=groups.order_key):
         click.echo(f"{name:<26} {counts[name]:>5}")
     click.echo(f"Tổng: {sum(counts.values())} mã, {len(counts)} nhóm")
+    click.echo("Biểu đồ nhóm ngành vẫn dùng thành viên cũ: chạy 'flask refresh-sectors' để tính lại.")
+
+
+@click.command("refresh-sectors")
+@click.option("--codes", default="", help="Chỉ các nhóm này, cách nhau dấu phẩy (vd. BDS_TM,NGAN_HANG)")
+@with_appcontext
+def refresh_sectors_cmd(codes):
+    """Tính lại chỉ số nhóm ngành (NGANH:...) từ kho nến rồi lưu -> sectors, sector_candles. Chạy sau refresh-candles."""
+    wanted = [c.strip().upper() for c in codes.split(",") if c.strip()] or None
+    started = time.monotonic()
+    try:
+        done = current_app.extensions["sector_index"].refresh(wanted)
+    except ValueError as ex:
+        raise click.BadParameter(str(ex), param_hint="--codes")
+    for code, members, candles in done:
+        click.echo(f"{code:<26} {members:>3} mã  {candles:>5} nến")
+    click.echo(f"Xong {len(done)} nhóm sau {time.monotonic() - started:.0f} giây")
 
 
 @click.command("db-info")
@@ -209,6 +228,7 @@ def db_info_cmd():
 def register_cli(app):
     app.cli.add_command(db_info_cmd)
     app.cli.add_command(refresh_groups_cmd)
+    app.cli.add_command(refresh_sectors_cmd)
     app.cli.add_command(refresh_universe_cmd)
     app.cli.add_command(refresh_fundamentals_cmd)
     app.cli.add_command(refresh_candles_cmd)

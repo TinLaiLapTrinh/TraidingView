@@ -1,7 +1,7 @@
 """Tự cập nhật dữ liệu mỗi ngày: danh sách mã, dữ liệu cơ bản + vốn hóa, nhóm ngành, nến ngày.
 
-Giống chạy tay lần lượt `flask refresh-universe`, `refresh-fundamentals`, `refresh-groups`, `refresh-candles`, nhưng
-server tự chạy:
+Giống chạy tay lần lượt `flask refresh-universe`, `refresh-fundamentals`, `refresh-groups`, `refresh-candles`,
+`refresh-sectors`, nhưng server tự chạy:
 
 - Mỗi ngày lúc AUTO_UPDATE_AT giờ Việt Nam (mặc định 15:30: phiên đóng cửa 15:00, lúc này VNDirect đã có nến hôm nay).
 - Server tắt lúc tới giờ thì lần mở server kế tiếp chạy bù MỘT lần. Mốc đã chạy ghi ở instance/auto_update.json, nên
@@ -94,11 +94,18 @@ def _candles():
     return f"{res['ok']} mã, lỗi {res['fail']}, nạp lại vì giá điều chỉnh đổi {res['reloaded']}"
 
 
+def _sectors():
+    """Sau bước nến: tính sẵn chỉ số nhóm ngành để mở biểu đồ NGANH:... không phải tính lại."""
+    done = current_app.extensions["sector_index"].refresh()
+    return f"{len(done)} nhóm"
+
+
 STEPS = (
     ("danh sách mã", _universe),
     ("cơ bản + vốn hóa", _fundamentals),
     ("nhóm ngành", _groups),
     ("nến ngày", _candles),
+    ("chỉ số ngành", _sectors),
 )
 
 

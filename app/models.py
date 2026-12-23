@@ -134,3 +134,33 @@ class AssistantMessage(db.Model):
     error = Column(String(500))
     created_at = Column(DateTime, default=_utcnow)
     finished_at = Column(DateTime)
+
+
+class Sector(db.Model):
+    """Chỉ số nhóm ngành đã tính sẵn (services/sector_index.py), để mở biểu đồ NGANH:... không phải tính lại.
+
+    Tính lại bằng `flask refresh-sectors`, và tự chạy sau bước nạp nến hằng ngày. Nến của chỉ số nằm ở sector_candles.
+    """
+
+    __tablename__ = "sectors"
+
+    code = Column(String(64), primary_key=True)               # "BDS_TM" (mã đầy đủ NGANH:BDS_TM)
+    name = Column(String(64), nullable=False)                 # "BĐS_TM", tên nhóm trong services/groups.py
+    members = Column(Text, nullable=False, default="")        # mã thành viên cách nhau dấu cách, thanh khoản giảm dần
+    market_cap = Column(BigInteger)                           # VND, tổng vốn hóa các mã thành viên
+    last_time = Column(Integer)                               # unix giây: nến mới nhất trong kho của các mã nhóm lúc tính
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class SectorCandle(db.Model):
+    """Nến ngày của chỉ số nhóm ngành (điểm, không phải đồng). `time` = unix giây UTC như bảng candles."""
+
+    __tablename__ = "sector_candles"
+
+    code = Column(String(64), primary_key=True)               # "BDS_TM", khớp sectors.code
+    time = Column(Integer, primary_key=True)
+    open = Column(Double, nullable=False)
+    high = Column(Double, nullable=False)
+    low = Column(Double, nullable=False)
+    close = Column(Double, nullable=False)
+    volume = Column(BigInteger, nullable=False, default=0)    # tổng khối lượng các mã thành viên (cổ phiếu)

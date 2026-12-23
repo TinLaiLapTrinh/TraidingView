@@ -55,14 +55,15 @@ Mỗi người xem SSE giữ một luồng của server. Khi triển khai, WSGI 
 - `candles`: khóa `(symbol, time)`, `symbol` **không** có tiền tố sàn. Bảng hơn 4 triệu dòng.
 - `fundamentals`: khóa `ticker`, mỗi mã một dòng mới nhất. `sector` là ngành của TradingView (tiếng Anh).
 - Ngành hiển thị: ưu tiên `symbols.group_name`, thiếu thì mới dùng `fundamentals.sector`.
+- `sectors`, `sector_candles`: chỉ số nhóm ngành tính sẵn (khóa `code` và `(code, time)`, `code` như `BDS_TM`), ghi bằng `refresh-sectors`.
 
 ### Quy tắc
 
 - Chỉ báo **không** lưu thành cột. Lưu nến thô, tính lúc lọc, vì người dùng đổi được tham số.
 - Ghi nhiều dòng thì qua `store._bulk_upsert` (tự chọn cú pháp MySQL hoặc SQLite), không `session.add` từng dòng.
 - Đọc `candles` phải có điều kiện `time >= ...` và chỉ chọn cột cần. Không nạp cả bảng qua ORM.
-- Bảng chỉ có khóa chính `(symbol, time)`, nên điều kiện chỉ theo `time` (kể cả `MAX(time)` của cả bảng) làm MySQL quét hết 4 triệu dòng, mất 4 đến 9 giây. Luôn lọc kèm `symbol IN (...)` hoặc `symbol = ?`. Phiên mới nhất lấy qua `store.latest_times()` (gom theo mã, 17 ms); đuôi nến của mọi mã lấy qua `store.candle_tails(days, *cột)`.
-- `/api/groups` (trang Nhóm ngành) được giữ 10 phút trong `GroupBoard` (`services/groups.py`), còn chỉ số ngành được giữ 30 phút. Nạp kho hoặc `refresh-groups` xong thì phải chờ hết hạn, hoặc khởi động lại app.
+- Bảng chỉ có khóa chính `(symbol, time)`, nên điều kiện chỉ theo `time` (kể cả `MAX(time)` của cả bảng) làm MySQL quét hết 4 triệu dòng, mất 4 đến 9 giây. Luôn lọc kèm `symbol IN (...)` hoặc `symbol = ?`. `MAX(time) WHERE symbol IN (...)` gộp một lần cũng chậm (184 mã: 430–930 ms), viết `GROUP BY symbol` rồi lấy max (11 ms). Phiên mới nhất lấy qua `store.latest_times()` (gom theo mã, 17 ms); đuôi nến của mọi mã lấy qua `store.candle_tails(days, *cột)`.
+- `/api/groups` (trang Nhóm ngành) được giữ 10 phút trong `GroupBoard` (`services/groups.py`). Nạp kho hoặc `refresh-groups` xong thì phải chờ hết hạn, hoặc khởi động lại app. Chỉ số ngành đọc từ bảng `sectors`/`sector_candles` đã tính sẵn (xem `rrg.md`).
 - `upsert_fundamentals` ghi đè **mọi** cột, trường thiếu thành NULL. Vì vậy `refresh_fundamentals_vnd` chỉ được nhận mã chưa có dòng nào.
 - Hàm trong `store.py` không commit, nơi gọi (`collector.py`) commit.
 - Vòng lặp nhiều mã: một mã lỗi thì `rollback`, đếm `fail`, chạy tiếp; có nghỉ giữa các lần gọi và báo tiến độ.
@@ -79,7 +80,7 @@ Sửa `app/models.py` rồi:
 
 ## Lệnh nạp dữ liệu
 
-Thứ tự lần đầu: `db upgrade`, `refresh-universe`, `refresh-candles`, `refresh-fundamentals`, `refresh-groups`.
+Thứ tự lần đầu: `db upgrade`, `refresh-universe`, `refresh-candles`, `refresh-fundamentals`, `refresh-groups`, `refresh-sectors`.
 
 | Lệnh | Ghi chú |
 |---|---|
@@ -87,11 +88,12 @@ Thứ tự lần đầu: `db upgrade`, `refresh-universe`, `refresh-candles`, `r
 | `refresh-candles` | Mặc định chỉ nạp lại khoảng 15 ngày gần nhất, tự nạp lại toàn bộ mã nào có giá điều chỉnh đổi; `--full` nạp toàn bộ; `--symbols A,B` chỉ các mã đó; `--limit N` để thử |
 | `refresh-fundamentals` | TradingView trước, VNDirect lấp mã còn thiếu và vốn hóa còn trống; `--caps-only` chỉ lấp vốn hóa (RRG chọn mã theo vốn hóa) |
 | `refresh-groups` | Gán lại nhóm. Chạy lại sau `refresh-fundamentals` lần đầu, vì ngành TradingView là nguồn dự phòng |
+| `refresh-sectors` | Tính lại và lưu chỉ số nhóm ngành (39 nhóm, ~30 giây); `--codes BDS_TM,NGAN_HANG` chỉ các nhóm đó. Chạy sau `refresh-candles` hoặc `refresh-groups` chạy tay |
 | `dnse-watch FPT HPG --seconds 20` | Xem giá realtime trên terminal |
 
 **Giá điều chỉnh và nạp tăng dần:** khi một mã chia tách hoặc trả cổ tức, nguồn tính lại toàn bộ giá quá khứ. Từ 23/12/2026 `refresh-candles` so các nến cũ trong cửa sổ 15 ngày với kho: lệch quá `ADJUST_TOLERANCE` (0,1%) thì xóa và nạp lại toàn bộ lịch sử của mã đó (`collector.adjustment_changed`). Chỉ bắt được khi chạy lại trong vòng 15 ngày sau ngày giao dịch không hưởng quyền; kho đã lệch từ trước (kiểm 23/12/2026: TMB, CLM, VNM...) phải nạp `--full` một lần. Nếu SMA, bộ lọc hay RRG của một mã bất thường, so nến trong kho với `/api/history` trước khi nghi công thức.
 
-**Tự cập nhật hằng ngày** (`services/autoupdate.py`, từ 23/12/2026): `run.py` bật một luồng chạy lần lượt `refresh-universe`, `refresh-fundamentals` (gồm lấp vốn hóa), `refresh-groups`, `refresh-candles` lúc `AUTO_UPDATE_AT` giờ VN (mặc định 15:30), lỡ giờ thì chạy bù một lần khi mở server. Mốc đã chạy và bước còn lỗi nằm ở `instance/auto_update.json`, file khóa `instance/auto_update.lock` chặn hai server chạy chồng. `create_app` không bật luồng này nên CLI và test không gọi mạng. Mở server thử nghiệm bằng `run.py` thì đặt `AUTO_UPDATE_AT=off` (cùng `VPS_ENABLED=0`), nếu không server đó có thể tự ghi vào database thật. `backfill_candles` bỏ nến của hôm nay khi phiên chưa đóng cửa (`SESSION_CLOSE` 15:00), vì nến dở trong kho làm lần nạp sau tưởng giá điều chỉnh đã đổi.
+**Tự cập nhật hằng ngày** (`services/autoupdate.py`, từ 23/12/2026): `run.py` bật một luồng chạy lần lượt `refresh-universe`, `refresh-fundamentals` (gồm lấp vốn hóa), `refresh-groups`, `refresh-candles`, `refresh-sectors` lúc `AUTO_UPDATE_AT` giờ VN (mặc định 15:30), lỡ giờ thì chạy bù một lần khi mở server. Mốc đã chạy và bước còn lỗi nằm ở `instance/auto_update.json`, file khóa `instance/auto_update.lock` chặn hai server chạy chồng. `create_app` không bật luồng này nên CLI và test không gọi mạng. Mở server thử nghiệm bằng `run.py` thì đặt `AUTO_UPDATE_AT=off` (cùng `VPS_ENABLED=0`), nếu không server đó có thể tự ghi vào database thật. `backfill_candles` bỏ nến của hôm nay khi phiên chưa đóng cửa (`SESSION_CLOSE` 15:00), vì nến dở trong kho làm lần nạp sau tưởng giá điều chỉnh đã đổi.
 
 Thêm lệnh mới: viết trong `app/cli.py`, gắn `@with_appcontext`, đăng ký ở `register_cli`, thêm vào docstring đầu file.
 
