@@ -1393,6 +1393,25 @@
     drop(tab) {
       localStorage.removeItem(tabKey(STORAGE_KEY, tab));
     },
+    /* Gỡ chỉ báo loại `type` khỏi bản lưu của mọi tab, dùng một lần khi thôi bật sẵn nó. Bản đang thuộc một nhóm thì cất cài đặt vào
+     * `rest` như khi người dùng tự xóa, bật lại nhóm hay nút riêng vẫn còn nguyên. Trả về số tab đã sửa. */
+    forget(type) {
+      const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+        .filter((key) => key === STORAGE_KEY || key.startsWith(STORAGE_KEY + "@"));
+      let count = 0;
+      for (const key of keys) {
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(key)); } catch (_) { continue; }
+        if (!saved || typeof saved !== "object" || !Array.isArray(saved.list)) continue;
+        const gone = saved.list.filter((s) => s && s.type === type);
+        if (!gone.length) continue;
+        const rest = { ...(saved.rest && typeof saved.rest === "object" ? saved.rest : {}) };
+        for (const s of gone) if (s.item && !s.lent) rest[s.item] = s;
+        localStorage.setItem(key, JSON.stringify({ ...saved, list: saved.list.filter((s) => !gone.includes(s)), rest }));
+        count++;
+      }
+      return count;
+    },
   };
 
   /**

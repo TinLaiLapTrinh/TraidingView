@@ -47,8 +47,8 @@
   const GROUPS = [
     { id: "volume", name: "Khối lượng", items: ["volume"] },
     { id: "trade", name: "Nhóm 1: Trade", items: ["ichimoku", "rsi", "mfi", "macd", "bb", "vpvr"] },
-    { id: "strength", name: "Nhóm 2: Cường độ", items: ["ichimoku", "dmi", "aroon", "vpvr"] },
-    { id: "relation", name: "Nhóm 3: Tương quan", items: ["ichimoku", "correlation", "vpvr"] },
+    { id: "strength", name: "Nhóm 2: Cường độ", items: ["ichimoku", "dmi", "aroon", "bb", "vpvr"] },
+    { id: "relation", name: "Nhóm 3: Tương quan", items: ["ichimoku", "correlation", "bb", "vpvr"] }, // BB thêm vào nhóm 2, 3 ngày 23/12/2026
     { id: "west", name: "Nhóm 4: Phương tây", items: ["ma200", "ma100", "ma50", "bb", "rsi", "mfi", "macd", "vpvr"] },
     { id: "market", name: "Nhóm 5: Thị trường", items: ["vpvr", "bb22", "supertrend", "rvgi", "vortex"] },
   ];

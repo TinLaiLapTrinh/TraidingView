@@ -2762,8 +2762,8 @@ __FRAMES__
   const GROUPS = [
     { id: "volume", name: "Khối lượng", on: true, items: ["volume"] },
     { id: "trade", name: "Nhóm 1: Trade", on: true, ichimoku: true, items: ["rsi", "mfi", "macd", "bb", "vpvr"] },
-    { id: "strength", name: "Nhóm 2: Cường độ", ichimoku: true, items: ["dmi", "aroon", "vpvr"] },
-    { id: "relation", name: "Nhóm 3: Tương quan", ichimoku: true, items: ["correlation", "vpvr"] },
+    { id: "strength", name: "Nhóm 2: Cường độ", ichimoku: true, items: ["dmi", "aroon", "bb", "vpvr"] },
+    { id: "relation", name: "Nhóm 3: Tương quan", ichimoku: true, items: ["correlation", "bb", "vpvr"] },
     { id: "west", name: "Nhóm 4: Phương tây", items: ["ma200", "ma100", "ma50", "bb", "rsi", "mfi", "macd", "vpvr"] },
     { id: "market", name: "Nhóm 5: Thị trường", items: ["vpvr", "bb22", "supertrend", "rvgi", "vortex"] },
   ];

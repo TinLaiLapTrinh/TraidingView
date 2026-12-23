@@ -7,7 +7,7 @@
  * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
  * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
  * Riêng khi bật nút gạt "Liên kết mã" (nhớ trong trình duyệt): mọi đồ thị ở mọi tab cùng sang mã đó (tabs.retick).
- * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), bật sẵn Ichimoku dự phóng. */
+ * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), chỉ có nến và khối lượng. */
 
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -23,12 +23,13 @@
   const SECTOR_FRAMES = new Set(["D", "W", "M"]);
   const SECTOR_HINT = "Chỉ số ngành chỉ có khung Ngày, Tuần, Tháng";
 
-  // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt.
+  // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt. Ichimoku dự phóng thôi bật sẵn (người dùng yêu cầu
+  // 23/12/2026): bật bằng nút Dự phóng 10/26 hoặc nhóm 1, 2, 3. FORECAST_OFF: đã tắt nó ở các tab lưu từ trước chưa.
   const FORECAST = "ichimoku-forecast";
   const DEFAULTS = [
     { type: "volume" }, // chỉ báo mặc định (builtin): luôn có, ẩn được nhưng không xóa
-    { type: FORECAST },
   ];
+  const FORECAST_OFF = "stockboard.forecastOff";
   const SIDES = ["W", "M"]; // khung thời gian của hai khung phụ khi mở lần đầu
 
   /* ---------- Các ô, các tab ---------- */
@@ -487,6 +488,11 @@
     }
   });
 
+  // Một lần, trước khi ô nào mở tab: tắt Ichimoku dự phóng ở các tab đã lưu khi nó còn bật sẵn. Bật lại sau đó thì giữ.
+  if (recall(FORECAST_OFF) !== "1") {
+    try { ChartIndicators.store.forget(FORECAST); } catch (_) { /* hết chỗ lưu: để nguyên */ }
+    remember(FORECAST_OFF, true);
+  }
   setInfo(recall(INFO_KEY) === "1");
   setFull(recall(FULL_KEY) !== "0"); // trước khi dựng ô: chỉ báo ở khung riêng khỏi phải dựng hai lần
   if (tabs.first) layout.choose(ChartLayout.START);

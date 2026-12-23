@@ -192,3 +192,26 @@ test("Hết chỗ lưu thì báo lỗi ra ngoài, không im lặng tạo bản s
   use(fakeStorage({ "stockboard.drawings.v1.HOSE:VIC": "[1]", "stockboard.drawings.v1.HOSE:HPG": "[2]" }, 3));
   assert.throws(() => drawings.copy(MAIN, "t1"), /Quota/);
 });
+
+test("Thôi bật sẵn Ichimoku dự phóng: gỡ khỏi mọi tab đã lưu, cài đặt của nhóm cất lại, chỉ báo khác và khóa khác để nguyên", () => {
+  const forecast = { type: "ichimoku-forecast", params: { ahead: 26 } };
+  const grouped = { type: "ichimoku-forecast", params: { ahead: 10 }, item: "ichimoku", lent: null };
+  const storage = use(fakeStorage({
+    "stockboard.indicators.v3": JSON.stringify({ version: 3, list: [{ type: "volume" }, forecast] }),
+    "stockboard.indicators.v3@t2": JSON.stringify({ version: 3, list: [{ type: "volume" }, grouped, { type: "rsi" }], groups: ["trade"], rest: { bb: { type: "bollinger" } } }),
+    "stockboard.indicators.v3@t3": JSON.stringify({ version: 3, list: [{ type: "volume" }] }),
+    "stockboard.indicators.v3@t4": "{hỏng",
+    "stockboard.drawings.v1.HOSE:FPT": JSON.stringify([{ type: "ichimoku-forecast" }]),
+  }));
+  assert.equal(indicators.forget("ichimoku-forecast"), 2);
+  const all = storage.all();
+  assert.deepEqual(JSON.parse(all["stockboard.indicators.v3"]).list, [{ type: "volume" }]);
+  const t2 = JSON.parse(all["stockboard.indicators.v3@t2"]);
+  assert.deepEqual(t2.list, [{ type: "volume" }, { type: "rsi" }]);
+  assert.deepEqual(t2.groups, ["trade"]); // nhóm vẫn bật, chỉ Ichimoku tắt
+  assert.deepEqual(t2.rest, { bb: { type: "bollinger" }, ichimoku: grouped }); // bật lại nhóm thì còn nguyên tầm 10 nến
+  assert.equal(all["stockboard.indicators.v3@t3"], JSON.stringify({ version: 3, list: [{ type: "volume" }] }));
+  assert.equal(all["stockboard.indicators.v3@t4"], "{hỏng");
+  assert.equal(all["stockboard.drawings.v1.HOSE:FPT"], JSON.stringify([{ type: "ichimoku-forecast" }]));
+  assert.equal(indicators.forget("ichimoku-forecast"), 0); // chạy lại không đổi gì
+});

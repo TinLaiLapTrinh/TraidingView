@@ -6,7 +6,7 @@
 - **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
 - **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
-- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 14 chỉ báo kỹ thuật và Ichimoku dự phóng (Khối lượng và Ichimoku dự phóng bật sẵn) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Tự động / Cố định, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
+- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 14 chỉ báo kỹ thuật và Ichimoku dự phóng (Khối lượng bật sẵn; Ichimoku dự phóng bật bằng nút Dự phóng 10/26 hoặc nhóm 1, 2, 3) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Tự động / Cố định, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
 - **Biểu đồ TradingView nhúng** cho các sàn còn lại (Mỹ, v.v.).
 - **Tìm kiếm mã** toàn cục trên thanh trên cùng.
 
@@ -61,8 +61,8 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
   | Nút | Bật lên |
   |---|---|
   | Nhóm 1: Trade | Ichimoku dự phóng, RSI và MFI chung một khung, MACD (cột thấp thì nhạt), Bollinger 20, VPVR 50 hàng |
-  | Nhóm 2: Cường độ | Ichimoku dự phóng, DMI, Aroon, VPVR |
-  | Nhóm 3: Tương quan | Ichimoku dự phóng, Correlation, VPVR |
+  | Nhóm 2: Cường độ | Ichimoku dự phóng, DMI, Aroon, Bollinger Bands, VPVR |
+  | Nhóm 3: Tương quan | Ichimoku dự phóng, Correlation, Bollinger Bands, VPVR |
   | Nhóm 4: Phương tây | MA 200, 100, 50, Bollinger 20, RSI và MFI, MACD, VPVR |
   | Nhóm 5: Thị trường | VPVR, Bollinger 22, SuperTrend 12 – 2, RVGI 10, Vortex 12 |
 
@@ -78,7 +78,7 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - **Tạo pane mới hay ghép vào pane nến:** mọi chỉ báo chọn được một trong hai: ngay lúc thêm (dòng **Khi thêm** trong hộp tìm), ở đầu popup cài đặt, hoặc bằng nút trên chú thích. Chỉ báo có thang đo riêng (Khối lượng, RSI, MFI, MACD, Aroon, DMI, RVGI, Vortex, Correlation) đặt trên nến thì nền trong suốt, nằm thành dải ở đáy khung nến. Chỉ báo vẽ theo giá (Ichimoku, MA, Bollinger, SuperTrend, VPVR, Fibonacci) tách xuống khung riêng thì kèm đường giá đóng cửa màu xám để so với giá. Muốn tách vài đường thôi: thêm chỉ báo đó lần nữa, đặt bản thứ hai ở khung riêng rồi ẩn bớt đường ở mỗi bản. Trang thường và toàn màn hình nhớ riêng (chọn lúc thêm thì dùng cho cả hai); mặc định chỉ báo vẽ theo giá nằm trên nến, chỉ báo có thang đo riêng nằm khung riêng ở trang thường và trên nến ở toàn màn hình.
 - **Độ đậm nhạt:** mỗi đường có 4 mức (Nhạt, Vừa, Đậm, Rất đậm) trong tab Hiển thị. Với Ichimoku dự phóng: mục **Đường Ichimoku dự phóng** chỉnh chung cho các đường Ichimoku kéo tới trước, mục **Giá dự phóng** chỉnh riêng đường giá.
 - **Khối lượng** là chỉ báo mặc định, nằm ngay trong khung nến (dải dưới đáy, cột trong suốt vẽ đè lên nến nên chỗ chồng nhau vẫn thấy cả hai; số khối lượng tự chọn một đơn vị K / M / B theo mức thường gặp 60 phiên gần nhất của mã; nút tách pane trên chú thích đưa nó ra pane riêng dưới cùng): cài đặt được (màu cột, chu kỳ và màu đường trung bình) nhưng không xóa. Có sẵn **đường trung bình 20 nến** (MA 20, xanh dương); ẩn đường này trong tab Hiển thị. Số khối lượng và số MA của nến cuối luôn hiện trên chú thích, số khối lượng cùng màu với cột. Nến đang chạy chưa đủ khối lượng nên cột cuối thường thấp hơn đường trung bình. **Bật / tắt** bằng nút 👁 trên chú thích, hoặc bấm vào nó trong hộp tìm chỉ báo (nhãn "Mặc định"). Tắt là gỡ hẳn; dòng "Khối lượng" gạch ngang lên góc pane giá để bật lại. Cột tô theo nến tăng / giảm.
-- Danh sách chỉ báo, tham số, màu, ẩn/hiện được nhớ trong trình duyệt (localStorage, khóa `stockboard.indicators.v3`), riêng cho từng tab, dùng chung cho mọi mã mở trong tab đó. Lần đầu có sẵn Khối lượng và Ichimoku dự phóng. Lựa chọn đã lưu nào thiếu Khối lượng (bản cũ hoặc đã lỡ xóa) thì được tự thêm lại khi mở trang.
+- Danh sách chỉ báo, tham số, màu, ẩn/hiện được nhớ trong trình duyệt (localStorage, khóa `stockboard.indicators.v3`), riêng cho từng tab, dùng chung cho mọi mã mở trong tab đó. Lần đầu chỉ có sẵn Khối lượng (từ 23/12/2026 Ichimoku dự phóng thôi bật sẵn, và được tắt một lần ở các tab đã lưu từ trước). Lựa chọn đã lưu nào thiếu Khối lượng (bản cũ hoặc đã lỡ xóa) thì được tự thêm lại khi mở trang.
 - Chỉ báo tự tính lại khi đổi khung thời gian hoặc loại giá.
 - **Khung 4h:** mỗi phiên hai nến, sáng (từ 9:00) và chiều (từ 13:00), gộp từ nến 1 giờ của DNSE ngay trên trình duyệt vì nguồn không có sẵn. Có khoảng 3 năm.
 - **Khung Tuần, Tháng** gộp từ nến ngày ngay trên trình duyệt (nguồn không có sẵn), nên dùng được cả giá điều chỉnh lẫn giá gốc. Nến cuối là tuần / tháng đang chạy, cập nhật theo nến ngày realtime.
