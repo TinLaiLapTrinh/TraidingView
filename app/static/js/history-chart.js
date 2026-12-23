@@ -7,7 +7,9 @@
  * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
  * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
  * Riêng khi bật nút gạt "Liên kết mã" (nhớ trong trình duyệt): mọi đồ thị ở mọi tab cùng sang mã đó (tabs.retick).
- * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), chỉ có nến và khối lượng. */
+ * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), chỉ có nến và khối lượng.
+ * Chuột phải trên biểu đồ: menu như FireAnt (khóa đường dọc, xóa hình vẽ, quay lại mã trước, tải lại trang).
+ * Gõ chữ khi không ở trong ô nhập nào: chữ vào ô tìm mã, Enter là sang mã đó. */
 
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -31,6 +33,82 @@
   ];
   const FORECAST_OFF = "stockboard.forecastOff";
   const SIDES = ["W", "M"]; // khung thời gian của hai khung phụ khi mở lần đầu
+
+  /* ---------- Menu chuột phải trên biểu đồ ----------
+   * Như menu chuột phải của FireAnt. Một menu cho cả trang, nổi trên mọi thứ (kể cả khi toàn màn hình), mở cho ô vừa bấm. */
+  const chartMenu = (() => {
+    const box = document.createElement("div");
+    box.className = "draw-menu chart-menu";
+    box.setAttribute("role", "menu");
+    box.setAttribute("aria-label", "Thao tác trên biểu đồ");
+    box.hidden = true;
+    document.body.appendChild(box);
+    let target = null; // { cell, t }: ô vừa bấm, thời điểm dưới con trỏ
+
+    const item = (act, text, off) => `<button type="button" role="menuitem" data-act="${act}"${off ? " disabled" : ""}>${esc(text)}</button>`;
+
+    function open(cell, x, y) {
+      const t = cell.timeAt(x);
+      const count = cell.drawings.count;
+      target = { cell, t };
+      box.innerHTML =
+        (cell.pinned !== null
+          ? item("unpin", `Bỏ khóa đường dọc (${cell.pinLabel})`)
+          : item("pin", t === null ? "Khóa đường dọc của con trỏ" : `Khóa đường dọc tại ${cell.labelOf(t)}`, t === null)) +
+        `<hr>` +
+        item("last", "Xóa hình vẽ sau cùng", !count) +
+        item("all", `Xóa tất cả hình vẽ${count ? ` (${count})` : ""}`, !count) +
+        `<hr>` +
+        item("reset", "Đặt lại biểu đồ") +
+        item("back", "Quay lại mã trước", history.length < 2) +
+        item("reload", "Tải lại trang");
+      box.hidden = false;
+      // Sát con trỏ, lật vào trong khi gần mép cửa sổ.
+      const { offsetWidth: w, offsetHeight: h } = box;
+      box.style.left = `${x + w + 4 > innerWidth ? Math.max(4, x - w) : x}px`;
+      box.style.top = `${y + h + 4 > innerHeight ? Math.max(4, y - h) : y}px`;
+    }
+
+    function close() {
+      if (box.hidden) return false;
+      box.hidden = true;
+      target = null;
+      return true;
+    }
+
+    box.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button || button.disabled || !target) return;
+      const { cell, t } = target;
+      close();
+      const act = button.dataset.act;
+      if (act === "pin") cell.pin(t);
+      else if (act === "unpin") cell.pin(null);
+      else if (act === "last") cell.drawings.removeLast();
+      else if (act === "all") cell.drawings.removeAll();
+      else if (act === "reset") cell.resetView();
+      else if (act === "back") history.back(); // popstate đưa ô về mã trước; không còn gì trong trang thì về trang trước
+      else if (act === "reload") location.reload();
+    });
+    // Phím mũi tên đi giữa các mục, như menu của trình duyệt.
+    box.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const items = [...box.querySelectorAll("button:not(:disabled)")];
+      const k = items.indexOf(document.activeElement);
+      items[(k + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+    });
+    document.addEventListener("pointerdown", (e) => { if (!box.contains(e.target)) close(); }, true);
+    // Esc đóng menu trước mọi thứ khác (bỏ chọn hình vẽ, thu nhỏ biểu đồ): gắn ở pha capture, trước khi có ô nào.
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !close()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+    for (const type of ["resize", "blur"]) addEventListener(type, close);
+    document.addEventListener("wheel", (e) => { if (!box.contains(e.target)) close(); }, { passive: true });
+    return { open, close };
+  })();
 
   /* ---------- Các ô, các tab ---------- */
 
@@ -155,6 +233,12 @@
     head.addEventListener("dblclick", (e) => { if (!e.target.closest("button, .cell-tf")) zoom(); });
     head.querySelector(".cell-out").addEventListener("click", () => tabs.detach(cell.tab));
     head.querySelector(".cell-close").addEventListener("click", () => tabs.closeChart(cell.tab));
+    // Chuột phải: menu của ô này (cú nhấn đã chọn ô trước). Đang cầm công cụ vẽ thì chuột phải là thôi vẽ, không mở menu.
+    el.querySelector(".hist-chart").addEventListener("contextmenu", (e) => {
+      if (e.defaultPrevented || !cell.tab) return;
+      e.preventDefault();
+      chartMenu.open(cell, e.clientX, e.clientY);
+    });
     layout.draggable(head, (target) => !target.closest("button") && { id: cell.tab, text: tabs.nameOf(cell.tab) });
     return cell;
   }
@@ -447,6 +531,20 @@
     openSymbol(next);
   });
 
+  // Gõ mã ngay trên biểu đồ (như TradingView): bấm vào biểu đồ rồi gõ chữ thì chữ vào ô tìm mã, danh sách hiện ra, Enter là sang mã đó
+  // (ô tìm mã tự bắt Enter). Chỉ bắt đầu bằng chữ cái; đang ở ô nhập, hộp thoại, hay giữ Ctrl/Alt (phím tắt) thì để yên.
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !/^[a-z]$/i.test(e.key)) return;
+    if (document.querySelector("dialog[open]")) return;
+    if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+    const input = searchBox.querySelector("input");
+    chartMenu.close();
+    e.preventDefault(); // chữ này do mình điền, trình duyệt không gõ thêm lần nữa
+    input.focus();
+    input.value = e.key;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
   // Đầu trang, bảng thông số và ghi chú nguồn giá cũng bị che khi toàn màn hình: mang vào bảng bên phải.
   const [quoteHead, stats, histNote] = ["quote-head", "stats", "hist-note"].map($);
 
@@ -479,6 +577,7 @@
   // Esc đóng hộp thoại, danh sách tìm mã hay nét đang vẽ trước, rồi bảng cài đặt nhóm, rồi thu ô đang phóng to; không còn gì thì mới thu nhỏ.
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    if (chartMenu.close()) return;
     if (groups.close()) return;
     if (layout.zoom) {
       layout.setZoom(false);

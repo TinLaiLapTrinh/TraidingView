@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
 const { makeTimeAxis } = require(JS + "chart-indicators.js");
-const { TOOLS, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, simplify, rayEnd, shapeOf, hitShape, readDrawings, readPrefs } = require(JS + "chart-drawings.js");
+const { TOOLS, MORE, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs } = require(JS + "chart-drawings.js");
 
 // shapeOf ghi số bằng fmt của common.js (chỉ có trong trình duyệt).
 globalThis.fmt = { num: (v, d = 2) => String(Number(v.toFixed(d))), pct: (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}%` };
@@ -92,7 +92,7 @@ const pt = (x, p) => ({ x, y: view.y(p), i: x / 10, p });
 const draw = (tool, points, more) => shapeOf({ tool, color: "#ffffff", width: 2, ...more }, points, view);
 
 test("Mọi công cụ đều vẽ ra được và bấm trúng được chính nét của nó", () => {
-  const points = { hline: 1, vline: 1, text: 1, wave: 4, brush: 5, position: 3 };
+  const points = { hline: 1, hray: 1, vline: 1, text: 1, wave: 4, brush: 5, position: 3, channel: 3, fibext: 3, triangle: 3 };
   const prices = [100, 60, 180, 140, 160];
   for (const tool of Object.keys(TOOLS)) {
     const pts = prices.slice(0, points[tool] || 2).map((p, k) => pt(100 + k * 50, p));
@@ -123,6 +123,74 @@ test("Tia kéo tới mép khung theo đúng hướng", () => {
   assert.deepEqual(rayEnd({ x: 100, y: 100 }, { x: 200, y: 110 }, view), { x: 800, y: 170 });
   assert.deepEqual(rayEnd({ x: 200, y: 110 }, { x: 100, y: 100 }, view), { x: 0, y: 90 });
   assert.deepEqual(rayEnd({ x: 100, y: 100 }, { x: 100, y: 50 }, view), { x: 100, y: 0 });
+});
+
+test("Bảng Thêm: mỗi công cụ ít dùng có đúng một chỗ, và đều có tên, gợi ý", () => {
+  const listed = MORE.flatMap((g) => g.tools);
+  assert.equal(new Set(listed).size, listed.length);
+  for (const key of listed) assert.ok(TOOLS[key] && TOOLS[key].name && TOOLS[key].hint, key);
+  for (const key of ["extended", "hray", "channel", "fibext", "fibtime", "arrow", "ellipse", "triangle"]) assert.ok(listed.includes(key), key);
+});
+
+test("Đường kéo dài và tia ngang: chạm hai mép, tia ngang chỉ sang phải", () => {
+  const ext = draw("extended", [pt(300, 100), pt(400, 150)]).lines[0].pts;
+  assert.deepEqual(ext, [{ x: 0, y: 450 }, { x: 800, y: 50 }]); // đi qua cả hai điểm, kéo tới mép trái và mép phải
+  const ray = draw("hray", [pt(300, 100)]);
+  assert.deepEqual(ray.lines[0].pts.map((q) => q.x), [300, 800]);
+  assert.equal(hitShape(ray, 200, view.y(100), 2), false); // bên trái điểm gốc không có tia
+  assert.equal(hitShape(ray, 600, view.y(100), 2), true);
+});
+
+test("Kênh song song: cạnh thứ hai cách cạnh đầu đúng bằng chỗ bấm thứ ba, đường giữa nằm chính giữa", () => {
+  assert.equal(offsetFromLine({ x: 0, y: 100 }, { x: 100, y: 0 }, { x: 50, y: 90 }), 40);
+  const shape = draw("channel", [pt(100, 100), pt(300, 200), pt(200, 100)]); // cạnh đầu: giá 150 ở x 200 → cạnh kia thấp hơn 50
+  const [, second, mid] = shape.lines;
+  assert.deepEqual(second.pts.map((q) => 400 - q.y), [50, 150]);
+  assert.deepEqual(mid.pts.map((q) => 400 - q.y), [75, 175]);
+  assert.equal(overShape(shape, 200, view.y(140), 1), true); // trong lòng kênh (giữa cạnh đầu và đường giữa): đang trên hình (để hiện số)
+  assert.equal(hitShape(shape, 200, view.y(140), 1), false); // nhưng không bắt chuột, biểu đồ vẫn kéo được
+  assert.equal(draw("channel", [pt(100, 100), pt(300, 200)]).lines.length, 1); // đang vẽ dở: mới có cạnh đầu
+});
+
+test("Fibonacci mở rộng: mức 0 ở điểm hồi, 1 cách điểm hồi đúng một con sóng, 1.618 là mục tiêu xa hơn", () => {
+  const texts = draw("fibext", [pt(100, 100), pt(200, 200), pt(300, 150)]).texts.map((t) => t.text);
+  assert.equal(texts[0], "0 (150)");
+  assert.ok(texts.includes("1 (250)") && texts.includes("1.618 (311.8)"), texts.join(", "));
+  const down = draw("fibext", [pt(100, 300), pt(200, 200), pt(300, 250)]).texts.map((t) => t.text); // sóng giảm: mục tiêu ở dưới
+  assert.ok(down.includes("1 (150)"));
+});
+
+test("Fibonacci vùng thời gian: đường dọc ở 0, 1, 2, 3, 5, 8… đơn vị, phần ra ngoài khung thì bỏ", () => {
+  const shape = draw("fibtime", [pt(100, 100), pt(150, 100)]);
+  const xs = shape.lines.slice(1).map((l) => l.pts[0].x);
+  assert.deepEqual(xs, [100, 150, 200, 250, 350, 500, 750]); // 13 đơn vị = 750; 21 đơn vị = 1150 ra ngoài khung
+  assert.deepEqual(shape.texts.map((t) => t.text), ["0", "1", "2", "3", "5", "8", "13"]);
+  assert.equal(draw("fibtime", [pt(100, 100), pt(100, 120)]).lines.length, 1); // hai điểm cùng nến: chưa có đơn vị
+});
+
+test("Elip, tam giác: bấm trúng viền, ruột thì không; mũi tên có đầu nhọn", () => {
+  const ring = draw("ellipse", [pt(100, 100), pt(300, 300)]);
+  assert.equal(hitShape(ring, 300, view.y(200), 2), true); // điểm phải của elip
+  assert.equal(hitShape(ring, 200, view.y(200), 2), false); // tâm
+  assert.equal(overShape(ring, 200, view.y(200), 2), true);
+  assert.equal(overShape(ring, 110, view.y(110), 2), false); // góc khung bao nằm ngoài elip
+  const tri = draw("triangle", [pt(100, 100), pt(300, 100), pt(200, 300)]);
+  assert.equal(tri.lines[0].pts.length, 4); // khép kín
+  assert.ok(insidePolygon(tri.fills[0].poly, 200, view.y(150)));
+  assert.ok(!insidePolygon(tri.fills[0].poly, 110, view.y(290)));
+  assert.equal(draw("arrow", [pt(100, 100), pt(200, 200)]).lines[0].arrow, true);
+});
+
+test("Bản lưu của công cụ mới: đủ số điểm thì đọc được, thiếu thì bỏ", () => {
+  const p = (t) => ({ t, p: 10 });
+  const base = { color: "#ff0000", width: 2, res: "D" };
+  const ok = [
+    { tool: "channel", points: [p(1), p(2), p(3)] }, { tool: "fibext", points: [p(1), p(2), p(3)] }, { tool: "triangle", points: [p(1), p(2), p(3)] },
+    { tool: "hray", points: [p(1)] }, { tool: "extended", points: [p(1), p(2)] }, { tool: "fibtime", points: [p(1), p(2)] },
+    { tool: "arrow", points: [p(1), p(2)] }, { tool: "ellipse", points: [p(1), p(2)] },
+  ].map((d) => ({ ...d, ...base }));
+  assert.deepEqual(readDrawings(ok), ok);
+  assert.deepEqual(readDrawings([{ ...base, tool: "channel", points: [p(1), p(2)] }, { ...base, tool: "hray", points: [p(1), p(2)] }]), []);
 });
 
 test("Bản lưu hỏng: chỉ bỏ hình hỏng, hình còn lại vẫn đọc được", () => {

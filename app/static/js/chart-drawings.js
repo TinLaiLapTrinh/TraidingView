@@ -1,7 +1,8 @@
 /* Thanh công cụ vẽ bên trái biểu đồ nến: đường xu hướng, đường ngang, Fibonacci, đánh sóng, lãi/lỗ, cọ, ghi chú, thước đo...
  *
  * Một thanh dùng chung cho mọi ô biểu đồ: mỗi ô gọi create() một lần, nút và phím chỉ tác động tới ô đang chọn (isActive).
- * Nút nằm trong symbol.html (#draw-bar): data-tool là công cụ, data-act là việc khác (nam châm, thêm, xóa).
+ * Nút nằm trong symbol.html (#draw-bar): data-tool là công cụ, data-act là việc khác (nam châm, thêm, xóa). Công cụ ít dùng
+ * (kênh, Fibonacci mở rộng, elip, mũi tên...) nằm trong bảng "Thêm" (MORE).
  * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) mượn nguyên thanh nút, CSS và file này. onChange, shapes có là để
  * Ichimoku dự phóng tính lại theo đường xu hướng vẽ tay, ở cả hai trang.
  * Mọi hình vẽ bằng MỘT primitive gắn vào series nến, nên tự chạy theo khi kéo, thu phóng và chỉ có trên pane nến.
@@ -37,6 +38,9 @@
   const PANEL = "#1e222d";
   const FONT = "-apple-system, 'Segoe UI', Roboto, sans-serif";
   const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]; // giống chỉ báo Fibonacci
+  const FIB_EXT = [0, 0.382, 0.618, 1, 1.272, 1.618, 2, 2.618]; // Fibonacci mở rộng: mục tiêu giá tính từ điểm hồi
+  const FIB_TIME = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]; // Fibonacci vùng thời gian: số đơn vị tính từ nến đầu
+  const RING = 64; // số đoạn thẳng xấp xỉ một hình elip
   const REWARD = 2; // chốt lời mặc định xa gấp mấy lần cắt lỗ
   const BOX_BARS = 12; // bề ngang tối thiểu của khung lãi/lỗ (số nến)
 
@@ -53,9 +57,23 @@
     ray: { name: "Tia", count: 2, stored: [2, 2], hint: "Bấm điểm gốc, rồi bấm hướng của tia" },
     vline: { name: "Đường dọc", count: 1, stored: [1, 1], hint: "Bấm vào nến cần đánh dấu" },
     rect: { name: "Hình chữ nhật", count: 2, stored: [2, 2], hint: "Bấm hai góc đối nhau của vùng giá" },
+    extended: { name: "Đường kéo dài", count: 2, stored: [2, 2], hint: "Bấm hai điểm, đường kéo dài về cả hai phía" },
+    hray: { name: "Tia ngang", count: 1, stored: [1, 1], hint: "Bấm vào mức giá, tia kéo sang phải" },
+    channel: { name: "Kênh song song", count: 3, stored: [3, 3], hint: "Bấm hai điểm của cạnh thứ nhất, rồi bấm chỗ đặt cạnh song song" },
+    fibext: { name: "Fibonacci mở rộng", count: 3, stored: [3, 3], hint: "Bấm đầu sóng, cuối sóng, rồi bấm điểm hồi" },
+    fibtime: { name: "Fibonacci vùng thời gian", count: 2, stored: [2, 2], hint: "Bấm nến bắt đầu, rồi bấm nến cách đó một đơn vị" },
+    arrow: { name: "Mũi tên", count: 2, stored: [2, 2], hint: "Bấm gốc mũi tên, rồi bấm đầu mũi tên" },
+    ellipse: { name: "Hình tròn / elip", count: 2, stored: [2, 2], hint: "Bấm hai góc đối nhau của khung bao" },
+    triangle: { name: "Tam giác", count: 3, stored: [3, 3], hint: "Bấm lần lượt ba đỉnh" },
   };
-  const MORE = ["ray", "vline", "rect"]; // nằm trong bảng "Thêm"
-  const QUIET = ["fib", "position"]; // số đi kèm chỉ hiện khi rê chuột vào hoặc đang chọn; ghi chú, số thứ tự sóng thì luôn hiện
+  // Bảng "Thêm", chia theo loại
+  const MORE = [
+    { name: "Đường kẻ", tools: ["ray", "extended", "hray", "vline", "channel"] },
+    { name: "Fibonacci", tools: ["fibext", "fibtime"] },
+    { name: "Hình", tools: ["rect", "ellipse", "triangle", "arrow"] },
+  ];
+  const MORE_TOOLS = MORE.flatMap((g) => g.tools);
+  const QUIET = ["fib", "fibext", "position"]; // số đi kèm chỉ hiện khi rê chuột vào hoặc đang chọn; ghi chú, số thứ tự sóng thì luôn hiện
 
   const finite = (v) => typeof v === "number" && Number.isFinite(v);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -189,8 +207,25 @@
     return { x, y: a.y + ((b.y - a.y) / dx) * (x - a.x) };
   }
 
+  /* Điểm (x, y) có nằm trong đa giác không (đếm số cạnh cắt tia ngang). */
+  function insidePolygon(poly, x, y) {
+    let inside = false;
+    for (let k = 0, j = poly.length - 1; k < poly.length; j = k++) {
+      const [p, q] = [poly[k], poly[j]];
+      if (p.y > y !== q.y > y && x < ((q.x - p.x) * (y - p.y)) / (q.y - p.y) + p.x) inside = !inside;
+    }
+    return inside;
+  }
+
+  /* Độ lệch dọc (px) từ đường thẳng qua a, b tới điểm c, đo tại hoành độ của c: bề rộng của kênh song song. */
+  function offsetFromLine(a, b, c) {
+    const k = Math.abs(b.x - a.x) < 0.5 ? 0.5 : (c.x - a.x) / (b.x - a.x);
+    return c.y - (a.y + k * (b.y - a.y));
+  }
+
   /* Hình → nét, ô tô màu, chữ, chấm kéo được; dùng chung cho vẽ và dò chuột để thấy gì bấm được nấy.
-   * pts: các điểm đã đổi ra { x, y, i, p }; v: { width, height, y(giá), textWidth(chữ) }; note: dòng số đo kèm theo. */
+   * pts: các điểm đã đổi ra { x, y, i, p }; v: { width, height, y(giá), textWidth(chữ) }; note: dòng số đo kèm theo.
+   * Hình ba điểm đang vẽ dở mới có hai điểm (c chưa có): chỉ vẽ cạnh đầu. */
   function shapeOf(d, pts, v, note) {
     const [a, b, c] = pts;
     const out = { lines: [], fills: [], texts: [], handles: pts, area: null };
@@ -198,23 +233,11 @@
     const label = (text, x, y, more) => out.texts.push({ text, x, y, ...more });
     const box = (p, q, color, alpha) =>
       out.fills.push({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(p.x - q.x), h: Math.abs(p.y - q.y), color, alpha });
-
-    if (d.tool === "trend" || d.tool === "ray") {
-      line([a, d.tool === "ray" ? rayEnd(a, b, v) : b]);
-      if (note) label(note, b.x + (b.x >= a.x ? 10 : -10), b.y, { align: b.x >= a.x ? "left" : "right", keep: true });
-    } else if (d.tool === "hline") {
-      line([{ x: 0, y: a.y }, { x: v.width, y: a.y }]);
-    } else if (d.tool === "vline") {
-      line([{ x: a.x, y: 0 }, { x: a.x, y: v.height }]);
-    } else if (d.tool === "rect") {
-      box(a, b, undefined, 0.14);
-      line([a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }, a]);
-    } else if (d.tool === "fib") {
-      const left = Math.max(0, Math.min(a.x, b.x));
-      line([a, b], { dash: true, alpha: 0.6 });
+    const area = (poly, alpha) => out.fills.push({ poly, alpha });
+    const levels = (ratios, priceOf, left) => { // các mức Fibonacci: đường ngang từ `left` tới mép phải, nhãn tỉ lệ (giá)
       let last = null;
-      for (const ratio of FIB) {
-        const price = b.p - ratio * (b.p - a.p);
+      for (const ratio of ratios) {
+        const price = priceOf(ratio);
         const y = v.y(price);
         if (!finite(y)) continue;
         if (left < v.width) line([{ x: left, y }, { x: v.width, y }], { alpha: ratio % 1 ? 0.7 : 1 });
@@ -222,6 +245,63 @@
         last = y;
         label(`${fmt.num(ratio, 3)} (${say(price)})`, left + 4, y, { side: "above", size: 11, plain: true });
       }
+    };
+
+    if (d.tool === "trend" || d.tool === "ray" || d.tool === "extended") {
+      line([d.tool === "extended" ? rayEnd(b, a, v) : a, d.tool === "trend" ? b : rayEnd(a, b, v)]);
+      if (note) label(note, b.x + (b.x >= a.x ? 10 : -10), b.y, { align: b.x >= a.x ? "left" : "right", keep: true });
+    } else if (d.tool === "hline") {
+      line([{ x: 0, y: a.y }, { x: v.width, y: a.y }]);
+    } else if (d.tool === "hray") {
+      line([a, { x: Math.max(a.x, v.width), y: a.y }]);
+    } else if (d.tool === "channel") {
+      line([a, b]);
+      if (c) {
+        const dy = offsetFromLine(a, b, c);
+        const [a2, b2] = [{ x: a.x, y: a.y + dy }, { x: b.x, y: b.y + dy }];
+        area([a, b, b2, a2], 0.12);
+        line([a2, b2]);
+        line([{ x: a.x, y: a.y + dy / 2 }, { x: b.x, y: b.y + dy / 2 }], { dash: true, alpha: 0.6 }); // đường giữa kênh
+      }
+    } else if (d.tool === "fibext") {
+      line(c ? [a, b, c] : [a, b], { dash: true, alpha: 0.6 });
+      if (c) levels(FIB_EXT, (ratio) => c.p + ratio * (b.p - a.p), Math.max(0, c.x));
+    } else if (d.tool === "fibtime") {
+      line([a, b], { dash: true, alpha: 0.5 });
+      const step = b.x - a.x;
+      if (Math.abs(step) >= 1) {
+        for (const k of FIB_TIME) {
+          const x = a.x + k * step;
+          if (x < 0 || x > v.width) continue;
+          line([{ x, y: 0 }, { x, y: v.height }], { alpha: k > 1 ? 0.7 : 1 });
+          label(String(k), x + 3, 0, { side: "below", size: 11, plain: true, gap: 4 });
+        }
+      }
+    } else if (d.tool === "arrow") {
+      line([a, b], { arrow: true });
+    } else if (d.tool === "ellipse") {
+      const [cx, cy, rx, ry] = [(a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2];
+      const ring = Array.from({ length: RING + 1 }, (_, k) => ({
+        x: cx + rx * Math.cos((k / RING) * 2 * Math.PI),
+        y: cy + ry * Math.sin((k / RING) * 2 * Math.PI),
+      }));
+      area(ring, 0.14);
+      line(ring);
+    } else if (d.tool === "triangle") {
+      if (c) {
+        area([a, b, c], 0.14);
+        line([a, b, c, a]);
+      } else {
+        line([a, b]);
+      }
+    } else if (d.tool === "vline") {
+      line([{ x: a.x, y: 0 }, { x: a.x, y: v.height }]);
+    } else if (d.tool === "rect") {
+      box(a, b, undefined, 0.14);
+      line([a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }, a]);
+    } else if (d.tool === "fib") {
+      line([a, b], { dash: true, alpha: 0.6 });
+      levels(FIB, (ratio) => b.p - ratio * (b.p - a.p), Math.max(0, Math.min(a.x, b.x)));
     } else if (d.tool === "wave") {
       line(pts);
       pts.slice(1).forEach((p, k) => {
@@ -272,7 +352,8 @@
 
   /* Con trỏ có nằm trên hình không, kể cả trong ruột ô tô màu: chỉ để hiện số, không phải để kéo. */
   const overShape = (shape, x, y, tolerance) =>
-    hitShape(shape, x, y, tolerance) || shape.fills.some((f) => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h);
+    hitShape(shape, x, y, tolerance) ||
+    shape.fills.some((f) => (f.poly ? insidePolygon(f.poly, x, y) : x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h));
 
   /* ---------- Vẽ lên canvas ---------- */
 
@@ -317,7 +398,14 @@
     ctx.lineJoin = ctx.lineCap = "round";
     for (const f of shape.fills) {
       ctx.fillStyle = withAlpha(f.color || d.color, f.alpha);
-      ctx.fillRect(f.x, f.y, f.w, f.h);
+      if (!f.poly) {
+        ctx.fillRect(f.x, f.y, f.w, f.h);
+        continue;
+      }
+      ctx.beginPath();
+      f.poly.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fill();
     }
     for (const l of shape.lines) {
       if (active) { // quầng sáng: biết hình nào đang được chọn, kể cả nét cọ không có chấm
@@ -336,10 +424,11 @@
         const [from, to] = [l.pts[0], l.pts[1]];
         if (Math.hypot(to.x - from.x, to.y - from.y) < 10) continue;
         const angle = Math.atan2(to.y - from.y, to.x - from.x);
+        const size = l.color ? 8 : 6 + 3 * d.width; // mũi tên vẽ tay to theo độ dày nét
         ctx.beginPath();
         for (const turn of [2.6, -2.6]) {
           ctx.moveTo(to.x, to.y);
-          ctx.lineTo(to.x + 8 * Math.cos(angle + turn), to.y + 8 * Math.sin(angle + turn));
+          ctx.lineTo(to.x + size * Math.cos(angle + turn), to.y + size * Math.sin(angle + turn));
         }
         ctx.stroke();
       }
@@ -549,7 +638,7 @@
 
     /* Số đo kèm theo: thước luôn có, đường xu hướng thì chỉ khi đang vẽ hoặc đang chọn. */
     function noteOf(d, pts) {
-      if (!["trend", "ray", "ruler"].includes(d.tool)) return null;
+      if (!["trend", "ray", "extended", "ruler"].includes(d.tool)) return null;
       const m = measure(pts[0], pts[1], data.candles, data.axis);
       const bars = `${fmt.num(m.bars, 0)} nến`;
       if (d.tool !== "ruler") return `${fmt.pct(m.pct)} · ${bars}`;
@@ -579,9 +668,9 @@
       detached() { layer.redraw = () => {}; },
       updateAllViews() {},
       paneViews: () => views,
-      // Đường ngang ghi giá lên trục giá, đường dọc ghi ngày lên trục thời gian.
+      // Đường ngang, tia ngang ghi giá lên trục giá; đường dọc ghi ngày lên trục thời gian.
       priceAxisViews: () =>
-        tagged("hline").map((d) => ({
+        tagged("hline", "hray").map((d) => ({
           coordinate: () => series.priceToCoordinate(d.points[0].p) ?? -100,
           text: () => say(d.points[0].p),
           textColor: () => textOn(d.color),
@@ -598,7 +687,7 @@
       },
     };
     const shown = () => (hidden ? [] : list);
-    const tagged = (kind) => (data.axis.length ? [...shown(), ...(draft ? [draft] : [])].filter((d) => d.tool === kind) : []);
+    const tagged = (...kinds) => (data.axis.length ? [...shown(), ...(draft ? [draft] : [])].filter((d) => kinds.includes(d.tool)) : []);
     const views = [
       {
         zOrder: () => "top",
@@ -677,7 +766,7 @@
       bar.querySelectorAll("[data-tool]").forEach((b) => mark(b, (b.dataset.tool || null) === tool));
       mark(bar.querySelector("[data-act=magnet]"), prefs.magnet);
       const more = bar.querySelector("[data-act=more]");
-      mark(more, MORE.includes(tool));
+      mark(more, MORE_TOOLS.includes(tool));
       more.classList.toggle("flag", hidden || prefs.locked); // chấm nhắc: đang ẩn hoặc đang khóa hình
       more.setAttribute("aria-expanded", String(!menu.hidden));
       const trash = bar.querySelector("[data-act=trash]");
@@ -1034,7 +1123,7 @@
       const item = (attrs, text, checked) =>
         `<button type="button" ${attrs}${checked === undefined ? "" : ` role="menuitemcheckbox" aria-checked="${checked}"`}>${text}</button>`;
       menu.innerHTML =
-        MORE.map((key) => item(`data-tool="${key}"`, esc(TOOLS[key].name))).join("") +
+        MORE.map((g) => `<div class="dm-head">${esc(g.name)}</div>` + g.tools.map((key) => item(`data-tool="${key}"`, esc(TOOLS[key].name))).join("")).join("") +
         `<hr>` +
         item(`data-act="hide"`, "Ẩn hình vẽ", hidden) +
         item(`data-act="lock"`, "Khóa, không cho kéo nhầm", prefs.locked) +
@@ -1153,6 +1242,15 @@
       shapes(kind) {
         return shown().filter((d) => d.tool === kind).map((d) => ({ color: d.color, points: d.points.map((p) => ({ i: indexOf(p), p: p.p })) }));
       },
+      /* Số hình của mã đang xem; xóa hình vẽ sau cùng hoặc xóa hết (menu chuột phải). Hoàn tác được bằng Ctrl+Z hoặc nút trên thông báo. */
+      get count() { return list.length; },
+      removeLast() {
+        const d = list.at(-1);
+        if (!d) return;
+        remove(d);
+        toast(`Đã xóa ${TOOLS[d.tool].name.toLowerCase()} vẽ sau cùng.`, true);
+      },
+      removeAll: () => { if (list.length) removeAll(); },
       /* Ô khác vừa được chọn: bỏ chọn hình, cất công cụ và đưa nó cho ô kia. */
       release() {
         const held = tool;
@@ -1169,6 +1267,6 @@
     };
   }
 
-  root.ChartDrawings = { create, store, TOOLS, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, distanceToSegment, simplify, rayEnd, shapeOf, hitShape, overShape, readDrawings, readPrefs };
+  root.ChartDrawings = { create, store, TOOLS, MORE, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, distanceToSegment, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartDrawings;
 })(globalThis);

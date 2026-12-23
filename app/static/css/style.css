@@ -614,6 +614,17 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .draw-menu button { padding: 7px 10px; text-align: left; background: transparent; border-color: transparent; }
 .draw-menu button:hover:not(:disabled) { background: var(--border); border-color: transparent; }
 .draw-menu [aria-checked="true"]::after { content: "✓"; float: right; color: var(--up); }
+.draw-menu .dm-head { padding: 6px 10px 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.draw-menu .dm-head:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
+
+/* Menu chuột phải trên biểu đồ (history-chart.js): nổi trên cả thẻ biểu đồ toàn màn hình (z-index 100) */
+.chart-menu { position: fixed; z-index: 300; }
+.chart-menu button:disabled { color: var(--muted); opacity: .6; }
+
+/* Đường dọc của con trỏ đang khóa (chart-cell.js): kéo qua mọi khung chỉ báo, nhãn phiên nằm trên trục thời gian */
+.pin-line { position: absolute; top: 0; width: 0; border-left: 1px dashed; pointer-events: none; z-index: 2; }
+.pin-tag { position: absolute; z-index: 2; transform: translateX(-50%); padding: 0 6px; font-size: 11px; white-space: nowrap; color: #fff; background: #4c525e; border-radius: 2px; pointer-events: none; }
+.pin-line[hidden], .pin-tag[hidden] { display: none; }
 
 /* Cầm công cụ: con trỏ chữ thập, chú thích không chắn chuột, không hiện ô giải thích đường chỉ báo */
 .hist-body.drawing .hist-chart * { cursor: crosshair !important; }

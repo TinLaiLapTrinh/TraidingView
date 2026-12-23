@@ -32,6 +32,7 @@
   const BACKFILL_EVERY = 30000; // ms: lấp nến thiếu (tải lại lịch sử) tối đa một lần mỗi 30 giây
   const LIVE_QUEUE_MAX = 5000; // nến realtime chờ vẽ tối đa (tab ẩn lâu: trình duyệt giãn nhịp hẹn giờ)
   const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const PIN_COLOR = "#9598a1"; // đường dọc đang khóa: cùng màu đường chữ thập của thư viện
 
   const isSeconds = (res) => /^\d+S$/.test(res);
   // Khung nguồn không có → khung nến nhỏ hơn để gộp. 4 giờ gộp từ 1 giờ, không từ 30 phút: nến 30 phút của DNSE
@@ -105,6 +106,7 @@
     const state = { res: "D", loaded: null, source: [], candles: [], index: new Map(), wantRaw: false, adjusted: true, adjustable: false, provider: "VNDirect", seconds: false };
     let seq = 0;
     let hover = null; // thời điểm dưới con trỏ (null = con trỏ ngoài biểu đồ)
+    let pinned = null; // đường dọc đang khóa ở thời điểm này (như trục đang hiện); null = không khóa, xem pin()
     let priceDigits = INDEX_DIGITS; // số lẻ trên trục giá, theo loại mã của lần tải gần nhất
 
     const changed = () => onChange(cell);
@@ -205,6 +207,7 @@
 
     /* Vẽ lại chú thích ở chỗ con trỏ đang đứng (hoặc nến cuối) — dùng sau khi dữ liệu đổi. */
     function refreshLegend() {
+      if (pinned !== null) return showPinned();
       if (hover === null) return showLastLegend();
       const i = state.index.get(hover);
       showLegend(i !== undefined ? i : state.candles.length - 1, hover);
@@ -212,6 +215,7 @@
 
     chart.subscribeCrosshairMove((param) => {
       hover = param.time !== undefined ? param.time : null;
+      if (pinned !== null) return; // đang khóa đường dọc: chú thích đứng yên ở phiên đã khóa
       const i = param.time !== undefined ? state.index.get(param.time) : undefined;
       if (i !== undefined) showLegend(i, param.time);
       else if (param.time !== undefined) showLegend(state.candles.length - 1, param.time); // vùng tương lai
@@ -277,6 +281,72 @@
       trends = now;
       if (state.loaded === state.res) indicators.redraw();
     }
+
+    /* ---------- Khóa đường dọc của con trỏ (menu chuột phải) ----------
+     * Như FireAnt: đường dọc đứng yên ở một phiên, kéo qua mọi khung chỉ báo, đường ngang vẫn chạy theo chuột, chú thích ghi số của
+     * phiên đó. Nhớ theo thời điểm (như hình vẽ) nên đổi khung hay đổi mã vẫn ở đúng ngày; sang tab khác thì bỏ khóa. */
+    let axisMemo = { candles: null, length: -1, res: "", axis: null };
+    const pinLine = document.createElement("div");
+    const pinTag = document.createElement("div");
+    pinLine.className = "pin-line";
+    pinTag.className = "pin-tag";
+    pinLine.style.borderColor = PIN_COLOR;
+    pinLine.hidden = pinTag.hidden = true;
+    wrap.append(pinLine, pinTag);
+
+    function axisNow() {
+      const m = axisMemo;
+      if (m.candles !== state.candles || m.length !== state.candles.length || m.res !== state.res) {
+        axisMemo = { candles: state.candles, length: state.candles.length, res: state.res, axis: ChartIndicators.makeTimeAxis(state.candles.map(timeOf), state.res) };
+      }
+      return axisMemo.axis;
+    }
+
+    /* Số thứ tự nến của thời điểm t ở khung đang xem (có thể là phiên tương lai); null khi chưa có nến. */
+    const indexAt = (t) => (state.candles.length ? ChartDrawings.toIndex(t, axisNow(), state.res) : null);
+
+    /* Thời điểm của nến dưới hoành độ clientX (kể cả vùng tương lai); null khi chưa có nến hoặc ngoài biểu đồ. */
+    function timeAt(clientX) {
+      if (!state.candles.length) return null;
+      const x = clientX - surface.getBoundingClientRect().left;
+      const logical = chart.timeScale().coordinateToLogical(x);
+      if (logical === null || x < 0 || x > chart.timeScale().width()) return null;
+      return ChartDrawings.toTime(Math.max(0, Math.round(logical)), axisNow());
+    }
+
+    function showPinned() {
+      const i = indexAt(pinned);
+      const last = state.candles.length - 1;
+      if (i === null) return showLegend(-1);
+      if (i >= 0 && i <= last) return showLegend(Math.round(i), timeOf(state.candles[Math.round(i)]));
+      showLegend(last, pinned); // phiên tương lai: nến cuối, chỉ báo vẽ tới trước tra theo thời điểm
+    }
+
+    function placePin() {
+      const i = pinned === null ? null : indexAt(pinned);
+      const x = i === null ? null : chart.timeScale().logicalToCoordinate(Math.round(i));
+      const off = x === null || x < 0 || x > chart.timeScale().width();
+      pinLine.hidden = pinTag.hidden = off;
+      if (off) return;
+      const axisH = chart.timeScale().height();
+      const paneH = surface.clientHeight - axisH;
+      pinLine.style.left = `${Math.round(x)}px`;
+      pinLine.style.height = `${paneH}px`;
+      pinTag.style.left = `${Math.round(x)}px`;
+      pinTag.style.top = `${paneH}px`;
+      pinTag.style.lineHeight = `${axisH}px`;
+      pinTag.textContent = ChartIndicators.barLabel(ChartDrawings.toTime(Math.max(0, Math.round(i)), axisNow()), state.res);
+    }
+
+    function pin(t) {
+      pinned = t === null || t === undefined ? null : t;
+      const free = pinned === null;
+      chart.applyOptions({ crosshair: { vertLine: { visible: free, labelVisible: free } } });
+      placePin();
+      refreshLegend();
+    }
+    chart.timeScale().subscribeVisibleLogicalRangeChange(() => { if (pinned !== null) placePin(); });
+    chart.timeScale().subscribeSizeChange(() => { if (pinned !== null) placePin(); });
 
     /* ---------- Thang giá: Tự động / Cố định ---------- */
     // Tự động: thang giá co giãn theo vùng đang xem. Cố định: thang giá đứng yên, kéo biểu đồ để xem
@@ -355,6 +425,7 @@
       indicators.setData([], [], state.res);
       drawings.setData([], [], state.res);
       showLegend(-1);
+      if (pinned !== null) placePin();
     }
 
     /* Thay toàn bộ nến (lần tải đầu hoặc lấp nến thiếu) và tính lại chỉ báo. */
@@ -371,6 +442,7 @@
       if (pulse) pulse.setData(last ? [{ time: timeOf(last), value: last.close }] : []);
       drawings.setData(candles, times, state.res); // trước chỉ báo: dự phóng hỏi vị trí các trendline vẽ tay
       indicators.setData(candles, times, state.res);
+      if (pinned !== null) placePin();
     }
 
     function render(candles) {
@@ -596,6 +668,13 @@
       get adjustable() { return state.adjustable; },
       get seconds() { return state.seconds; },
       get scale() { return scaleMode; },
+      /* Đường dọc đang khóa: thời điểm, chữ ghi phiên (null khi không khóa). */
+      get pinned() { return pinned; },
+      get pinLabel() { return pinned === null ? null : pinTag.textContent; },
+      pin,
+      timeAt,
+      /* Chữ ghi phiên của thời điểm t ở khung đang xem, như nhãn trục thời gian. */
+      labelOf: (t) => ChartIndicators.barLabel(t, state.res),
       get note() { return note(); },
       /* Cặp [mã, khung] cần nến realtime; null nếu không có. */
       get bars() { return tabId && live ? [ticker, sourceRes(state.res)] : null; },
@@ -614,6 +693,7 @@
           state.wantRaw = tab.raw;
         }
         if (tab.ticker !== ticker) setTicker(tab.ticker);
+        if (tab.id !== tabId && pinned !== null) pin(null); // đường khóa là của tab đang xem
         tabId = tab.id;
         drawings.open(tabId, ticker);
         indicators.open(tabId);
@@ -627,6 +707,7 @@
         if (!tabId) return;
         keepView();
         seq++; // lịch sử đang trên đường về thì bỏ
+        if (pinned !== null) pin(null);
         tabId = null;
         setTicker("");
         drawings.open(null, "");
