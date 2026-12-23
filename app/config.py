@@ -50,6 +50,17 @@ class Config:
     # Mã vào chỉ số ngành phải có giá trị giao dịch bình quân 20 phiên >= mức này (VND).
     RRG_MIN_VALUE = float(os.getenv("RRG_MIN_VALUE", "1e9"))
 
+    # Trợ lý AI trên trang biểu đồ: services/llm.py gọi NVIDIA và Gemini, services/assistant.py dựng ngữ cảnh và lưu lịch sử.
+    # Thiếu cả hai khóa -> tắt trợ lý. Model chọn được nằm ở MODELS trong services/assistant.py (chỉ hiện model có khóa).
+    NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "").strip()
+    NVIDIA_API_URL = os.getenv("NVIDIA_API_URL", "https://integrate.api.nvidia.com/v1")
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+    GEMINI_API_URL = os.getenv("GEMINI_API_URL", "https://generativelanguage.googleapis.com/v1beta")
+    ASSISTANT_MODEL = os.getenv("ASSISTANT_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b")  # model chọn sẵn
+    # Giây chờ tối đa giữa hai đoạn chữ của mô hình. Gemini 3.8 Flash suy nghĩ ~60 giây mới ra chữ đầu (đo 23/12/2026).
+    ASSISTANT_TIMEOUT = float(os.getenv("ASSISTANT_TIMEOUT", "180"))
+    ASSISTANT_MAX_TOKENS = int(os.getenv("ASSISTANT_MAX_TOKENS", "2048"))  # độ dài tối đa một câu trả lời
+
     # Server tự cập nhật danh sách mã, cơ bản, vốn hóa, nến ngày mỗi ngày lúc này (giờ VN, HH:MM); lỡ giờ thì chạy bù khi
     # mở server. "off" = tắt. Chỉ run.py bật (xem services/autoupdate.py), CLI và test không chạy.
     AUTO_UPDATE_AT = os.getenv("AUTO_UPDATE_AT", "15:30")

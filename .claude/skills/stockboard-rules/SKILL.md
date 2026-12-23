@@ -27,7 +27,7 @@ Chỉ đọc file liên quan. Công thức chỉ báo nằm ở `docs/cong-thuc-
 ```
 app/__init__.py          create_app(), chọn database, gắn service vào app.extensions, đổi exception thành mã HTTP
 app/config.py            mọi biến môi trường
-app/models.py            symbols, candles, fundamentals, signal_cache
+app/models.py            symbols, candles, fundamentals, signal_cache, assistant_chats, assistant_messages
 app/routes/api.py        JSON và SSE; chỉ kiểm tra tham số rồi gọi service
 app/routes/pages.py      trang HTML
 app/services/
@@ -39,6 +39,8 @@ app/services/
   groups.py, rrg.py      nhóm ngành kiểu công ty chứng khoán, RRG
   sector_index.py        chỉ số nhóm ngành NGANH:BDS_TM vẽ trên trang biểu đồ như một mã
   filters.py, indicators.py  bộ lọc và công thức bản Python
+  llm.py                 nơi duy nhất gọi NVIDIA, Gemini (mô hình của trợ lý AI)
+  assistant.py           trợ lý AI: danh sách model, ngữ cảnh gửi mô hình, chạy nền, lịch sử chat
 app/static/js/           common.js, realtime.js dùng chung; mỗi trang một file; indicators/ mỗi chỉ báo một file
 ichimoku_forecast/       script backtest chạy riêng, không đụng database
 ```
@@ -77,6 +79,9 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | `Candle`, `Symbol`, `Fundamental` | migration, `store.py` (danh sách cột ghi), `collector.py` |
 | Trường trả về của `/api/stream` | `realtime.js` (hàm `overlay`), `history-chart.js`, `screener.js`, `symbol.js` |
 | Biến trong `config.py` | `.env.example` |
+| `MODELS`, `SYSTEM_PROMPT`, `build_context` trong `assistant.py` | `tests/test_assistant.py`; model mới phải đo thử với ngữ cảnh thật (Nemotron cần tắt suy nghĩ, xem `llm.py`) |
+| Trường `view` gửi trợ lý (`assistant-core.js`) | `clean_view` trong `assistant.py`, `tests/js/assistant.test.js` |
+| `get candles()` của `chart-cell.js`, `window.ChartPage` của `history-chart.js` | `assistant.js` đọc hai chỗ này để dựng ngữ cảnh |
 
 ## Lệnh thường dùng
 

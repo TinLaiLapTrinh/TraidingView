@@ -676,6 +676,8 @@
       /* Chữ ghi phiên của thời điểm t ở khung đang xem, như nhãn trục thời gian. */
       labelOf: (t) => ChartIndicators.barLabel(t, state.res),
       get note() { return note(); },
+      /* Nến đang vẽ (time = unix giây UTC, chưa cộng giờ VN; khung Tuần, Tháng đã gộp). Trợ lý AI đọc để dựng ngữ cảnh: chỉ đọc, đừng sửa. */
+      get candles() { return state.candles; },
       /* Cặp [mã, khung] cần nến realtime; null nếu không có. */
       get bars() { return tabId && live ? [ticker, sourceRes(state.res)] : null; },
 

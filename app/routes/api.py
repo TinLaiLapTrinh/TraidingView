@@ -498,3 +498,138 @@ def search():
         exact = [it for it in items if it.get("symbol") == typed or it.get("ticker") == typed]
         items = exact + found + [it for it in items if it not in exact]
     return jsonify(items=items)
+
+
+# ---------- Trợ lý AI (services/assistant.py) ----------
+
+MAX_CHATS = 100  # chat tối đa mỗi lần liệt kê
+
+
+def assistant():
+    return current_app.extensions["assistant"]
+
+
+def _json_body():
+    """Thân JSON dạng object. Bắt buộc Content-Type application/json: trang web lạ không gửi hộ được nếu không qua CORS."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise ValueError("Cần gửi JSON dạng object (Content-Type: application/json)")
+    return body
+
+
+def _assistant_info(ticker):
+    """Thông tin mã cho ngữ cảnh: (info, lời ghi chú nếu thiếu). Chỉ số ngành tính từ kho, mã khác hỏi TradingView.
+
+    TradingView lỗi thì vẫn phân tích được bằng số liệu biểu đồ: lỗi được ghi thẳng vào ngữ cảnh để mô hình (và người đọc
+    ngữ cảnh) biết thiếu phần nào, không im lặng bỏ qua.
+    """
+    from ..services.tradingview import TradingViewError
+
+    code = _sector_code(ticker)
+    if code is not None:
+        info = sectors().info(code)
+        if info is None:
+            raise ValueError(f"Không có nhóm ngành {code}")
+        return info, None
+    try:
+        info = tv().symbol(ticker)
+    except TradingViewError as exc:
+        return None, f"không lấy được thông tin mã từ TradingView ({exc})"
+    return info, None if info else "TradingView không có thông tin mã này"
+
+
+@bp.get("/assistant/chats")
+def assistant_chats():
+    """GET /api/assistant/chats?ticker=HOSE:FPT&q=kháng cự&limit=30 — lịch sử chat, mới nhất trước.
+
+    ticker: chỉ chat của mã đó; q: tìm trong tiêu đề, mã và nội dung tin. Mỗi chat có count (số tin) và preview (đầu câu
+    trả lời gần nhất). Thời gian là unix mili giây.
+    """
+    ticker = request.args.get("ticker")
+    return jsonify(items=assistant().chats(
+        ticker=_valid_ticker(ticker) if ticker else None,
+        query=(request.args.get("q") or "").strip()[:100] or None,
+        limit=_int_arg("limit", 30, 1, MAX_CHATS),
+    ))
+
+
+@bp.post("/assistant/chats")
+def assistant_new_chat():
+    """POST /api/assistant/chats {ticker, model, view} — chat mới kèm ngữ cảnh, gửi ngay câu "Phân tích FPT khung Ngày".
+
+    view: số liệu ô biểu đồ đang xem (xem clean_view). Trả chat (kèm `context` đã gửi) và hai tin: câu hỏi, câu trả lời
+    đang chạy (status running). Theo dõi câu trả lời qua /api/assistant/messages/<id>/stream. 503: chưa có khóa, đang bận.
+    """
+    from ..services.assistant import clean_view
+
+    body = _json_body()
+    ticker = _valid_ticker(str(body.get("ticker") or ""))
+    view = clean_view(body.get("view"))
+    model = body.get("model")
+    svc = assistant()
+    svc.pick_model(model)  # báo thiếu khóa, model sai trước khi hỏi TradingView
+    info, note = _assistant_info(ticker)
+    return jsonify(svc.start_chat(ticker, view, info=info, info_note=note, model_id=model)), 201
+
+
+@bp.get("/assistant/chats/<int:chat_id>")
+def assistant_chat(chat_id):
+    """GET /api/assistant/chats/12 — một chat với ngữ cảnh và mọi tin (tin đang chạy có phần chữ đã viết)."""
+    data = assistant().chat(chat_id)
+    return jsonify(data) if data else (jsonify(error=f"Không có chat {chat_id}"), 404)
+
+
+@bp.post("/assistant/chats/<int:chat_id>/messages")
+def assistant_ask(chat_id):
+    """POST /api/assistant/chats/12/messages {content, model} — hỏi tiếp trong chat, dùng lại ngữ cảnh của chat."""
+    body = _json_body()
+    data = assistant().ask(chat_id, body.get("content") if isinstance(body.get("content"), str) else "", body.get("model"))
+    return (jsonify(data), 201) if data else (jsonify(error=f"Không có chat {chat_id}"), 404)
+
+
+@bp.get("/assistant/messages/<int:message_id>")
+def assistant_message(message_id):
+    """GET /api/assistant/messages/34 — trạng thái một tin (running/done/error), kèm ticker, title của chat."""
+    data = assistant().message(message_id)
+    return jsonify(data) if data else (jsonify(error=f"Không có tin {message_id}"), 404)
+
+
+@bp.get("/assistant/messages/<int:message_id>/stream")
+def assistant_stream(message_id):
+    """GET /api/assistant/messages/34/stream — Server-Sent Events, chữ của câu trả lời ngay khi mô hình viết ra.
+
+    Sự kiện `snapshot` {text}: toàn bộ chữ đã có (mở lại luồng giữa chừng thì thay hẳn, không nối); `delta` {text}: phần
+    mới; `end`: tin cuối cùng (như /api/assistant/messages/<id>), sau đó trang phải tự đóng luồng. Tin đã xong từ trước
+    thì gửi `end` ngay.
+    """
+    svc = assistant()
+    msg = svc.message(message_id)
+    if msg is None:
+        return jsonify(error=f"Không có tin {message_id}"), 404
+    job = svc.job(message_id)
+    db.session.remove()
+
+    def events():
+        yield "retry: 3000\n\n"
+        if job is None:
+            yield _sse("end", msg)
+            return
+        seen, sent = None, 0
+        while True:
+            version, text, status, error, final = job.wait(seen, SSE_KEEPALIVE)
+            if version == seen:
+                yield ": keep-alive\n\n"
+                continue
+            if seen is None:
+                yield _sse("snapshot", {"text": text})
+            elif len(text) > sent:
+                yield _sse("delta", {"text": text[sent:]})
+            seen, sent = version, len(text)
+            if status != "running":
+                yield _sse("end", dict(msg, status=status, error=error, content=final, finished_at=int(time.time() * 1000)))
+                return
+
+    resp = Response(events(), mimetype="text/event-stream")
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["X-Accel-Buffering"] = "no"
+    return resp

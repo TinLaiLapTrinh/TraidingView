@@ -1,0 +1,381 @@
+"""Trợ lý AI: client NVIDIA/Gemini (luồng giả), dựng ngữ cảnh, chạy nền, lưu lịch sử, API. Không gọi mạng, SQLite tạm."""
+
+import json
+import time
+
+import pytest
+
+from app import create_app, db
+from app.config import Config
+from app.models import AssistantChat, AssistantMessage, Fundamental, Symbol
+from app.services import assistant as svc_mod
+from app.services.assistant import AssistantService, build_context, build_messages, clean_view, num
+from app.services.llm import GeminiClient, LlmError, NvidiaClient, ThinkFilter
+from app.services.tradingview import TradingViewError
+
+DAY = 86400
+T0 = 1766361600  # 22/12/2025 00:00 UTC
+
+
+class FakeResp:
+    def __init__(self, lines):
+        self.lines = lines
+        self.closed = False
+
+    def iter_lines(self):
+        yield from self.lines
+
+    def close(self):
+        self.closed = True
+
+
+def sse(obj):
+    return ("data: " + json.dumps(obj, ensure_ascii=False)).encode("utf-8")
+
+
+# ---------- llm.py ----------
+
+def test_nvidia_stream_decodes_utf8_and_skips_reasoning(monkeypatch):
+    client = NvidiaClient("k", "https://x/v1/")
+    sent = {}
+    resp = FakeResp([
+        b": keep-alive",
+        sse({"choices": [{"delta": {"reasoning_content": "nháp"}}]}),
+        sse({"choices": [{"delta": {"content": "Xu hướng "}}]}),
+        "data: {hỏng".encode("utf-8"),
+        sse({"choices": [{"delta": {"content": "tăng"}}]}),
+        b"data: [DONE]",
+        sse({"choices": [{"delta": {"content": "không đọc tới"}}]}),
+    ])
+
+    def fake_post(url, headers, payload):
+        sent.update(url=url, headers=headers, payload=payload)
+        return resp
+
+    monkeypatch.setattr(client, "_post", fake_post)
+    extra = {"chat_template_kwargs": {"enable_thinking": False}}
+    out = "".join(client.stream("m", "dặn", [{"role": "user", "content": "hỏi"}], max_tokens=100, extra=extra))
+    assert out == "Xu hướng tăng"
+    assert sent["payload"]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert sent["url"] == "https://x/v1/chat/completions"
+    assert sent["headers"]["Authorization"] == "Bearer k"
+    assert sent["payload"]["messages"][0] == {"role": "system", "content": "dặn"}
+    assert sent["payload"]["stream"] is True and sent["payload"]["max_tokens"] == 100
+    assert resp.closed
+
+
+def test_think_filter_strips_tags_split_across_chunks():
+    f = ThinkFilter()
+    parts = ["Chào <th", "ink>suy nghĩ</thi", "nk>\nKết luận", " <", "b>"]
+    assert "".join(f.feed(p) for p in parts) + f.flush() == "Chào Kết luận <b>"
+
+
+def test_gemini_stream_maps_roles_and_skips_thoughts(monkeypatch):
+    client = GeminiClient("g", "https://g/v1beta")
+    sent = {}
+    resp = FakeResp([
+        sse({"candidates": [{"content": {"parts": [{"text": "đang nghĩ", "thought": True}]}}]}),
+        sse({"candidates": [{"content": {"parts": [{"text": "Hỗ trợ "}, {"text": "98.000"}]}}]}),
+    ])
+
+    def fake_post(url, headers, payload):
+        sent.update(url=url, headers=headers, payload=payload)
+        return resp
+
+    monkeypatch.setattr(client, "_post", fake_post)
+    msgs = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}, {"role": "user", "content": "c"}]
+    assert "".join(client.stream("gemini-x", "dặn", msgs, max_tokens=10)) == "Hỗ trợ 98.000"
+    assert sent["url"] == "https://g/v1beta/models/gemini-x:streamGenerateContent?alt=sse"
+    assert sent["headers"] == {"x-goog-api-key": "g"}
+    assert [c["role"] for c in sent["payload"]["contents"]] == ["user", "model", "user"]
+    assert sent["payload"]["systemInstruction"]["parts"][0]["text"] == "dặn"
+
+
+def test_gemini_block_and_midstream_error_raise():
+    client = GeminiClient("g", "https://g")
+    client._post = lambda *a: FakeResp([sse({"promptFeedback": {"blockReason": "SAFETY"}})])
+    with pytest.raises(LlmError, match="từ chối"):
+        list(client.stream("m", "s", [{"role": "user", "content": "x"}]))
+    client._post = lambda *a: FakeResp([sse({"error": {"message": "quota"}})])
+    with pytest.raises(LlmError, match="quota"):
+        list(client.stream("m", "s", [{"role": "user", "content": "x"}]))
+
+
+def test_http_error_becomes_llm_error_with_hint(monkeypatch):
+    class Resp:
+        status_code = 429
+        text = ""
+
+        def json(self):
+            return [{"error": {"code": 429, "message": "You exceeded your current quota"}}]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("app.services.llm.requests.post", lambda *a, **k: Resp())
+    with pytest.raises(LlmError) as exc:
+        list(GeminiClient("g", "https://g").stream("m", "s", [{"role": "user", "content": "x"}]))
+    assert "429" in str(exc.value) and "hết hạn mức" in str(exc.value) and "exceeded" in str(exc.value)
+
+
+# ---------- Ngữ cảnh ----------
+
+def candles(n, start=95000.0, step=100.0):
+    return [[T0 + i * DAY, start + i * step, start + i * step + 500, start + i * step - 500, start + i * step + 200, 1_000_000 + i]
+            for i in range(n)]
+
+
+def test_num_uses_vietnamese_separators():
+    assert num(98500) == "98.500"
+    assert num(1234.5, 2) == "1.234,50"
+    assert num(None) == "—"
+
+
+def test_clean_view_validates_and_caps():
+    view = clean_view({"res": "D", "candles": candles(300), "indicators": [{"name": "RSI", "value": 55.5, "prev": "x"}],
+                       "quote": {"price": 98500, "bad": 1, "ref": "1"}})
+    assert len(view["candles"]) == svc_mod.MAX_VIEW_CANDLES
+    assert view["indicators"] == [{"name": "RSI", "value": 55.5, "prev": None}]
+    assert view["quote"] == {"price": 98500}
+    assert clean_view(None)["candles"] == []
+    for bad in ({"res": "X1"}, {"candles": "abc"}, {"candles": [[1, 2, 3]]}, {"indicators": [{"value": 1}]}, []):
+        with pytest.raises(ValueError):
+            clean_view(bad)
+
+
+def test_build_context_stock_in_dong_with_utc_dates():
+    view = clean_view({"res": "D", "candles": candles(60), "indicators": [{"name": "SMA 20", "value": 98123.4, "prev": 98000},
+                                                                          {"name": "RSI", "value": 61.237}],
+                       "quote": {"price": 101200, "change_pct": 1.5, "ref": 99700, "ceiling": 106600, "floor": 92800,
+                                 "time": (T0 + 59 * DAY + 3 * 3600) * 1000}})
+    text = build_context("HOSE:FPT", view, info={"type": "stock", "pe": 18.2, "high_52w": 130000},
+                         stored={"name": "CTCP FPT", "group": "Công nghệ", "fundamentals": {"roe": 25.1, "pb": None}},
+                         now=T0 + 59 * DAY)
+    assert "HOSE:FPT — CTCP FPT" in text and "đơn vị giá: đồng" in text and "Nhóm ngành: Công nghệ" in text
+    assert "**101.200 đồng**" in text and "lúc 10:00:00" in text  # 03:00 UTC = 10:00 giờ VN
+    assert "SMA 20: 98.123 (nến trước 98.000)" in text and "RSI: 61,24" in text
+    assert "ROE +25,10%" in text and "P/B" not in text
+    assert "từ 22/12/2025 đến 19/02/2026" in text
+    assert "19/02/2026 | 100.900 | 101.400 | 100.400 | 101.100 | 1,00 triệu" in text  # nến thứ 60: 95.000 + 59 × 100
+    assert "P/E (TTM) 18,20" in text
+
+
+def test_build_context_sector_index_keeps_points_and_lists_members():
+    view = clean_view({"res": "W", "candles": [[T0, 101.5, 103.25, 100.1, 102.75, 5e6]]})
+    text = build_context("NGANH:BDS_TM", view, info={"type": "index", "members": ["VHM", "KDH"], "price": 102.75},
+                         stored={"name": "Chỉ số nhóm ngành BĐS_TM", "group": "BĐS_TM"}, now=T0)
+    assert "chỉ số nhóm ngành do StockBoard tự tính" in text and "đơn vị giá: điểm" in text
+    assert "Mã thành phần (2): VHM, KDH" in text
+    assert "22/12/2025 | 101,50 | 103,25 | 100,10 | 102,75" in text  # điểm, không nhân 1000
+
+
+def test_build_context_intraday_bars_in_vietnam_time():
+    view = clean_view({"res": "60", "candles": [[T0 + 2 * 3600, 1, 2, 0.5, 1.5, 10]]})
+    assert "22/12/2025 09:00 |" in build_context("HOSE:FPT", view, now=T0)
+
+
+def test_build_messages_context_first_and_merges_unanswered():
+    history = [("user", "Phân tích FPT khung Ngày", "done"), ("assistant", "Bài 1", "done"),
+               ("user", "Hỏi 2", "done"), ("assistant", "", "error"), ("user", "Hỏi 3", "done")]
+    msgs = build_messages("NGỮ", history)
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
+    assert msgs[0]["content"].startswith("NGỮ CẢNH") and "NGỮ" in msgs[0]["content"]
+    assert msgs[2]["content"] == "Hỏi 2\n\nHỏi 3"
+
+
+# ---------- Dịch vụ + API (SQLite tạm, mô hình giả) ----------
+
+class FakeLlm:
+    def __init__(self, chunks=("### Tóm tắt\n", "Giá trên **SMA 20**."), error=None, gate=None):
+        self.chunks, self.error, self.gate = chunks, error, gate
+        self.calls = []
+
+    def stream(self, model, system, messages, max_tokens=2048, extra=None):
+        self.calls.append({"model": model, "system": system, "messages": messages, "extra": extra})
+        for c in self.chunks:
+            if self.gate is not None:
+                self.gate.wait(5)
+            yield c
+        if self.error:
+            raise LlmError(self.error)
+
+
+class FakeTV:
+    def symbol(self, ticker):
+        if ticker == "HOSE:BOOM":
+            raise TradingViewError("tv down")
+        return {"ticker": ticker, "symbol": ticker.split(":")[1], "type": "stock", "price": 98500, "change_pct": 1.2}
+
+
+@pytest.fixture
+def app(tmp_path):
+    cfg = type("TestConfig", (Config,), {
+        "DB_BACKEND": "sqlite", "SQLITE_PATH": str(tmp_path / "t.db"), "VPS_ENABLED": False, "DNSE_API_KEY": "",
+        "NVIDIA_API_KEY": "", "GEMINI_API_KEY": "",
+    })
+    app = create_app(cfg)
+    app.config["TESTING"] = True
+    app.extensions["tradingview"] = FakeTV()
+    with app.app_context():
+        db.create_all()
+        db.session.add(Symbol(ticker="HOSE:FPT", symbol="FPT", exchange="HOSE", name="CTCP FPT", group_name="Công nghệ"))
+        db.session.add(Fundamental(ticker="HOSE:FPT", roe=25.0))
+        db.session.commit()
+    return app
+
+
+def use(app, **clients):
+    svc = AssistantService(clients, default_model="nvidia/nemotron-3.5-super-vl-120b-a12b")
+    app.extensions["assistant"] = svc
+    return svc
+
+
+def wait_done(client, message_id, timeout=5):
+    end = time.time() + timeout
+    while time.time() < end:
+        msg = client.get(f"/api/assistant/messages/{message_id}").get_json()
+        if msg["status"] != "running":
+            return msg
+        time.sleep(0.02)
+    raise AssertionError("câu trả lời không xong")
+
+
+VIEW = {"res": "D", "candles": candles(30), "indicators": [{"name": "RSI", "value": 55}]}
+
+
+def test_disabled_without_keys(app):
+    c = app.test_client()
+    assert app.extensions["assistant"].public()["enabled"] is False
+    r = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW})
+    assert r.status_code == 503 and "NVIDIA_API_KEY" in r.get_json()["error"]
+    assert "ai-fab" not in c.get("/symbol/HOSE:FPT").get_data(as_text=True)
+    assert "assistant.js" not in c.get("/symbol/HOSE:FPT").get_data(as_text=True)
+
+
+def test_symbol_page_includes_assistant_when_enabled(app):
+    use(app, gemini=FakeLlm())
+    html = app.test_client().get("/symbol/HOSE:FPT").get_data(as_text=True)
+    assert "assistant.js" in html and "gemini-3.5-flash-lite" in html
+    assert "nemotron" not in html  # không có khóa NVIDIA: không hiện model NVIDIA
+
+
+def test_new_chat_runs_in_background_and_saves_history(app):
+    import threading
+
+    gate = threading.Event()  # giữ mô hình lại: phản hồi POST phải tới trước khi câu trả lời xong
+    llm = FakeLlm(gate=gate)
+    use(app, nvidia=llm)
+    c = app.test_client()
+    r = c.post("/api/assistant/chats", json={"ticker": "hose:fpt", "view": VIEW})
+    assert r.status_code == 201
+    chat = r.get_json()
+    assert chat["ticker"] == "HOSE:FPT" and chat["title"] == "FPT · Ngày"
+    user, reply = chat["messages"]
+    assert user["content"] == "Phân tích FPT khung Ngày" and reply["status"] == "running"
+    assert "CTCP FPT" in chat["context"] and "Nhóm ngành: Công nghệ" in chat["context"] and "ROE +25,00%" in chat["context"]
+    assert c.get(f"/api/assistant/messages/{reply['id']}").get_json()["status"] == "running"
+
+    gate.set()
+    done = wait_done(c, reply["id"])
+    assert done["status"] == "done" and done["content"] == "### Tóm tắt\nGiá trên **SMA 20**."
+    assert done["ticker"] == "HOSE:FPT" and done["model_name"] == "Nemotron 3.5 Super 120B"
+    sent = llm.calls[0]
+    assert sent["model"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    assert sent["extra"] == {"chat_template_kwargs": {"enable_thinking": False}}  # Nemotron: tắt bước suy nghĩ
+    assert sent["messages"][0]["content"].startswith("NGỮ CẢNH") and "98.500 đồng" in sent["messages"][0]["content"]
+    with app.app_context():
+        assert db.session.get(AssistantMessage, reply["id"]).content.endswith("SMA 20**.")
+
+    # Hỏi tiếp: dùng lại ngữ cảnh, gửi kèm câu trả lời trước.
+    r = c.post(f"/api/assistant/chats/{chat['id']}/messages", json={"content": "Kháng cự?", "model": "nvidia/nemotron-3-ultra-550b-a55b"})  # đổi model giữa chat
+    assert r.status_code == 201
+    second = r.get_json()["messages"][1]
+    wait_done(c, second["id"])
+    roles = [m["role"] for m in llm.calls[1]["messages"]]
+    assert roles == ["user", "assistant", "user"] and llm.calls[1]["messages"][2]["content"] == "Kháng cự?"
+
+    full = c.get(f"/api/assistant/chats/{chat['id']}").get_json()
+    assert [m["role"] for m in full["messages"]] == ["user", "assistant", "user", "assistant"]
+    items = c.get("/api/assistant/chats?ticker=HOSE:FPT").get_json()["items"]
+    assert items[0]["id"] == chat["id"] and items[0]["count"] == 4 and items[0]["preview"].startswith("### Tóm tắt")
+    assert c.get("/api/assistant/chats?q=kháng").get_json()["items"][0]["id"] == chat["id"]
+    assert c.get("/api/assistant/chats?q=không có chữ này").get_json()["items"] == []
+    assert c.get("/api/assistant/chats?ticker=HOSE:VCB").get_json()["items"] == []
+
+
+def test_stream_sends_snapshot_deltas_and_end(app):
+    import threading
+
+    gate = threading.Event()
+    use(app, nvidia=FakeLlm(chunks=("A", "B"), gate=gate))
+    c = app.test_client()
+    reply = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW}).get_json()["messages"][1]
+    gate.set()
+    body = c.get(f"/api/assistant/messages/{reply['id']}/stream").get_data(as_text=True)
+    events = [(b.split("\n")[0][7:], json.loads(b.split("\n")[1][6:])) for b in body.split("\n\n") if b.startswith("event:")]
+    assert events[0][0] in ("snapshot", "end")
+    assert events[-1][0] == "end" and events[-1][1]["status"] == "done" and events[-1][1]["content"] == "AB"
+    text = "".join(e[1]["text"] for e in events if e[0] in ("snapshot", "delta"))
+    assert text in ("", "AB")
+    # Đã xong từ trước: gửi "end" ngay.
+    again = c.get(f"/api/assistant/messages/{reply['id']}/stream").get_data(as_text=True)
+    assert "event: end" in again and '"content": "AB"' in again
+
+
+def test_model_error_is_saved_as_error(app):
+    use(app, gemini=FakeLlm(chunks=("nửa chừng",), error="Gemini báo lỗi 429 (hết hạn mức gọi)"))
+    c = app.test_client()
+    r = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "model": "gemini-3.5-flash-lite", "view": VIEW})
+    done = wait_done(c, r.get_json()["messages"][1]["id"])
+    assert done["status"] == "error" and "429" in done["error"] and done["content"] == "nửa chừng"
+
+
+def test_validation_errors(app):
+    use(app, nvidia=FakeLlm())
+    c = app.test_client()
+    assert c.post("/api/assistant/chats", json={"ticker": "FPT", "view": VIEW}).status_code == 400
+    assert c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "model": "gpt-x", "view": VIEW}).status_code == 400
+    r = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "model": "gemini-3.5-flash-lite", "view": VIEW})
+    assert r.status_code == 400 and "Google Gemini" in r.get_json()["error"]  # có model nhưng chưa có khóa Gemini
+    assert c.post("/api/assistant/chats", data="x", content_type="text/plain").status_code == 400
+    assert c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": {"candles": "x"}}).status_code == 400
+    assert c.post("/api/assistant/chats/999/messages", json={"content": "hi"}).status_code == 404
+    assert c.get("/api/assistant/chats/999").status_code == 404
+    assert c.get("/api/assistant/messages/999").status_code == 404
+    assert c.get("/api/assistant/messages/999/stream").status_code == 404
+
+
+def test_tradingview_failure_is_written_into_context(app):
+    use(app, nvidia=FakeLlm())
+    r = app.test_client().post("/api/assistant/chats", json={"ticker": "HOSE:BOOM", "view": VIEW})
+    assert r.status_code == 201 and "không lấy được thông tin mã từ TradingView" in r.get_json()["context"]
+
+
+def test_busy_limit_and_one_question_at_a_time(app):
+    import threading
+
+    gate = threading.Event()
+    svc = use(app, nvidia=FakeLlm(gate=gate))
+    svc.max_running = 1
+    c = app.test_client()
+    first = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW}).get_json()
+    assert c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW}).status_code == 503
+    r = c.post(f"/api/assistant/chats/{first['id']}/messages", json={"content": "tiếp"})
+    assert r.status_code == 400 and "đang trả lời" in r.get_json()["error"]
+    gate.set()
+    wait_done(c, first["messages"][1]["id"])
+    assert c.post(f"/api/assistant/chats/{first['id']}/messages", json={"content": "tiếp"}).status_code == 201
+
+
+def test_message_left_running_by_restart_becomes_error(app):
+    use(app, nvidia=FakeLlm())
+    with app.app_context():
+        chat = AssistantChat(ticker="HOSE:FPT", title="FPT · Ngày", context="x")
+        db.session.add(chat)
+        db.session.flush()
+        msg = AssistantMessage(chat_id=chat.id, role="assistant", content="", status="running")
+        db.session.add(msg)
+        db.session.commit()
+        mid = msg.id
+    data = app.test_client().get(f"/api/assistant/messages/{mid}").get_json()
+    assert data["status"] == "error" and "khởi động lại" in data["error"]

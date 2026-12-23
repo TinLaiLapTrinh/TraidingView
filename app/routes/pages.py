@@ -65,4 +65,5 @@ def symbol(ticker):
         history_exchanges=sorted(cfg["HISTORY_EXCHANGES"] | {sector_index.EXCHANGE}),
         sector_exchange=sector_index.EXCHANGE,
         refresh_interval=cfg["REFRESH_INTERVAL"],
+        assistant=current_app.extensions["assistant"].public(),  # trợ lý AI: có bật không, model chọn được
     )

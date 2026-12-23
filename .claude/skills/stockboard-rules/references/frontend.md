@@ -34,6 +34,10 @@ Mọi chuỗi từ API (tên công ty, mã, nhóm ngành) phải qua `esc()` tr�
 - **Giá TradingView chậm hơn DNSE:** khi vẽ lại bằng dữ liệu TradingView, đè giá realtime lên bằng `Realtime.overlay(row)`, nếu không giá sẽ nhảy lùi.
 - **Múi giờ:** nến ngày hiển thị với `timeZone: "UTC"`; giờ khớp lệnh với `"Asia/Ho_Chi_Minh"`.
 
+## Trợ lý AI
+
+Nút tròn góc trái dưới của trang biểu đồ (`assistant.js`, phần thuần ở `assistant-core.js`). Ngữ cảnh lấy từ ô đang chọn qua `window.ChartPage.active` (nến của ô: `cell.candles`), chỉ báo tính lại bằng chính `Indicators` với tham số mặc định. Nút cách đáy 72px để không che logo TradingView. Câu trả lời chạy nền trên server: tin chưa xong nằm ở localStorage `stockboard.assistant.pending`, mở trang lần sau thì hỏi lại và báo. Chữ của mô hình chỉ vào trang qua `AssistantCore.markdown` (đã thoát HTML).
+
 ## Thêm một trang
 
 1. Route trong `routes/pages.py`, template kế thừa `base.html`.

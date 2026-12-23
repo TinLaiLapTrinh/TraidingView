@@ -602,4 +602,10 @@
     for (const cell of cells) cell.keepView();
     ChartCell.saveViews();
   });
+
+  /* Trợ lý AI (assistant.js) đọc ô đang chọn để dựng ngữ cảnh: mã, khung, loại giá, nến, số liệu dự phóng nếu đang bật. */
+  window.ChartPage = {
+    get active() { return active; },
+    forecastRows: () => (active && active.indicators.find(FORECAST)?.rows) || [],
+  };
 })();

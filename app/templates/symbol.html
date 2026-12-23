@@ -252,4 +252,10 @@
 <script src="{{ url_for('static', filename='js/history-chart.js') }}"></script>
 {% endif %}
 <script src="{{ url_for('static', filename='js/symbol.js') }}"></script>
+{# Trợ lý AI: nút tròn góc trái dưới (js/assistant.js), chỉ hiện khi .env có khóa NVIDIA hoặc Gemini #}
+{% if assistant.enabled %}
+<script>window.ASSISTANT = {{ assistant | tojson }};</script>
+<script src="{{ url_for('static', filename='js/assistant-core.js') }}"></script>
+<script src="{{ url_for('static', filename='js/assistant.js') }}"></script>
+{% endif %}
 {% endblock %}

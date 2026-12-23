@@ -132,6 +132,22 @@ def create_app(config_object="app.config.Config"):
 
     app.extensions["sector_index"] = SectorIndexService()
 
+    # Trợ lý AI của trang biểu đồ: chỉ tạo client, chưa gọi mạng. Thiếu khóa nào thì model của nhà cung cấp đó không hiện.
+    from .services.assistant import AssistantError, AssistantService
+    from .services.llm import GeminiClient, NvidiaClient
+
+    cfg = app.config
+    app.extensions["assistant"] = AssistantService(
+        {
+            "nvidia": NvidiaClient(cfg["NVIDIA_API_KEY"], cfg["NVIDIA_API_URL"], cfg["ASSISTANT_TIMEOUT"])
+            if cfg["NVIDIA_API_KEY"] else None,
+            "gemini": GeminiClient(cfg["GEMINI_API_KEY"], cfg["GEMINI_API_URL"], cfg["ASSISTANT_TIMEOUT"])
+            if cfg["GEMINI_API_KEY"] else None,
+        },
+        default_model=cfg["ASSISTANT_MODEL"],
+        max_tokens=cfg["ASSISTANT_MAX_TOKENS"],
+    )
+
     @app.context_processor
     def realtime_context():
         return {
@@ -163,7 +179,8 @@ def create_app(config_object="app.config.Config"):
     from .services.rrg import RrgError
 
     @app.errorhandler(RrgError)
-    def handle_rrg_error(exc):
+    @app.errorhandler(AssistantError)
+    def handle_unavailable(exc):
         return jsonify(error=str(exc)), 503
 
     @app.errorhandler(404)
