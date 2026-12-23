@@ -4,27 +4,19 @@
 phiên mới nhất -> trả danh sách mã khớp kèm thông tin hiển thị.
 """
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from .. import db
 from ..models import Candle, Fundamental, Symbol
-from . import indicators
+from . import indicators, store
 
 SMA_PERIODS = (5, 10, 15, 20, 45)
 
 
 def _load_tails(period):
     """Nạp (close, volume) gần đây của mọi mã, đủ để tính SMA(period) + dò cắt 1 phiên."""
-    maxt = db.session.scalar(select(func.max(Candle.time)))
-    if not maxt:
-        return {}
     days = int((period + 5) * 1.6) + 15  # đủ số phiên giao dịch cho SMA(period)+1
-    cutoff = maxt - days * 86400
-    rows = db.session.execute(
-        select(Candle.symbol, Candle.close, Candle.volume)
-        .where(Candle.time >= cutoff)
-        .order_by(Candle.symbol, Candle.time)
-    )
+    _, rows = store.candle_tails(days, Candle.close, Candle.volume)
     series = {}
     for sym, close, vol in rows:
         series.setdefault(sym, []).append((float(close), int(vol or 0)))

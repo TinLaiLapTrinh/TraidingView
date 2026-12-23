@@ -61,6 +61,8 @@ Mỗi người xem SSE giữ một luồng của server. Khi triển khai, WSGI 
 - Chỉ báo **không** lưu thành cột. Lưu nến thô, tính lúc lọc, vì người dùng đổi được tham số.
 - Ghi nhiều dòng thì qua `store._bulk_upsert` (tự chọn cú pháp MySQL hoặc SQLite), không `session.add` từng dòng.
 - Đọc `candles` phải có điều kiện `time >= ...` và chỉ chọn cột cần. Không nạp cả bảng qua ORM.
+- Bảng chỉ có khóa chính `(symbol, time)`, nên điều kiện chỉ theo `time` (kể cả `MAX(time)` của cả bảng) làm MySQL quét hết 4 triệu dòng, mất 4 đến 9 giây. Luôn lọc kèm `symbol IN (...)` hoặc `symbol = ?`. Phiên mới nhất lấy qua `store.latest_times()` (gom theo mã, 17 ms); đuôi nến của mọi mã lấy qua `store.candle_tails(days, *cột)`.
+- `/api/groups` (trang Nhóm ngành) được giữ 10 phút trong `GroupBoard` (`services/groups.py`), còn chỉ số ngành được giữ 30 phút. Nạp kho hoặc `refresh-groups` xong thì phải chờ hết hạn, hoặc khởi động lại app.
 - `upsert_fundamentals` ghi đè **mọi** cột, trường thiếu thành NULL. Vì vậy `refresh_fundamentals_vnd` chỉ được nhận mã chưa có dòng nào.
 - Hàm trong `store.py` không commit, nơi gọi (`collector.py`) commit.
 - Vòng lặp nhiều mã: một mã lỗi thì `rollback`, đếm `fail`, chạy tiếp; có nghỉ giữa các lần gọi và báo tiến độ.

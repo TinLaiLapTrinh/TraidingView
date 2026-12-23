@@ -100,49 +100,9 @@ def groups_list():
 
     Mỗi mã kèm giá đóng cửa phiên gần nhất trong kho nến, % thay đổi so với phiên trước và vốn hóa.
     Trong nhóm, mã xếp theo vốn hóa giảm dần. `ticker` của nhóm: mã chỉ số ngành mở được trên trang
-    biểu đồ (NGANH:BDS_TM), null với ETF và Khác.
+    biểu đồ (NGANH:BDS_TM), null với ETF và Khác. Kết quả được giữ 10 phút (services/groups.py).
     """
-    from sqlalchemy import func, select
-
-    from ..models import Candle, Fundamental, Symbol
-    from ..services import groups as groups_svc
-
-    rows = db.session.execute(
-        select(Symbol.ticker, Symbol.symbol, Symbol.exchange, Symbol.name, Symbol.group_name, Fundamental.market_cap)
-        .outerjoin(Fundamental, Fundamental.ticker == Symbol.ticker)
-        .where(Symbol.active.is_(True))
-    ).all()
-    maxt = db.session.scalar(select(func.max(Candle.time)))
-    last2 = {}
-    if maxt:
-        for sym, t, close in db.session.execute(
-            select(Candle.symbol, Candle.time, Candle.close)
-            .where(Candle.time >= maxt - 14 * 86400)
-            .order_by(Candle.symbol, Candle.time)
-        ):
-            prev = last2.get(sym)
-            last2[sym] = ((prev[1] if prev else None), (t, close))
-    out = {}
-    for r in rows:
-        name = r.group_name or groups_svc.OTHER_GROUP
-        prev, cur = last2.get(r.symbol, (None, None))
-        close = cur[1] if cur else None
-        prev_close = prev[1] if prev else None
-        out.setdefault(name, []).append({
-            "ticker": r.ticker,
-            "symbol": r.symbol,
-            "exchange": r.exchange,
-            "name": r.name,
-            "close": close,
-            "change_pct": round((close / prev_close - 1) * 100, 2) if close and prev_close else None,
-            "market_cap": r.market_cap,
-            "time": cur[0] if cur else None,
-        })
-    result = []
-    for name in sorted(out, key=groups_svc.order_key):
-        members = sorted(out[name], key=lambda m: (-(m["market_cap"] or 0), m["symbol"]))
-        result.append({"name": name, "ticker": sector_index.ticker_of(name), "count": len(members), "members": members})
-    return jsonify(session=maxt, total=sum(g["count"] for g in result), groups=result)
+    return jsonify(current_app.extensions["groups"].data())
 
 
 @bp.get("/markets")

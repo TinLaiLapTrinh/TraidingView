@@ -135,6 +135,34 @@ def latest_candle_time(symbol):
     return db.session.scalar(select(func.max(Candle.time)).where(Candle.symbol == symbol))
 
 
+def latest_times():
+    """{symbol: time của nến mới nhất} của mọi mã có nến trong kho.
+
+    Gom theo mã để MySQL nhảy trên khóa chính (symbol, time): 17 ms cho 1.538 mã, trong khi MAX(time)
+    trên cả bảng phải quét hết 4,1 triệu dòng, mất 4,2 giây (đo trên MySQL thật ngày 23/12/2026)."""
+    return dict(db.session.execute(select(Candle.symbol, func.max(Candle.time)).group_by(Candle.symbol)).all())
+
+
+def candle_tails(days, *columns):
+    """Nến `days` ngày lịch gần nhất của mọi mã -> (phiên mới nhất, các dòng (symbol, *columns)).
+
+    Dòng sắp theo symbol rồi time. Mốc thời gian tính từ phiên mới nhất của cả kho; mã có nến cuối cũ
+    hơn mốc thì không có dòng nào. Luôn lọc kèm danh sách mã: chỉ lọc theo time thì khóa chính
+    (symbol, time) không dùng được và MySQL quét cả bảng (8,7 giây, so với ~130 ms khi có mã)."""
+    latest = latest_times()
+    if not latest:
+        return None, []
+    maxt = max(latest.values())
+    since = maxt - days * 86400
+    symbols = [s for s, t in latest.items() if t >= since]
+    rows = db.session.execute(
+        select(Candle.symbol, *columns)
+        .where(Candle.symbol.in_(symbols), Candle.time >= since)
+        .order_by(Candle.symbol, Candle.time)
+    ).all()
+    return maxt, rows
+
+
 def candle_closes(symbol, start):
     """{time: close} của một mã từ `start` (unix giây) trở đi."""
     return dict(db.session.execute(select(Candle.time, Candle.close).where(Candle.symbol == symbol, Candle.time >= start)).all())

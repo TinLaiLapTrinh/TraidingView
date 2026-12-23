@@ -132,6 +132,11 @@ def create_app(config_object="app.config.Config"):
 
     app.extensions["sector_index"] = SectorIndexService()
 
+    # Trang Nhóm ngành: bảng mọi mã theo nhóm, tính từ kho nến khi có người mở rồi giữ một lúc.
+    from .services.groups import GroupBoard
+
+    app.extensions["groups"] = GroupBoard()
+
     # Trợ lý AI của trang biểu đồ: chỉ tạo client, chưa gọi mạng. Thiếu khóa nào thì model của nhà cung cấp đó không hiện.
     from .services.assistant import AssistantError, AssistantService
     from .services.llm import GeminiClient, NvidiaClient
