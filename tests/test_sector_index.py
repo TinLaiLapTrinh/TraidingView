@@ -1,0 +1,272 @@
+"""Chỉ số nhóm ngành (NGANH:BDS_TM): công thức, tìm kiếm và API, trên SQLite tạm (không gọi mạng)."""
+
+import calendar
+import math
+import random
+
+import pytest
+
+from app import create_app, db
+from app.config import Config
+from app.models import Candle, Fundamental, Symbol
+from app.routes.api import TICKER_RE
+from app.services import sector_index as si
+from app.services.groups import GROUPS
+
+DAY = 86400
+T0 = 1_700_006_400  # 00:00 UTC, như nến ngày trong kho
+
+
+def _day(text):
+    return calendar.timegm(tuple(map(int, text.split("-"))) + (0, 0, 0))
+
+
+def _bar(c, v=100, o=None, h=None, l=None):
+    return (o or c, h or c, l or c, c, v)
+
+
+# ---------- Mã và tìm kiếm ----------
+def test_every_group_has_a_valid_unique_ticker():
+    assert len(si.SECTORS) == len(GROUPS)
+    for name, _, _ in GROUPS:
+        ticker = si.ticker_of(name)
+        assert TICKER_RE.match(ticker), ticker
+        assert si.SECTORS[ticker.split(":")[1]] == name
+    assert si.ticker_of("BĐS_TM") == "NGANH:BDS_TM"
+    assert si.ticker_of("Nước & Môi trường") == "NGANH:NUOC_MOI_TRUONG"
+    assert si.ticker_of("ETF") is None and si.ticker_of("Khác") is None and si.ticker_of(None) is None
+
+
+def test_canonical_accepts_accents_and_lower_case():
+    assert si.canonical("NGANH:BĐS_TM") == "NGANH:BDS_TM"
+    assert si.canonical("ngành:bđs_tm") == "NGANH:BDS_TM"
+    assert si.canonical("NGANH:Nước & Môi trường") == "NGANH:NUOC_MOI_TRUONG"
+    assert si.canonical("NGANH:KHONG_CO") is None
+    assert si.canonical("HOSE:VIC") is None and si.canonical("NGANH") is None and si.canonical(None) is None
+
+
+def test_search_ignores_accents_and_short_text_matches_whole_words():
+    symbols = lambda q: [it["symbol"] for it in si.search(q)]  # noqa: E731
+    assert symbols("bđs") == ["BDS_KCN", "BDS_TM"]
+    assert symbols("ngân hàng") == ["NGAN_HANG"]
+    assert symbols("NGANH:THEP") == ["THEP"]
+    assert symbols("TM") == ["BDS_TM"]
+    assert symbols("HA") == []  # gõ dở mã cổ phiếu: không chen tên ngành
+    assert len(symbols("ngành")) == len(GROUPS)
+    assert si.search("bđs")[1] == {
+        "ticker": "NGANH:BDS_TM", "symbol": "BDS_TM", "description": "Chỉ số nhóm ngành BĐS_TM",
+        "exchange": "NGANH", "currency": None,
+    }
+
+
+# ---------- Công thức ----------
+def test_liquid_members_use_the_threshold_and_top_up_small_groups():
+    days = [T0 + i * DAY for i in range(70)]
+    recent = {
+        "BIG": {t: (25_000, 1_000_000) for t in days},  # 25 tỷ/phiên
+        "MID": {t: (20_000, 1_000_000) for t in days},  # đúng 20 tỷ
+        "OLD": {t: (100_000, 1_000_000) for t in days[:10]},  # chỉ khớp ngoài 60 phiên cuối -> 0
+        "HALF": {t: (40_000, 1_000_000) for t in days[-30:]},  # 30/60 phiên x 40 tỷ = 20 tỷ
+        "LOW": {t: (10_000, 100) for t in days},
+    }
+    assert si.liquid_members(recent, least=2) == ["BIG", "HALF", "MID"]
+    # Nhóm chưa đủ `least` mã đạt ngưỡng: lấy mã thanh khoản cao nhất, kể cả dưới ngưỡng.
+    assert si.liquid_members(recent, least=5) == ["BIG", "HALF", "MID", "LOW", "OLD"]
+    assert si.liquid_members(recent, value=30e9, least=1) == ["BIG"]
+    assert si.liquid_members({}) == []
+
+
+def _noise(seed, size, n=120):
+    rng = random.Random(seed)  # cố định hạt giống: test lặp lại được
+    return [rng.gauss(0, size) for _ in range(n)]
+
+
+def test_consensus_drops_stocks_moving_against_the_sector_and_tops_up():
+    common = _noise(99, 0.01)  # nhịp chung của ngành
+    with_sector = lambda k: [c + o for c, o in zip(common, _noise(k, 0.004))]  # noqa: E731
+    returns = {
+        "A": with_sector(1), "B": with_sector(2), "C": with_sector(3), "D": with_sector(4),
+        "X": [-c + o for c, o in zip(common, _noise(5, 0.004))],  # đi ngược ngành, như NVL, VPI ở BĐS_TM
+        "Y": _noise(6, 0.01),  # mã thanh khoản kế tiếp nhưng đi riêng: không bù
+        "E": with_sector(7),  # mã kế tiếp cùng nhịp: bù vào cho đủ 5 mã
+    }
+    assert si.consensus_members(["A", "B", "C", "D", "X"], ["Y", "E"], returns) == ["A", "B", "C", "D", "E"]
+    # Nhóm vốn không cùng nhịp (mỗi mã một kiểu): không lọc gì.
+    apart = {s: _noise(10 + i, 0.01) for i, s in enumerate("ABCDXYE")}
+    assert si.consensus_members(["A", "B", "C", "D", "X"], ["Y", "E"], apart) == ["A", "B", "C", "D", "X"]
+    # Mã chưa đủ MIN_PAIRS phiên có lợi suất thì không bị xét (mã mới niêm yết).
+    fresh = dict(returns, X=[None] * 100 + returns["X"][100:])
+    assert "X" in si.consensus_members(["A", "B", "C", "D", "X"], [], fresh)
+
+
+
+def test_a_price_bounce_within_a_month_adds_no_profit():
+    # Mã kém thanh khoản nảy 10 -> 11 -> 10: chia lại tỉ trọng mỗi phiên sẽ cộng lãi ảo, trong tháng giữ nguyên phần thì không.
+    days = [_day(f"2024-01-{d:02d}") for d in range(2, 23)]
+    bounce = {t: _bar(11.0 if i % 2 else 10.0) for i, t in enumerate(days)}
+    flat = {t: _bar(50.0) for t in days}
+    out = si.composite_candles({"AAA": bounce, "BBB": flat})
+    assert len(out) == len(days) and out[0]["close"] == si.BASE_VALUE
+    assert out[-1]["close"] == pytest.approx(si.BASE_VALUE)  # phiên cuối AAA về 10
+
+
+def test_equal_parts_are_reset_on_the_first_session_of_each_month():
+    t = [_day("2023-11-29"), _day("2023-11-30"), _day("2023-12-01"), _day("2023-12-04")]
+    bars = {
+        "AAA": {t[0]: _bar(10, 1), t[1]: _bar(20, 2, o=15, h=21, l=14), t[3]: _bar(22, 4)},  # t[2] không khớp: đứng giá
+        "BBB": {t[1]: _bar(10, 10), t[2]: _bar(5, 20), t[3]: _bar(10, 30)},  # niêm yết t[1]: vào từ tháng sau
+    }
+    out = si.composite_candles(bars, base=100)
+    assert [c["time"] for c in out] == t
+    assert [c["volume"] for c in out] == [1, 12, 20, 34]
+    assert out[0] == {"time": t[0], "open": 100, "high": 100, "low": 100, "close": 100, "volume": 1}
+    # t[1]: chỉ AAA có phiên trước: 10 -> 20, mở 15, cao 21, thấp 14.
+    assert (out[1]["open"], out[1]["high"], out[1]["low"], out[1]["close"]) == (150, 210, 140, 200)
+    # t[2] sang tháng 12: chia đều 200 cho AAA và BBB. AAA đứng giá, BBB 10 -> 5: 100 + 50.
+    assert out[2]["close"] == 150
+    # t[3]: AAA 20 -> 22 (100 -> 110), BBB 5 -> 10 (50 -> 100).
+    assert out[3]["close"] == 210
+    for c in out:
+        assert c["low"] <= min(c["open"], c["close"]) and c["high"] >= max(c["open"], c["close"])
+
+
+def test_custom_weights_split_each_month():
+    t = [_day("2024-01-02"), _day("2024-01-03")]
+    bars = {"AAA": {t[0]: _bar(10), t[1]: _bar(20)}, "BBB": {t[0]: _bar(10), t[1]: _bar(10)}}
+    # 3/4 ở AAA: AAA gấp đôi -> 75 thành 150, BBB giữ 25.
+    assert si.composite_candles(bars, {"AAA": 3, "BBB": 1}, base=100)[1]["close"] == 175
+
+
+def test_big_and_small_caps_count_the_same():
+    # Tỉ trọng đều (khớp ảnh ^BDS_TM): mã nào tăng gấp đôi cũng kéo chỉ số như nhau, không theo vốn hóa.
+    t = [_day("2024-01-30"), _day("2024-01-31")]
+    bars = {"BIG": {t[0]: _bar(10), t[1]: _bar(20)}, "SMALL": {t[0]: _bar(10), t[1]: _bar(10)}}
+    assert [c["close"] for c in si.composite_candles(bars, base=100, anchor=t[0])] == [100, 150]
+
+
+def test_index_is_based_on_the_first_session_from_the_anchor():
+    t = [_day("2023-12-28"), _day("2023-12-29"), _day("2024-01-02"), _day("2024-01-03")]
+    bars = {"AAA": {t[0]: _bar(10), t[1]: _bar(20), t[2]: _bar(25, o=24, h=26, l=23), t[3]: _bar(30)}}
+    # Mốc mặc định 2/1/2024 (phiên đầu năm 2024) là BASE_VALUE, các phiên khác theo tỉ lệ giá.
+    out = si.composite_candles(bars)
+    assert [c["close"] for c in out] == [40, 80, 100, 120]
+    assert (out[2]["open"], out[2]["high"], out[2]["low"]) == (96, 104, 92)
+    # Mốc rơi vào ngày nghỉ: lấy phiên đầu tiên sau đó.
+    assert [c["close"] for c in si.composite_candles(bars, base=50, anchor=_day("2023-12-30"))] == [20, 40, 50, 60]
+    # Dữ liệu kết thúc trước mốc: phiên đầu tiên là mốc.
+    assert si.composite_candles({"AAA": {t[0]: _bar(10), t[1]: _bar(15)}})[0]["close"] == si.BASE_VALUE
+    # Mức nhỏ vẫn giữ đủ số lẻ, không thành bậc thang.
+    tiny = si.composite_candles({"AAA": {t[0]: _bar(1), t[1]: _bar(1.01), t[2]: _bar(3000)}})
+    assert (tiny[0]["close"], tiny[1]["close"]) == (0.0333, 0.0337)  # 2 số lẻ thì cả hai thành 0,03
+
+
+def test_bad_close_is_treated_as_missing():
+    t = [_day("2024-01-02"), _day("2024-01-03"), _day("2024-01-04")]
+    bars = {
+        "AAA": {t[0]: _bar(10), t[1]: _bar(0), t[2]: _bar(11)},  # giá 0 ở t[1]: coi như không khớp, đứng giá
+        "BBB": {t[0]: _bar(10), t[1]: _bar(10), t[2]: _bar(10)},
+    }
+    assert [c["close"] for c in si.composite_candles(bars, base=100)] == [100, 100, 105]
+
+
+# ---------- Dịch vụ và API ----------
+class FakeTV:
+    def search(self, text):
+        return [{"ticker": "HOSE:VIN", "symbol": "VIN"}, {"ticker": "NASDAQ:BDSX", "symbol": "BDSX"}]
+
+    def symbol(self, ticker):  # mã ngành không được hỏi TradingView
+        raise AssertionError(f"không được hỏi TradingView: {ticker}")
+
+
+@pytest.fixture
+def client(tmp_path):
+    cfg = type("TestConfig", (Config,), {
+        "DB_BACKEND": "sqlite",  # luôn SQLite tạm, bất kể .env đang chọn DB nào
+        "SQLITE_PATH": str(tmp_path / "sector.db"),
+        "VPS_ENABLED": False,
+        "DNSE_API_KEY": "",
+    })
+    app = create_app(cfg)
+    app.config["TESTING"] = True
+    app.extensions["tradingview"] = FakeTV()
+    with app.app_context():
+        db.create_all()
+        # Cả bốn dưới ngưỡng thanh khoản nên nhóm lấy cả, xếp theo giá trị khớp. DXG, API, PDR cùng một nhịp dao động
+        # quanh xu hướng tăng; NVL đi ngược nên quy tắc cùng nhịp phải bỏ NVL.
+        members = [("HOSE", "NVL", 30e12, 1000, -1), ("HOSE", "DXG", 10e12, 3000, 1), ("UPCOM", "API", None, 2000, 1),
+                   ("HOSE", "PDR", 5e12, 1500, 1)]
+        for k, (ex, sym, cap, vol, side) in enumerate(members):
+            db.session.add(Symbol(ticker=f"{ex}:{sym}", symbol=sym, exchange=ex, type="stock", name=sym, group_name="BĐS_TM"))
+            db.session.add(Fundamental(ticker=f"{ex}:{sym}", market_cap=int(cap) if cap else None))
+            own = _noise(k, 0.003, 60)
+            p = 10_000.0
+            for i in range(60):
+                if i:
+                    p *= 1 + side * (0.015 + 0.008 * math.sin(2.3 * i)) + own[i]
+                db.session.add(Candle(symbol=sym, time=T0 + i * DAY, open=p, high=p + 50, low=p - 50, close=p, volume=vol))
+        db.session.add(Symbol(ticker="HOSE:VCB", symbol="VCB", exchange="HOSE", type="stock", name="VCB", group_name="Ngân hàng"))
+        db.session.add(Symbol(ticker="HOSE:OLD", symbol="OLD", exchange="HOSE", type="stock", name="Đã hủy",
+                              group_name="BĐS_TM", active=False))
+        db.session.add(Candle(symbol="OLD", time=T0, open=1, high=1, low=1, close=1, volume=1))
+        db.session.commit()
+        yield app.test_client()
+
+
+def test_history_of_a_sector(client):
+    res = client.get("/api/history/NGANH:BDS_TM")
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["kind"] == "sector" and body["adjusted"] is True and body["adjustable"] is False
+    assert body["members"] == 3  # NVL bị loại vì đi ngược nhóm, mã đã hủy niêm yết không vào
+    assert body["count"] == 60
+    base = next(c for c in body["candles"] if c["time"] == _day("2024-01-02"))  # phiên mốc
+    assert base["close"] == si.BASE_VALUE and body["candles"][0]["close"] < si.BASE_VALUE  # giá tăng đều
+    assert body["candles"][1]["volume"] == 6500  # DXG + API + PDR
+    ranged = client.get(f"/api/history/nganh:bds_tm?from={T0 + 10 * DAY}&to={T0 + 19 * DAY}").get_json()
+    assert ranged["count"] == 10
+
+
+def test_sector_history_rejects_intraday_and_unknown_groups(client):
+    res = client.get("/api/history/NGANH:BDS_TM?resolution=60")
+    assert res.status_code == 400 and "Ngày, Tuần, Tháng" in res.get_json()["error"]
+    assert client.get("/api/history/NGANH:KHONG_CO").status_code == 404
+    assert client.get("/api/symbol/NGANH:KHONG_CO").status_code == 404
+
+
+def test_symbol_info_of_a_sector(client):
+    info = client.get("/api/symbol/NGANH:BDS_TM").get_json()
+    assert info["ticker"] == "NGANH:BDS_TM" and info["type"] == "index"
+    assert info["description"] == "Chỉ số nhóm ngành BĐS_TM · 3 mã thanh khoản cao cùng nhịp ngành, tỉ trọng đều"
+    assert info["members"] == ["DXG", "API", "PDR"]  # thanh khoản giảm dần, không có NVL
+    assert info["market_cap"] == 15e12
+    assert info["price"] > info["sma20"] > info["sma50"]  # giá tăng đều
+    assert info["change_pct"] > 0
+
+
+def test_search_puts_sectors_after_an_exact_ticker(client):
+    found = [it["ticker"] for it in client.get("/api/search?q=bđs").get_json()["items"]]
+    assert found == ["NGANH:BDS_KCN", "NGANH:BDS_TM", "HOSE:VIN", "NASDAQ:BDSX"]
+    found = [it["ticker"] for it in client.get("/api/search?q=vin").get_json()["items"]]
+    assert found == ["HOSE:VIN", "NGANH:HO_VIN", "NASDAQ:BDSX"]
+
+
+def test_groups_list_carries_the_sector_ticker(client):
+    groups = {g["name"]: g for g in client.get("/api/groups").get_json()["groups"]}
+    assert groups["BĐS_TM"]["ticker"] == "NGANH:BDS_TM"
+    assert groups["Ngân hàng"]["ticker"] == "NGANH:NGAN_HANG"
+
+
+def test_symbol_page_of_a_sector_uses_the_history_chart(client):
+    html = client.get("/symbol/NGANH:BDS_TM").get_data(as_text=True)
+    assert 'chartMode: "history"' in html and 'id="hist-grid"' in html
+    assert '"NGANH"' in html  # historyExchanges và sectorExchange: đổi sang mã ngành tại chỗ
+    assert 'id="tv-link"' in html and "noreferrer\" hidden>" in html  # TradingView không có mã này
+    stock = client.get("/symbol/HOSE:VIC").get_data(as_text=True)
+    assert "noreferrer\" hidden>" not in stock
+
+
+def test_symbol_page_redirects_a_hand_typed_sector_ticker(client):
+    res = client.get("/symbol/NGANH:B%C4%90S_TM")  # NGANH:BĐS_TM
+    assert res.status_code == 302 and res.headers["Location"].endswith("/symbol/NGANH:BDS_TM")
+    assert client.get("/symbol/nganh:bds_tm").headers["Location"].endswith("/symbol/NGANH:BDS_TM")
+    assert client.get("/symbol/NGANH:BDS_TM").status_code == 200

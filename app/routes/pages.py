@@ -2,7 +2,9 @@
 
 import re
 
-from flask import Blueprint, abort, current_app, render_template
+from flask import Blueprint, abort, current_app, redirect, render_template, url_for
+
+from ..services import sector_index
 
 bp = Blueprint("pages", __name__)
 
@@ -35,6 +37,10 @@ def rrg_page():
 
 @bp.get("/symbol/<ticker>")
 def symbol(ticker):
+    # Mã ngành gõ tay có dấu hoặc chữ thường (NGANH:BĐS_TM): chuyển về đúng mã, không thì TICKER_RE báo 404.
+    sector = sector_index.canonical(ticker)
+    if sector and sector != ticker:
+        return redirect(url_for("pages.symbol", ticker=sector))
     if not TICKER_RE.match(ticker):
         abort(404)
     ticker = ticker.upper()
@@ -43,7 +49,8 @@ def symbol(ticker):
 
     # history: vẽ bằng Lightweight Charts từ /api/history; widget: nhúng TradingView;
     # link: sàn mà widget từ chối và không có lịch sử -> chỉ hiện nút mở trên TradingView.
-    if exchange in cfg["HISTORY_EXCHANGES"]:
+    # Chỉ số nhóm ngành (NGANH:BDS_TM) vẽ bằng cùng biểu đồ, nến tính từ kho.
+    if exchange in cfg["HISTORY_EXCHANGES"] or exchange == sector_index.EXCHANGE:
         chart_mode = "history"
     elif exchange in cfg["WIDGET_UNSUPPORTED_EXCHANGES"]:
         chart_mode = "link"
@@ -55,5 +62,7 @@ def symbol(ticker):
         ticker=ticker,
         exchange=exchange,
         chart_mode=chart_mode,
+        history_exchanges=sorted(cfg["HISTORY_EXCHANGES"] | {sector_index.EXCHANGE}),
+        sector_exchange=sector_index.EXCHANGE,
         refresh_interval=cfg["REFRESH_INTERVAL"],
     )

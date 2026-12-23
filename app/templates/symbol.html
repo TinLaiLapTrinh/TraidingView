@@ -83,8 +83,9 @@
       <button type="button" data-scale="fixed" title="Giữ nguyên thang giá; kéo biểu đồ để xem vùng khác theo cả hai chiều">Cố định</button>
       <button type="button" id="view-reset" title="Về các phiên gần nhất và vừa thang giá" aria-label="Về các phiên gần nhất">⟲</button>
     </div>
+    {# Chỉ số nhóm ngành do app tự tính, TradingView không có: ẩn nút (history-chart.js ẩn hiện khi đổi mã) #}
     <a class="ext muted" id="tv-link" href="https://www.tradingview.com/chart/?symbol={{ ticker | urlencode }}"
-       target="_blank" rel="noopener noreferrer">Mở trên TradingView ↗</a>
+       target="_blank" rel="noopener noreferrer"{% if exchange == sector_exchange %} hidden{% endif %}>Mở trên TradingView ↗</a>
     <button type="button" class="info-btn" id="info-btn" aria-pressed="false" aria-controls="info-panel" title="Bật / tắt bảng giá, chỉ số và số liệu dự phóng bên phải">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
@@ -216,7 +217,8 @@
   window.APP = {
     ticker: {{ ticker | tojson }},
     chartMode: {{ chart_mode | tojson }},
-    historyExchanges: {{ config.HISTORY_EXCHANGES | sort | tojson }}, // sàn vẽ được bằng biểu đồ này: đổi mã tại chỗ, không tải lại trang
+    historyExchanges: {{ history_exchanges | tojson }}, // sàn vẽ được bằng biểu đồ này: đổi mã tại chỗ, không tải lại trang
+    sectorExchange: {{ sector_exchange | tojson }}, // mã chỉ số nhóm ngành: NGANH:BDS_TM (chỉ khung Ngày, Tuần, Tháng)
     refreshInterval: {{ refresh_interval | tojson }}
   };
 </script>

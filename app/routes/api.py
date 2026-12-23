@@ -8,6 +8,7 @@ import time
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
 from .. import db
+from ..services import sector_index
 from ..services.dnse import BAR_RESOLUTIONS, SECOND_RESOLUTIONS, DnseError
 from ..services.tradingview import MARKETS
 
@@ -29,6 +30,16 @@ def tv():
 
 def history_client():
     return current_app.extensions["history"]
+
+
+def sectors():
+    return current_app.extensions["sector_index"]
+
+
+def _sector_code(ticker):
+    """Phần sau dấu hai chấm nếu là mã chỉ số ngành (NGANH:BDS_TM), không thì None."""
+    exchange, _, code = ticker.partition(":")
+    return code if exchange == sector_index.EXCHANGE else None
 
 
 def _int_arg(name, default, lo, hi):
@@ -88,7 +99,8 @@ def groups_list():
     """GET /api/groups — toàn bộ mã xếp theo nhóm ngành kiểu CTCK (Họ Vin, Ngân hàng, BĐS_KCN...).
 
     Mỗi mã kèm giá đóng cửa phiên gần nhất trong kho nến, % thay đổi so với phiên trước và vốn hóa.
-    Trong nhóm, mã xếp theo vốn hóa giảm dần.
+    Trong nhóm, mã xếp theo vốn hóa giảm dần. `ticker` của nhóm: mã chỉ số ngành mở được trên trang
+    biểu đồ (NGANH:BDS_TM), null với ETF và Khác.
     """
     from sqlalchemy import func, select
 
@@ -129,7 +141,7 @@ def groups_list():
     result = []
     for name in sorted(out, key=groups_svc.order_key):
         members = sorted(out[name], key=lambda m: (-(m["market_cap"] or 0), m["symbol"]))
-        result.append({"name": name, "count": len(members), "members": members})
+        result.append({"name": name, "ticker": sector_index.ticker_of(name), "count": len(members), "members": members})
     return jsonify(session=maxt, total=sum(g["count"] for g in result), groups=result)
 
 
@@ -168,8 +180,13 @@ def quotes():
 
 @bp.get("/symbol/<ticker>")
 def symbol(ticker):
-    """GET /api/symbol/HOSE:VNM"""
-    data = tv().symbol(_valid_ticker(ticker))
+    """GET /api/symbol/HOSE:VNM — mã chỉ số ngành (NGANH:BDS_TM) tính từ kho nến, không hỏi TradingView."""
+    ticker = _valid_ticker(ticker)
+    code = _sector_code(ticker)
+    if code is not None:
+        data = sectors().info(code)
+        return jsonify(data) if data else (jsonify(error=f"Không có nhóm ngành {code}"), 404)
+    data = tv().symbol(ticker)
     if data is None:
         return jsonify(error=f"Không tìm thấy mã {ticker}"), 404
     if isinstance(data, dict):
@@ -188,9 +205,12 @@ def history(ticker):
         Chỉ có hiệu lực với khung D của cổ phiếu/ETF. Phản hồi có `adjusted` (loại giá thực
         sự trả về) và `adjustable` (có chuyển đổi được hay không).
     Khung 60 lấy từ DNSE, lỗi hoặc không có mã thì lùi về VNDirect; `source` cho biết nguồn thực sự dùng.
+    Mã chỉ số ngành (NGANH:BDS_TM): xem _sector_history.
     """
     ticker = _valid_ticker(ticker)
     exchange, symbol = ticker.split(":", 1)
+    if exchange == sector_index.EXCHANGE:
+        return _sector_history(ticker, symbol)
     if exchange not in current_app.config["HISTORY_EXCHANGES"]:
         raise ValueError(f"Chưa hỗ trợ lịch sử giá cho sàn {exchange}")
 
@@ -218,6 +238,30 @@ def history(ticker):
         source=source,
         count=len(result["candles"]),
         candles=result["candles"],
+    )
+
+
+def _sector_history(ticker, code):
+    """Nến ngày của chỉ số nhóm ngành, tính từ kho nến (services/sector_index.py).
+
+    Chỉ có khung D (Tuần, Tháng do biểu đồ gộp). Giá ghép từ giá điều chỉnh nên `adjusted` là true và không
+    chuyển sang giá gốc được; `kind` = "sector" để biểu đồ hiện 2 số lẻ và ghi chú riêng.
+    """
+    if request.args.get("resolution", "D") != "D":
+        raise ValueError("Chỉ số ngành chỉ có khung Ngày, Tuần, Tháng (tính từ nến ngày trong kho)")
+    data = sectors().history(code, _optional_int_arg("from"), _optional_int_arg("to"))
+    if data is None:
+        return jsonify(error=f"Không có nhóm ngành {code}"), 404
+    return jsonify(
+        ticker=ticker,
+        resolution="D",
+        adjusted=True,
+        adjustable=False,
+        source="StockBoard",
+        kind="sector",
+        members=len(data["members"]),
+        count=len(data["candles"]),
+        candles=data["candles"],
     )
 
 
@@ -441,8 +485,16 @@ def rrg_stream():
 
 @bp.get("/search")
 def search():
-    """GET /api/search?q=vnm"""
+    """GET /api/search?q=vnm — kèm chỉ số nhóm ngành khớp chữ gõ ("bđs", "ngân hàng", "ngành").
+
+    Chỉ số ngành đứng đầu, trừ mã trùng đúng chữ gõ: phím Enter mở kết quả đầu, gõ "VIN" vẫn ra mã VIN."""
     text = (request.args.get("q") or "").strip()
     if len(text) < 1:
         return jsonify(items=[])
-    return jsonify(items=tv().search(text))
+    items = tv().search(text)
+    found = sector_index.search(text)
+    if found:
+        typed = text.upper()
+        exact = [it for it in items if it.get("symbol") == typed or it.get("ticker") == typed]
+        items = exact + found + [it for it in items if it not in exact]
+    return jsonify(items=items)

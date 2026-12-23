@@ -296,6 +296,8 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 
 .chart-toolbar .ext { margin-left: auto; font-size: 12px; }
 .chart-toolbar .ext:hover { color: var(--text); }
+/* Chỉ số nhóm ngành không có trên TradingView nên nút ẩn: nút Thông số nhận chỗ đẩy về mép phải. */
+.chart-toolbar .ext[hidden] + .info-btn { margin-left: auto; }
 
 /* Hàng nút khối lượng và 5 nhóm chỉ báo (chart-groups.js). Luôn một dòng: hẹp quá thì cuộn ngang, để biểu đồ không bị đẩy xuống */
 .study-bar { display: flex; gap: 4px 16px; padding: 5px 12px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--border); }
@@ -1099,6 +1101,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .group-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
 .group-head h3 { margin: 0; font-size: 15px; }
 .group-chg { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.group-chart { display: inline-flex; align-self: center; margin-left: -4px; padding: 2px; color: var(--muted); border-radius: 4px; }
+.group-chart:hover, .group-chart:focus-visible { color: var(--accent); background: var(--panel-2); }
 .group-body { max-height: 360px; overflow-y: auto; }
 .grid.compact th, .grid.compact td { padding: 6px 12px; }
 .grid.compact .desc { max-width: 200px; }

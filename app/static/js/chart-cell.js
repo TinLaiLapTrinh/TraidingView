@@ -42,6 +42,9 @@
   const isDaily = (res) => sourceRes(res) === "D"; // Ngày, Tuần, Tháng: không cộng giờ, chọn được giá gốc
   const NAMES = { "60": "1h", "240": "4h", D: "Ngày", W: "Tuần", M: "Tháng" };
   const resLabel = (res) => (NAMES[res] ? NAMES[res] : isSeconds(res) ? parseInt(res, 10) + "s" : res + "m");
+  // Chỉ số nhóm ngành (NGANH:BDS_TM): server ghép từ nến ngày trong kho nên chỉ có Ngày, Tuần, Tháng, không realtime.
+  const SECTOR = (root.APP && root.APP.sectorExchange) || "NGANH";
+  const isSector = (t) => String(t || "").startsWith(SECTOR + ":");
 
   const NOTES = {
     adjusted:
@@ -56,6 +59,13 @@
     seconds:
       "Khung giây: gom từ từng lệnh khớp lô chẵn của phiên gần nhất, giá gốc, giờ Việt Nam; chỉ có nến ở những " +
       "giây có khớp lệnh. Nguồn: DNSE.",
+    sector:
+      "Chỉ số nhóm ngành tự tính từ giá điều chỉnh của các mã thanh khoản cao trong nhóm (giá trị khớp bình quân 60 phiên " +
+      "từ 20 tỷ, ít nhất 5 mã), tỉ trọng chia đều lại ở phiên đầu mỗi tháng, mốc 100 điểm ở phiên đầu năm 2024; khối lượng là " +
+      "tổng các mã đó. Mã không cùng nhịp ngành bị bỏ: tương quan lợi suất ngày một năm với các mã còn lại dưới 0,7 lần " +
+      "trung vị của nhóm (chỉ áp dụng khi nhóm vốn đi cùng nhau, ví dụ BĐS_TM bỏ NVL, VPI). " +
+      "Chỉ có khung Ngày, Tuần, Tháng, không realtime: " +
+      "phiên đang giao dịch hiện sau khi kho nạp nến cuối ngày.",
   };
 
   // Đoạn đang xem lúc rời đồ thị, tính từ nến cuối: id đồ thị → { ticker, res, from, to }. Chung cho mọi ô, vì đồ thị có thể
@@ -144,6 +154,7 @@
     function note() {
       const isIntraday = !isDaily(state.res);
       const period = resLabel(state.res).toLowerCase();
+      if (isSector(ticker)) return NOTES.sector + (isGrouped(state.res) ? ` Nến ${period} gộp từ nến ngày.` : "");
       return NOTES[
         isSeconds(state.res) ? "seconds"
           : isIntraday ? "intraday" : !state.adjustable && !state.adjusted ? "index" : state.adjusted ? "adjusted" : "raw"
@@ -529,6 +540,7 @@
 
     async function load(res) {
       const mine = ++seq;
+      if (isSector(ticker) && !isDaily(res)) res = "D"; // tab nhớ khung giờ, hoặc liên kết mã đổi cả ô khung giờ sang ngành
       state.res = res;
       state.loaded = null; // nến realtime khung mới xếp hàng chờ, render() ghép sau khi có lịch sử
       liveQueue = [];
@@ -541,7 +553,8 @@
         state.adjustable = data.adjustable;
         state.provider = data.source;
         // Chỉ số: không điều chỉnh và không chuyển được (nến giây chỉ có cổ phiếu, cờ luôn false).
-        const digits = data.adjusted || data.adjustable || isSeconds(res) ? STOCK_DIGITS : INDEX_DIGITS;
+        // Chỉ số ngành ghép từ giá điều chỉnh nhưng là điểm, nên vẫn 2 số lẻ.
+        const digits = data.kind !== "sector" && (data.adjusted || data.adjustable || isSeconds(res)) ? STOCK_DIGITS : INDEX_DIGITS;
         if (digits !== priceDigits) {
           priceDigits = digits;
           candleSeries.applyOptions({ priceFormat: priceFormatOf(digits) });

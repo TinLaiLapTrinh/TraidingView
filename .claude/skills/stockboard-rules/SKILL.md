@@ -37,6 +37,7 @@ app/services/
   vps.py                 nơi duy nhất gọi VPS (giá toàn thị trường cho RRG)
   collector.py, store.py nạp dữ liệu vào kho, ghi hàng loạt
   groups.py, rrg.py      nhóm ngành kiểu công ty chứng khoán, RRG
+  sector_index.py        chỉ số nhóm ngành NGANH:BDS_TM vẽ trên trang biểu đồ như một mã
   filters.py, indicators.py  bộ lọc và công thức bản Python
 app/static/js/           common.js, realtime.js dùng chung; mỗi trang một file; indicators/ mỗi chỉ báo một file
 ichimoku_forecast/       script backtest chạy riêng, không đụng database
@@ -72,7 +73,7 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | `indicators/ichimoku-forecast.js` | `ichimoku_forecast/mo_phong_backtest.py` (cùng công thức) |
 | `ITEMS`, `GROUPS` trong `indicators/groups.js` | cùng tên trong `mo_phong_backtest.py`, bảng nhóm trong `README.md` (`js/groups.js` là trang Nhóm ngành, không liên quan) |
 | `rrg_series`, `quadrant` trong `rrg.py` | `mo_phong_backtest.py` import hai hàm này |
-| Tên nhóm trong `groups.py` | `SECTOR_COLORS` trong `rrg.js`; chạy lại `refresh-groups` |
+| Tên nhóm trong `groups.py` | `SECTOR_COLORS` trong `rrg.js`; chạy lại `refresh-groups`; mã `NGANH:...` của nhóm đổi theo (link, tab đã lưu hỏng) |
 | `Candle`, `Symbol`, `Fundamental` | migration, `store.py` (danh sách cột ghi), `collector.py` |
 | Trường trả về của `/api/stream` | `realtime.js` (hàm `overlay`), `history-chart.js`, `screener.js`, `symbol.js` |
 | Biến trong `config.py` | `.env.example` |

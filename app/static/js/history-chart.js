@@ -18,6 +18,10 @@
   const resButtons = [...document.querySelectorAll("#tf-group button")];
   const resButton = (res) => resButtons.find((b) => b.dataset.res === res);
   const usable = (res) => (resButton(res) ? res : "D"); // khung tab đã nhớ nhưng nay không còn nút
+  // Chỉ số nhóm ngành (NGANH:BDS_TM) chỉ có khung Ngày, Tuần, Tháng: các nút khác tắt khi ô đang xem mã ngành.
+  const isSector = (t) => String(t || "").startsWith(window.APP.sectorExchange + ":");
+  const SECTOR_FRAMES = new Set(["D", "W", "M"]);
+  const SECTOR_HINT = "Chỉ số ngành chỉ có khung Ngày, Tuần, Tháng";
 
   // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt.
   const FORECAST = "ichimoku-forecast";
@@ -229,6 +233,7 @@
     if (active.ticker === headTicker) return;
     headTicker = window.APP.ticker = active.ticker;
     $("tv-link").href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(headTicker);
+    $("tv-link").hidden = isSector(headTicker); // chỉ số ngành do app tự tính, TradingView không có
     document.dispatchEvent(new CustomEvent("symbolchange", { detail: headTicker })); // symbol.js: đầu trang, giá realtime
   }
 
@@ -239,11 +244,16 @@
 
   /* Nút khung thời gian của một ô: trên dòng tên của nó, hoặc trên thanh công cụ. */
   function syncFrames(cell, buttons = cell.el.querySelectorAll(".cell-tf button")) {
+    const sector = isSector(cell.ticker);
     for (const b of buttons) {
       const on = b.dataset.res === cell.res;
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
       if (/^\d+S$/.test(b.dataset.res)) b.hidden = !cell.seconds; // nến giây gom từ lệnh khớp DNSE
+      const off = sector && !SECTOR_FRAMES.has(b.dataset.res);
+      b.disabled = off;
+      if (off) b.title = SECTOR_HINT;
+      else if (b.title === SECTOR_HINT) b.removeAttribute("title");
     }
   }
 

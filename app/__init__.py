@@ -127,6 +127,11 @@ def create_app(config_object="app.config.Config"):
         min_value=app.config["RRG_MIN_VALUE"],
     )
 
+    # Chỉ số nhóm ngành (NGANH:BDS_TM...) cho trang biểu đồ: tính từ kho nến khi có người xem.
+    from .services.sector_index import SectorIndexService
+
+    app.extensions["sector_index"] = SectorIndexService()
+
     @app.context_processor
     def realtime_context():
         return {

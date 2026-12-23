@@ -1,4 +1,6 @@
 // Trang Nhóm ngành: mọi mã xếp theo nhóm kiểu CTCK (/api/groups), lọc theo mã/tên, bấm chip để nhảy tới nhóm.
+// Nút ô vuông mũi tên chéo ngay bên phải tên nhóm: mở biểu đồ chỉ số của nhóm (NGANH:BDS_TM) ở cửa sổ mới,
+// giao diện như trang một mã cổ phiếu.
 (function () {
   "use strict";
 
@@ -20,6 +22,9 @@
   const pct = (x) => (x == null ? "—" : (x > 0 ? "+" : "") + nf2.format(x) + "%");
   const cls = (x) => (x == null || x === 0 ? "flat" : x > 0 ? "up" : "down");
   const cap = (x) => (x == null ? "—" : x >= 1e12 ? nf2.format(x / 1e12) + " nghìn tỷ" : nf.format(Math.round(x / 1e9)) + " tỷ");
+  // Biểu tượng "mở cửa sổ mới": ô vuông có mũi tên chéo lên góc phải (người dùng chọn 23/12/2026).
+  const OPEN_ICON = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>`;
   const slug = (name) => "g-" + Array.from(name).map((c) => c.codePointAt(0).toString(36)).join("");
 
   // % bình quân theo vốn hóa của nhóm (mã thiếu vốn hóa tính trọng số 1 tỷ).
@@ -61,6 +66,9 @@
       cards.push(`<section class="group-card" id="${slug(g.name)}">
         <header class="group-head">
           <h3>${esc(g.name)}</h3>
+          ${g.ticker ? `<a class="group-chart" href="/symbol/${encodeURIComponent(g.ticker)}" target="_blank" rel="noopener"
+            title="Mở biểu đồ nhóm ${esc(g.name)} ở cửa sổ mới: nến và khối lượng của cả nhóm, thêm chỉ báo được"
+            aria-label="Mở biểu đồ nhóm ${esc(g.name)} ở cửa sổ mới">${OPEN_ICON}</a>` : ""}
           <span class="muted">${g.count} mã</span>
           <span class="group-chg ${cls(chg)}" title="Bình quân theo vốn hóa">${pct(chg == null ? null : Math.round(chg * 100) / 100)}</span>
         </header>
