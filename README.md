@@ -35,7 +35,8 @@ app/
   services/tradingview.py  TOÀN BỘ phần gọi TradingView (giá hiện tại, tìm kiếm)
   services/history.py      lịch sử giá OHLCV lấy theo yêu cầu (nguồn VNDirect)
   services/dnse.py         TOÀN BỘ phần gọi DNSE: WebSocket giá realtime + REST tham chiếu
-  services/vps.py          TOÀN BỘ phần gọi VPS: một kết nối Socket.IO giá toàn thị trường (cho RRG)
+  services/vps.py          TOÀN BỘ phần gọi VPS: một kết nối Socket.IO giá toàn thị trường (cho RRG) + ảnh chụp REST cho sổ lệnh
+  services/stock_panel.py  số liệu thanh thông tin trang biểu đồ (chỉ tính, không gọi mạng): mua bán chủ động, mức giá, VWAP, POC
   services/rrg.py          tính RRG (chỉ số ngành, RS-Ratio, RS-Momentum) từ kho nến + giá VPS
   services/cache.py        cache TTL trong bộ nhớ
   services/autoupdate.py   tự cập nhật dữ liệu mỗi ngày lúc AUTO_UPDATE_AT (run.py bật)
@@ -43,7 +44,7 @@ app/
   routes/pages.py          trang HTML (/, /filter, /rrg, /symbol/<ticker>)
   templates/               base.html, index.html, filter.html, rrg.html, symbol.html
   static/css/style.css
-  static/js/               common, realtime (SSE giá DNSE), screener, symbol, history-chart (nối các phần của trang biểu đồ), chart-cell (một ô biểu đồ), chart-tabs (các tab), chart-layout (chia màn hình, kéo thả tab), chart-indicators, chart-groups (hàng nút khối lượng và 5 nhóm chỉ báo), chart-drawings (thanh công cụ vẽ), filter, rrg (biểu đồ RRG SVG)
+  static/js/               common, realtime (SSE giá DNSE), screener, symbol, history-chart (nối các phần của trang biểu đồ), chart-cell (một ô biểu đồ), chart-tabs (các tab), chart-layout (chia màn hình, kéo thả tab), chart-indicators, chart-groups (hàng nút khối lượng và 5 nhóm chỉ báo), chart-drawings (thanh công cụ vẽ), stock-panel (thanh thông tin bên phải), watchlist (danh mục theo dõi, nút sao), filter, rrg (biểu đồ RRG SVG)
   static/js/indicators/    core.js (hàm tính dùng chung + sổ đăng ký), mỗi chỉ báo một file, groups.js (nhóm nào gồm chỉ báo nào)
   static/vendor/           lightweight-charts (TradingView, Apache-2.0)
 tests/                     test API + lịch sử (không gọi mạng); tests/js: test chỉ báo
@@ -90,6 +91,34 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - **Đầu trang:** mã, tên công ty và giá một dòng; các chỉ số (mở cửa, cao, thấp, khối lượng, vốn hóa, P/E…) gom thành một dải ô nhỏ. Trang rộng tối đa 1720 px như trang RRG.
 - **Hàng 1 (thanh công cụ), xếp theo việc:** khung thời gian (khi không chia ô), **ƒx Chỉ báo**, **Vẽ**, **Loại giá** (Điều chỉnh / Gốc), **Thang giá** (Tự động / Cố định / ⟲); bên phải là **Mở trên TradingView**, **Thông số**, **Toàn màn hình**.
 - **Hàng 2:** Khối lượng và 5 nhóm chỉ báo bên trái; mọi nút dự phóng bên phải (tầm dự phóng, Giá, Ichimoku, Dự phóng cũ). Màn hình hẹp thì phần dự phóng xuống dòng chứ không cuộn ngang.
+- **Thanh dọc bên trái:** công cụ vẽ (rộng 56 px). **Thanh dọc bên phải:** ba nút Thông tin, Theo dõi, Tín hiệu; bấm một nút thì mở bảng rộng 340 px, bấm lại thì đóng. Bảng này đứng riêng, không thay bảng Thông số. Trình duyệt nhớ bảng nào đang mở.
+
+### Thanh thông tin bên phải
+
+Chỉ có cho mã sàn HOSE, HNX, UPCOM. Mã đổi theo ô đang chọn.
+
+- **Tổng quan:**
+  - Giao dịch hôm nay: tham chiếu, trần, sàn, mở cửa, cao, thấp, KL và GT khớp (giá realtime), KLTB 10 và 20 phiên (VNDirect, chưa tính hôm nay).
+  - Nước ngoài: mua, bán, ròng, room còn lại trong phiên. Tự doanh: phiên gần nhất, vì tự doanh công bố sau phiên.
+  - Đồ thị cột mua bán ròng 20 phiên (tỷ đồng), đổi qua lại giữa Nước ngoài và Tự doanh. Rê chuột vào cột để xem mua, bán từng ngày.
+  - Định giá: vốn hóa, P/E, P/B, EPS, cổ tức tiền 12 tháng và tỷ suất, ROE và ROA (bình quân 5 quý), biên lãi ròng, nợ trên vốn chủ.
+  - Sở hữu: CP lưu hành, free float, nước ngoài, nhà nước. Tỷ lệ của tổ chức chưa có nguồn công khai nên để "—".
+  - Nguồn của phần này là VNDirect.
+- **Sổ lệnh:**
+  - 3 bước giá mua, bán (VPS), tổng đặt mua so với đặt bán, chênh lệch giá, bên nào áp đảo.
+  - Danh sách lệnh khớp (DNSE) với giờ, giá, +/− so với tham chiếu, KL, bên chủ động (M mua, B bán, ATO/ATC). Nút **Lệnh lớn** chỉ giữ lệnh từ 5 lần KL trung bình mỗi lệnh của phiên.
+  - Cuối bảng: tỷ lệ mua và bán chủ động, tổng KL khớp, đường delta (mua trừ bán chủ động, cộng dồn) trong phiên.
+  - Tự làm mới mỗi 5 giây.
+- **Mức giá:**
+  - Mỗi bước giá đã khớp trong phiên là một dòng, thanh chia phần mua chủ động (xanh), ATO/ATC (tím), bán chủ động (đỏ), kèm KL và % tổng KL.
+  - Ô VWAP, POC, vùng 70% KL ở đầu. Dòng tham chiếu gắn nhãn TC, POC in đậm, vùng 70% tô nền, VWAP là vạch đứt giữa hai bước giá.
+  - Lệnh khớp định kỳ: ATO của HOSE (lệnh ghi trước 9:15:02, cùng giá mở cửa) và ATC của HOSE, HNX (lệnh từ 14:45). Bên chủ động do DNSE ghi trên từng lệnh; lệnh khớp định kỳ không tính vào bên nào.
+- **Thông tin liên quan** và mục **Tín hiệu:** chưa làm.
+- **Theo dõi:**
+  - Danh sách mã đánh dấu sao. Nút sao nằm cạnh tên mã ở đầu trang biểu đồ, trong thanh thông tin và ở đầu mỗi dòng bảng giá.
+  - Có thể tạo nhiều danh mục, đổi tên, xóa; nút sao thêm hoặc bỏ mã ở danh mục đang chọn. Thêm mã bằng ô "Thêm mã", bấm một dòng để mở biểu đồ mã đó.
+  - Giá lấy từ TradingView mỗi 15 giây. Danh mục lưu trong trình duyệt (`stockboard.watchlists`), mỗi máy một bộ riêng.
+- Sổ lệnh cần nguồn VPS (`VPS_ENABLED=1`); lệnh khớp và mức giá cần khóa DNSE. Thiếu thì phần đó báo lỗi, phần khác vẫn chạy.
 
 ### Dự phóng trên biểu đồ
 
@@ -210,6 +239,9 @@ Thêm một chỉ báo mới:
 | `GET /api/search` | `?q=vnm` |
 | `GET /api/stream` | `?symbols=HOSE:FPT,HNX:SHS[&bars=HOSE:FPT@5,HNX:SHS@D]` — Server-Sent Events, giá và nến realtime DNSE (xem bên dưới) |
 | `GET /api/realtime` | realtime có bật không, trạng thái kết nối DNSE, các mã đang theo dõi |
+| `GET /api/panel/overview/<ticker>` | `/api/panel/overview/HOSE:FPT` — chỉ số cơ bản, sở hữu, cổ tức tiền, khối ngoại và tự doanh 20 phiên (VNDirect) |
+| `GET /api/panel/book/<ticker>` | 3 bước giá mua, bán và khối ngoại trong phiên (ảnh chụp REST của VPS, giữ 3 giây; 503 khi `VPS_ENABLED=0`) |
+| `GET /api/panel/trades/<ticker>` | lệnh khớp phiên gần nhất kèm bên chủ động (REST DNSE, hỏi tối đa 3 giây một lần mỗi mã): mua bán chủ động, các mức giá, VWAP, POC, vùng 70% KL, 200 lệnh gần nhất |
 | `GET /api/rrg` | `?group=sector` hoặc `?group=stock&sector=Banks,Securities` (một hoặc nhiều ngành), `&tf=D\|W&window=14&tail=10&limit=20` — RRG so với VNINDEX (xem bên dưới) |
 | `GET /api/rrg/stream` | cùng tham số `/api/rrg` — Server-Sent Events, đẩy RRG mới mỗi khi có giá VPS mới (tối đa 1 lần/giây) |
 

@@ -75,6 +75,8 @@
     $("stats").innerHTML = stats
       .map(([k, v]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`)
       .join("");
+    // Thanh thông tin bên phải (js/stock-panel.js) dùng chung số liệu này: giá, trần sàn, khối lượng...
+    document.dispatchEvent(new CustomEvent("symboldata", { detail: d }));
   }
 
   async function load() {

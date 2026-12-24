@@ -34,7 +34,8 @@ app/services/
   tradingview.py         nơi duy nhất gọi TradingView
   history.py             nơi gọi VNDirect (nến, danh sách mã, chỉ số cơ bản)
   dnse.py                nơi duy nhất gọi DNSE (giá khớp lệnh realtime, nến giây)
-  vps.py                 nơi duy nhất gọi VPS (giá toàn thị trường cho RRG)
+  vps.py                 nơi duy nhất gọi VPS (giá toàn thị trường cho RRG, sổ lệnh 3 bước giá qua REST)
+  stock_panel.py         thanh thông tin trang biểu đồ: chỉ tính (mua bán chủ động, mức giá, VWAP, POC), không gọi mạng
   collector.py, store.py nạp dữ liệu vào kho, ghi hàng loạt
   groups.py, rrg.py      nhóm ngành kiểu công ty chứng khoán, RRG
   sector_index.py        chỉ số nhóm ngành NGANH:BDS_TM vẽ trên trang biểu đồ như một mã
@@ -81,7 +82,9 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Biến trong `config.py` | `.env.example` |
 | `MODELS`, `SYSTEM_PROMPT`, `build_context` trong `assistant.py` | `tests/test_assistant.py`; model mới phải đo thử với ngữ cảnh thật (Nemotron cần tắt suy nghĩ, xem `llm.py`) |
 | Trường `view` gửi trợ lý (`assistant-core.js`) | `clean_view` trong `assistant.py`, `tests/js/assistant.test.js` |
-| `get candles()` của `chart-cell.js`, `window.ChartPage` của `history-chart.js` | `assistant.js` đọc hai chỗ này để dựng ngữ cảnh |
+| `get candles()` của `chart-cell.js`, `window.ChartPage` của `history-chart.js` | `assistant.js` đọc hai chỗ này để dựng ngữ cảnh; `stock-panel.js` gọi `ChartPage.open` |
+| Trường trả về của `/api/panel/*`, `stock_panel.py` | `stock-panel.js`, `tests/test_stock_panel.py` |
+| Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
 
 ## Lệnh thường dùng
 

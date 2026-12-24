@@ -134,6 +134,25 @@
         <div id="info-note"></div>
       </div>
     </aside>
+    {# Thanh thông tin bên phải (js/stock-panel.js): bảng mở khi bấm một nút của thanh dọc ở mép phải, đứng riêng với bảng Thông số #}
+    <aside class="side-panel" id="side-panel" aria-label="Thanh thông tin" hidden><div class="sp-body"></div></aside>
+    <nav class="side-rail" id="side-rail" aria-label="Thanh thông tin">
+      <button type="button" data-side="info" aria-pressed="false" title="Thông tin cổ phiếu: tổng quan, sổ lệnh, mức giá khớp">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+        <span>Thông tin</span>
+      </button>
+      <button type="button" data-side="watch" aria-pressed="false" title="Danh mục theo dõi: các mã đánh dấu sao">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+        <span>Theo dõi</span>
+      </button>
+      <button type="button" data-side="signal" aria-pressed="false" title="Tín hiệu (đang phát triển)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></svg>
+        <span>Tín hiệu</span>
+      </button>
+    </nav>
   </div>
   {# Một ô biểu đồ; history-chart.js dựng bao nhiêu ô tùy kiểu chia màn hình. Dòng tên chỉ hiện khi đang chia ô. #}
   <template id="cell-template">
@@ -230,6 +249,9 @@
 {% endif %}
 <script src="{{ url_for('static', filename='js/watchlist.js') }}"></script>
 <script src="{{ url_for('static', filename='js/symbol.js') }}"></script>
+{% if chart_mode == "history" %}
+<script src="{{ url_for('static', filename='js/stock-panel.js') }}"></script>
+{% endif %}
 {# Trợ lý AI: nút tròn góc trái dưới (js/assistant.js), chỉ hiện khi .env có khóa NVIDIA hoặc Gemini #}
 {% if assistant.enabled %}
 <script>window.ASSISTANT = {{ assistant | tojson }};</script>

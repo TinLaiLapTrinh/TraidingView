@@ -102,7 +102,7 @@ const Realtime = (() => {
     const q = row && latest.get(row.ticker);
     if (!q) return row;
     const out = { ...row };
-    for (const k of ["price", "change", "change_pct", "open", "high", "low", "volume", "ref", "ceiling", "floor"]) {
+    for (const k of ["price", "change", "change_pct", "open", "high", "low", "volume", "value", "ref", "ceiling", "floor"]) {
       if (isNum(q[k])) out[k] = q[k];
     }
     return out;

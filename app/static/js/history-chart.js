@@ -627,6 +627,13 @@
   /* Trợ lý AI (assistant.js) đọc ô đang chọn để dựng ngữ cảnh: mã, khung, loại giá, nến, số liệu dự phóng nếu đang bật. */
   window.ChartPage = {
     get active() { return active; },
+    /* Thanh thông tin (stock-panel.js) mở một mã từ danh mục theo dõi: như chọn mã trong ô tìm, không tải lại trang. */
+    open(next) {
+      if (!window.APP.historyExchanges.includes(next.split(":")[0])) { location.href = "/symbol/" + encodeURIComponent(next); return; }
+      if (next === active.ticker) return;
+      history.pushState({}, "", "/symbol/" + encodeURIComponent(next));
+      openSymbol(next);
+    },
     forecastRows: () => (active && active.indicators.find(FORECAST)?.rows) || [],
   };
 })();

@@ -1,0 +1,649 @@
+/* Thanh thông tin bên phải trang biểu đồ (người dùng duyệt 24/12/2026): thanh dọc ba nút ở mép phải, bấm một nút thì mở bảng,
+ * bấm lại thì đóng. Đứng riêng, không thay bảng Thông số.
+ *   Thông tin  Tổng quan (giao dịch hôm nay, khối ngoại, tự doanh, định giá, sở hữu) · Sổ lệnh · Mức giá · Thông tin liên quan (chưa làm)
+ *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục
+ *   Tín hiệu   chưa làm
+ * Số liệu: /api/panel/overview (VNDirect), /api/panel/book (VPS), /api/panel/trades (DNSE), /api/quotes cho danh mục.
+ * Giá, trần sàn, khối lượng của mã đang xem lấy từ symbol.js (sự kiện "symboldata"), mã đổi theo sự kiện "symbolchange".
+ * Chỉ hỏi server cho phần đang mở, khi trang đang hiện.
+ */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const panel = $("side-panel");
+  const rail = $("side-rail");
+  if (!panel || !rail) return;
+  const body = panel.querySelector(".sp-body");
+
+  const KEY = "stockboard.sidePanel";
+  const LIVE_MS = 5000; // Sổ lệnh, Mức giá: hỏi lại mỗi 5 giây (server giữ sổ lệnh 3 giây, hỏi DNSE tối đa 3 giây một lần)
+  const OVERVIEW_MS = 60000; // Tổng quan: khối ngoại trong phiên đổi chậm
+  const WATCH_MS = 15000; // giá trong danh mục theo dõi (TradingView)
+  const MAX_QUOTES = 50; // /api/quotes nhận tối đa 50 mã mỗi lần
+  const TAPE_SHOWN = 80; // số dòng lệnh khớp hiện trong Sổ lệnh
+  const VN_TIME = { timeZone: "Asia/Ho_Chi_Minh", hour12: false };
+  const SUBS = [
+    ["overview", "Tổng quan"],
+    ["book", "Sổ lệnh"],
+    ["levels", "Mức giá"],
+    ["related", "Liên quan"],
+  ];
+
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
+  const state = {
+    open: ["info", "watch", "signal"].includes(saved.open) ? saved.open : null,
+    sub: SUBS.some(([id]) => id === saved.sub) ? saved.sub : "overview",
+    flow: saved.flow === "prop" ? "prop" : "foreign", // đồ thị nhỏ ở Tổng quan: khối ngoại hay tự doanh
+    large: !!saved.large, // Sổ lệnh: chỉ hiện lệnh lớn
+  };
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) { /* không nhớ được thì thôi */ } };
+
+  let ticker = window.APP.ticker;
+  let quote = null; // số liệu symbol.js vừa vẽ cho `ticker` (đã đè giá realtime)
+  const data = { overview: null, book: null, trades: null, quotes: new Map() }; // mỗi mục {ticker, at, value | error}
+  const isVN = (t) => window.APP.historyExchanges.includes(String(t || "").split(":")[0]);
+
+  /* ---------- Định dạng ---------- */
+  const VND = "VND";
+  const num = (v, digits = 0) => (isNum(v) ? v.toLocaleString("vi-VN", { maximumFractionDigits: digits }) : "—");
+  const pct = (v, digits = 2) => (isNum(v) ? `${num(v, digits)}%` : "—");
+  const ty = (v, signed = false) => {
+    if (!isNum(v)) return "—";
+    const b = v / 1e9;
+    return `${signed && b > 0 ? "+" : ""}${b.toLocaleString("vi-VN", { maximumFractionDigits: Math.abs(b) < 10 ? 2 : 1 })} tỷ`;
+  };
+  const vol = (v) => (isNum(v) ? fmt.compact(v) : "—");
+  const ddmm = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
+  const clock = (ms) => new Date(ms).toLocaleTimeString("vi-VN", VN_TIME);
+  const todayVN = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }); // YYYY-MM-DD
+  const enc = encodeURIComponent;
+
+  /* Màu giá theo trần, sàn, tham chiếu như bảng giá. */
+  function tone(price, q = quote) {
+    if (!isNum(price) || !q || !isNum(q.ref)) return "";
+    if (isNum(q.ceiling) && price >= q.ceiling) return "ceil";
+    if (isNum(q.floor) && price <= q.floor) return "floor";
+    return price > q.ref ? "up" : price < q.ref ? "down" : "flat";
+  }
+
+  const note = (text) => `<p class="sp-empty muted">${esc(text)}</p>`;
+  const section = (title, inner, extra = "") => `<section class="sp-sec"><h3>${title}${extra}</h3>${inner}</section>`;
+  const grid = (rows) =>
+    `<dl class="sp-grid">${rows.map(([k, v, cls = "", tip = ""]) => `<div${tip ? ` title="${esc(tip)}"` : ""}><dt>${esc(k)}</dt><dd class="${cls}">${esc(v)}</dd></div>`).join("")}</dl>`;
+
+  /* ---------- Khung: thanh dọc, đầu bảng, tab con ---------- */
+
+  function setOpen(which) {
+    state.open = which;
+    persist();
+    panel.hidden = !which;
+    for (const b of rail.querySelectorAll("[data-side]")) {
+      const on = b.dataset.side === which;
+      b.setAttribute("aria-pressed", String(on));
+    }
+    render();
+    refresh();
+  }
+
+  rail.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-side]");
+    if (b) setOpen(state.open === b.dataset.side ? null : b.dataset.side);
+  });
+
+  function render() {
+    tip.hidden = true;
+    if (state.open === "info") renderInfo();
+    else if (state.open === "watch") renderWatch();
+    else if (state.open === "signal") {
+      body.innerHTML = `<div class="sp-pad"><h2 class="sp-h">Tín hiệu</h2>${note("Phần tín hiệu đang được phát triển.")}</div>`;
+    }
+  }
+
+  function renderInfo() {
+    body.innerHTML = `
+      <header class="sp-head" id="sp-head"></header>
+      <div class="sp-tabs" role="tablist" aria-label="Thông tin cổ phiếu">
+        ${SUBS.map(([id, label]) => `<button type="button" role="tab" data-sub="${id}" aria-selected="${id === state.sub}">${label}</button>`).join("")}
+      </div>
+      <div class="sp-content" id="sp-content"></div>`;
+    renderHead();
+    renderContent();
+  }
+
+  body.addEventListener("click", (e) => {
+    const sub = e.target.closest("[data-sub]");
+    if (sub) {
+      state.sub = sub.dataset.sub;
+      persist();
+      for (const b of body.querySelectorAll("[data-sub]")) b.setAttribute("aria-selected", String(b === sub));
+      renderContent();
+      refresh();
+      return;
+    }
+    const flow = e.target.closest("[data-flow]");
+    if (flow) {
+      state.flow = flow.dataset.flow;
+      persist();
+      renderContent();
+      return;
+    }
+    if (e.target.closest("#sp-large")) {
+      state.large = !state.large;
+      persist();
+      renderContent();
+    }
+  });
+
+  function renderHead() {
+    const head = $("sp-head");
+    if (!head) return;
+    const d = quote;
+    const [exchange, symbol] = ticker.split(":");
+    const live = !!Realtime.get(ticker);
+    const cls = d ? (live ? Realtime.colorClass(d) : changeClass(d.change_pct)) : "";
+    head.innerHTML = `
+      <div class="sp-title"><strong>${esc(symbol)}</strong> <span class="muted">${esc(exchange)}</span>${Watchlist.star(ticker)}</div>
+      <div class="sp-name muted">${esc((d && d.description) || "")}</div>
+      <div class="sp-price"><span class="sp-last ${cls}">${d ? fmt.price(d.price, d.currency) : "—"}</span>
+        <span class="chg ${cls}">${d ? `${fmt.signed(d.change, d.currency)} (${fmt.pct(d.change_pct)})` : ""}</span></div>`;
+  }
+
+  /* Vẽ lại phần nội dung, giữ chỗ đang cuộn (số liệu tự làm mới mỗi vài giây). */
+  function renderContent() {
+    const box = $("sp-content");
+    if (!box) return;
+    const tape = box.querySelector(".sp-tape-wrap");
+    const keep = [body.scrollTop, tape ? tape.scrollTop : 0];
+    tip.hidden = true;
+    if (!isVN(ticker)) box.innerHTML = note("Thanh thông tin chỉ có cho mã sàn HOSE, HNX, UPCOM.");
+    else if (state.sub === "overview") box.innerHTML = overviewHtml();
+    else if (state.sub === "book") box.innerHTML = bookHtml();
+    else if (state.sub === "levels") box.innerHTML = levelsHtml();
+    else box.innerHTML = `<div class="sp-pad">${note("Thông tin liên quan (tin tức, sự kiện) đang được phát triển.")}</div>`;
+    body.scrollTop = keep[0];
+    const tapeNow = box.querySelector(".sp-tape-wrap");
+    if (tapeNow) tapeNow.scrollTop = keep[1];
+  }
+
+  /* ---------- Tổng quan ---------- */
+
+  function overviewHtml() {
+    const d = quote || {};
+    const ov = data.overview && data.overview.ticker === ticker ? data.overview : null;
+    const p = (ov && ov.value && ov.value.profile) || {};
+    const trade = grid([
+      ["Tham chiếu", fmt.price(d.ref, VND), "flat"],
+      ["Trần", fmt.price(d.ceiling, VND), "ceil"],
+      ["Sàn", fmt.price(d.floor, VND), "floor"],
+      ["Mở cửa", fmt.price(d.open, VND), tone(d.open, d)],
+      ["Cao nhất", fmt.price(d.high, VND), tone(d.high, d)],
+      ["Thấp nhất", fmt.price(d.low, VND), tone(d.low, d)],
+      ["KL khớp", num(d.volume)],
+      ["GT khớp", ty(d.value)],
+      ["KLTB 10 phiên", num(p.avg_volume_10), "", "Khối lượng khớp lệnh trung bình 10 phiên gần nhất, chưa tính hôm nay (VNDirect)"],
+      ["KLTB 20 phiên", num(p.avg_volume_20), "", "Khối lượng khớp lệnh trung bình 20 phiên gần nhất, chưa tính hôm nay (VNDirect)"],
+    ]);
+    let out = section("Giao dịch", trade);
+    if (!ov) return out + note("Đang tải số liệu VNDirect…");
+    if (ov.error) return out + `<p class="sp-empty sp-err">${esc(ov.error)}</p>`;
+    const v = ov.value;
+    out += flowsHtml(v.foreign, v.proprietary);
+    const cash = isNum(p.dividend_cash) ? `${num(p.dividend_cash)} đ` : "—";
+    out += section("Định giá", grid([
+      ["Vốn hóa", isNum(p.market_cap) ? `${num(p.market_cap / 1e9)} tỷ` : "—"],
+      ["P/E", num(p.pe, 2)],
+      ["P/B", num(p.pb, 2)],
+      ["EPS (TTM)", isNum(p.eps) ? `${num(p.eps)} đ` : "—"],
+      ["Cổ tức tiền / Tỷ suất", `${cash} · ${pct(p.dividend_yield)}`, "", "Cổ tức tiền: cộng các lần có ngày giao dịch không hưởng quyền trong 12 tháng qua. Tỷ suất do VNDirect tính"],
+      ["ROE / ROA", `${pct(p.roe, 1)} · ${pct(p.roa, 1)}`, "", "Bình quân 5 quý gần nhất (VNDirect)"],
+      ["Biên LN ròng", pct(p.net_margin, 1)],
+      ["Nợ / Vốn chủ", isNum(p.debt_to_equity) ? `${num(p.debt_to_equity, 2)} lần` : "—"],
+    ]));
+    out += section("Sở hữu", grid([
+      ["CP lưu hành", isNum(p.shares_outstanding) ? vol(p.shares_outstanding) : "—"],
+      ["Free float", pct(p.free_float, 1)],
+      ["Nước ngoài", pct(p.foreign_ownership, 1)],
+      ["Nhà nước", pct(p.state_ownership, 1)],
+      ["Tổ chức", "—", "", "Chưa có nguồn công khai cho tỷ lệ sở hữu của tổ chức"],
+    ]));
+    return out + `<p class="sp-src muted">Nguồn: VNDirect (khối ngoại, tự doanh, định giá, sở hữu). Tự doanh công bố sau phiên. Chỉ để tham khảo.</p>`;
+  }
+
+  function flowsHtml(foreign, prop) {
+    const today = todayVN();
+    const f = foreign[foreign.length - 1];
+    const t = prop[prop.length - 1];
+    const fTitle = f ? (f.date === today ? "hôm nay" : ddmm(f.date)) : "";
+    const fRows = f
+      ? grid([
+          ["Mua", `${vol(f.buy_volume)} · ${ty(f.buy_value)}`],
+          ["Bán", `${vol(f.sell_volume)} · ${ty(f.sell_value)}`],
+          ["Ròng", ty(f.net_value, true), changeClass(f.net_value)],
+          ["Room còn lại", vol(f.room), "", "Số cổ phiếu nhà đầu tư nước ngoài còn được mua"],
+        ])
+      : note("Không có số liệu.");
+    const tRows = t
+      ? grid([
+          ["Mua", `${vol(t.buy_volume)} · ${ty(t.buy_value)}`],
+          ["Bán", `${vol(t.sell_volume)} · ${ty(t.sell_value)}`],
+          ["Ròng", ty(t.net_value, true), changeClass(t.net_value)],
+        ])
+      : note("Không có số liệu.");
+    const days = state.flow === "prop" ? prop : foreign;
+    const seg = `<div class="seg sp-seg" role="group" aria-label="Đồ thị mua bán ròng">
+        <button type="button" data-flow="foreign" aria-pressed="${state.flow === "foreign"}">Nước ngoài</button>
+        <button type="button" data-flow="prop" aria-pressed="${state.flow === "prop"}">Tự doanh</button></div>`;
+    return (
+      section("Nước ngoài", fRows, fTitle ? ` <span class="muted">· ${esc(fTitle)}</span>` : "") +
+      section("Tự doanh", tRows, t ? ` <span class="muted">· ${esc(ddmm(t.date))}</span>` : "") +
+      section(`Mua bán ròng ${days.length} phiên <span class="muted">· tỷ đồng</span>`, seg + flowChart(days))
+    );
+  }
+
+  /* Cột mua bán ròng theo ngày: một chuỗi, màu theo dấu (mua ròng xanh, bán ròng đỏ), đường 0 làm gốc. */
+  function flowChart(days) {
+    if (!days.length) return note("Không có số liệu.");
+    const W = 308;
+    const H = 132;
+    const [top, bottom, left, right] = [10, 18, 40, 2];
+    const vals = days.map((d) => (isNum(d.net_value) ? d.net_value / 1e9 : null));
+    const known = vals.filter(isNum);
+    const hi = Math.max(0, ...known);
+    const lo = Math.min(0, ...known);
+    const yMax = hi > 0 ? niceCeil(hi) : 0; // mỗi phía làm tròn riêng: bán ròng nhỏ thì phần dưới 0 thấp
+    const yMin = lo < 0 ? -niceCeil(-lo) : 0;
+    const range = yMax - yMin || 1;
+    const y = (v) => top + ((yMax - v) / range) * (H - top - bottom);
+    const band = (W - left - right) / days.length;
+    const barW = Math.min(24, Math.max(2, band - 2)); // khe 2px giữa hai cột liền nhau
+    const base = y(0);
+    let bars = "";
+    let hits = "";
+    days.forEach((d, i) => {
+      const v = vals[i];
+      const x = left + i * band + (band - barW) / 2;
+      if (isNum(v) && v !== 0) bars += `<path class="${v > 0 ? "pos" : "neg"}" d="${barPath(x, base, y(v), barW)}"/>`;
+      const tipText = `${ddmm(d.date)}: mua ${ty(d.buy_value)} · bán ${ty(d.sell_value)} · ròng ${ty(d.net_value, true)}`;
+      hits += `<rect class="hit" x="${left + i * band}" y="${top}" width="${band}" height="${H - top - bottom}" data-tip="${esc(tipText)}"/>`;
+    });
+    const ticks = [yMax, 0, yMin].filter((v, i, a) => a.indexOf(v) === i);
+    const axis = ticks
+      .map((v) => `<line class="grid" x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${left - 4}" y="${y(v) + 3}" text-anchor="end">${num(v, 1)}</text>`)
+      .join("");
+    const mid = Math.floor((days.length - 1) / 2);
+    const labels = [0, mid, days.length - 1]
+      .filter((v, i, a) => a.indexOf(v) === i)
+      .map((i, k, all) => {
+        const anchor = all.length > 1 && k === 0 ? "start" : k === all.length - 1 && all.length > 1 ? "end" : "middle"; // hai đầu không tràn khung
+        const x = anchor === "start" ? left + i * band : anchor === "end" ? left + (i + 1) * band : left + i * band + band / 2;
+        return `<text class="tick" x="${x}" y="${H - 4}" text-anchor="${anchor}">${ddmm(days[i].date)}</text>`;
+      })
+      .join("");
+    return `<svg class="sp-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Mua bán ròng theo ngày, tỷ đồng">${axis}${bars}<line class="zero" x1="${left}" x2="${W - right}" y1="${base}" y2="${base}"/>${labels}${hits}</svg>`;
+  }
+
+  /* Cột từ đường gốc base tới yEnd: đầu số liệu bo 4px, chân vuông. */
+  function barPath(x, base, yEnd, w) {
+    const up = yEnd < base;
+    const h = Math.abs(base - yEnd);
+    const r = Math.min(4, w / 2, h);
+    const e = up ? yEnd + r : yEnd - r; // chỗ bắt đầu bo góc
+    return `M${x},${base}V${e}Q${x},${yEnd} ${x + r},${yEnd}H${x + w - r}Q${x + w},${yEnd} ${x + w},${e}V${base}Z`;
+  }
+
+  function niceCeil(v) {
+    const p = 10 ** Math.floor(Math.log10(v));
+    for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
+    return 10 * p;
+  }
+
+  /* ---------- Sổ lệnh ---------- */
+
+  function bookHtml() {
+    const b = data.book && data.book.ticker === ticker ? data.book : null;
+    const tr = data.trades && data.trades.ticker === ticker ? data.trades : null;
+    let out = "";
+    if (!b) out += note("Đang tải sổ lệnh…");
+    else if (b.error) out += `<p class="sp-empty sp-err">${esc(b.error)}</p>`;
+    else if (!b.value) out += note("VPS không có sổ lệnh của mã này.");
+    else out += depthHtml(b.value);
+    if (!tr) out += note("Đang tải lệnh khớp…");
+    else if (tr.error) out += `<p class="sp-empty sp-err">${esc(tr.error)}</p>`;
+    else out += tapeHtml(tr.value);
+    return out + `<p class="sp-src muted">Nguồn: sổ lệnh VPS, lệnh khớp DNSE (lô chẵn). Tự làm mới mỗi 5 giây.</p>`;
+  }
+
+  function depthHtml(book) {
+    const q = { ...(quote || {}), ref: book.ref, ceiling: book.ceiling, floor: book.floor };
+    const rows = [0, 1, 2].map((i) => [book.bids[i], book.asks[i]]);
+    const max = Math.max(1, ...book.bids.map((l) => l.volume), ...book.asks.map((l) => l.volume));
+    const price = (l) => (l ? (l.price ? fmt.price(l.price, VND) : esc(l.label || "")) : "");
+    const cell = (l, side) =>
+      l ? `<span class="dp-bar ${side}" style="width:${((l.volume / max) * 100).toFixed(1)}%"></span><span>${num(l.volume)}</span>` : "";
+    const table = `<table class="sp-depth">
+      <thead><tr><th>KL mua</th><th>Giá mua</th><th>Giá bán</th><th>KL bán</th></tr></thead>
+      <tbody>${rows
+        .map(([bid, ask]) => `<tr>
+          <td class="dp-vol">${cell(bid, "buy")}</td><td class="${bid ? tone(bid.price, q) : ""}">${price(bid)}</td>
+          <td class="${ask ? tone(ask.price, q) : ""}">${price(ask)}</td><td class="dp-vol">${cell(ask, "sell")}</td></tr>`)
+        .join("")}</tbody></table>`;
+    const bidSum = book.bids.reduce((s, l) => s + l.volume, 0);
+    const askSum = book.asks.reduce((s, l) => s + l.volume, 0);
+    const both = bidSum + askSum;
+    const split = both
+      ? `<div class="sp-split" title="Tổng khối lượng đặt ở 3 bước giá mỗi bên">
+          <span>Đặt mua <b>${vol(bidSum)}</b></span>
+          <span class="sp-split-bar"><i class="buy" style="flex:${bidSum}"></i><i class="sell" style="flex:${askSum}"></i></span>
+          <span><b>${vol(askSum)}</b> Đặt bán</span></div>`
+      : "";
+    const b1 = book.bids[0] && book.bids[0].price;
+    const a1 = book.asks[0] && book.asks[0].price;
+    const facts = [];
+    if (b1 && a1) facts.push(`Chênh lệch giá <b>${fmt.price(a1 - b1, VND)}</b> · ${pct(((a1 - b1) / ((a1 + b1) / 2)) * 100)}`);
+    if (bidSum && askSum) {
+      const ratio = bidSum >= askSum ? bidSum / askSum : askSum / bidSum;
+      facts.push(`${bidSum >= askSum ? "Bên mua" : "Bên bán"} áp đảo <b>×${num(ratio, 1)}</b>`);
+    }
+    return section("Sổ lệnh <span class=\"muted\">· 3 bước giá</span>", table + split + (facts.length ? `<div class="sp-facts">${facts.map((f) => `<span>${f}</span>`).join("")}</div>` : ""));
+  }
+
+  function tapeHtml(t) {
+    if (!t.count) return section("Khớp lệnh", note("Chưa có lệnh khớp trong phiên."));
+    const q = quote || {};
+    const rows = (state.large ? t.large : t.tape).slice(0, TAPE_SHOWN);
+    const sideCell = (r) =>
+      r.auction ? `<td class="aside auc">${esc(r.auction)}</td>` : r.side === "B" ? `<td class="aside up">M</td>` : r.side === "S" ? `<td class="aside down">B</td>` : `<td class="aside muted">—</td>`;
+    const largeTip = t.large_from ? `Chỉ hiện lệnh từ ${num(t.large_from)} cổ phiếu (gấp 5 lần KL trung bình mỗi lệnh của phiên)` : "";
+    const head = ` <span class="muted">· ${num(t.count)} lệnh · TB ${num(t.avg_volume)}/lệnh</span>
+      <button type="button" class="sp-chip" id="sp-large" aria-pressed="${state.large}" title="${esc(largeTip)}">Lệnh lớn${t.large_count ? ` ${num(t.large_count)}` : ""}</button>`;
+    const list = rows.length
+      ? `<div class="sp-tape-wrap"><table class="sp-tape">
+          <thead><tr><th>Giờ</th><th>Giá</th><th>+/−</th><th>KL</th><th title="M: bên mua chủ động, B: bên bán chủ động">M/B</th></tr></thead>
+          <tbody>${rows
+            .map((r) => {
+              const cls = tone(r.price, q);
+              const chg = isNum(q.ref) ? fmt.signed(r.price - q.ref, VND) : "—";
+              return `<tr><td class="muted">${clock(r.t)}</td><td class="${cls}">${fmt.price(r.price, VND)}</td><td class="${cls}">${chg}</td><td>${num(r.volume)}</td>${sideCell(r)}</tr>`;
+            })
+            .join("")}</tbody></table></div>`
+      : note("Chưa có lệnh lớn.");
+    const active = t.buy_volume + t.sell_volume;
+    const buyPct = active ? Math.round((t.buy_volume / active) * 100) : null;
+    const foot = active
+      ? `<div class="sp-split" title="Khối lượng khớp lệnh liên tục theo bên chủ động (không tính ATO, ATC)">
+          <span>Mua CĐ <b>${buyPct}%</b></span>
+          <span class="sp-split-bar"><i class="buy" style="flex:${t.buy_volume}"></i><i class="sell" style="flex:${t.sell_volume}"></i></span>
+          <span><b>${100 - buyPct}%</b> Bán CĐ</span></div>
+         <div class="sp-facts"><span>${num(t.buy_volume)} / ${num(t.sell_volume)}</span><span>Tổng KL khớp <b>${num(t.volume)}</b></span></div>`
+      : "";
+    const delta = `<div class="sp-delta"><span title="Mua chủ động trừ bán chủ động, cộng dồn từ đầu phiên">Delta <b class="${changeClass(t.delta)}">${t.delta > 0 ? "+" : ""}${vol(t.delta)}</b></span>${spark(t.delta_series)}</div>`;
+    return section("Khớp lệnh", list + foot + delta, head);
+  }
+
+  /* Đường delta lũy kế trong phiên: một chuỗi, đường 0 nét đứt làm mốc. */
+  function spark(series) {
+    if (!series || series.length < 2) return "";
+    const W = 150;
+    const H = 30;
+    const pad = 5;
+    const vals = series.map((p) => p[1]);
+    const hi = Math.max(0, ...vals);
+    const lo = Math.min(0, ...vals);
+    const range = hi - lo || 1;
+    const x = (i) => pad + (i / (series.length - 1)) * (W - 2 * pad);
+    const y = (v) => pad + ((hi - v) / range) * (H - 2 * pad);
+    const pts = series.map((p, i) => `${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
+    const last = vals[vals.length - 1];
+    const step = (W - 2 * pad) / (series.length - 1);
+    const hits = series
+      .map((p, i) => `<rect class="hit" x="${x(i) - step / 2}" y="0" width="${step}" height="${H}" data-tip="${esc(`${clock(p[0] * 1000)}: delta ${p[1] > 0 ? "+" : ""}${num(p[1])}`)}"/>`)
+      .join("");
+    return `<svg class="sp-spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="Delta lũy kế trong phiên">
+      <line class="ref" x1="${pad}" x2="${W - pad}" y1="${y(0)}" y2="${y(0)}"/>
+      <polyline class="${last >= 0 ? "pos" : "neg"}" points="${pts}"/>
+      <circle class="${last >= 0 ? "pos" : "neg"}" cx="${x(series.length - 1)}" cy="${y(last)}" r="4"/>${hits}</svg>`;
+  }
+
+  /* ---------- Mức giá ---------- */
+
+  function levelsHtml() {
+    const tr = data.trades && data.trades.ticker === ticker ? data.trades : null;
+    if (!tr) return note("Đang tải lệnh khớp…");
+    if (tr.error) return `<p class="sp-empty sp-err">${esc(tr.error)}</p>`;
+    const t = tr.value;
+    if (!t.levels.length) return note("Chưa có lệnh khớp trong phiên.");
+    const q = quote || {};
+    const va = t.value_area || [];
+    const cards = `<div class="sp-cards">
+      <div title="Giá bình quân theo khối lượng của mọi lệnh khớp trong phiên"><span>VWAP</span><b>${fmt.price(Math.round(t.vwap), VND)}</b></div>
+      <div title="Mức giá khớp nhiều khối lượng nhất"><span>POC</span><b>${fmt.price(t.poc, VND)}</b></div>
+      <div title="Khoảng giá gom 70% khối lượng, mở dần từ POC"><span>Vùng 70% KL</span><b>${fmt.price(va[0], VND)} – ${fmt.price(va[1], VND)}</b></div></div>`;
+    const how = `<p class="sp-how"><b>Cách đọc:</b> mỗi dòng là một bước giá đã khớp trong phiên ${esc(ddmm(t.day))}. Thanh càng dài khớp càng nhiều;
+      phần xanh do bên mua chủ động (mua vào giá chào bán), phần đỏ do bên bán chủ động, phần tím là khớp định kỳ ATO/ATC.
+      Dòng tô nền nằm trong vùng 70% khối lượng.</p>`;
+    const hasOther = t.other_volume > 0;
+    const legend = `<div class="sp-legend"><span><i class="buy"></i>Mua CĐ</span><span><i class="auc"></i>ATO/ATC</span>${hasOther ? `<span><i class="oth"></i>Không rõ</span>` : ""}<span><i class="sell"></i>Bán CĐ</span><span class="muted sp-count">${t.levels.length} mức</span></div>`;
+    const max = Math.max(...t.levels.map((l) => l.volume));
+    let vwapDone = !isNum(t.vwap);
+    const vwapRow = `<tr class="lv-mark"><td colspan="4"><span>VWAP ${fmt.price(Math.round(t.vwap), VND)}</span></td></tr>`;
+    let rows = "";
+    for (const l of t.levels) {
+      if (!vwapDone && t.vwap > l.price) { rows += vwapRow; vwapDone = true; } // giá giảm dần: VWAP nằm giữa hai bước giá
+      const seg = (cls, v) => (v > 0 ? `<i class="${cls}" style="flex:${v}"></i>` : "");
+      const tags = [l.price === t.poc ? `<em>POC</em>` : "", isNum(q.ref) && l.price === q.ref ? `<em class="tc">TC</em>` : ""].join("");
+      const tipText = `${fmt.price(l.price, VND)}: mua CĐ ${num(l.buy)} · bán CĐ ${num(l.sell)} · ATO/ATC ${num(l.auction)}${l.other ? ` · không rõ ${num(l.other)}` : ""} · ${pct(l.pct)}`;
+      const inVa = isNum(va[0]) && l.price >= va[0] && l.price <= va[1];
+      rows += `<tr class="${inVa ? "in-va" : ""}${l.price === t.poc ? " poc" : ""}" data-tip="${esc(tipText)}">
+        <td class="${tone(l.price, q)}">${fmt.price(l.price, VND)}${tags}</td>
+        <td class="lv-cell"><span class="lv-bar" style="width:${((l.volume / max) * 100).toFixed(1)}%">${seg("buy", l.buy)}${seg("auc", l.auction)}${seg("oth", l.other)}${seg("sell", l.sell)}</span></td>
+        <td>${num(l.volume)}</td><td class="muted">${pct(l.pct, 1)}</td></tr>`;
+    }
+    if (!vwapDone) rows += vwapRow;
+    const table = `<table class="sp-levels"><thead><tr><th>Giá</th><th>Mua CĐ · Bán CĐ</th><th>KL</th><th>%</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const glossary = `<div class="sp-gloss">
+      <div><b>VWAP</b> Giá bình quân theo khối lượng: tổng (giá × KL) chia tổng KL. Giá trên VWAP là đang cao hơn mức trung bình người mua đã trả trong phiên.</div>
+      <div><b>POC</b> Mức giá khớp nhiều khối lượng nhất trong phiên, nơi hai bên đồng thuận nhiều nhất.</div>
+      <div><b>Vùng 70% KL</b> Khoảng giá quanh POC gom 70% khối lượng của phiên.</div></div>`;
+    return cards + how + legend + table + glossary + `<p class="sp-src muted">Nguồn: lệnh khớp DNSE (lô chẵn), bên chủ động do DNSE ghi. Chỉ để tham khảo, không phải khuyến nghị mua bán.</p>`;
+  }
+
+  /* ---------- Theo dõi ---------- */
+
+  let naming = null; // "create" | "rename": đang hiện ô nhập tên danh mục
+
+  function renderWatch() {
+    const lists = Watchlist.lists;
+    const cur = Watchlist.active;
+    body.innerHTML = `<div class="sp-pad">
+      <h2 class="sp-h">Danh mục theo dõi</h2>
+      <div class="wl-bar">
+        <select id="wl-select" aria-label="Chọn danh mục">${lists.map((l) => `<option value="${esc(l.id)}"${l.id === cur.id ? " selected" : ""}>${esc(l.name)} (${l.tickers.length})</option>`).join("")}</select>
+        <button type="button" data-wl="create" title="Tạo danh mục mới" aria-label="Tạo danh mục mới">＋</button>
+        <button type="button" data-wl="rename" title="Đổi tên danh mục" aria-label="Đổi tên danh mục">✎</button>
+        <button type="button" data-wl="drop" title="${lists.length > 1 ? "Xóa danh mục này" : "Làm trống danh mục"}" aria-label="Xóa danh mục">🗑</button>
+      </div>
+      ${naming ? `<form class="wl-form" id="wl-name"><input name="name" maxlength="40" placeholder="Tên danh mục" value="${naming === "rename" ? esc(cur.name) : ""}" aria-label="Tên danh mục"><button type="submit">${naming === "rename" ? "Đổi tên" : "Tạo"}</button><button type="button" data-wl="cancel">Hủy</button></form>` : ""}
+      <form class="wl-form" id="wl-add"><input name="q" placeholder="Thêm mã, ví dụ FPT" autocomplete="off" aria-label="Thêm mã vào danh mục"><button type="submit">Thêm</button></form>
+      <p class="sp-err" id="wl-err" hidden></p>
+      <div id="wl-rows"></div>
+      <p class="sp-src muted">Bấm ngôi sao ở đầu trang biểu đồ, ở thanh này hoặc ở bảng giá để thêm, bỏ mã của danh mục đang chọn. Danh mục lưu trên trình duyệt này.</p>
+    </div>`;
+    renderWatchRows();
+    const nameBox = body.querySelector("#wl-name input");
+    if (nameBox) nameBox.focus();
+  }
+
+  function renderWatchRows() {
+    const box = $("wl-rows");
+    if (!box) return;
+    const { tickers } = Watchlist.active;
+    if (!tickers.length) {
+      box.innerHTML = note("Danh mục trống.");
+      return;
+    }
+    box.innerHTML = `<table class="wl-table"><thead><tr><th></th><th>Mã</th><th class="num">Giá</th><th class="num">%</th></tr></thead><tbody>${tickers
+      .map((t) => {
+        const row = data.quotes.get(t);
+        const r = row ? Realtime.overlay({ ...row, ticker: t }) : null;
+        const cls = r ? (Realtime.get(t) ? Realtime.colorClass(r) : changeClass(r.change_pct)) : "";
+        const [ex, sym] = t.split(":");
+        return `<tr data-open="${esc(t)}"${t === ticker ? ` class="current"` : ""} title="Mở biểu đồ ${esc(t)}">
+          <td>${Watchlist.star(t)}</td>
+          <td><b>${esc(sym)}</b> <span class="muted">${esc(ex)}</span></td>
+          <td class="num ${cls}">${r ? fmt.price(r.price, r.currency) : "—"}</td>
+          <td class="num ${cls}">${r ? fmt.pct(r.change_pct) : "—"}</td></tr>`;
+      })
+      .join("")}</tbody></table>`;
+  }
+
+  body.addEventListener("change", (e) => {
+    if (e.target.id === "wl-select") Watchlist.select(e.target.value);
+  });
+
+  body.addEventListener("click", (e) => {
+    const act = e.target.closest("[data-wl]");
+    if (act) {
+      const what = act.dataset.wl;
+      if (what === "drop") {
+        const cur = Watchlist.active;
+        const many = Watchlist.lists.length > 1;
+        if (!confirm(many ? `Xóa danh mục "${cur.name}"?` : `Làm trống danh mục "${cur.name}"?`)) return;
+        Watchlist.drop(cur.id);
+      } else {
+        naming = what === "cancel" ? null : what;
+        renderWatch();
+      }
+      return;
+    }
+    if (e.target.closest("[data-star]")) return; // nút sao: Watchlist.bind lo
+    const row = e.target.closest("[data-open]");
+    if (row && window.ChartPage) window.ChartPage.open(row.dataset.open);
+  });
+
+  body.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = $("wl-err");
+    const fail = (m) => { if (err) { err.textContent = m; err.hidden = !m; } };
+    fail("");
+    try {
+      if (e.target.id === "wl-name") {
+        const name = e.target.elements.name.value;
+        if (naming === "rename") Watchlist.rename(Watchlist.active.id, name);
+        else Watchlist.create(name);
+        naming = null;
+        renderWatch();
+      } else if (e.target.id === "wl-add") {
+        const typed = e.target.elements.q.value.trim().toUpperCase();
+        if (!typed) return;
+        const found = await resolve(typed);
+        if (Watchlist.has(found)) throw new Error(`${found} đã có trong danh mục.`);
+        Watchlist.add(found);
+        refresh();
+      }
+    } catch (ex) {
+      fail(ex.message);
+    }
+  });
+
+  /* "FPT" hoặc "HOSE:FPT" -> ticker có thật (ưu tiên sàn Việt Nam). */
+  async function resolve(typed) {
+    const symbol = typed.split(":").pop();
+    const { items } = await api("search", { q: symbol });
+    const exact = items.filter((it) => it.ticker === typed || it.symbol === typed);
+    const found = exact.find((it) => it.ticker === typed) || exact.find((it) => isVN(it.ticker)) || exact[0];
+    if (!found) throw new Error(`Không tìm thấy mã ${typed}.`);
+    return found.ticker;
+  }
+
+  addEventListener(Watchlist.CHANGE, () => {
+    if (state.open === "watch") { renderWatch(); refresh(); }
+  });
+  Watchlist.bind(body); // mọi nút sao trong thanh (đầu bảng Thông tin, bảng Theo dõi): bấm thì thêm, bỏ; tô lại khi danh mục đổi
+
+  /* ---------- Hỏi server ---------- */
+
+  let timer = 0;
+  let seq = 0;
+
+  function interval() {
+    if (state.open === "watch") return WATCH_MS;
+    if (state.open !== "info" || !isVN(ticker)) return 0;
+    if (state.sub === "overview") return OVERVIEW_MS;
+    return state.sub === "book" || state.sub === "levels" ? LIVE_MS : 0;
+  }
+
+  async function settle(promise) {
+    try { return { value: await promise }; } catch (e) { return { error: e.message }; }
+  }
+
+  async function load(mine) {
+    const t = ticker;
+    const at = Date.now();
+    if (state.open === "watch") {
+      const tickers = Watchlist.active.tickers.slice(0, MAX_QUOTES);
+      if (!tickers.length) return;
+      const res = await settle(api("quotes", { symbols: tickers.join(",") }));
+      if (res.value) for (const row of res.value.items || []) data.quotes.set(row.ticker, row);
+      if (mine === seq && state.open === "watch") renderWatchRows();
+      return;
+    }
+    if (state.sub === "overview") {
+      const res = await settle(api(`panel/overview/${enc(t)}`));
+      data.overview = { ticker: t, at, ...res };
+    } else if (state.sub === "book") {
+      const [book, trades] = await Promise.all([settle(api(`panel/book/${enc(t)}`)), settle(api(`panel/trades/${enc(t)}`))]);
+      data.book = { ticker: t, at, error: book.error, value: book.value && book.value.book };
+      data.trades = { ticker: t, at, ...trades };
+    } else {
+      data.trades = { ticker: t, at, ...(await settle(api(`panel/trades/${enc(t)}`))) };
+    }
+    if (mine === seq && t === ticker && state.open === "info") renderContent();
+  }
+
+  /* Tải phần đang mở ngay rồi hẹn lần sau; gọi lại (đổi mã, đổi tab) thì bỏ hẹn cũ. */
+  async function refresh() {
+    clearTimeout(timer);
+    const mine = ++seq;
+    if (!interval()) return;
+    if (!document.hidden) await load(mine);
+    if (mine === seq && interval()) timer = setTimeout(refresh, interval());
+  }
+
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && state.open) refresh(); });
+
+  document.addEventListener("symbolchange", (e) => {
+    ticker = e.detail;
+    quote = null;
+    data.overview = data.book = data.trades = null;
+    if (state.open === "info") { renderHead(); renderContent(); }
+    if (state.open === "watch") renderWatchRows();
+    refresh();
+  });
+
+  document.addEventListener("symboldata", (e) => {
+    if (e.detail.ticker !== ticker) return;
+    quote = e.detail;
+    if (state.open !== "info") return;
+    renderHead();
+    if (state.sub === "overview") renderContent(); // giá realtime: phần Giao dịch đổi theo
+  });
+
+  /* ---------- Chú thích khi rê chuột (cột, dòng mức giá, đường delta) ---------- */
+  const tip = document.createElement("div");
+  tip.className = "sp-tip";
+  tip.hidden = true;
+  panel.append(tip);
+  body.addEventListener("pointermove", (e) => {
+    const el = e.target.closest("[data-tip]");
+    if (!el) { tip.hidden = true; return; }
+    tip.textContent = el.dataset.tip;
+    tip.hidden = false;
+    const box = panel.getBoundingClientRect();
+    const x = Math.min(e.clientX - box.left + 12, box.width - tip.offsetWidth - 6);
+    tip.style.left = `${Math.max(6, x)}px`;
+    tip.style.top = `${e.clientY - box.top + 16}px`;
+  });
+  body.addEventListener("pointerleave", () => { tip.hidden = true; });
+  body.addEventListener("scroll", () => { tip.hidden = true; }, true);
+
+  setOpen(state.open);
+})();
