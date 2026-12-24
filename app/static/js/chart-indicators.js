@@ -161,8 +161,21 @@
     return out;
   }
 
-  function withAlpha(hex, alpha) {
+  /* Giao diện sáng (common.js, Theme): màu trắng hoặc xám rất nhạt (MA200, kịch bản giá, các dự phóng cũ, chữ trên nhãn) đổi sang
+   * màu chữ, nếu không thì mất hút trên nền trắng. Màu có sắc (vàng nhạt, xanh nhạt...) giữ nguyên: người dùng tự chọn được.
+   * Trong Node (test) không có Theme: luôn là nền tối. */
+  const isLight = () => typeof Theme !== "undefined" && Theme.light; // Theme khai báo bằng const nên không nằm trên window
+  const INK = "#131722"; // = --text của giao diện sáng
+  function ink(hex) {
+    if (!isLight() || !HEX.test(hex)) return hex;
     const n = parseInt(hex.slice(1), 16);
+    const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    const grey = Math.max(r, g, b) - Math.min(r, g, b) < 40;
+    return grey && 0.3 * r + 0.59 * g + 0.11 * b > 180 ? INK : hex;
+  }
+
+  function withAlpha(hex, alpha) {
+    const n = parseInt(ink(hex).slice(1), 16);
     return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
   }
 
@@ -693,14 +706,14 @@
       });
     for (const l of layoutLabels(items, size.height)) {
       const { x, y, w, h, color, text } = l;
-      ctx.fillStyle = "rgba(30, 34, 45, 0.82)";
+      ctx.fillStyle = isLight() ? "rgba(255, 255, 255, 0.88)" : "rgba(30, 34, 45, 0.82)";
       ctx.fillRect(x, y, w, h - 1);
       if (color) {
-        ctx.fillStyle = color;
+        ctx.fillStyle = ink(color);
         ctx.fillRect(x, y, 3, h - 1);
       }
       ctx.font = fontOf(l);
-      ctx.fillStyle = l.strong ? "#ffffff" : "#d1d4dc";
+      ctx.fillStyle = ink(l.strong ? "#ffffff" : "#d1d4dc");
       ctx.fillText(text, x + (color ? 6 : 4.5), y + h / 2);
     }
   }
@@ -1145,7 +1158,7 @@
         const type = typeOf(plot);
         if (type === "line") {
           const { width, alpha } = WEIGHTS[st.weight];
-          handle.applyOptions({ visible: shown, lineWidth: width, color: alpha < 1 ? withAlpha(st.color, alpha) : st.color });
+          handle.applyOptions({ visible: shown, lineWidth: width, color: alpha < 1 ? withAlpha(st.color, alpha) : ink(st.color) });
         }
         else if (type === "histogram") handle.applyOptions({ visible: shown });
         else if (type === "cloud") {
@@ -1263,7 +1276,7 @@
       const values = lines.map(
         (plot) =>
           `<span class="lg-val">${named && !plot.bare ? `<span class="muted">${esc(this.plotLabel(plot))}</span> ` : ""}` +
-          `<b data-plot="${esc(plot.key)}" style="color:${this.styles[plot.key].color}">—</b></span>`
+          `<b data-plot="${esc(plot.key)}" style="color:${ink(this.styles[plot.key].color)}">—</b></span>`
       );
       if (this.ref && !this.hidden) {
         values.unshift(`<span class="lg-val"><span class="muted">Giá</span> <b data-plot="${REF}" style="color:${REF_COLOR}">—</b></span>`);
@@ -1362,7 +1375,7 @@
         const map = this.values.get(el.dataset.plot);
         el.textContent = this.formatValue(map ? map.get(time) : undefined);
         const downs = this.downs.get(el.dataset.plot); // số cùng màu với cột của nó
-        if (downs) el.style.color = this.styles[el.dataset.plot][downs.has(time) ? "color2" : "color"];
+        if (downs) el.style.color = ink(this.styles[el.dataset.plot][downs.has(time) ? "color2" : "color"]);
       }
     }
   }
@@ -1836,7 +1849,7 @@
       const owner = inst.def.short || inst.def.name;
       const where = [[inst.label(), owner].includes(trace.name) ? "" : owner, barLabel(axis.at(i), res), ahead > 0 ? `${ahead} nến nữa` : ""];
       tipBox.innerHTML =
-        `<div class="tip-title"><span class="line-key" style="background:${trace.color}"></span>${esc(trace.name)} <b>${esc(text)}</b></div>` +
+        `<div class="tip-title"><span class="line-key" style="background:${ink(trace.color)}"></span>${esc(trace.name)} <b>${esc(text)}</b></div>` +
         `<div class="muted">${esc(where.filter(Boolean).join(" · "))}</div>` +
         `<div>${esc(trace.note(ahead))}</div>` +
         (twins.length ? `<div class="muted">Đang trùng với: ${esc(twins.join(", "))}</div>` : "");
@@ -1844,7 +1857,7 @@
       const top = paneTop(paneHeights(), pointer.paneIndex);
       tipDot.style.left = `${x}px`;
       tipDot.style.top = `${top + y}px`;
-      tipDot.style.background = trace.color;
+      tipDot.style.background = ink(trace.color);
       // Đặt lệch xuống bên phải con trỏ; sát mép phải hoặc mép dưới thì lật sang phía kia.
       const place = (at, size, room) => Math.max(0, at + 14 + size > room ? at - 14 - size : at + 14);
       tipBox.style.left = `${place(pointer.point.x, tipBox.offsetWidth, wrap.clientWidth)}px`;
@@ -2543,6 +2556,16 @@
         for (const i of instances) i.updateValues(time);
         positionPaneLegends();
       },
+      /* Vừa đổi giao diện sáng / tối: tô lại đường, nhãn và chú thích (màu trắng đổi theo nền, xem ink). */
+      retheme() {
+        for (const i of instances) {
+          i.applyStyles();
+          i.recompute();
+          i.renderRow();
+          i.updateValues(lastTime);
+        }
+        refresh();
+      },
       /* Vào / ra toàn màn hình hoặc màn hình chia ô. Mỗi chế độ nhớ chỗ đặt riêng của từng chỉ báo. Gọi sau khi khung biểu đồ đã đổi cỡ. */
       setFull(on) {
         if (on === host.full) return;
@@ -2576,6 +2599,6 @@
     };
   }
 
-  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, WEIGHTS };
+  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, ink, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);

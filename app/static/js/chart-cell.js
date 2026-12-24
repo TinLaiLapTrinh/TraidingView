@@ -13,7 +13,6 @@
 
   const UP = "#26a69a";
   const DOWN = "#ef5350";
-  const GRID = "#2a2e39";
   const VN_OFFSET = 7 * 3600; // nến phút/giờ là UTC; cộng 7h để trục thời gian hiện giờ Việt Nam
   const VISIBLE_BARS = 250; // số nến hiển thị ban đầu, kéo/zoom để xem xa hơn
   const LEAST_BARS = 60;
@@ -112,17 +111,23 @@
     const changed = () => onChange(cell);
 
     /* ---------- Khởi tạo biểu đồ ---------- */
+    // Nền, lưới, chữ trục theo giao diện sáng / tối (Theme trong common.js); đổi giao diện thì tô lại (themechange ở dưới).
+    const colors = () => {
+      const c = Theme.chart;
+      return {
+        layout: { background: { type: LW.ColorType.Solid, color: c.background }, textColor: c.text, panes: { separatorColor: c.border } },
+        grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
+        rightPriceScale: { borderColor: c.border },
+        timeScale: { borderColor: c.border },
+      };
+    };
+    const look = colors();
     const chart = LW.createChart(surface, {
       autoSize: true,
-      layout: {
-        background: { type: LW.ColorType.Solid, color: "#1e222d" },
-        textColor: "#d1d4dc",
-        fontSize: AXIS_FONT,
-        panes: { separatorColor: GRID },
-      },
-      grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
-      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.08, bottom: 0.08 } },
-      timeScale: { borderColor: GRID, timeVisible: false, secondsVisible: false, rightOffset: 5 },
+      layout: { ...look.layout, fontSize: AXIS_FONT },
+      grid: look.grid,
+      rightPriceScale: { ...look.rightPriceScale, scaleMargins: { top: 0.08, bottom: 0.08 } },
+      timeScale: { ...look.timeScale, timeVisible: false, secondsVisible: false, rightOffset: 5 },
       crosshair: { mode: LW.CrosshairMode.Normal },
       // Không đặt localization.priceFormatter: nó đè lên định dạng riêng của mọi series (trục Khối lượng
       // sẽ hiện 40.000.000 thay vì 40 M). Mỗi series tự định dạng số kiểu Việt Nam qua priceFormat.
@@ -656,6 +661,12 @@
       liveBars.clear();
       replay = null;
     }
+
+    addEventListener("themechange", () => {
+      chart.applyOptions(colors());
+      indicators.retheme();
+      drawings.retheme();
+    });
 
     const cell = {
       el,

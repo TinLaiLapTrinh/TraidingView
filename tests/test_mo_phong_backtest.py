@@ -534,6 +534,10 @@ def test_page_borrows_the_drawing_bar_and_its_styles_from_the_web_app():
     assert bar.count("<div") == bar.count("</div>") == 1 and "{" not in bar  # trọn một khối, không lẫn mã Jinja
     assert {f'data-tool="{t}"' in bar for t in ("", "trend", "hline", "fib", "wave", "position", "brush", "text", "ruler")} == {True}
     assert css.count("{") == css.count("}") and ".draw-bar button" in css and ".draw-menu" in css
+    # Biến màu mà phần CSS mượn dùng phải có trong :root của trang backtest, thiếu thì màu, bóng đổ mất mà không báo lỗi
+    borrowed = css + mp.cut_out(*mp.SNAP_CSS) + mp.cut_out(*mp.SPLIT_CSS)
+    for name in set(re.findall(r"var\((--[\w-]+)", borrowed)):
+        assert f"{name}:" in mp.TEMPLATE, name
     with pytest.raises(RuntimeError):
         mp.cut_out(mp.DRAW_CSS[0], "/* đoạn không có */", "x")
 

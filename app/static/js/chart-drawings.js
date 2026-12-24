@@ -21,7 +21,7 @@
 (function (root) {
   "use strict";
 
-  const { makeTimeAxis, withAlpha } = root.ChartIndicators || require("./chart-indicators.js");
+  const { makeTimeAxis, withAlpha, ink } = root.ChartIndicators || require("./chart-indicators.js");
   const { tabKey } = root.ChartTabs || require("./chart-tabs.js");
 
   const DAY = 86400;
@@ -37,7 +37,6 @@
   const TEXT_MAX = 500;
   const UP = "#26a69a";
   const DOWN = "#ef5350";
-  const PANEL = "#1e222d";
   const FONT = "-apple-system, 'Segoe UI', Roboto, sans-serif";
   const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]; // giống chỉ báo Fibonacci
   const FIB_EXT = [0, 0.382, 0.618, 1, 1.272, 1.618, 2, 2.618]; // Fibonacci mở rộng: mục tiêu giá tính từ điểm hồi
@@ -87,6 +86,9 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const say = (price) => fmt.num(price, price >= 10000 ? 0 : 2); // giá cổ phiếu tính bằng đồng: bỏ số lẻ
   const lower = (name) => name[0].toLowerCase() + name.slice(1); // tên công cụ giữa câu: chỉ chữ đầu, giữ nguyên XABCD, Elliott
+
+  /* Nền nhãn chữ, ruột chấm kéo: theo nền biểu đồ của giao diện sáng / tối (Theme trong common.js; Node, trang backtest: nền tối). */
+  const panel = () => (typeof Theme !== "undefined" && Theme.light ? "#ffffff" : "#1e222d");
 
   /* Màu chữ đọc được trên nền `hex` (nhãn ở trục giá, trục thời gian). */
   function textOn(hex) {
@@ -428,10 +430,10 @@
       y = clamp(y, 2, Math.max(2, v.height - h - 2));
     }
     if (!t.plain) {
-      ctx.fillStyle = withAlpha(PANEL, 0.88);
+      ctx.fillStyle = withAlpha(panel(), 0.88);
       ctx.fillRect(x, y, w, h);
     }
-    ctx.fillStyle = t.color || color;
+    ctx.fillStyle = ink(t.color || color);
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     rows.forEach((r, k) => ctx.fillText(r, x + padX, y + padY + lineH * (k + 0.5)));
@@ -499,7 +501,7 @@
     for (const h of shape.handles) {
       ctx.beginPath();
       ctx.arc(h.x, h.y, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = PANEL;
+      ctx.fillStyle = panel();
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = d.color;
@@ -1357,6 +1359,8 @@
         toast(`Đã xóa ${nameOf(d)} vẽ sau cùng.`, true);
       },
       removeAll: () => { if (list.length) removeAll(); },
+      /* Vừa đổi giao diện sáng / tối: vẽ lại (nền nhãn, chấm kéo, nét trắng đổi theo nền). */
+      retheme: () => layer.redraw(),
       /* Sao chép, cắt hình đang chọn, dán hình đã chép (menu chuột phải). selectedName: tên hình đang chọn, null nếu không có. */
       get selectedName() { return selected && !hidden ? TOOLS[selected.tool].name : null; },
       get canPaste() { return !!clipboard; },

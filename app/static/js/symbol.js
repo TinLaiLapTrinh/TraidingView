@@ -100,10 +100,10 @@
       symbol: ticker,
       interval: "D",
       timezone: "Asia/Ho_Chi_Minh",
-      theme: "dark",
+      theme: Theme.light ? "light" : "dark", // biểu đồ nhúng của TradingView: đổi giao diện thì mở lại trang mới đổi theo
       style: "1",
       locale: "vi_VN",
-      backgroundColor: "#1e222d",
+      backgroundColor: Theme.chart.background,
       allow_symbol_change: false,
       hide_side_toolbar: false,
       support_host: "https://www.tradingview.com",

@@ -94,7 +94,7 @@
     function partsRow() {
       const { params, styles } = engine().groups.look("ichimoku");
       const chips = PARTS.map((part, k) => {
-        const color = styles[part.keys[0]].color;
+        const color = ChartIndicators.ink(styles[part.keys[0]].color); // giao diện sáng: màu trắng đổi sang màu chữ
         return `<button type="button" class="chip" data-part="${k}" aria-pressed="${partOn(part, styles)}"><span class="key" style="--c:${esc(color)}" aria-hidden="true"></span>${esc(part.label(params))}</button>`;
       });
       return `<div class="set"><b>Ichimoku</b>${chips.join("")}</div>`;

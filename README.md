@@ -139,6 +139,10 @@ Nút ở góc phải dải tab mở bảng 6 kiểu chia: một ô; 2 cột, tr�
 - Mỗi tab có cách chia riêng; đổi về một ô rồi quay lại thì các ô vẫn như cũ.
 - Màn hình từ 720 px trở xuống (điện thoại) chỉ hiện ô đang chọn, không có nút chia. Trên màn hình cảm ứng không kéo tab bằng ngón tay được (vuốt là cuộn dải tab).
 
+### Giao diện sáng / tối
+
+Nút gạt ở góc phải thanh trên cùng (mặt trăng – mặt trời): gạt sang phải là nền sáng. Áp dụng cho mọi trang, nhớ trong trình duyệt (`stockboard.theme`). Biểu đồ toàn màn hình mang nút gạt lên cuối dải tab. Đường, chữ màu trắng tự đổi sang màu chữ khi nền sáng; màu khác giữ nguyên. Khung trợ lý AI giữ nền tối. Biểu đồ nhúng của TradingView (mã nước ngoài) đổi theo sau khi tải lại trang.
+
 ### Thanh công cụ vẽ
 
 Nằm dọc bên trái biểu đồ nến, bật / tắt bằng nút **Vẽ** (màn hình hẹp thì đóng sẵn). Có cả khi toàn màn hình.

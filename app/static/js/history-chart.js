@@ -560,6 +560,8 @@
 
   // Đầu trang, bảng thông số và ghi chú nguồn giá cũng bị che khi toàn màn hình: mang vào bảng bên phải.
   const [quoteHead, stats, histNote] = ["quote-head", "stats", "hist-note"].map($);
+  // Nút gạt sáng / tối cũng nằm trên thanh trên cùng: toàn màn hình thì mang lên cuối dải tab, vẫn là "phía trên cùng".
+  const themeSwitch = $("theme-switch");
 
   function setFull(on) {
     if (on === isFull()) return;
@@ -570,10 +572,12 @@
       card.querySelector(".chart-toolbar").prepend(searchBox);
       $("info-page").append(quoteHead, stats);
       $("info-note").append(histNote);
+      if (themeSwitch) card.querySelector(".chart-top").append(themeSwitch);
     } else {
       topbar.insertBefore(searchBox, searchHome);
       card.before(quoteHead, stats);
       card.append(histNote);
+      if (themeSwitch) topbar.append(themeSwitch);
     }
     fullBtn.setAttribute("aria-pressed", String(on));
     fullBtn.querySelector(".label").textContent = on ? "Thu nhỏ" : "Toàn màn hình";

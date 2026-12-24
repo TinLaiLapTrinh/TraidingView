@@ -7,7 +7,7 @@ const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
 const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
-const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, WEIGHTS } = require(JS + "chart-indicators.js");
+const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, ink, withAlpha, WEIGHTS } = require(JS + "chart-indicators.js");
 const { ITEMS, GROUPS, PARTS, PAIRS, TONES, itemsOf, fits } = require(JS + "indicators/groups.js");
 const { TA, Indicators } = globalThis;
 
@@ -1672,4 +1672,20 @@ test("Các dự phóng cũ: khung khác chỉ lấy nến đã đóng cửa; câ
   assert.ok(Number.isFinite(price));
   // Dự phóng cũ cũng nắn thẳng như dự phóng mới; mũi tên giá cũ vốn đã thẳng.
   assert.ok(out.past.lines.every((l) => l.straight === (l.ref !== "pricePath")));
+});
+
+test("Giao diện sáng: đường trắng, xám nhạt đổi sang màu chữ; màu có sắc và giao diện tối giữ nguyên", () => {
+  assert.equal(ink("#ffffff"), "#ffffff"); // không có Theme (Node, trang backtest): nền tối
+  globalThis.Theme = { light: true };
+  try {
+    assert.equal(ink("#ffffff"), "#131722");
+    assert.equal(ink("#d1d4dc"), "#131722");
+    assert.equal(ink("#fff59d"), "#fff59d"); // vàng nhạt của cột MACD: có sắc, giữ nguyên
+    assert.equal(ink("#2962ff"), "#2962ff");
+    assert.equal(withAlpha("#ffffff", 0.5), "rgba(19, 23, 34, 0.5)");
+    globalThis.Theme.light = false;
+    assert.equal(ink("#ffffff"), "#ffffff");
+  } finally {
+    delete globalThis.Theme;
+  }
 });

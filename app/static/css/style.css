@@ -11,7 +11,42 @@
   --flat: #f5a623;
   --ceil: #d05ce3;   /* giá trần (quy ước bảng giá VN) */
   --floor: #26c6da;  /* giá sàn */
+  --danger-text: #ff8a87;              /* chữ báo lỗi */
+  --pressed: #8fb4ff;                  /* chữ của nút đang bật trên thanh công cụ */
+  --active-text: #fff;                 /* chữ của nút đang bật nền xanh nhạt (Vẽ, Khối lượng, khung D...) */
+  --shadow: rgba(0, 0, 0, .4);         /* bóng của bảng nổi, menu */
+  --overlay: rgba(30, 34, 45, .75);    /* lớp phủ "Đang tải" trên biểu đồ */
+  --legend-bg: rgba(30, 34, 45, .8);   /* nền chú thích chỉ báo nằm đè lên đường */
+  --legend-solid: rgba(30, 34, 45, .95);
+  --snap: #4a4e5a;                     /* ô mẫu trong bảng chia màn hình */
   color-scheme: dark;
+}
+
+/* Giao diện sáng (nút gạt trên thanh trên cùng, js/common.js). Bảng màu theo nền sáng của TradingView; vàng, tím, xanh lơ của bảng
+ * giá đậm hơn bản nền tối để đọc được trên nền trắng. Màu đường chỉ báo, hình vẽ đặt trong JavaScript: màu trắng tự đổi sang
+ * màu chữ (chart-indicators.js, chart-drawings.js). */
+[data-theme="light"] {
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --panel-2: #f0f3fa;
+  --border: #e0e3eb;
+  --text: #131722;
+  --muted: #6a6d78;
+  --accent: #2962ff;
+  --up: #089981;
+  --down: #f23645;
+  --flat: #c98a00;
+  --ceil: #a431c4;
+  --floor: #0097a7;
+  --danger-text: #d32f2f;
+  --pressed: #1848cc;
+  --active-text: #1848cc;
+  --shadow: rgba(19, 23, 34, .16);
+  --overlay: rgba(255, 255, 255, .8);
+  --legend-bg: rgba(255, 255, 255, .85);
+  --legend-solid: rgba(255, 255, 255, .97);
+  --snap: #c3c7d0;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -49,6 +84,20 @@ a { color: inherit; text-decoration: none; }
 .brand-mark { color: var(--accent); }
 .topbar-note { margin-left: auto; font-size: 12px; white-space: nowrap; }
 
+/* Nút gạt sáng / tối (js/common.js): ô checkbox thật nằm chồng, trong suốt, để bàn phím và trình đọc màn hình dùng được.
+ * Gạt sang phải (mặt trời) là nền sáng. Trang biểu đồ toàn màn hình mang nút lên dải tab (.chart-top). */
+.theme-switch { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; color: var(--muted); cursor: pointer; user-select: none; }
+.theme-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.theme-switch:hover { color: var(--text); }
+.theme-track { position: relative; width: 30px; height: 16px; border-radius: 8px; background: var(--border); transition: background .15s; }
+.theme-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--text); transition: transform .15s; }
+.theme-switch input:checked ~ .theme-track { background: var(--accent); }
+.theme-switch input:checked ~ .theme-track::after { transform: translateX(14px); background: #fff; }
+.theme-switch input:not(:checked) ~ .theme-moon, .theme-switch input:checked ~ .theme-sun { color: var(--text); }
+.theme-switch input:focus-visible ~ .theme-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-top .theme-switch { margin: 4px 4px 0 auto; }
+@media (prefers-reduced-motion: reduce) { .theme-track, .theme-track::after { transition: none; } }
+
 .search { position: relative; flex: 0 1 380px; width: 100%; }
 .search input { width: 100%; }
 .search-results {
@@ -62,7 +111,7 @@ a { color: inherit; text-decoration: none; }
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  box-shadow: 0 8px 24px var(--shadow);
   max-height: 360px;
   overflow-y: auto;
 }
@@ -114,7 +163,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   border: 1px solid var(--down);
   border-radius: 6px;
   background: rgba(239, 83, 80, .1);
-  color: #ff8a87;
+  color: var(--danger-text);
 }
 
 /* ---------- Table ---------- */
@@ -240,12 +289,12 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+  box-shadow: 0 8px 24px var(--shadow);
 }
 .snap[hidden] { display: none; }
 .snap button { position: relative; height: 62px; padding: 0; background: transparent; border-color: transparent; }
 .snap button[aria-pressed="true"] { border-color: var(--accent); }
-.snap span { position: absolute; border: 2px solid var(--panel-2); border-radius: 7px; background: #4a4e5a; }
+.snap span { position: absolute; border: 2px solid var(--panel-2); border-radius: 7px; background: var(--snap); }
 .snap span:hover, .snap span.drop { background: var(--accent); }
 .snap-more { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; } /* đồ thị của tab đang ẩn */
 .snap-more[hidden] { display: none; }
@@ -262,7 +311,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   font-size: 13px;
   background: var(--accent);
   border-radius: 6px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
+  box-shadow: 0 4px 14px var(--shadow);
   pointer-events: none;
 }
 .drag-ghost[hidden] { display: none; }
@@ -290,7 +339,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 @media (min-width: 721px) { .hist-card.split #tf-group { display: none; } }
 /* Nút mở hộp tìm chỉ báo, nút bật thanh công cụ vẽ */
 .ind-picker-btn, .draw-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
-.draw-toggle.active { color: #fff; border-color: var(--accent); background: rgba(41, 98, 255, .25); }
+.draw-toggle.active { color: var(--active-text); border-color: var(--accent); background: rgba(41, 98, 255, .25); }
 .ind-picker-btn .fx { font-style: italic; font-weight: 600; font-family: Georgia, "Times New Roman", serif; }
 #scale-group #view-reset { font-size: 15px; line-height: 1; }
 
@@ -307,10 +356,10 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .study { display: inline-flex; }
 .study button:first-child { border-radius: 6px 0 0 6px; }
 .study button:last-child { padding: 2px 7px; border-left: 0; border-radius: 0 6px 6px 0; }
-.study-bar .study button.active, .study button[aria-expanded="true"] { color: #fff; border-color: var(--accent); background: rgba(41, 98, 255, .25); }
+.study-bar .study button.active, .study button[aria-expanded="true"] { color: var(--active-text); border-color: var(--accent); background: rgba(41, 98, 255, .25); }
 .study button.active + button { border-color: var(--accent); }
 .chip { display: inline-flex; align-items: center; gap: 8px; }
-.chip .key { width: 18px; border-top: 3px solid var(--c, #fff); }
+.chip .key { width: 18px; border-top: 3px solid var(--c, var(--text)); }
 .chip .key.dash { border-top-style: dashed; } /* nút Ichimoku: nét đứt như đường dự phóng */
 .chip[aria-pressed="false"] { opacity: .55; }
 /* Bảng ⚙ của một nhóm: treo dưới hàng nút, đè lên biểu đồ */
@@ -327,7 +376,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+  box-shadow: 0 12px 32px var(--shadow);
 }
 .study-set[hidden] { display: none; }
 .study-set button { padding: 3px 10px; background: var(--panel); }
@@ -351,7 +400,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .set-say { color: var(--flat); }
 
 .full-btn, .info-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
-.info-btn[aria-pressed="true"] { color: #fff; border-color: var(--accent); background: rgba(41, 98, 255, .25); }
+.info-btn[aria-pressed="true"] { color: var(--active-text); border-color: var(--accent); background: rgba(41, 98, 255, .25); }
 .full-btn .shrink, .full-btn[aria-pressed="true"] .grow { display: none; }
 .full-btn[aria-pressed="true"] .shrink { display: inline; }
 
@@ -432,7 +481,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .cell-tf { flex: none; display: flex; margin: 0 6px 0 auto; }
 .cell-tf button { padding: 1px 6px; font-size: 12px; line-height: 18px; color: var(--muted); background: transparent; border-color: transparent; border-radius: 4px; }
 .cell-tf button:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: transparent; }
-.cell-tf button.active { color: #fff; background: rgba(41, 98, 255, .35); }
+.cell-tf button.active { color: var(--active-text); background: rgba(41, 98, 255, .35); }
 .hist-grid.split .cell { container-type: inline-size; }
 @container (max-width: 380px) { /* ô hẹp: bớt các khung phút, trừ khung đang xem */
   .cell-tf button[data-res="1"]:not(.active), .cell-tf button[data-res="5"]:not(.active), .cell-tf button[data-res="15"]:not(.active) { display: none; }
@@ -499,7 +548,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   width: fit-content;
   margin: 0 0 2px -6px;
   padding: 1px 6px;
-  background: rgba(30, 34, 45, .8); /* đọc được khi chữ nằm đè lên đường chỉ báo */
+  background: var(--legend-bg); /* đọc được khi chữ nằm đè lên đường chỉ báo */
   border-radius: 4px;
 }
 .lg-main:empty { display: none; }
@@ -514,7 +563,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   pointer-events: auto; /* khung chú thích bỏ qua chuột, riêng dòng chỉ báo thì nhận */
   border: 1px solid transparent;
 }
-.lg-ind:hover, .lg-ind:focus-within { border-color: var(--border); background: rgba(30, 34, 45, .95); }
+.lg-ind:hover, .lg-ind:focus-within { border-color: var(--border); background: var(--legend-solid); }
 .lg-ind-name { color: var(--text); cursor: pointer; white-space: nowrap; }
 .lg-ind.off .lg-ind-name { color: var(--muted); text-decoration: line-through; }
 .lg-ind.off .lg-vals { display: none; }
@@ -577,7 +626,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 }
 .pane-auto[hidden] { display: none; }
 .pane-auto:hover { color: var(--text); }
-.pane-auto.active { color: #fff; border-color: var(--accent); background: rgba(41, 98, 255, .35); }
+.pane-auto.active { color: var(--active-text); border-color: var(--accent); background: rgba(41, 98, 255, .35); }
 
 /* ---------- Thanh công cụ vẽ (chart-drawings.js) ---------- */
 .draw-bar {
@@ -607,7 +656,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 }
 .draw-bar button:hover:not(:disabled) { background: var(--panel-2); border-color: transparent; }
 .draw-bar button:focus-visible { border-color: var(--accent); }
-.draw-bar button[aria-pressed="true"] { color: #8fb4ff; background: rgba(41, 98, 255, .25); }
+.draw-bar button[aria-pressed="true"] { color: var(--pressed); background: rgba(41, 98, 255, .25); }
 .draw-bar button.flag::after { /* đang ẩn hoặc đang khóa hình vẽ */
   content: "";
   position: absolute;
@@ -629,7 +678,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  box-shadow: 0 8px 24px var(--shadow);
   max-height: calc(100% - 8px); /* bảng "Thêm" dài hơn biểu đồ thấp: cuộn trong bảng */
   overflow-y: auto;
 }
@@ -666,7 +715,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+  box-shadow: 0 4px 14px var(--shadow);
 }
 .draw-hint { top: 8px; right: 84px; pointer-events: none; }
 .draw-edit { top: 8px; right: 84px; padding: 4px 6px 4px 10px; }
@@ -695,7 +744,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+  box-shadow: 0 12px 32px var(--shadow);
 }
 .ind-picker::backdrop, .ind-settings::backdrop { background: rgba(0, 0, 0, .45); }
 .ind-picker { width: min(560px, calc(100vw - 32px)); }
@@ -753,7 +802,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .is-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
 .is-foot button { padding: 6px 12px; }
 .is-status { flex: 1; font-size: 12px; color: var(--flat); text-align: right; }
-.ind-settings.has-invalid .is-status { color: #ff8a87; }
+.ind-settings.has-invalid .is-status { color: var(--danger-text); }
 .is-foot .primary { color: #fff; background: var(--accent); border-color: var(--accent); }
 
 .hist-overlay {
@@ -766,10 +815,10 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   padding: 24px;
   text-align: center;
   color: var(--muted);
-  background: rgba(30, 34, 45, .75);
+  background: var(--overlay);
 }
 .hist-overlay[hidden] { display: none; }
-.hist-overlay.error { color: #ff8a87; }
+.hist-overlay.error { color: var(--danger-text); }
 .hist-note { padding: 8px 14px; font-size: 12px; border-top: 1px solid var(--border); }
 
 .chart-fallback {
@@ -968,6 +1017,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .rrg-strong .rrg-head, .rrg-strong .rrg-dot { stroke: rgba(255, 255, 255, .8); }
 .rrg-strong .rrg-head { stroke-width: 1.4; }
 .rrg-label.rrg-label-strong { fill: #e7b8ff; font-weight: 600; }
+[data-theme="light"] .rrg-label.rrg-label-strong { fill: #8e24aa; }
+[data-theme="light"] .rrg-strong .rrg-head, [data-theme="light"] .rrg-strong .rrg-dot { stroke: rgba(19, 23, 34, .7); }
 .rrg-label.rrg-label-pillar { font-weight: 700; text-decoration: underline; text-decoration-color: #f5c542; }
 .rrg-topbadge {
   display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 11px; line-height: 16px;
@@ -978,6 +1029,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 11px; line-height: 14px;
   color: #f5c542; border: 1px solid #f5c542;
 }
+[data-theme="light"] .rrg-pillar { color: #a87900; border-color: #a87900; }
+[data-theme="light"] .rrg-label.rrg-label-pillar { text-decoration-color: #a87900; }
 .rrg-strong-note { margin: 0 0 8px; padding: 6px 8px; border-radius: 4px; background: var(--panel-2); font-size: 12px; line-height: 1.5; }
 .rrg-strong-note .rrg-color { margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }
 .rrg-strong-note[hidden] { display: none; }
@@ -1079,7 +1132,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 6px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
+  box-shadow: 0 6px 18px var(--shadow);
   font-size: 12px;
   line-height: 1.6;
   font-variant-numeric: tabular-nums;
@@ -1152,6 +1205,13 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   --ai-1: #2962ff;  /* = --accent */
   --ai-2: #a855f7;  /* tím của trợ lý */
   --ai-3: #26c6da;  /* = --floor */
+}
+/* Giao diện sáng: trợ lý vẫn nền tối, nên đặt lại bảng màu tối ngay trên khung của nó */
+[data-theme="light"] .ai-fab, [data-theme="light"] .ai-panel, [data-theme="light"] .ai-toasts {
+  --bg: #131722; --panel: #1e222d; --panel-2: #262b38; --border: #2a2e39; --text: #d1d4dc; --muted: #787b86;
+  --up: #26a69a; --down: #ef5350; --flat: #f5a623; --danger-text: #ff8a87; --shadow: rgba(0, 0, 0, .4);
+  color: var(--text);
+  color-scheme: dark;
 }
 .ai-fab {
   /* Trên biểu đồ toàn màn hình (z-index 100). Cách đáy 72px: không che logo TradingView ở góc trái dưới biểu đồ (giấy phép bắt
