@@ -34,7 +34,7 @@ Ngoài 12 chỉ báo của tài liệu gốc, app có thêm:
 | 14 | [Vortex Indicator](#14-vortex-indicator) (VI+, VI−) | 14 | Lực đi lên so với lực đi xuống |
 | 15 | [Psychological Line](#15-psychological-line-psy) (PSY) | 12; ngưỡng 75, 25 | Tâm lý hưng phấn hay bi quan |
 | 16 | [Ulcer Index](#16-ulcer-index-ui) (UI) | 10; ngưỡng 5 | Mức sụt giảm so với đỉnh gần nhất |
-| 17 | [Bạch tuộc](#17-bạch-tuộc) | Chờ công thức gốc | Chưa có |
+| 17 | [Bạch tuộc](#17-bạch-tuộc) (Earth-2) | 15, 10, 27 | Thị trường đang thắt hay đang mở |
 | | [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng) | 9 – 17 – 26 – 26 – 26; 65 – 129 | Các đường và giá có thể đi tới đâu |
 
 ---
@@ -557,11 +557,59 @@ UI      = SQRT(SUM(R^2, N) / N)
 
 ## 17. Bạch tuộc
 
-> Chờ công thức gốc (code AFL của AmiBroker). Chưa có code thì không đoán công thức, và không dùng "Octopus Indicator" của TradingView vì đó là chỉ báo khác.
+> Không có trong tài liệu gốc. Người dùng nhờ tra công thức ngày 24/12/2026. Đây là mục **"Earth-2"** (ghi "Copyright 9Trading.com") trong code AFL AmiBroker người dùng Việt Nam chia sẻ: file `Earth-2.afl` ([kakata.vn, 19/12/2021](http://kakata.vn/help-code.t4716.html), trả lời câu hỏi xin "code chỉ báo bạch tuộc") và mục `Earth-2` trong file `CON BACH TUOT.afl` ([kakata.vn, 04/11/2023](http://kakata.vn/chia-se-code-amibroker-bat-day-hieu-qua-con-bach-tuot-trading-the-macd-ver-1-0-by-karthik-marar.t9387.html)). Hai file cùng công thức. Chuyển đúng từng dòng, giữ nguyên hằng số. Không phải "Octopus Indicator" của TradingView.
 
-Trên biểu đồ, nhóm 3 có sẵn một khung trống ghi "Chờ công thức gốc". Khi có code AFL: chuyển đổi đúng từng dòng, giữ nguyên thông số, màu và điều kiện, chú ý cách khởi tạo của EMA, Wilders, RSI, StDev giữa AFL và JavaScript.
+- **Dùng để:** xem thị trường đang "thắt" (các đường co về 0) hay đang "mở" (tách xa 0). Người dùng chia sẻ cách đọc: thắt lại rồi bắt đầu mở ra thì dễ đảo chiều tăng, nên xem cùng RSI. Đây là cách đọc của người chia sẻ, chưa được kiểm định.
+- **Tham số mặc định:** 15 phiên cho cặp trong, 10 phiên cho cặp ngoài, 27 phiên cho chấm xanh (AFL không có ô chỉnh; web cho chỉnh ba số này, mặc định giữ đúng AFL).
 
-Hình dạng để đối chiếu, không phải công thức: các đường đối xứng qua 0, thang khoảng −100 tới 100; cặp ngoài màu xanh hoặc hồng tím, cặp trong màu đỏ; các đường co về 0 khi "thắt", tách xa 0 khi "mở"; có lúc hiện cột xanh lá sau khi thắt.
+### Công thức
+
+| Phần | Công thức (AFL) | Nói dễ hiểu |
+|------|-----------------|-------------|
+| VAR2 | (Cao + Thấp + 2 × Đóng) ÷ 4 | Giá đại diện của phiên, nặng về giá đóng cửa |
+| Cặp trong, đường trên (B) | EMA((VAR2 − LLV(VAR2, 15)) ÷ (HHV(Thấp, 15) − LLV(VAR2, 15)), 2) × 38 | VAR2 đang cách đáy 15 phiên bao xa. Mẫu số dùng giá **thấp** cao nhất 15 phiên, đúng như AFL |
+| Cặp trong, đường dưới (bot1) | (−EMA(…, 2) + 0,01) × 38 | Gần như đối xứng với đường trên: hai đường luôn cộng lại bằng 0,38 |
+| VAR22 | (Đóng − LLV(Thấp, 10)) ÷ (HHV(Cao, 10) − LLV(Thấp, 10)) × 100 | Giá đóng nằm ở đâu trong biên độ 10 phiên (0 – 100), như Stochastic %K |
+| VAR33, VAR44 | EMA(VAR22, 10); EMA(VAR33, 10) | Làm mượt hai lần |
+| VAR55 | 3 × VAR33 − 2 × VAR44 | Bớt độ trễ của đường đã làm mượt |
+| Cặp ngoài (BridgeT) | EMA(EMA(VAR55, 5), 1) = EMA(VAR55, 5); vẽ BridgeT và −BridgeT | Thang khoảng −100 tới 100 |
+| Màu cặp ngoài | Hồng tím khi BridgeT > BridgeT phiên trước, xanh khi không | Đi lên = đang mở, đi xuống = đang thắt |
+| trend | 5 × EMA(K27, 5) − 3 × EMA(EMA(K27, 5), 3) − EMA(EMA(EMA(K27, 5), 3), 2), K27 như VAR22 nhưng 27 phiên | |
+| Chấm xanh (Buy1) | trend cắt lên 5: hôm nay > 5, hôm qua ≤ 5. Chấm tại mức 0 | |
+| VARA1 | Mẫu giá đóng 4 – 6 phiên: giảm rồi nhích lên (điều kiện AND, OR đúng như AFL) | |
+| VARA4, VARA5 | VARA4 = EMA(%K 5 phiên, 4); VARA5 = EMA(0,66699999 × VARA4 phiên trước + 0,333 × VARA4, 2) | Giữ nguyên 0,66699999 và 0,333 như AFL |
+| Cột xanh (Buy2) | 30 khi VARA1, VARA5 < 24 và Mở cửa < MA(Đóng, 20); không thì 0 (web để trống, cột 0 không thấy). Vẽ cột +30 và −30 | Hay hiện sau đoạn thắt |
+
+Màu theo AFL và mô tả của người dùng: cặp trong đỏ (màu 4), cặp ngoài hồng tím hoặc xanh, cột và chấm xanh lá (màu 8). AFL bản `Earth-2.afl` vẽ cặp ngoài một màu (màu 7); bản `CON BACH TUOT.afl` đổi màu theo điều kiện BridgeT > BridgeT phiên trước (xanh, vàng). Web dùng điều kiện đó với hai màu hồng tím và xanh, theo mô tả "đổi từ xanh nước biển sang hồng" của người dùng AmiBroker. Đổi màu được ở ⚙. Như đường UI, đoạn nối mang màu của phiên sau.
+
+Chỗ chia cho 0 (giá đi ngang cả cửa sổ) để trống, đường làm mượt tính lại từ đầu sau chỗ trống. EMA đầu tiên là SMA như các chỉ báo khác của web; AmiBroker có thể khởi tạo khác, chỉ ảnh hưởng vài chục nến đầu.
+
+Đối chiếu ảnh AmiBroker VN30 tuần ngày 24/12/2026, nến đóng 1681,39:
+
+| Đường | Ảnh AmiBroker | Web |
+|-------|---------------|-----|
+| Cặp trong | 0,33948 và 0,0405 (cộng lại 0,38) | 0,33335 và 0,04665 (cộng lại 0,38) |
+| Cặp ngoài | ±1,33189 | ±1,48 tới ±2,97, tùy giá thấp nhất của tuần lúc chụp |
+
+Cấu trúc khớp: hai đường đỏ cộng lại 0,38, cặp ngoài đối xứng. Số lẻ lệch vì các đường này dùng giá cao, thấp: dữ liệu VNDirect thiếu phiên 24/11/2026, và giá cao, thấp của chỉ số có thể khác giữa các nguồn. PSY và UI chỉ dùng giá đóng cửa nên khớp đúng.
+
+### Biểu thức
+
+```text
+VAR2    = (H + L + 2*C) / 4
+E       = EMA((VAR2 - LLV(VAR2,15)) / (HHV(L,15) - LLV(VAR2,15)), 2)
+B       = E * 38
+BOT1    = (-E + 0.01) * 38
+VAR22   = (C - LLV(L,10)) / (HHV(H,10) - LLV(L,10)) * 100
+VAR33   = EMA(VAR22, 10);  VAR44 = EMA(VAR33, 10)
+BRIDGET = EMA(3*VAR33 - 2*VAR44, 5)            ; vẽ BRIDGET và -BRIDGET
+K27     = (C - LLV(L,27)) / (HHV(H,27) - LLV(L,27)) * 100
+TREND   = 5*EMA(K27,5) - 3*EMA(EMA(K27,5),3) - EMA(EMA(EMA(K27,5),3),2)
+BUY1    = CROSS(TREND, 5)                      ; chấm tại 0
+VARA4   = EMA((C - LLV(L,5)) / (HHV(H,5) - LLV(L,5)) * 100, 4)
+VARA5   = EMA(0.66699999*REF(VARA4,-1) + 0.333*VARA4, 2)
+BUY2    = IF(VARA1 AND VARA5 < 24 AND O < MA(C,20), 30, 0)   ; cột +30 và -30
+```
 
 ---
 

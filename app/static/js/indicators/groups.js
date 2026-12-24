@@ -46,7 +46,7 @@
     vortex: { def: "vortex", params: { period: 12 }, weight: 3 },
     psy: { def: "psy", weight: 3 },
     ulcer: { def: "ulcer", weight: 3 },
-    bachtuoc: { def: "bachtuoc" }, // chờ công thức gốc (AFL): khung trống
+    bachtuoc: { def: "bachtuoc" }, // AFL Earth-2 (9Trading), tra ngày 24/12/2026
   };
 
   const GROUPS = [

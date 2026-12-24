@@ -6,7 +6,7 @@
 - **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
 - **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
-- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 16 chỉ báo kỹ thuật (Bạch tuộc đang chờ công thức gốc) và Ichimoku dự phóng (Khối lượng bật sẵn; Ichimoku dự phóng bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 4) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Cố định / Tự động, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
+- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 17 chỉ báo kỹ thuật và Ichimoku dự phóng (Khối lượng bật sẵn; Ichimoku dự phóng bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 4) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Cố định / Tự động, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
 - **Biểu đồ TradingView nhúng** cho các sàn còn lại (Mỹ, v.v.).
 - **Tìm kiếm mã** toàn cục trên thanh trên cùng.
 
@@ -63,7 +63,7 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
   |---|---|
   | Nhóm 1: Trade | Ichimoku dự phóng, RSI và MFI chung một khung, MACD (cột thấp thì nhạt), Bollinger 20, VPVR 50 hàng |
   | Nhóm 2: Cường độ | Ichimoku dự phóng, DMI, Aroon, Bollinger Bands, VPVR |
-  | Nhóm 3: Tâm lý thị trường | Psychological Line 12 (nét đứt 75, 25), Ulcer Index 10 (đỏ khi vượt ngưỡng 5), Bạch tuộc (chờ công thức gốc, khung trống) |
+  | Nhóm 3: Tâm lý thị trường | Psychological Line 12 (nét đứt 75, 25), Ulcer Index 10 (đỏ khi vượt ngưỡng 5), Bạch tuộc (Earth-2: cặp trong đỏ, cặp ngoài hồng tím khi đi lên, xanh khi đi xuống, cột và chấm xanh lá) |
   | Nhóm 4: Tương quan | Ichimoku dự phóng, Correlation, Bollinger Bands, VPVR |
   | Nhóm 5: Phương tây | MA 200, 100, 50, Bollinger 20, RSI và MFI, MACD, VPVR |
   | Nhóm 6: Thị trường | VPVR, Bollinger 22, SuperTrend 12 – 2, RVGI 10, Vortex 12 |

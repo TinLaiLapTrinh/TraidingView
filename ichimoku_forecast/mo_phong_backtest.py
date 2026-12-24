@@ -2762,7 +2762,7 @@ __FRAMES__
     vortex: { def: "vortex", params: { period: 12 } },
     psy: { def: "psy" },
     ulcer: { def: "ulcer" },
-    bachtuoc: { def: "bachtuoc" }, // chờ công thức gốc (AFL): khung trống
+    bachtuoc: { def: "bachtuoc" }, // AFL Earth-2 (9Trading), tra ngày 24/12/2026
   };
   const GROUPS = [
     { id: "volume", name: "Khối lượng", on: true, items: ["volume"] },
@@ -2871,6 +2871,8 @@ __FRAMES__
         const bars = plot.type === "histogram";
         study.series[plot.key] = chart.addSeries(bars ? LW.HistogramSeries : LW.LineSeries, {
           ...quiet, color: colors[plot.key], ...(bars ? {} : { lineWidth: item.width || plot.width || (pane || def.id === "ma" ? 2 : 1) }),
+          // plot.dots: chỉ chấm tại các điểm có giá trị (chấm xanh Bạch tuộc), như trang biểu đồ của web.
+          ...(plot.dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 3 } : {}),
           priceFormat: { type: "custom", minMove: own === undefined ? 1 : 10 ** -own, formatter: textOf(def) },
           // Mức tham chiếu (70/30, 0, ±1) luôn nằm trong khung, dù đường chưa tới đó.
           autoscaleInfoProvider: (base) => {
@@ -3238,9 +3240,10 @@ __FRAMES__
     const bars = plot.type === "histogram", values = out[plot.key], sign = plot.colorBy ? out[plot.colorBy] : values, data = [];
     for (let i = 0; i <= end; i++) {
       if (!isNum(values[i])) continue;
-      // plot.split (Ulcer Index): đoạn nối mang màu thứ hai khi phiên cuối đoạn trên ngưỡng, như AmiBroker (xem splitColors ở web).
-      const ahead = i < end && isNum(values[i + 1]) ? values[i + 1] : values[i];
-      const second = bars ? sign[i] < 0 : plot.split ? ahead > plot.split(s.params) : false;
+      // Đường hai màu: đoạn nối mang màu thứ hai theo phiên cuối đoạn, như AmiBroker (xem splitColors ở web). plot.split: trên
+      // ngưỡng (Ulcer Index); plot.colorBy: chuỗi kia < 0 (cặp ngoài Bạch tuộc đi xuống).
+      const next = i < end && isNum(values[i + 1]) ? i + 1 : i;
+      const second = bars ? sign[i] < 0 : plot.split ? values[next] > plot.split(s.params) : plot.colorBy ? sign[next] < 0 : false;
       const name = second ? plot.key + "2" : plot.key, dim = i > cut ? 0.5 : 1;
       // Thư viện luôn nối hai điểm liền nhau, và tô đoạn nối theo màu điểm trước: muốn hở (SuperTrend đổi chiều) thì điểm trước chỗ hở để trong suốt.
       const hole = plot.gaps && i < end && !isNum(values[i + 1]);
@@ -3345,7 +3348,7 @@ __FRAMES__
     const out = outOf(s), plots = s.def.plots.filter(isLine);
     return plots.filter((plot) => isNum(out[plot.key][i])).map((plot) => ({
       text: (plots.length > 1 && !plot.bare ? labelOf(plot, s.params) + " " : "") + textOf(s.def)(out[plot.key][i]),
-      color: plot.type === "histogram" && (plot.colorBy ? out[plot.colorBy] : out[plot.key])[i] < 0 ? s.colors[plot.key + "2"] : s.colors[plot.key],
+      color: (plot.type === "histogram" || plot.colorBy) && (plot.colorBy ? out[plot.colorBy] : out[plot.key])[i] < 0 ? s.colors[plot.key + "2"] || s.colors[plot.key] : s.colors[plot.key],
     }));
   }
 
@@ -3386,7 +3389,9 @@ __FRAMES__
         return el("label", {}, p.label, input);
       });
       const tints = def.plots.flatMap((plot) => [plot.key, plot.key + "2"].filter((key) => colors[key]).map((key) => {
-        const name = labelOf(plot, params) + (plot.color2 ? (key === plot.key ? { histogram: " dương", profile: " mua" } : { histogram: " âm", profile: " bán" })[plot.type] : "");
+        // Đường hai màu (Ulcer Index, cặp ngoài Bạch tuộc) không có type: lấy tên màu từ plot.names, khỏi ghi "undefined".
+        const tone = plot.names ? plot.names[key === plot.key ? 0 : 1] : (key === plot.key ? { histogram: "dương", profile: "mua" } : { histogram: "âm", profile: "bán" })[plot.type];
+        const name = labelOf(plot, params) + (plot.color2 && tone ? ` ${tone}` : "");
         return el("label", {}, name, el("input", { ...at, "data-color": key, type: "color", value: colors[key] }));
       }));
       if (tonal) tints.push(...item.tints.map(([name, label]) => el("label", {}, label, el("input", { ...at, "data-color": name, type: "color", value: colors[name] }))));

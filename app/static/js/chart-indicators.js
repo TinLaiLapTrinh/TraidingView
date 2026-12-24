@@ -28,6 +28,7 @@
   const AUTO_SIZE = 20; // px: cỡ nút A ở góc dưới bên phải khung chỉ báo, khớp .pane-auto trong style.css
   const REF = "~close"; // đường giá đóng cửa trong pane riêng của chỉ báo vẽ theo giá
   const REF_COLOR = "#9598a1";
+  const DOT_RADIUS = 3; // px: bán kính chấm của plot.dots (chấm xanh Bạch tuộc), thấy rõ mà không che đường
   // Chỉ báo có thang riêng (MACD của cổ phiếu ~1.500): từ mức này trở lên trục bỏ phần lẻ. Trục giá rộng theo nhãn dài nhất của mọi
   // khung, thêm ",25" là cả cột giá rộng ra (người dùng muốn cột giá gọn, 22/12/2026).
   const WHOLE_FROM = 100;
@@ -136,23 +137,39 @@
     return out;
   }
 
-  /* Đường đổi màu theo ngưỡng (plot.split, Ulcer Index): đoạn nối mang màu của phiên CUỐI đoạn, như AmiBroker (đối chiếu ảnh VN30
-   * tuần ngày 24/12/2026: đoạn 13/07 → 20/07/2026 đi từ 4,36 lên 5,20 đã đỏ). Thư viện tô đoạn nối theo màu điểm đầu đoạn, nên
-   * màu của điểm k lấy theo giá trị của điểm k + 1; điểm cuối theo chính nó. Điểm trong suốt (chỗ hở) giữ nguyên.
-   * Trả thời điểm của các điểm trên ngưỡng (số trên chú thích tô màu theo chính phiên đó). */
-  function splitColors(data, threshold, st, alpha = 1) {
+  /* Đường hai màu: điểm thỏa second(điểm) mang color2, còn lại color. Dùng cho đường đổi màu theo ngưỡng (plot.split, Ulcer Index)
+   * và đường tô theo dấu của chuỗi khác (plot.colorBy trên đường, cặp ngoài của Bạch tuộc).
+   * Đoạn nối mang màu của phiên CUỐI đoạn, như AmiBroker (đối chiếu ảnh VN30 tuần ngày 24/12/2026: đoạn 13/07 → 20/07/2026 của
+   * UI đi từ 4,36 lên 5,20 đã đỏ). Thư viện tô đoạn nối theo màu điểm đầu đoạn, nên màu của điểm k lấy theo điểm k + 1; điểm cuối
+   * theo chính nó. Điểm trong suốt (chỗ hở) giữ nguyên. Trả thời điểm của các điểm mang color2 (số trên chú thích tô theo chính phiên đó). */
+  function splitColors(data, second, st, alpha = 1) {
     const paint = (c) => (alpha < 1 ? withAlpha(c, alpha) : ink(c));
-    const [low, high] = [paint(st.color), paint(st.color2 || st.color)];
+    const [first, other] = [paint(st.color), paint(st.color2 || st.color)];
     const real = (d) => d !== undefined && d.value !== undefined;
-    const above = new Set();
+    const marked = new Set();
     for (let k = 0; k < data.length; k++) {
       const d = data[k];
       if (!real(d)) continue;
-      if (d.value > threshold) above.add(d.time);
+      if (second(d)) marked.add(d.time);
       if (d.color === "transparent") continue;
-      d.color = (real(data[k + 1]) ? data[k + 1] : d).value > threshold ? high : low;
+      d.color = second(real(data[k + 1]) ? data[k + 1] : d) ? other : first;
     }
-    return above;
+    return marked;
+  }
+
+  /* Điều kiện color2 của đường hai màu: vượt ngưỡng (split) hoặc chuỗi colorBy của phiên đó < 0. null = đường một màu. */
+  function secondOf(plot, params, out, offset, axis) {
+    if (plot.split) {
+      const threshold = plot.split(params);
+      return (d) => d.value > threshold;
+    }
+    if (!plot.colorBy || typeOf(plot) !== "line") return null;
+    const signs = new Map();
+    (out[plot.colorBy] || []).forEach((s, i) => {
+      const time = axis.at(i + offset);
+      if (time !== undefined) signs.set(time, s);
+    });
+    return (d) => signs.get(d.time) < 0;
   }
 
   /* Cột tô màu theo dấu của chính giá trị, hoặc của chuỗi `signs` nếu có (khối lượng: hướng nến). */
@@ -1145,6 +1162,8 @@
               crosshairMarkerVisible: false,
               priceFormat,
               ...scale,
+              // plot.dots: chỉ chấm tại các điểm có giá trị, không nối (chấm xanh của Bạch tuộc).
+              ...(plot.dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: DOT_RADIUS, lastValueVisible: false } : {}),
             },
             paneIndex
           );
@@ -1281,13 +1300,14 @@
             type === "histogram"
               ? placeHistogram(out[plot.key], offset, axis, up, down, plot.colorBy ? out[plot.colorBy] : null)
               : placeLine(out[plot.key], offset, axis, plot.gaps);
-          const above = plot.split ? splitColors(data, plot.split(this.params), st, WEIGHTS[st.weight].alpha) : null;
+          const second = secondOf(plot, this.params, out, offset, axis);
+          const above = second ? splitColors(data, second, st, WEIGHTS[st.weight].alpha) : null;
           if (type === "histogram" && this.tone) {
             this.toned = { key: plot.key, values: out[plot.key] || [], data, peak: null };
             this.paintTone();
           } else handle.setData(data);
           if (type === "histogram") this.downs.set(plot.key, new Set(data.filter((d) => d.color === down).map((d) => d.time)));
-          if (above) this.downs.set(plot.key, above); // số trên chú thích cùng màu với đoạn đường
+          if (above) this.downs.set(plot.key, above); // số trên chú thích cùng màu với đoạn đường (UI trên ngưỡng, cặp ngoài Bạch tuộc đi xuống)
           this.values.set(plot.key, new Map(data.filter((d) => d.value !== undefined).map((d) => [d.time, d.value])));
         }
       }

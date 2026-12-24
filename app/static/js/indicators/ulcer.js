@@ -19,7 +19,7 @@
       { key: "period", short: "n", label: "Số phiên (N)", type: "int", default: 10, min: 1, max: 500 },
       { key: "threshold", short: "ngưỡng", label: "Ngưỡng căng thẳng", type: "number", default: 5, min: 0, max: 100, step: 0.5 },
     ],
-    // split: điểm có giá trị > ngưỡng tô color2 (đoạn từ điểm đó tới điểm sau mang màu của điểm đó).
+    // split: đoạn nối có phiên cuối > ngưỡng tô color2, như AmiBroker.
     plots: [{ key: "ui", label: "UI", color: "#1565c0", color2: "#ef5350", names: ["≤ ngưỡng", "> ngưỡng"], split: (p) => p.threshold }],
     levels: (p) => [p.threshold],
     label: (p) => `UI ${p.period}`,

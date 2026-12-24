@@ -1450,26 +1450,70 @@ test("Ulcer Index: √(tổng r² của N phiên ÷ N), r so với đỉnh N phi
   assert.deepEqual(Indicators.defaults(Indicators.get("ulcer")), { period: 10, threshold: 5 });
 });
 
-test("PSY, Ulcer Index: thêm nến mới không đổi giá trị của các nến đã có", () => {
+test("PSY, Ulcer Index, Bạch tuộc: thêm nến mới không đổi giá trị của các nến đã có", () => {
   const prices = Array.from({ length: 80 }, (_, i) => 100 + 10 * Math.sin(i / 4) + (i % 3));
-  for (const id of ["psy", "ulcer"]) {
-    const key = id === "psy" ? "psy" : "ui";
-    const before = Indicators.compute(id, closes(prices.slice(0, 60)), {})[key];
-    const after = Indicators.compute(id, closes(prices), {})[key];
-    assert.deepEqual(after.slice(0, 60), before, id);
+  const wavy = (list) => list.map((v, i) => ({ open: v - 0.3, high: v + 1 + (i % 2), low: v - 1 - (i % 3) / 2, close: v, volume: 1 }));
+  for (const id of ["psy", "ulcer", "bachtuoc"]) {
+    const before = Indicators.compute(id, wavy(prices.slice(0, 60)), {});
+    const after = Indicators.compute(id, wavy(prices), {});
+    for (const key of Object.keys(before)) assert.deepEqual(after[key].slice(0, 60), before[key], `${id}.${key}`);
   }
 });
 
-test("Bạch tuộc: chưa có công thức gốc thì chỉ giữ khung trống, không có giá trị nào", () => {
-  const def = Indicators.get("bachtuoc");
-  assert.equal(def.compute(closes([1, 2, 3])).wait.every((v) => v === null), true);
-  assert.equal(def.label({}), "Bạch tuộc · chờ công thức gốc");
-  assert.deepEqual(def.params, []);
+/* Bạch tuộc = mục Earth-2 của AFL (tra ngày 24/12/2026). Giá tăng đều 1 mỗi phiên, cao = đóng + 1, thấp = đóng − 1 thì mọi tỷ lệ là hằng số:
+ * VAR2 = đóng; cặp trong: (VAR2 − LLV(VAR2,15)) ÷ (HHV(thấp,15) − LLV(VAR2,15)) = 14 ÷ 13; VAR22 = 10 ÷ 11 × 100, nên cặp ngoài = 90,909. */
+const steady = (n) => Array.from({ length: n }, (_, i) => ({ open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 1 }));
+
+test("Bạch tuộc: cặp trong = EMA(tỷ lệ 15 phiên, 2) × 38 và (−EMA + 0,01) × 38; cặp ngoài = ±EMA(3·VAR33 − 2·VAR44, 5)", () => {
+  const out = Indicators.compute("bachtuoc", steady(60), {});
+  assert.equal(out.inner[14], null); // tỷ lệ có từ phiên 15 (chỉ số 14), EMA 2 phiên cần thêm một phiên
+  close(out.inner[15], (38 * 14) / 13);
+  close(out.innerLow[59], (-14 / 13 + 0.01) * 38);
+  assert.equal(out.outer[30], null); // VAR22 từ chỉ số 9, VAR33 18, VAR44 27, EMA 5 phiên: 31
+  close(out.outer[31], 1000 / 11);
+  close(out.outerLow[59], -1000 / 11);
+  assert.equal(out.rising[59], -1); // đứng yên không phải đi lên: màu đi xuống như IIf(bridget > Ref(bridget,-1), ...)
+  assert.deepEqual(Indicators.defaults(Indicators.get("bachtuoc")), { inner: 15, outer: 10, trend: 27 });
 });
 
-test("Đường đổi màu theo ngưỡng: đoạn nối mang màu phiên cuối đoạn như AmiBroker, chỗ hở giữ trong suốt", () => {
+test("Bạch tuộc: hai đường đỏ cộng lại 0,38, cặp ngoài đối xứng, cột chỉ ±30 (không có thì trống), chấm nằm ở 0", () => {
+  const candles = Array.from({ length: 200 }, (_, i) => {
+    const v = 100 + 15 * Math.sin(i / 9) + 4 * Math.sin(i / 2.3);
+    return { open: v + Math.sin(i), high: v + 1.5, low: v - 1.5, close: v, volume: 1 };
+  });
+  const out = Indicators.compute("bachtuoc", candles, {});
+  for (let i = 0; i < candles.length; i++) {
+    if (out.inner[i] !== null) close(out.inner[i] + out.innerLow[i], 0.38);
+    if (out.outer[i] !== null) assert.equal(out.outerLow[i], -out.outer[i]);
+    if (out.outer[i] !== null && out.outer[i - 1] !== null && i > 0) assert.equal(out.rising[i], out.outer[i] > out.outer[i - 1] ? 1 : -1);
+    assert.ok([null, 30].includes(out.column[i]), `cột ${i}`);
+    assert.equal(out.columnLow[i], out.column[i] === null ? null : -30);
+    assert.ok([null, 0].includes(out.dot[i]), `chấm ${i}`);
+  }
+});
+
+test("Bạch tuộc: cột xanh khi có mẫu giảm rồi nhích lên ở vùng thấp; chấm xanh khi trend cắt lên 5", () => {
+  const bar = (c) => ({ open: c, high: c + 0.5, low: c - 0.5, close: c, volume: 1 });
+  const fall = Array.from({ length: 30 }, (_, i) => 40 - i); // 40 → 11
+  // Phiên cuối 11 sau 12, 11, 10: đóng ≥ hôm qua, hôm qua ≤ hôm kia, đóng ≥ hôm kia, 3 phiên trước > hôm qua (nhánh sau của VARA1)
+  assert.equal(Indicators.compute("bachtuoc", [...fall, 12, 11, 10, 11].map(bar), {}).column[33], 30);
+  assert.equal(Indicators.compute("bachtuoc", [...fall, 12, 11, 10, 9.5].map(bar), {}).column[33], null); // vẫn giảm: không có cột
+  // Giảm đều 40 phiên rồi bật mạnh: đúng một chấm, ở phiên bật lên đầu tiên
+  const bounce = [...Array.from({ length: 40 }, (_, i) => 100 - i), ...Array.from({ length: 15 }, (_, i) => 65 + 4 * i)];
+  const dots = Indicators.compute("bachtuoc", bounce.map(bar), {}).dot.flatMap((d, i) => (d === 0 ? [i] : []));
+  assert.deepEqual(dots, [40]);
+});
+
+test("Bạch tuộc: giá đi ngang (chia cho 0) thì để trống, không ra 0 hay NaN; quá ngắn cũng để trống", () => {
+  const out = Indicators.compute("bachtuoc", closes(new Array(60).fill(100)), {});
+  for (const key of ["inner", "innerLow", "outer", "outerLow", "rising", "dot"]) assert.equal(out[key].every((v) => v === null), true, key);
+  const short = Indicators.compute("bachtuoc", steady(5), {});
+  assert.equal(Object.values(short).every((list) => list.every((v) => v === null)), true);
+});
+
+test("Đường hai màu: đoạn nối mang màu phiên cuối đoạn như AmiBroker, chỗ hở giữ trong suốt", () => {
   const data = [{ time: 1, value: 4 }, { time: 2, value: 5 }, { time: 3, value: 6, color: "transparent" }, { time: 4 }, { time: 5, value: 7 }, { time: 6, value: 3 }];
-  const above = splitColors(data, 5, { color: "#1565c0", color2: "#ef5350" });
+  const above = splitColors(data, (d) => d.value > 5, { color: "#1565c0", color2: "#ef5350" }); // ngưỡng 5 như Ulcer Index
   // Đoạn 1→2 kết thúc ở 5 (= ngưỡng, vẫn là dưới): xanh. Đoạn 2→3 kết thúc ở 6: đỏ dù bắt đầu ở 5. Đoạn 5→6 kết thúc ở 3: xanh.
   assert.deepEqual(data.map((d) => d.color), ["#1565c0", "#ef5350", "transparent", undefined, "#1565c0", "#1565c0"]);
   assert.deepEqual([...above], [3, 5]); // số trên chú thích: tô theo chính phiên đó

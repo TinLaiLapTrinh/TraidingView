@@ -22,7 +22,7 @@
  *   params    [{ key, short, label, type: "int" | "number" | "select" | "symbol", default, min, max, step, options }]
  *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX)
  *   plots     [{ key, label, type, color, color2, names, alpha, width, weight, offset(p), gaps, upper, lower,
- *                colorBy, bare, visible, reach(p) }]
+ *                colorBy, split(p), dots, bare, visible, reach(p) }]
  *             names: [tên màu chính, tên màu thứ hai] hiện ở hộp chỉnh màu (VPVR: mua, bán)
  *             type: "line" (mặc định) | "histogram" (color: dương, color2: âm) | "cloud" (tô giữa upper, lower)
  *                   | "profile" (hồ sơ khối lượng; color: mua, color2: bán) | "levels" (các mức giá nằm ngang)
@@ -31,8 +31,10 @@
  *             weight: mức đậm mặc định 1–4 của đường trong hình "draw"; không khai báo = hình không có đường nào.
  *                     Plot "line" lấy theo weight nếu có, không thì theo width (1 px = mức 2)
  *             gaps: ngắt đường ở chỗ không có giá trị (SuperTrend)
- *             colorBy: tô histogram theo dấu của chuỗi khác (Khối lượng: hướng nến)
- *             split(p): đường đổi màu theo ngưỡng: điểm > split(p) tô color2, còn lại color (Ulcer Index)
+ *             colorBy: tô theo dấu của chuỗi khác, âm → color2. Histogram: từng cột (Khối lượng: hướng nến); đường: từng đoạn
+ *                     theo phiên cuối đoạn như split (cặp ngoài Bạch tuộc: đi xuống)
+ *             dots: chỉ chấm tại các điểm có giá trị, không nối thành đường (chấm xanh Bạch tuộc)
+ *             split(p): đường đổi màu theo ngưỡng: đoạn có phiên cuối > split(p) tô color2, còn lại color (Ulcer Index)
  *             bare: chú thích chỉ ghi số; visible: false = mặc định ẩn
  *             note(p, ahead): câu giải thích hiện khi rê chuột vào đường, ahead = số nến kể từ nến cuối (> 0 là tương lai).
  *                     Không khai báo thì hiện `desc` của chỉ báo. Đường trong hình "draw" tự mang name, note
