@@ -311,6 +311,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .study button.active + button { border-color: var(--accent); }
 .chip { display: inline-flex; align-items: center; gap: 8px; }
 .chip .key { width: 18px; border-top: 3px solid var(--c, #fff); }
+.chip .key.dash { border-top-style: dashed; } /* nút Ichimoku: nét đứt như đường dự phóng */
 .chip[aria-pressed="false"] { opacity: .55; }
 /* Bảng ⚙ của một nhóm: treo dưới hàng nút, đè lên biểu đồ */
 .study-drop { position: relative; z-index: 9; height: 0; }
@@ -557,6 +558,26 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 }
 .lg-pane:hover { z-index: 4; } /* hai chỉ báo chung một khung: dòng đang rê vào dài ra, đè lên dòng bên cạnh */
 .lg-pane .lg-ind { max-width: calc(100% + 6px); } /* bù lề trái -6px, nếu không tên và giá trị luôn bị tách hai dòng */
+/* Nút A ở góc dưới bên phải khung chỉ báo riêng, sát trục giá (chart-indicators.js, AUTO_SIZE = 20px) */
+.pane-auto {
+  position: absolute;
+  z-index: 3;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pane-auto[hidden] { display: none; }
+.pane-auto:hover { color: var(--text); }
+.pane-auto.active { color: #fff; border-color: var(--accent); background: rgba(41, 98, 255, .35); }
 
 /* ---------- Thanh công cụ vẽ (chart-drawings.js) ---------- */
 .draw-bar {

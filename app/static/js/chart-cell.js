@@ -348,10 +348,11 @@
     chart.timeScale().subscribeVisibleLogicalRangeChange(() => { if (pinned !== null) placePin(); });
     chart.timeScale().subscribeSizeChange(() => { if (pinned !== null) placePin(); });
 
-    /* ---------- Thang giá: Tự động / Cố định ---------- */
-    // Tự động: thang giá co giãn theo vùng đang xem. Cố định: thang giá đứng yên, kéo biểu đồ để xem
-    // vùng khác theo cả chiều ngang lẫn chiều dọc. Kéo trục giá để co giãn tay cũng chuyển sang
-    // Cố định (thư viện tự tắt autoScale); nhấp đúp trục giá để về Tự động.
+    /* ---------- Thang giá: chế độ "auto" / "fixed" ---------- */
+    // "auto" (nút Cố định): thang giá co giãn theo vùng đang xem, biểu đồ đứng yên theo chiều dọc. "fixed" (nút Tự động): thang giá
+    // giữ nguyên, kéo biểu đồ tự do theo cả chiều ngang lẫn chiều dọc. Tên nút ngược tên chế độ vì người dùng đọc theo biểu đồ có
+    // di chuyển hay không (chọn ngày 24/12/2026). Kéo trục giá để co giãn tay cũng sang "fixed" (thư viện tự tắt autoScale);
+    // nhấp đúp trục giá để về "auto".
     const priceScale = () => chart.priceScale("right");
     let scaleMode = "auto";
     try {
@@ -369,7 +370,7 @@
       rememberScaleMode(mode);
     }
 
-    /* Vừa thang giá với vùng đang xem một lần; ở chế độ Cố định thì giữ nguyên sau đó. */
+    /* Vừa thang giá với vùng đang xem một lần; ở chế độ "fixed" (nút Tự động) thì giữ nguyên sau đó. */
     function fitPrice() {
       priceScale().applyOptions({ autoScale: true });
       if (scaleMode !== "fixed") return;

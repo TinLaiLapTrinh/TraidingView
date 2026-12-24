@@ -154,7 +154,7 @@ OTHER = 0.25  # điểm của mốc không thuộc nhóm ưu tiên (Kijun, khe m
 # Phía nào không có vùng mây thì chọn theo điểm như cũ. Đo trên 60 mã khung ngày (2014-2026): BEYOND làm xác suất kém đi 0,1%, giữ
 # vì là cách đọc người dùng chọn.
 ORDER = ("1h", "4h", "D", "W", "M")
-LONG_FROM = 18  # tầm từ 18 nến là dài hạn (web: giữa hai nút 10 và 26 nến); ở đây H = 26 nên luôn là dài hạn
+LONG_FROM = 18  # tầm từ 18 nến là dài hạn (web: nút 5, 10, 15 là tầm ngắn, nút 20, 26 là tầm dài); ở đây H = 26 nên luôn là dài hạn
 AWAY_FRAME = 0.5
 BEYOND = 0.5
 ZONE = 0.5  # các mốc cách nhau tối đa chừng này thì gom thành một vùng

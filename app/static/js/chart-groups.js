@@ -10,25 +10,33 @@
 
   const { TONES, ITEMS, GROUPS, PARTS, groupOf } = IndicatorGroups;
   const FORECAST = ITEMS.ichimoku.def;
-  // Ẩn hiện một phần của Ichimoku dự phóng mà không phải mở cài đặt; plot: tên plot của chỉ báo đó.
+  // Ẩn hiện một phần của Ichimoku dự phóng mà không phải mở cài đặt; plots: tên plot của chỉ báo đó, đường đầu tiên quyết định nút sáng hay
+  // không. tab: đổi cùng lúc mọi đồ thị trong tab đang mở (người dùng yêu cầu 24/12/2026 cho nút Ichimoku), không thì chỉ ô đang chọn.
   const CHIPS = [
-    { plot: "pricePath", name: "Giá", line: true, title: "Ẩn hoặc hiện mũi tên giá dự phóng. Các đường Ichimoku vẫn còn" },
-    { plot: "past", name: "Chồng các dự phóng cũ", title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
+    { id: "price", plots: ["pricePath"], name: "Giá", line: true, title: "Ẩn hoặc hiện mũi tên giá dự phóng. Các đường Ichimoku vẫn còn" },
+    {
+      id: "ichimoku", plots: ["forecast", "cloudAhead"], name: "Ichimoku", line: true, dash: true, tab: true,
+      title: "Ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab này. Mũi tên giá vẫn còn",
+    },
+    { id: "past", plots: ["past"], name: "Chồng các dự phóng cũ", title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
   ];
+  const chipOf = (id) => CHIPS.find((c) => c.id === id);
   const SECOND = { histogram: [" dương", " âm"] }; // tên hai màu của một phần vẽ, khi chỉ báo không tự đặt (plot.names)
 
   const meaning = (r) => (r >= 0.7 ? "cùng chiều rõ" : r >= 0.3 ? "cùng chiều vừa" : r > -0.3 ? "gần như không liên quan" : r > -0.7 ? "ngược chiều vừa" : "ngược chiều rõ");
   const shortOf = (ticker) => ticker.split(":").pop();
 
   /**
-   * create({ bar, panel, cell, resolve })
+   * create({ bar, panel, cell, cells, stash, resolve })
    *   bar, panel: chỗ đặt hàng nút và bảng ⚙
    *   cell():     ô biểu đồ đang chọn
+   *   cells():    các ô đang hiện đồ thị của tab đang mở (nút đồng bộ cả tab)
+   *   stash(type, plots, visible): ẩn / hiện các đường đó ở những đồ thị của tab đang mở mà chưa có ô (đang ẩn)
    *   resolve(chữ người dùng gõ) → Promise<"SÀN:MÃ">, không có mã đó thì báo lỗi
    * Trả về { sync(), close(), menu(nút) }. sync: gọi mỗi khi chỉ báo của ô đang chọn đổi, kể cả mỗi lệnh khớp. close: đóng menu của ô
    * hoặc bảng ⚙, false = đang đóng sẵn. menu: mở / đóng menu chỉ báo dưới nút ƒx trên dòng tên của ô đang chọn.
    */
-  function create({ bar, panel, cell, resolve }) {
+  function create({ bar, panel, cell, cells = () => [cell()], stash = () => {}, resolve }) {
     let editing = null; // nhóm đang mở cài đặt
     let drawn = ""; // bảng ⚙ đang vẽ cho những gì: chưa đổi thì không dựng lại, để ô đang gõ dở còn nguyên
     let table = "";
@@ -42,7 +50,7 @@
           `<button type="button" data-set="${id}" aria-controls="${panel.id}" aria-label="Cài đặt ${esc(name)}" title="Cài đặt tham số và màu">⚙</button></span>`
       ).join("") +
       `</div><div class="seg" role="group" aria-label="Ẩn hoặc hiện phần dự phóng">` +
-      CHIPS.map(({ plot, name, line }) => `<button type="button" class="chip" data-plot="${plot}">${line ? `<span class="key" aria-hidden="true"></span>` : ""}${esc(name)}</button>`).join("") +
+      CHIPS.map(({ id, name, line, dash }) => `<button type="button" class="chip" data-chip="${id}">${line ? `<span class="key${dash ? " dash" : ""}" aria-hidden="true"></span>` : ""}${esc(name)}</button>`).join("") +
       `</div>`;
     const buttons = [...bar.querySelectorAll("button")];
 
@@ -218,25 +226,48 @@
       if (menuFor && !menuBox.contains(e.target) && !menuFor.contains(e.target)) closeMenu();
     });
 
+    /* Ichimoku dự phóng mà nút `chip` đọc trạng thái: của ô đang chọn; nút đồng bộ cả tab mà ô này chưa bật dự phóng thì của ô khác. */
+    function sourceOf(chip) {
+      const own = engine().find(FORECAST);
+      if (own || !chip.tab) return own;
+      for (const c of cells()) {
+        const found = c.indicators.find(FORECAST);
+        if (found) return found;
+      }
+      return null;
+    }
+
     function sync() {
       syncMenu();
       const { groups } = engine();
-      const shown = engine().find(FORECAST);
       for (const b of buttons) {
-        const { group, set, plot } = b.dataset;
+        const { group, set } = b.dataset;
         if (set) {
           b.setAttribute("aria-expanded", String(set === editing));
           continue;
         }
-        const on = group ? groups.isOn(group) : !!shown && shown.styles[plot].visible;
+        const chip = !group && chipOf(b.dataset.chip);
+        const shown = chip && sourceOf(chip);
+        const on = group ? groups.isOn(group) : !!shown && shown.styles[chip.plots[0]].visible;
         b.classList.toggle("active", on);
         b.setAttribute("aria-pressed", String(on));
-        if (plot) {
+        if (chip) {
           b.disabled = !shown;
-          b.title = shown ? CHIPS.find((c) => c.plot === plot).title : "Dự phóng đang tắt: bấm 10 hoặc 26 ở mục Dự phóng để bật";
+          b.title = shown ? chip.title : "Dự phóng đang tắt: bấm số phiên ở mục Dự phóng để bật";
         }
       }
       drawPanel();
+    }
+
+    /* Bật / tắt một nút phần dự phóng: ở ô đang chọn, hoặc ở mọi đồ thị trong tab nếu là nút đồng bộ cả tab. */
+    function flip(chip) {
+      const shown = sourceOf(chip);
+      if (!shown) return;
+      const visible = !shown.styles[chip.plots[0]].visible;
+      if (!chip.tab) return engine().show(FORECAST, chip.plots, visible);
+      for (const c of cells()) c.indicators.show(FORECAST, chip.plots, visible); // ô chưa bật dự phóng thì show() bỏ qua
+      stash(FORECAST, chip.plots, visible);
+      sync(); // ô khác đổi thì không gọi sync hộ
     }
 
     function open(id) {
@@ -256,10 +287,10 @@
     /* ---------- Bấm, gõ ---------- */
 
     bar.addEventListener("click", (e) => {
-      const { group, set, plot } = (e.target.closest("button") || e.target).dataset;
+      const { group, set, chip } = (e.target.closest("button") || e.target).dataset;
       if (group) engine().groups.toggle(group); // đổi xong ô tự gọi sync
       else if (set) open(set === editing ? null : set);
-      else if (plot) engine().show(FORECAST, plot, !engine().find(FORECAST).styles[plot].visible);
+      else if (chip) flip(chipOf(chip));
     });
 
     const invalid = (input, why) => {

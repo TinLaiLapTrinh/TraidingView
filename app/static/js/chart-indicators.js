@@ -25,6 +25,7 @@
   const HEX = /^#[0-9a-f]{6}$/i;
   const PALETTE = ["#f5a623", "#2962ff", "#e040fb", "#00bcd4", "#ff7043", "#8bc34a", "#ffeb3b", "#ab47bc"];
   const PANE_SEPARATOR = 1; // px giữa hai pane
+  const AUTO_SIZE = 20; // px: cỡ nút A ở góc dưới bên phải khung chỉ báo, khớp .pane-auto trong style.css
   const REF = "~close"; // đường giá đóng cửa trong pane riêng của chỉ báo vẽ theo giá
   const REF_COLOR = "#9598a1";
   // Chỉ báo có thang riêng (MACD của cổ phiếu ~1.500): từ mức này trở lên trục bỏ phần lẻ. Trục giá rộng theo nhãn dài nhất của mọi
@@ -440,12 +441,83 @@
     return out;
   }
 
+  // px: giữa hai nến công thức đổi mà số dự phóng vẫn trôi dần (giá dự phóng tự lập đỉnh, đáy mới; dao găm nới dần) thì vẽ một đoạn
+  // chéo, hoặc ngang rồi chéo, hoặc chéo rồi ngang, nếu mọi điểm lệch không quá chừng này. Bằng HIT: rê chuột vẫn trúng đường.
+  const FIT = 2 * STRAIGHT;
+
+  /* Đoạn pts[a..b] không có nến đổi ở giữa, bắt đầu ở mức `from` (px) → các đỉnh sau a: một đoạn chéo, ngang rồi chéo, hoặc chéo rồi
+   * ngang, chọn cách ít đoạn nhất rồi ít lệch nhất mà mọi điểm lệch không quá FIT px. Không cách nào vừa thì nắn như straighten. */
+  function fitRun(pts, a, b, from) {
+    const end = pts[b].y;
+    const along = (k, i, j, y0, y1) => y0 + ((y1 - y0) * (pts[k].x - pts[i].x)) / (pts[j].x - pts[i].x);
+    // corner: đỉnh giữa (null = một đoạn chéo); flat: đoạn ngang đứng trước đoạn chéo
+    const shapeAt = (k, corner, flat) =>
+      corner === null ? along(k, a, b, from, end)
+        : flat ? (k <= corner ? from : along(k, corner, b, from, end))
+        : k >= corner ? end : along(k, a, corner, from, end);
+    const errorOf = (corner, flat) => {
+      let worst = 0;
+      for (let k = a + 1; k <= b; k++) worst = Math.max(worst, Math.abs(pts[k].y - shapeAt(k, corner, flat)));
+      return worst;
+    };
+    if (errorOf(null) <= FIT) return [{ k: b, x: pts[b].x, y: end }];
+    let best = null;
+    for (let corner = a + 1; corner < b; corner++) {
+      for (const flat of [true, false]) {
+        const error = errorOf(corner, flat);
+        if (error <= FIT && (!best || error < best.error)) best = { corner, flat, error };
+      }
+    }
+    if (best) return [{ k: best.corner, x: pts[best.corner].x, y: best.flat ? from : end }, { k: b, x: pts[b].x, y: end }];
+    return straighten(pts.slice(a, b + 1)).slice(1).map((v) => ({ ...v, k: a + v.k }));
+  }
+
+  /* Đường dự phóng Ichimoku: đi ngang rồi bẻ chéo ở các điểm `steps`, như MID(n) trong lịch sử, chỉ đổi khi đỉnh hay đáy cũ rơi khỏi
+   * cửa sổ (người dùng chọn ngày 24/12/2026). pts: [{ x, y }] (px, mỗi nến một điểm); steps: chỉ số điểm mà công thức đổi.
+   * Trước mỗi điểm đổi: số dự phóng lệch mức đầu đoạn dưới STRAIGHT px thì nằm ngang hẳn, không thì ngang + chéo (fitRun); rồi bẻ
+   * chéo một nến tới số mới. keep: chỉ số điểm luôn là đỉnh (chỗ đổi nét đậm sang nhạt), chèn đúng trên đường đã vẽ nên không làm gãy
+   * đường. Trả các đỉnh [{ k, x, y }] như straighten. */
+  function stepLine(pts, steps, keep = []) {
+    const last = pts.length - 1;
+    const turns = new Set(steps.filter((k) => k > 0 && k <= last));
+    const out = [{ k: 0, x: pts[0].x, y: pts[0].y }];
+    let a = 0;
+    for (const b of [...new Set([...turns, last])].sort((x, y) => x - y)) {
+      if (b <= a) continue;
+      const turn = turns.has(b);
+      const end = turn ? b - 1 : b; // nến đổi: đường đi tới nến trước nó rồi mới bẻ chéo
+      const from = out[out.length - 1].y;
+      if (end > a) {
+        if (pts.slice(a + 1, end + 1).every((p) => Math.abs(p.y - from) < STRAIGHT)) out.push({ k: end, x: pts[end].x, y: from });
+        else out.push(...fitRun(pts, a, end, from));
+      }
+      if (turn) out.push({ k: b, x: pts[b].x, y: pts[b].y });
+      a = b;
+    }
+    // Nến đổi mà số gần như không đổi (đỉnh cũ rơi ra, đỉnh kế tiếp cao gần bằng): giữ mức cũ, khỏi gãy vài px.
+    for (let j = 1; j < out.length; j++) {
+      const prev = out[j - 1].y;
+      if (Math.abs(out[j].y - prev) < STRAIGHT && Math.abs(pts[out[j].k].y - prev) < STRAIGHT) out[j].y = prev;
+    }
+    // Ba đỉnh liền nhau cùng mức: bỏ đỉnh giữa, cho đoạn ngang liền một nét.
+    const path = out.filter((v, j) => j === 0 || j === out.length - 1 || !(out[j - 1].y === v.y && out[j + 1].y === v.y));
+    for (const k of keep) {
+      if (k <= 0 || k >= last || path.some((v) => v.k === k)) continue;
+      const j = path.findIndex((v) => v.k > k);
+      const [p, q] = [path[j - 1], path[j]];
+      const x = pts[k].x;
+      path.splice(j, 0, { k, x, y: p.y + ((q.y - p.y) * (x - p.x)) / (q.x - p.x) });
+    }
+    return path;
+  }
+
   /* Hình vẽ tự do. Vị trí ngang là chỉ số nến i (i ≥ số nến = nến tương lai), không phải thời gian.
    * name, note (chuỗi hoặc hàm của số nến kể từ nến cuối): tên và câu giải thích khi rê chuột, dùng được cho cả ba loại.
-   *   lines: [{ points: [{ i, price }], ref, dash, dot, bold, thin, arrow, straight, label, tag, fit }]
+   *   lines: [{ points: [{ i, price }], ref, dash, dot, bold, thin, arrow, straight, steps, label, tag, fit }]
    *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ);
    *          dot: chấm tròn ở đầu đường, chỗ bắt đầu dự phóng; bold: số nến đầu vẽ đậm, phần sau (kể cả đầu mũi tên) vẽ nhạt; thin: cả đường mảnh và dịu hơn đường chính;
-   *          arrow: mũi tên ở cuối; straight: gộp thành vài đoạn thẳng, ngang hoặc chéo (straighten); label: nhãn cuối đường,
+   *          arrow: mũi tên ở cuối; straight: gộp thành vài đoạn thẳng, ngang hoặc chéo (straighten); steps: chỉ số điểm mà đường
+   *          bẻ chéo, còn lại đi ngang (stepLine, thay cho straight); label: nhãn cuối đường,
    *          tự kèm giá, chỉ hiện khi rê chuột vào;
    *          tag: chữ ngắn luôn hiện ở cuối đường (xác suất), rê chuột vào thì nhường chỗ cho label; fit: tính vào thang giá tự động
    *   zones: [{ i, until, from, to, alt, label, detail }] vùng giá from–to, từ nến i tới nến until;
@@ -506,8 +578,8 @@
         ctx.fill();
       }
       const bold = line.bold === undefined ? pts.length - 1 : Math.min(line.bold, pts.length - 1);
-      const path = line.straight ? straighten(pts, [bold]) : pts; // các đỉnh sẽ nối thẳng với nhau
-      const split = line.straight ? path.findIndex((p) => p.k === bold) : bold;
+      const path = line.steps ? stepLine(pts, line.steps, [bold]) : line.straight ? straighten(pts, [bold]) : pts; // các đỉnh sẽ nối thẳng với nhau
+      const split = line.steps || line.straight ? path.findIndex((p) => p.k === bold) : bold;
       const { draw, alpha, tail } = line.thin ? { draw: weight.draw * 0.6, alpha: weight.alpha * 0.75, tail: weight.tail * 0.75 } : weight;
       const stroke = (from, to, width, alpha) => {
         if (to <= from) return;
@@ -562,7 +634,7 @@
 
   /* Khoảng cách (px) từ con trỏ tới một đường, xét các đoạn trong vòng `span` nến quanh nến i.
    * at(k): { x, y } của đường tại nến k, null = chỗ đó không có đường. Không có đoạn nào → Infinity.
-   * Đường đã nắn thẳng (straighten) lệch đường gốc vài px, vẫn trong tầm HIT nên dò theo đường gốc. */
+   * Đường đã nắn thẳng (straighten, stepLine) lệch đường gốc vài px, vẫn trong tầm HIT nên dò theo đường gốc. */
   function distanceToLine(point, i, span, at) {
     let best = Infinity;
     let a = at(i - span);
@@ -1393,6 +1465,21 @@
     drop(tab) {
       localStorage.removeItem(tabKey(STORAGE_KEY, tab));
     },
+    /* Ẩn / hiện các đường `plots` của chỉ báo loại `type` trong bản lưu của một đồ thị chưa mở (đang ẩn trong tab), để nút đồng bộ
+     * cả tab không bỏ sót nó. Đồ thị đang mở thì đổi qua show() của nó, đừng gọi hàm này: nó lưu đè lên. */
+    show(tab, type, plots, visible) {
+      const key = tabKey(STORAGE_KEY, tab);
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(key)); } catch (_) { return; }
+      if (!saved || typeof saved !== "object" || !Array.isArray(saved.list) || !saved.list.some((s) => s && s.type === type)) return;
+      const list = saved.list.map((s) => {
+        if (!s || s.type !== type) return s;
+        const styles = { ...(s.styles && typeof s.styles === "object" ? s.styles : {}) };
+        for (const plot of plots) styles[plot] = { ...(styles[plot] || {}), visible };
+        return { ...s, styles };
+      });
+      localStorage.setItem(key, JSON.stringify({ ...saved, list }));
+    },
     /* Gỡ chỉ báo loại `type` khỏi bản lưu của mọi tab, dùng một lần khi thôi bật sẵn nó. Bản đang thuộc một nhóm thì cất cài đặt vào
      * `rest` như khi người dùng tự xóa, bật lại nhóm hay nút riêng vẫn còn nguyên. Trả về số tab đã sửa. */
     forget(type) {
@@ -1618,7 +1705,60 @@
         }
         inst.fitLegend(heights[idx]);
       }
+      placeAutoButtons(heights);
     }
+
+    /* ---------- Nút A ở góc dưới bên phải mỗi khung chỉ báo riêng ----------
+     * Như nút A của TradingView (người dùng yêu cầu 24/12/2026): sáng là thang của khung đó tự vừa với đường đang thấy, khung đứng yên
+     * khi kéo biểu đồ; tắt là thang giữ nguyên, kéo lên xuống hay kéo trục để co giãn tay. Kéo trục của khung cũng tắt A (thư viện tự
+     * tắt autoScale), nhấp đúp trục thì bật lại. Không nhớ qua lần tải trang: dựng lại khung là về A sáng. */
+    const autoButtons = new Map(); // chỉ báo giữ khung → nút A
+    const scaleOf = (inst) => {
+      const series = [inst.ref, ...inst.handles.values()].find((h) => h && typeof h.priceScale === "function");
+      return series ? series.priceScale() : null;
+    };
+
+    function placeAutoButtons(heights = paneHeights()) {
+      const owners = instances.filter((i) => i.place === "own" && i.attached && !host.mateOf(i, true));
+      for (const [inst, button] of autoButtons) {
+        if (owners.includes(inst)) continue;
+        button.remove();
+        autoButtons.delete(inst);
+      }
+      const axis = chart.priceScale("right").width();
+      for (const inst of owners) {
+        const idx = inst.paneIndex();
+        const scale = scaleOf(inst);
+        let button = autoButtons.get(inst);
+        if (!button) {
+          button = document.createElement("button");
+          button.type = "button";
+          button.className = "pane-auto";
+          button.textContent = "A";
+          button.addEventListener("click", () => {
+            const now = scaleOf(inst);
+            if (!now) return;
+            now.applyOptions({ autoScale: !now.options().autoScale });
+            placeAutoButtons();
+          });
+          wrap.appendChild(button);
+          autoButtons.set(inst, button);
+        }
+        button.hidden = idx < 1 || !scale || !heights[idx];
+        if (button.hidden) continue;
+        const on = scale.options().autoScale;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", String(on));
+        button.title = on
+          ? "Tự vừa: khung chỉ báo này đứng yên khi kéo biểu đồ. Bấm để kéo lên xuống, co giãn tay"
+          : "Đang kéo tay: bấm để khung chỉ báo này tự vừa và đứng yên";
+        button.setAttribute("aria-label", `Tự vừa khung ${inst.label()}`);
+        button.style.top = `${paneTop(heights, idx) + heights[idx] - AUTO_SIZE - 4}px`;
+        button.style.right = `${axis + 4}px`;
+      }
+    }
+    // Kéo hay nhấp đúp trục của một khung làm thư viện đổi autoScale: đọc lại sau khi thả chuột.
+    ["pointerup", "dblclick"].forEach((ev) => wrap.addEventListener(ev, () => setTimeout(() => placeAutoButtons(), 0)));
 
     /* ---------- Ô giải thích khi rê chuột vào một đường ---------- */
 
@@ -1881,16 +2021,18 @@
       }
     }
 
-    /* Ẩn / hiện riêng một đường của chỉ báo loại này. */
+    /* Ẩn / hiện riêng một đường (hoặc mảng các đường) của chỉ báo loại này. */
     function show(type, plot, visible) {
       const inst = firstOf(type);
-      if (inst) editItem(inst, { styles: { [plot]: { visible } } });
+      if (inst) editItem(inst, { styles: Object.fromEntries([plot].flat().map((key) => [key, { visible }])) });
     }
 
     function drop(inst) {
       inst.detach();
       inst.row.remove();
       inst.paneBox.remove();
+      if (autoButtons.has(inst)) autoButtons.get(inst).remove();
+      autoButtons.delete(inst);
       instances.splice(instances.indexOf(inst), 1);
     }
 
@@ -2434,6 +2576,6 @@
     };
   }
 
-  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, WEIGHTS };
+  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);

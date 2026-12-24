@@ -26,7 +26,7 @@
   const SECTOR_HINT = "Chỉ số ngành chỉ có khung Ngày, Tuần, Tháng";
 
   // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt. Ichimoku dự phóng thôi bật sẵn (người dùng yêu cầu
-  // 23/12/2026): bật bằng nút Dự phóng 10/26 hoặc nhóm 1, 2, 3. FORECAST_OFF: đã tắt nó ở các tab lưu từ trước chưa.
+  // 23/12/2026): bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 3. FORECAST_OFF: đã tắt nó ở các tab lưu từ trước chưa.
   const FORECAST = "ichimoku-forecast";
   const DEFAULTS = [
     { type: "volume" }, // chỉ báo mặc định (builtin): luôn có, ẩn được nhưng không xóa
@@ -360,11 +360,11 @@
 
   for (const b of resButtons) b.addEventListener("click", () => { if (b.dataset.res !== active.res) active.load(b.dataset.res); });
   for (const b of adjButtons) b.addEventListener("click", () => active.setRaw(b.dataset.adj === "0"));
-  for (const b of scaleButtons) b.addEventListener("click", () => active.setScaleMode(b.dataset.scale)); // Cố định giữ đúng thang giá đang thấy
+  for (const b of scaleButtons) b.addEventListener("click", () => active.setScaleMode(b.dataset.scale)); // "fixed" (nút Tự động) giữ đúng thang giá đang thấy
   $("view-reset").addEventListener("click", () => active.resetView());
   $("ind-picker-btn").addEventListener("click", () => active.indicators.openPicker());
 
-  /* ---------- Dự phóng: chọn 10 / 26 phiên, số liệu ở bảng bên phải ---------- */
+  /* ---------- Dự phóng: chọn 5 / 10 / 15 / 20 / 26 phiên, số liệu ở bảng bên phải ---------- */
 
   const aheadButtons = [...document.querySelectorAll("#ahead-group [data-ahead]")];
   for (const b of aheadButtons) {
@@ -377,6 +377,11 @@
     bar: $("study-bar"),
     panel: $("study-set"),
     cell: () => active,
+    cells: () => cells.filter((c) => c.tab && layout.slots.includes(c.tab)),
+    /* Đồ thị của tab đang mở mà đang ẩn (không có ô): sửa thẳng bản lưu, mở ra là đúng như các ô khác. */
+    stash(type, plots, visible) {
+      for (const id of tabs.charts) if (!layout.slots.includes(id)) ChartIndicators.store.show(id, type, plots, visible);
+    },
     /* Chữ người dùng gõ ("vcb", "HOSE:VCB") → mã đầy đủ. Chỉ nhận sàn mà biểu đồ này lấy được nến. */
     async resolve(text) {
       const typed = text.trim().toUpperCase();
@@ -398,14 +403,14 @@
     const shown = active.indicators.find(FORECAST);
     const ahead = shown ? shown.params.ahead : 0;
     for (const b of aheadButtons) {
-      const on = Number(b.dataset.ahead) === ahead; // số khác 10, 26 (đặt trong Cài đặt): không nút nào sáng
+      const on = Number(b.dataset.ahead) === ahead; // số không có nút (đặt trong Cài đặt): không nút nào sáng
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
     }
     if (infoPanel.hidden) return;
     $("info-frame").textContent = `${active.ticker.split(":").pop()} · khung ${resButton(active.res)?.textContent.trim() || active.res}${ahead ? ` · ${ahead} nến tới` : ""}`;
     const rows = !shown
-      ? `<dd class="muted">Đang tắt. Bấm 10 hoặc 26 ở mục Dự phóng trên thanh công cụ để bật.</dd>`
+      ? `<dd class="muted">Đang tắt. Bấm số phiên ở mục Dự phóng trên thanh công cụ để bật.</dd>`
       : shown.rows.map(({ label, text }) => `<dt>${esc(label)}</dt><dd>${esc(text)}</dd>`).join("") || `<dd class="muted">Chưa có số liệu.</dd>`;
     if (rows === infoHtml) return; // giá realtime tính lại liên tục: chữ không đổi thì để yên cho người đọc bôi đen, cuộn
     infoHtml = rows;

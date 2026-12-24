@@ -215,3 +215,21 @@ test("Thôi bật sẵn Ichimoku dự phóng: gỡ khỏi mọi tab đã lưu, c
   assert.equal(all["stockboard.drawings.v1.HOSE:FPT"], JSON.stringify([{ type: "ichimoku-forecast" }]));
   assert.equal(indicators.forget("ichimoku-forecast"), 0); // chạy lại không đổi gì
 });
+
+test("Nút Ichimoku đồng bộ cả tab: đồ thị đang ẩn được sửa thẳng bản lưu, chỉ đổi đúng các đường đó của Ichimoku dự phóng", () => {
+  const forecast = { type: "ichimoku-forecast", params: { ahead: 10 }, styles: { forecast: { visible: true, color: "#fff" }, past: { visible: true } } };
+  const storage = use(fakeStorage({
+    "stockboard.indicators.v3@t2": JSON.stringify({ version: 10, list: [{ type: "volume" }, forecast], groups: ["trade"] }),
+    "stockboard.indicators.v3@t3": JSON.stringify({ version: 10, list: [{ type: "volume" }] }),
+    "stockboard.indicators.v3@t4": "{hỏng",
+  }));
+  const before = storage.all();
+  indicators.show("t2", "ichimoku-forecast", ["forecast", "cloudAhead"], false);
+  const t2 = JSON.parse(storage.all()["stockboard.indicators.v3@t2"]);
+  assert.deepEqual(t2.list[1].styles, { forecast: { visible: false, color: "#fff" }, past: { visible: true }, cloudAhead: { visible: false } });
+  assert.deepEqual([t2.list[0], t2.groups, t2.version, t2.list[1].params], [{ type: "volume" }, ["trade"], 10, { ahead: 10 }]);
+  // Đồ thị không có Ichimoku dự phóng, bản lưu hỏng hay chưa lưu: để nguyên, không tạo khóa mới.
+  for (const tab of ["t3", "t4", "t5"]) indicators.show(tab, "ichimoku-forecast", ["forecast"], false);
+  for (const key of ["stockboard.indicators.v3@t3", "stockboard.indicators.v3@t4"]) assert.equal(storage.all()[key], before[key]);
+  assert.equal(storage.getItem("stockboard.indicators.v3@t5"), null);
+});

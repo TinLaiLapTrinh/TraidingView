@@ -62,7 +62,10 @@
     {# Bật Ichimoku dự phóng và chọn tầm dự báo cho ô đang chọn; data-ahead: số nến, 0 = tắt #}
     <div class="seg" id="ahead-group" role="group" aria-label="Dự phóng">
       <span class="seg-name muted">Dự phóng</span>
+      <button type="button" data-ahead="5" title="Dự phóng 5 phiên tới (5 nến của khung đang xem)">5</button>
       <button type="button" data-ahead="10" title="Dự phóng 10 phiên tới (10 nến của khung đang xem)">10</button>
+      <button type="button" data-ahead="15" title="Dự phóng 15 phiên tới: 10 phiên đầu mũi tên đậm, phiên 11 đến 15 mũi tên nhạt vì sai nhiều hơn">15</button>
+      <button type="button" data-ahead="20" title="Dự phóng 20 phiên tới: 10 phiên đầu mũi tên đậm, phiên 11 đến 20 mũi tên nhạt vì sai nhiều hơn">20</button>
       <button type="button" data-ahead="26" title="Dự phóng 26 phiên tới: 10 phiên đầu mũi tên đậm, phiên 11 đến 26 mũi tên nhạt vì sai nhiều hơn hẳn">26</button>
       <button type="button" data-ahead="0" title="Ẩn Ichimoku dự phóng">Tắt</button>
     </div>
@@ -79,8 +82,10 @@
       Vẽ
     </button>
     <div class="seg" id="scale-group" role="group" aria-label="Thang giá">
-      <button type="button" data-scale="auto" title="Thang giá tự co giãn theo vùng đang xem">Tự động</button>
-      <button type="button" data-scale="fixed" title="Giữ nguyên thang giá; kéo biểu đồ để xem vùng khác theo cả hai chiều">Cố định</button>
+      {# data-scale là chế độ của thư viện: "fixed" = tắt autoScale, kéo được theo cả hai chiều; "auto" = autoScale, biểu đồ đứng yên
+         theo chiều dọc. Người dùng chọn ngày 24/12/2026: nút "Tự động" là di chuyển tự do, nút "Cố định" là đứng yên #}
+      <button type="button" data-scale="fixed" title="Kéo biểu đồ lên xuống, sang ngang tự do; thang giá giữ nguyên trong lúc kéo">Tự động</button>
+      <button type="button" data-scale="auto" title="Biểu đồ đứng yên theo chiều dọc: thang giá luôn vừa với vùng đang xem">Cố định</button>
       <button type="button" id="view-reset" title="Về các phiên gần nhất và vừa thang giá" aria-label="Về các phiên gần nhất">⟲</button>
     </div>
     {# Chỉ số nhóm ngành do app tự tính, TradingView không có: ẩn nút (history-chart.js ẩn hiện khi đổi mã) #}

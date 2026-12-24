@@ -7,7 +7,7 @@ const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
 const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
-const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, WEIGHTS } = require(JS + "chart-indicators.js");
+const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, WEIGHTS } = require(JS + "chart-indicators.js");
 const { ITEMS, GROUPS, PARTS, PAIRS, TONES, itemsOf, fits } = require(JS + "indicators/groups.js");
 const { TA, Indicators } = globalThis;
 
@@ -1061,6 +1061,59 @@ test("Nắn thẳng đường dự phóng: lắt nhắt thì đi ngang, dốc đ
     const at = a === b ? a.y : a.y + ((b.y - a.y) * (k * 10 - a.x)) / (b.x - a.x);
     assert.ok(Math.abs(at - y) <= 6, `nến ${k}: ${at} khác ${y}`);
   });
+});
+
+test("Đường dự phóng đi ngang, bẻ chéo đúng nến công thức đổi: đứng yên thì nằm ngang hẳn, số trôi dần thì ngang + chéo, không cong", () => {
+  const line = (ys) => ys.map((y, k) => ({ x: k * 10, y }));
+  const shape = (ys, steps, keep) => stepLine(line(ys), steps, keep).map(({ k, y }) => [k, y]);
+  // Số dự phóng nhích vài phần px rồi tụt ở nến 3, nhảy lên ở nến 6: ngang tới nến trước, bẻ chéo đúng một nến, lại ngang.
+  assert.deepEqual(shape([100, 100.6, 101.2, 110, 110.8, 111, 95, 95.5], [3, 6]), [[0, 100], [2, 100], [3, 110], [5, 110], [6, 95], [7, 95]]);
+  // Nến đổi đầu tiên ngay sau nến hiện tại: bẻ chéo ngay, không có đoạn ngang trước nó.
+  assert.deepEqual(shape([100, 108, 108.5, 108], [1]), [[0, 100], [1, 108], [3, 108]]);
+  // Nến công thức đổi mà số dự phóng gần như không đổi (đỉnh cũ rơi ra, đỉnh kế tiếp cao gần bằng): vẫn một đoạn ngang liền.
+  assert.deepEqual(shape([100, 100.5, 101, 101.5, 100.8], [2]), [[0, 100], [4, 100]]);
+  // Chỗ đổi nét đậm sang nhạt luôn là đỉnh, kể cả giữa đoạn ngang hay đoạn chéo, và nằm đúng trên đường (không làm gãy đường).
+  assert.deepEqual(shape([100, 100, 100, 100, 100, 100], [], [3]), [[0, 100], [3, 100], [5, 100]]);
+  assert.deepEqual(shape([100, 104, 108, 112, 116, 120], [], [3]), [[0, 100], [3, 112], [5, 120]]);
+  // Không có nến đổi mà số trôi nhanh dần (dao găm nới dần ra): ngang rồi một đoạn chéo, không phải đường cong nhiều đoạn.
+  const bend = shape(Array.from({ length: 11 }, (_, k) => 100 + 0.5 * k * k), []);
+  assert.equal(bend.length, 3);
+  assert.equal(bend[1][1], 100);
+  assert.deepEqual(bend[2], [10, 150]);
+  // Đi xuống nhanh rồi chậm dần: chéo rồi ngang.
+  const ease = shape(Array.from({ length: 11 }, (_, k) => 150 - 0.5 * (10 - k) * (10 - k)), []);
+  assert.equal(ease.length, 3);
+  assert.equal(ease[1][1], 150);
+  // Giá dự phóng tự lập đáy mới (số đổi đều mỗi nến): một đoạn chéo, không vẽ bậc thang. Mọi điểm gốc cách đường vẽ không quá 6 px.
+  const ys = Array.from({ length: 27 }, (_, k) => 200 + (k < 8 ? 0.4 * k : 3 + 4 * (k - 8)) + ((k * 7) % 3) - 1);
+  const path = stepLine(line(ys), [8, 17]);
+  assert.ok(path.length < ys.length / 2);
+  ys.forEach((y, k) => {
+    const j = path.findIndex((p) => p.k >= k);
+    const [a, b] = path[j].k === k ? [path[j], path[j]] : [path[j - 1], path[j]];
+    const at = a === b ? a.y : a.y + ((b.y - a.y) * (k * 10 - a.x)) / (b.x - a.x);
+    assert.ok(Math.abs(at - y) <= 6, `nến ${k}: ${at} khác ${y}`);
+  });
+});
+
+test("Ichimoku dự phóng: nến bẻ chéo của từng đường là nến mà đỉnh, đáy cũ rơi khỏi cửa sổ, hoặc cửa sổ hết nến cũ", () => {
+  // Cao 101, thấp 99 mọi nến; riêng nến cách nến cuối 12 nến có đỉnh 120.
+  let seed = 3;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const candles = Array.from({ length: 300 }, (_, i) => {
+    const close = 99.5 + rnd();
+    return { time: 1700000000 + i * 86400, open: close, high: i === 287 ? 120 : 101, low: 99, close, volume: 1000 };
+  });
+  const def = Indicators.get("ichimoku-forecast");
+  const p = Indicators.defaults(def); // 9 – 17 – 26 – 26 – 26; 65 – 129, dự phóng 10 nến
+  const out = Indicators.compute("ichimoku-forecast", candles, p, { res: "D" });
+  const steps = (key) => out.forecast.lines.find((l) => l.ref === key).steps;
+  // Kijun 17: ở nến dự phóng k cửa sổ còn 17 − k nến cũ, đỉnh 120 rơi ra ở k = 5.
+  assert.deepEqual(steps("kijun"), [5]);
+  // Tenkan 9: đỉnh, đáy cũ đều bằng nhau nên chỉ đổi khi cửa sổ hết nến cũ, ở k = 9.
+  assert.deepEqual(steps("tenkan"), [9]);
+  assert.deepEqual(steps("senkouA"), [5, 9]); // trung bình Tenkan và Kijun nên đổi theo cả hai
+  for (const key of ["senkouB", "dg1", "dg2"]) assert.deepEqual(steps(key), [], key); // đỉnh 120 còn trong cửa sổ hết 10 nến
 });
 
 test("Rê chuột vào đường: giá tại nến, khoảng cách tới đường, tên nến theo khung", () => {

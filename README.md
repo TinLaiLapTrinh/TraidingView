@@ -6,7 +6,7 @@
 - **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
 - **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
-- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 14 chỉ báo kỹ thuật và Ichimoku dự phóng (Khối lượng bật sẵn; Ichimoku dự phóng bật bằng nút Dự phóng 10/26 hoặc nhóm 1, 2, 3) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Tự động / Cố định, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
+- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 14 chỉ báo kỹ thuật và Ichimoku dự phóng (Khối lượng bật sẵn; Ichimoku dự phóng bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 3) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Cố định / Tự động, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
 - **Biểu đồ TradingView nhúng** cho các sàn còn lại (Mỹ, v.v.).
 - **Tìm kiếm mã** toàn cục trên thanh trên cùng.
 
@@ -82,14 +82,16 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - Chỉ báo tự tính lại khi đổi khung thời gian hoặc loại giá.
 - **Khung 4h:** mỗi phiên hai nến, sáng (từ 9:00) và chiều (từ 13:00), gộp từ nến 1 giờ của DNSE ngay trên trình duyệt vì nguồn không có sẵn. Có khoảng 3 năm.
 - **Khung Tuần, Tháng** gộp từ nến ngày ngay trên trình duyệt (nguồn không có sẵn), nên dùng được cả giá điều chỉnh lẫn giá gốc. Nến cuối là tuần / tháng đang chạy, cập nhật theo nến ngày realtime.
-- **Thang giá:** **Tự động** (mặc định) co giãn theo vùng đang xem. **Cố định** giữ nguyên thang giá: kéo biểu đồ để xem vùng khác theo cả chiều ngang lẫn chiều dọc. Kéo trục giá để co giãn tay cũng chuyển sang Cố định; nhấp đúp trục giá để về Tự động. **⟲** đưa về các phiên gần nhất và vừa thang giá. Lựa chọn được nhớ (khóa `stockboard.priceScale`).
+- **Thang giá:** **Cố định** (mặc định) giữ biểu đồ đứng yên theo chiều dọc, thang giá tự vừa với vùng đang xem. **Tự động** cho kéo biểu đồ tự do theo cả chiều ngang lẫn chiều dọc, thang giá giữ nguyên trong lúc kéo. Kéo trục giá để co giãn tay cũng chuyển sang Tự động; nhấp đúp trục giá để về Cố định. Mỗi khung chỉ báo riêng (RSI, MACD…) có nút **A** ở góc dưới bên phải: A sáng là khung đó tự vừa và đứng yên, tắt A thì kéo, co giãn tay được. **⟲** đưa về các phiên gần nhất và vừa thang giá. Lựa chọn được nhớ (khóa `stockboard.priceScale`).
 
 ### Dự phóng trên biểu đồ
 
-- Nút **Dự phóng 10 / 26 / Tắt** trên thanh công cụ áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn 26 thì 10 nến đầu vẽ mũi tên đậm, nến 11 đến 26 nhạt hơn.
+- Nút **Dự phóng 5 / 10 / 15 / 20 / 26 / Tắt** trên thanh công cụ áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn trên 10 thì 10 nến đầu vẽ mũi tên đậm, phần sau nhạt hơn.
 - Mũi tên trắng là đường giá dự phóng, kèm xác suất làm tròn 5% (`≈65%`). Mũi tên lớn là kịch bản dễ xảy ra nhất; kịch bản khác chỉ vẽ khi từ 25% trở lên.
 - **Xác suất là khả năng giá chạm vùng đó trước, không phải xác suất tăng giá.** Số này nhạy: giá nhích một bước giá có thể đổi vài điểm, có hôm hơn 20 điểm. Khung Tháng ít dữ liệu, chỉ để tham khảo.
 - Nút **Giá** (cuối hàng nút nhóm chỉ báo) ẩn hoặc hiện mũi tên giá, các đường Ichimoku vẫn còn.
+- Nút **Ichimoku** cạnh nút Giá ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab đang mở. Mũi tên giá vẫn còn.
+- Đường Ichimoku dự phóng vẽ đi ngang rồi bẻ chéo ở đúng nến mà đỉnh hay đáy cũ rơi khỏi cửa sổ (chỗ công thức (cao nhất + thấp nhất) ÷ 2 đổi), như đường trong lịch sử. Chỉ đổi nét vẽ, con số dự phóng giữ nguyên.
 - Nút **Chồng các dự phóng cũ** vẽ lại tối đa 40 dự phóng trong quá khứ, cách nhau đúng một tầm dự phóng, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó; rê chuột vào để xem ngày tính, giá trị thật và lệch bao nhiêu. Không tính trendline vẽ tay. Lần bật đầu mất khoảng 0,2 giây.
 - Trendline vẽ tay được kéo dài qua đoạn dự phóng, và được tính là một mốc nếu đủ gần giá. Chưa đo trên quá khứ xem có giúp đoán đúng hơn không.
 - Nút **Thông số** mở bảng bên phải: giá, chỉ số cơ bản, số liệu dự phóng của ô đang chọn. Trình duyệt nhớ đang mở hay đóng.
@@ -112,7 +114,7 @@ Mỗi tab nhớ cách chia ô; mỗi ô nhớ mã, khung thời gian, loại gi�
 - Kéo một tab sang trái, phải trên dải để xếp lại thứ tự.
 - Mở mã khác từ bảng giá hoặc ô tìm mã **không thay tab đang xem dở**: đã có tab của mã đó thì vào tab ấy; vừa đóng thì mở lại, còn nguyên hình vẽ; chưa có thì thêm tab mới, chia ô và chỉ báo như tab đang mở. Riêng tab trống vừa thêm bằng nút **+** thì nhận luôn mã vừa tìm.
 - Cùng một mã ở hai ô, hai tab là hai bộ hình vẽ riêng: vẽ ở ô này, ô kia không thấy. Chỉ báo và hình vẽ có từ trước khi có tab nằm ở tab đầu tiên; tab mới của một mã được chép hình đã vẽ cho mã đó ở tab cũ.
-- Dùng chung cho mọi tab: thang giá Tự động / Cố định, thanh vẽ đóng hay mở, màu và độ dày nét vẽ.
+- Dùng chung cho mọi tab: thang giá Cố định / Tự động, thanh vẽ đóng hay mở, màu và độ dày nét vẽ.
 - Danh sách tab và cách chia ô ở khóa `stockboard.tabs.v1`; chỉ báo và hình vẽ của ô thêm sau có `@<id>` trong khóa. Bản cũ, mỗi ô một tab trên dải, được tự gộp lại khi mở trang.
 
 ### Chia màn hình

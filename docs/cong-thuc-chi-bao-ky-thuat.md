@@ -525,6 +525,8 @@ VI-  = SUM(VM-, 14) / SUM(TR, 14)
 
 Mọi đường vẽ đậm 10 nến đầu, từ nến 11 nhạt và mảnh hơn. Đậm ở đây là theo tầm 10 nến người dùng chọn, không phải theo độ tin cậy: rê chuột vào đường để xem đường đó đáng tin tới nến thứ mấy.
 
+Nét vẽ (người dùng chọn ngày 24/12/2026): các đường trên là trung vị nên đổi từ từ, nối từng nến thì thành đường cong. Nét vẽ đi ngang, chỉ bẻ chéo một nến ở nến h mà MID(n) đổi ngay cả khi giá đứng yên: đỉnh hoặc đáy của n − h nến cũ còn trong cửa sổ khác ở nến h − 1, hoặc h = n (cửa sổ hết nến cũ). Senkou A bẻ ở nến đổi của cả Tenkan và Kijun. Giữa hai nến đổi mà số vẫn trôi quá 3 px thì vẽ một đoạn chéo, ngang rồi chéo, hoặc chéo rồi ngang, lệch số tính ra không quá 6 px. Chỉ đổi nét vẽ, con số dự phóng và độ tin cậy giữ nguyên.
+
 **Kịch bản giá (hai đường trắng)**
 
 Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dưới trước. Dùng chung 200 đoạn mô phỏng (100 đoạn giá cũ và bản lật ngược) và trọng số mây cản của Tenkan, Kijun ở trên.

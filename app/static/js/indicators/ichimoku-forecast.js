@@ -20,6 +20,8 @@
  *     Senkou B và dao găm cộng thêm một nửa phần do đà: giá đi tiếp theo độ dốc 20 nến, mỗi nến yếu đi còn 90%.
  *   Mọi mũi tên dự phóng đậm 10 nến đầu, từ nến 11 mảnh và nhạt hơn (người dùng chọn). Đoạn đáng tin theo backtest của từng
  *     đường thì ghi ở câu giải thích khi rê chuột.
+ *   Nét vẽ đường Ichimoku dự phóng đi ngang, chỉ bẻ chéo ở nến mà đỉnh hay đáy cũ rơi khỏi cửa sổ n nến (stepsOf), như đường trong
+ *     lịch sử. Số dự phóng là trung vị nên đổi từ từ, nối từng nến thì thành đường cong. Chỉ đổi nét vẽ, con số giữ nguyên.
  *   Kịch bản giá (scenarioOf): không đoán một đường, mà đếm trong các kịch bản của cách M xem giá chạm vùng nào TRƯỚC.
  *     1. Mỗi phía của giá chọn một vùng đích, cách giá chừng 0,6 – 5 ATR (xem reachOf). Các mốc sát nhau gom thành một vùng. Điểm của vùng:
  *        Kijun, khe mây, mây mỏng của 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng: 1 điểm nếu thuộc ba khung ưu tiên (tầm 10 nến: các
@@ -100,7 +102,7 @@
   // làm vùng nặng điểm hơn, tức xác suất cao hơn. Ba khung quanh khung đang xem được ưu tiên: tầm ngắn lấy các khung nhỏ (đang xem
   // Ngày thì 1 giờ, 4 giờ, Ngày), tầm dài lấy các khung lớn (Ngày, Tuần, Tháng); khung khác vẫn tính, nhẹ hơn. Giá đã ở bên kia Kijun
   // so với đích (vừa vượt Kijun, hướng về mây) thì phía đó nặng thêm. Phía nào không có vùng mây thì lùi về cách chọn theo điểm.
-  const LONG_FROM = 18; // tầm từ 18 nến trở lên là dài hạn: giữa hai nút 10 và 26 nến
+  const LONG_FROM = 18; // tầm từ 18 nến trở lên là dài hạn: nút 5, 10, 15 là tầm ngắn, nút 20, 26 là tầm dài
   const AWAY_FRAME = 0.5; // điểm của Kijun, mây ở khung ngoài ba khung ưu tiên
   const BEYOND = 0.5; // mỗi khung ưu tiên có Kijun nằm sau giá (giá đi về phía đích đã qua Kijun) cộng chừng này điểm cho vùng mây phía đó
   const DRAWN = 3; // điểm của trendline người xem tự vẽ: bằng mức tối đa MOST, vì họ đã chủ động chọn đường này
@@ -182,6 +184,30 @@
       }
       return (hi + lo) / 2;
     });
+  }
+
+  /* Các nến dự phóng mà MID(n) đổi ngay cả khi giá đứng yên: đỉnh hoặc đáy cũ rơi khỏi cửa sổ n nến, hoặc cửa sổ hết nến cũ.
+   * Ở nến dự phóng k (1..count) cửa sổ còn n − k nến cũ, như project(). Trả các k đó, tăng dần. Đường dự phóng vẽ đi ngang rồi bẻ chéo
+   * đúng ở những nến này như Tenkan, Kijun trong lịch sử (người dùng chọn ngày 24/12/2026). Chỉ đổi nét vẽ, không đổi số dự phóng. */
+  function stepsOf(high, low, n, count) {
+    const last = high.length - 1;
+    const oldAt = (k) => {
+      let hi = -Infinity;
+      let lo = Infinity;
+      for (let m = 0; m < n - k && m <= last; m++) {
+        hi = Math.max(hi, high[last - m]);
+        lo = Math.min(lo, low[last - m]);
+      }
+      return [hi, lo];
+    };
+    const steps = [];
+    let before = oldAt(0);
+    for (let k = 1; k <= Math.min(count, n); k++) {
+      const now = oldAt(k);
+      if (now[0] !== before[0] || now[1] !== before[1]) steps.push(k);
+      before = now;
+    }
+    return steps;
   }
 
   /* Hàm sai số, xấp xỉ Abramowitz–Stegun 7.1.26 (lệch dưới 2 phần 10 triệu), x ≥ 0. JS không có sẵn. */
@@ -1029,10 +1055,13 @@
       tenkan: "Tenkan", kijun: "Kijun", senkouA: "Senkou A", senkouB: "Senkou B",
       dg1: `DG${p.dg1}`, dg2: `DG${p.dg2}`,
     };
+    // Chu kỳ MID(n) của từng đường, để biết nến nào công thức đổi (stepsOf). Senkou A là trung bình Tenkan và Kijun nên đổi theo cả hai.
+    const periods = { tenkan: [p.tenkan], kijun: [p.kijun], senkouA: [p.tenkan, p.kijun], senkouB: [p.senkouB], dg1: [p.dg1], dg2: [p.dg2] };
     const lines = [];
     for (const key of Object.keys(label)) {
       const values = ahead[key];
       if (!values) continue;
+      const steps = [...new Set(periods[key].flatMap((n) => stepsOf(s.high, s.low, n, values.length)))].sort((a, b) => a - b);
       const i0 = start[key] ?? last;
       const role = key === "dg1" || key === "dg2" ? ` ${roles(out[key][last], values[values.length - 1], price)}` : "";
       const sure = key === "senkouA" ? Math.floor((trusted(p.tenkan, res) + trusted(p.kijun, res)) / 2) : trusted(p[key], res);
@@ -1046,6 +1075,7 @@
         dash: true,
         arrow: true,
         straight: true, // vẽ thành vài đoạn ngang / chéo thẳng như đường trong lịch sử (người dùng chọn ngày 22/12/2026)
+        steps, // ...và chỉ bẻ chéo ở nến mà công thức đổi (24/12/2026), xem stepsOf
         fit: true,
       });
     }
@@ -1188,7 +1218,7 @@
     const lines = [...(out.forecast ? out.forecast.lines : []), ...(out.pricePath ? [{ ref: "pricePath", points: out.pricePath.lines[0].points }] : [])];
     return {
       atr: out.info ? out.info.atr : null,
-      lines: lines.map(({ ref, points }) => ({ ref, points: points.map(({ i, price }) => ({ h: i - (cut - from), price })) })),
+      lines: lines.map(({ ref, points, steps }) => ({ ref, steps, points: points.map(({ i, price }) => ({ h: i - (cut - from), price })) })),
     };
   }
 
@@ -1217,7 +1247,7 @@
       if (!memo.has(time)) memo.set(time, forecastAt(candles, cut, p, ctx));
       const { atr, lines: old } = memo.get(time);
       const start = cut;
-      for (const { ref, points } of old) {
+      for (const { ref, points, steps } of old) {
         const line = points.map(({ h, price }) => ({ i: start + h, price }));
         lines.push({
           ref,
@@ -1232,6 +1262,7 @@
           dash: true,
           dot: true,
           straight: ref !== "pricePath", // mũi tên giá vốn đã thẳng tới đích
+          steps,
         });
       }
     }
@@ -1277,7 +1308,7 @@
     name: "Ichimoku dự phóng",
     short: "Ichimoku dự phóng",
     desc:
-      "Ichimoku bộ số 9 – 17 – 26 kèm đường dự phóng, các kịch bản giá 10 hoặc 26 nến tới có xác suất (chạm vùng Kijun, khe mây, mây mỏng nào trước), khả năng xuyên mây và vượt dao găm, mây mỏng của 5 khung từ 1 giờ tới Tháng, vùng đỡ / vùng cản. " +
+      "Ichimoku bộ số 9 – 17 – 26 kèm đường dự phóng, các kịch bản giá 5 tới 26 nến tới có xác suất (chạm vùng Kijun, khe mây, mây mỏng nào trước), khả năng xuyên mây và vượt dao găm, mây mỏng của 5 khung từ 1 giờ tới Tháng, vùng đỡ / vùng cản. " +
       "Để tham khảo, không phải tín hiệu mua bán.",
     keywords:
       "tenkan kijun senkou chikou kumo may khe may may mong dao gam can bang dg65 dg129 ho tro khang cu vung do vung can trendline xu huong du bao du doan gia tuong lai forecast kich ban xac suat bollinger",
