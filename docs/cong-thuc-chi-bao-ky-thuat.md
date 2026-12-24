@@ -14,7 +14,7 @@ Mỗi chỉ báo được mô tả theo cùng một khuôn:
 | # | Chỉ báo | Tham số mặc định | Dùng để |
 |---|---------|------------------|---------|
 | 1 | [Ichimoku Trịnh Phát](#1-ichimoku-trịnh-phát) | 9 – 17 – 26 – 26 – 26; 65 – 129 | Xu hướng, hỗ trợ / kháng cự |
-| 2 | [Moving Average](#2-moving-average) (SMA, EMA, WMA, RMA) | n (ví dụ 20, 50, 200) | Làm mượt giá, nhìn xu hướng |
+| 2 | [Moving Average](#2-moving-average) (SMA, EMA, WMA, RMA) | n (mặc định 10; hay dùng 20, 50, 200) | Làm mượt giá, nhìn xu hướng |
 | 3 | [RSI](#3-rsi) | 14 | Sức tăng so với sức giảm |
 | 4 | [MACD](#4-macd) | 12, 26, 9 | Động lượng |
 | 5 | [Aroon](#5-aroon) | 14 | Đỉnh / đáy gần nhất cách đây bao lâu |
@@ -115,7 +115,7 @@ Kumo          = vùng giữa SenkouA và SenkouB
 ## 2. Moving Average
 
 - **Dùng để:** làm mượt giá, nhìn xu hướng.
-- **Tham số mặc định:** `n` là số phiên (ví dụ 20, 50, 200). Chuỗi đầu vào mặc định là giá đóng cửa `C`.
+- **Tham số mặc định:** SMA, `n` = 10 phiên (từ 24/12/2026; trước đó 20). `n` thường dùng: 20, 50, 200. Chuỗi đầu vào mặc định là giá đóng cửa `C`.
 
 ### Công thức
 

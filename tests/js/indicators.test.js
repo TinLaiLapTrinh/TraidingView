@@ -1801,6 +1801,7 @@ test("Hộp ƒx: nút Thêm, Tắt của từng chỉ báo", () => {
   // Khối lượng (chỉ báo mặc định) luôn một bản: đang hiện thì chỉ Tắt (ẩn), đang ẩn thì chỉ Thêm (hiện lại).
   assert.deepEqual(pickerState(volume, [{ hidden: false }]), { shown: 1, hidden: 0, canAdd: false, canOff: true });
   assert.deepEqual(pickerState(volume, [{ hidden: true }]), { shown: 0, hidden: 1, canAdd: true, canOff: false });
+  assert.equal(Indicators.defaults(ma, {}).period, 10); // MA mặc định 10 phiên (người dùng yêu cầu 24/12/2026)
 });
 
 test("Cột MACD: cột cao nhất giữ nguyên màu, cột càng thấp càng nhạt", () => {
