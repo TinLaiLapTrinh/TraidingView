@@ -78,6 +78,7 @@
    * Người dùng yêu cầu 24/12/2026: thêm, bỏ chỉ báo trong từng nhóm; sửa một lần là mọi biểu đồ (mọi tab, mọi mã) theo. Tham số, màu,
    * độ đậm vẫn riêng từng biểu đồ như trước (bản lưu chỉ báo của tab). Một chỉ báo thêm được nhiều lần với tham số khác (MA 20, MA 50).
    * Lưu ở khóa CUSTOM_KEY: { version, groups: { id nhóm: [tên mục] } (chỉ nhóm đã sửa), items: { "ma#1": { def, params, colors } },
+   * names: { id nhóm gốc: tên } (chỉ nhóm gốc đã đổi tên, ở ô Tên nhóm của ⚙, người dùng yêu cầu 25/12/2026),
    * made: [{ id: "own1", name, items }] (nhóm người dùng tự tạo, nút + cuối hàng nhóm, người dùng yêu cầu 24/12/2026), seq }.
    * seq: số của nhóm tự tạo gần nhất; không dùng lại id của nhóm đã xóa, vì tab đang đóng có thể còn ghi nhóm đó đang bật.
    * Mục tự thêm không xóa đi khi bỏ khỏi nhóm: biểu đồ của tab khác có thể còn giữ nó, tới lúc mở mới gỡ (syncMembers trong
@@ -86,10 +87,10 @@
   const CUSTOM_KEY = "stockboard.indicatorGroups";
   const CUSTOM_VERSION = 1;
   const CHANGE = "indicatorgroups"; // sự kiện trên window mỗi khi danh sách nhóm đổi, kể cả từ cửa sổ trình duyệt khác
-  const FIXED = ["volume"]; // nhóm không thêm bỏ được
+  const FIXED = ["volume"]; // nhóm không thêm bỏ chỉ báo, không đổi tên được
   const CUSTOM_RE = /^[a-z0-9-]+#\d+$/; // tên mục tự thêm: id chỉ báo # số thứ tự
   const MADE_RE = /^own\d+$/; // id nhóm tự tạo
-  const NAME_MAX = 40; // số ký tự tối đa của tên nhóm tự tạo, cho hàng nút khỏi dài
+  const NAME_MAX = 40; // số ký tự tối đa của tên nhóm, cho hàng nút khỏi dài
   const HEX = /^#[0-9a-f]{6}$/i;
   // Màu đường chính của bản thứ hai trở đi cùng loại trong một nhóm (MA 20 cạnh MA 50), để khỏi trùng màu; đổi được ở ⚙.
   const SPARE_COLORS = ["#ff9800", "#26c6da", "#ec407a", "#9ccc65", "#7e57c2", "#8d6e63"];
@@ -104,9 +105,9 @@
 
   const cleanName = (name) => (typeof name === "string" ? name.replace(/\s+/g, " ").trim().slice(0, NAME_MAX) : "");
 
-  /* Bản lưu → { groups, items, made, seq }; mục, nhóm, màu hỏng hoặc chỉ báo không còn thì bỏ qua. */
+  /* Bản lưu → { groups, items, names, made, seq }; mục, nhóm, màu, tên hỏng hoặc chỉ báo không còn thì bỏ qua. */
   function readCustom(value) {
-    const out = { groups: {}, items: {}, made: [], seq: 0 };
+    const out = { groups: {}, items: {}, names: {}, made: [], seq: 0 };
     if (!value || typeof value !== "object") return out;
     const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
     for (const [key, saved] of Object.entries(obj(value.items))) {
@@ -118,6 +119,8 @@
     for (const g of GROUPS) {
       const saved = obj(value.groups)[g.id];
       if (!FIXED.includes(g.id) && Array.isArray(saved)) out.groups[g.id] = [...new Set(saved.filter(known))];
+      const name = cleanName(obj(value.names)[g.id]);
+      if (!FIXED.includes(g.id) && name && name !== g.name) out.names[g.id] = name;
     }
     for (const saved of Array.isArray(value.made) ? value.made : []) {
       const { id, name, items } = obj(saved);
@@ -142,7 +145,7 @@
   function store() {
     const items = Object.fromEntries(Object.entries(custom.items).map(([key, { def, params, colors }]) => [key, { def, params, colors }]));
     try {
-      root.localStorage.setItem(CUSTOM_KEY, JSON.stringify({ version: CUSTOM_VERSION, groups: custom.groups, items, made: custom.made, seq: custom.seq }));
+      root.localStorage.setItem(CUSTOM_KEY, JSON.stringify({ version: CUSTOM_VERSION, groups: custom.groups, items, names: custom.names, made: custom.made, seq: custom.seq }));
     } catch (_) { /* trình duyệt chặn localStorage: chỉ mất phần ghi nhớ */ }
     changed();
   }
@@ -153,13 +156,14 @@
   const madeOf = (id) => state().made.find((g) => g.id === id) || null;
   const isMade = (id) => !!madeOf(id);
 
-  /* Nhóm theo id, với danh sách mục hiện tại; null nếu không có (nhóm tự tạo đã xóa). */
+  /* Nhóm theo id, với danh sách mục và tên hiện tại; null nếu không có (nhóm tự tạo đã xóa). */
   function groupOf(id) {
     const own = madeOf(id);
     if (own) return { ...own };
     const group = GROUPS.find((g) => g.id === id);
-    const items = group && state().groups[id];
-    return items ? { ...group, items } : group || null;
+    if (!group) return null;
+    const { groups, names } = state();
+    return { ...group, ...(Object.hasOwn(groups, id) ? { items: groups[id] } : {}), ...(Object.hasOwn(names, id) ? { name: names[id] } : {}) };
   }
 
   /* Mọi nhóm theo thứ tự trên hàng nút: các nhóm gốc, rồi nhóm người dùng tự tạo. */
@@ -232,12 +236,16 @@
     return id;
   }
 
-  /* Đổi tên nhóm tự tạo; tên trống thì giữ tên cũ. Trả về true nếu đã đổi. */
+  /* Đổi tên nhóm, mọi biểu đồ theo: nhóm tự tạo và nhóm gốc, trừ Khối lượng. Tên trống thì giữ tên cũ; nhóm gốc đặt lại đúng tên
+   * gốc thì coi như chưa đổi. Trả về true nếu đã đổi. */
   function renameGroup(id, name) {
-    const own = madeOf(id);
     const clean = cleanName(name);
-    if (!own || !clean || clean === own.name) return false;
-    own.name = clean;
+    const group = editable(id) && groupOf(id);
+    if (!group || !clean || clean === group.name) return false;
+    const own = madeOf(id);
+    if (own) own.name = clean;
+    else if (clean === GROUPS.find((g) => g.id === id).name) delete state().names[id];
+    else state().names[id] = clean;
     store();
     return true;
   }

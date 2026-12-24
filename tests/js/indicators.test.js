@@ -1789,7 +1789,12 @@ test("Nhóm chỉ báo: bản lưu danh sách nhóm hỏng thì bỏ phần hỏ
   assert.deepEqual(got.items["ma#1"].params, { type: "SMA", period: 1000 }); // tham số kẹp trong giới hạn
   assert.deepEqual(got.items["ma#1"].colors, { ma: "#ABCDEF" });
   assert.deepEqual(got.groups, { trade: ["rsi", "ma#1"] }); // nhóm Khối lượng không sửa được
-  assert.deepEqual(IndicatorGroups.readCustom(null), { groups: {}, items: {}, made: [], seq: 0 });
+  assert.deepEqual(IndicatorGroups.readCustom(null), { groups: {}, items: {}, names: {}, made: [], seq: 0 });
+  // Tên nhóm gốc đã đổi: bỏ khoảng trắng thừa, cắt 40 ký tự; Khối lượng, nhóm lạ, tên trống, tên trùng tên gốc thì bỏ.
+  const names = IndicatorGroups.readCustom({
+    names: { trade: "  Lướt   sóng ", strength: "x".repeat(60), volume: "KL", la: "y", mood: "   ", relation: "Nhóm 4: Tương quan", west: 5 },
+  });
+  assert.deepEqual(names.names, { trade: "Lướt sóng", strength: "x".repeat(40) });
   // Nhóm tự tạo: id phải đúng dạng own + số, không trùng; tên trống thì đặt tạm; mục lạ bỏ; seq không nhỏ hơn id đã có.
   const made = IndicatorGroups.readCustom({
     items: { "ma#1": { def: "ma", params: { period: 10 } } },
@@ -1820,10 +1825,9 @@ test("Nhóm chỉ báo tự tạo: tạo, thêm chỉ báo, đổi tên, xóa; m
     assert.deepEqual(G.itemsOf(["trade", id]).filter((k) => k === "rsi"), ["rsi"]); // bật cùng nhóm 1: RSI vẫn một đường
     G.remove(id, "rsi");
     assert.deepEqual(G.groupOf(id).items, ["ma#1"]);
-    // Đổi tên: bỏ khoảng trắng thừa, tên trống thì không đổi; tên nhóm gốc không đổi được.
+    // Đổi tên: bỏ khoảng trắng thừa, tên trống thì không đổi.
     assert.equal(G.renameGroup(id, "  Lướt   sóng  "), true);
     assert.equal(G.renameGroup(id, "   "), false);
-    assert.equal(G.renameGroup("trade", "Khác"), false);
     assert.equal(G.groupOf(id).name, "Lướt sóng");
     // Nhóm thứ hai lấy số nhóm nhỏ nhất chưa dùng; lưu lại rồi đọc lại (cửa sổ khác) vẫn còn.
     const second = G.createGroup();
@@ -1838,6 +1842,46 @@ test("Nhóm chỉ báo tự tạo: tạo, thêm chỉ báo, đổi tên, xóa; m
     assert.ok(G.groupOf("trade"));
     assert.equal(G.createGroup(), "own3");
     assert.ok(heard.length >= 8 && heard.every((type) => type === G.CHANGE));
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.dispatchEvent;
+    G.reload();
+  }
+});
+
+test("Nhóm chỉ báo gốc: đổi tên ở mọi biểu đồ, trừ Khối lượng; đặt lại tên gốc thì như chưa đổi", () => {
+  const map = new Map();
+  globalThis.localStorage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)) };
+  const heard = [];
+  globalThis.dispatchEvent = (e) => heard.push(e.type);
+  const G = IndicatorGroups;
+  try {
+    G.reload();
+    heard.length = 0;
+    assert.equal(G.renameGroup("trade", "  Lướt   sóng T+ "), true);
+    assert.deepEqual(heard, [G.CHANGE]); // hàng nút, menu ƒx của mọi ô dựng lại theo
+    assert.equal(G.groupOf("trade").name, "Lướt sóng T+");
+    assert.deepEqual(G.groupOf("trade").items, GROUPS.find((g) => g.id === "trade").items); // chỉ đổi tên, danh sách giữ nguyên
+    assert.equal(G.list().find((g) => g.id === "trade").name, "Lướt sóng T+");
+    assert.equal(GROUPS.find((g) => g.id === "trade").name, "Nhóm 1: Trade"); // bản gốc không bị sửa
+    assert.equal(G.edited("trade"), false); // "Lấy lại danh sách gốc" chỉ hiện khi danh sách đổi, không phải khi đổi tên
+    // Đổi tên và sửa danh sách cùng lúc, đọc lại (cửa sổ khác) vẫn còn cả hai.
+    G.add("trade", "ma", { period: 20 });
+    G.reload();
+    assert.equal(G.groupOf("trade").name, "Lướt sóng T+");
+    assert.ok(G.groupOf("trade").items.includes("ma#1"));
+    // Tên trống, tên như cũ: không đổi; Khối lượng, nhóm lạ: không đổi được.
+    assert.equal(G.renameGroup("trade", "  "), false);
+    assert.equal(G.renameGroup("trade", "Lướt sóng T+"), false);
+    assert.equal(G.renameGroup("volume", "KL"), false);
+    assert.equal(G.groupOf("volume").name, "Khối lượng");
+    assert.equal(G.renameGroup("la", "x"), false);
+    // Đặt lại đúng tên gốc: xóa khỏi bản lưu, như chưa từng đổi.
+    assert.equal(G.renameGroup("trade", "Nhóm 1: Trade"), true);
+    assert.equal(Object.hasOwn(JSON.parse(map.get(G.CUSTOM_KEY)).names, "trade"), false);
+    // Nhóm tự tạo lấy số nhóm chưa có trong tên đang hiện, kể cả tên nhóm gốc đã đổi: khỏi hai nút cùng tên.
+    G.renameGroup("market", "Nhóm 7");
+    assert.equal(G.groupOf(G.createGroup()).name, "Nhóm 8");
   } finally {
     delete globalThis.localStorage;
     delete globalThis.dispatchEvent;

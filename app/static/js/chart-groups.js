@@ -3,8 +3,9 @@
  * Nhóm có gì: js/indicators/groups.js. Bật, tắt, lưu: phần "Khối lượng và các nhóm chỉ báo" của js/chart-indicators.js.
  * Như thanh công cụ, mọi nút ở đây chỉ tác động đồ thị của ô đang chọn, và mỗi đồ thị nhớ riêng. Riêng thêm, bỏ chỉ báo của nhóm
  * (✕ và dòng "Thêm vào nhóm" ở bảng ⚙) đổi danh sách nhóm cho mọi biểu đồ (IndicatorGroups.add / remove).
- * Nút + vuông cuối hàng tạo một nhóm mới cho mọi biểu đồ (người dùng yêu cầu 24/12/2026) rồi mở ⚙ của nó để thêm chỉ báo; ⚙ của nhóm
- * tự tạo có thêm ô đổi tên và nút xóa nhóm. Hàng nút dựng lại mỗi khi danh sách nhóm đổi (IndicatorGroups.CHANGE).
+ * Nút + vuông cuối hàng tạo một nhóm mới cho mọi biểu đồ (người dùng yêu cầu 24/12/2026) rồi mở ⚙ của nó để thêm chỉ báo. ⚙ của mọi
+ * nhóm trừ Khối lượng có ô Tên nhóm, đổi tên ở mọi biểu đồ (nhóm gốc đổi được từ 25/12/2026); nhóm tự tạo có thêm nút xóa nhóm.
+ * Hàng nút dựng lại mỗi khi danh sách nhóm đổi (IndicatorGroups.CHANGE).
  * Bảng ⚙ nổi trên biểu đồ, không đẩy biểu đồ xuống; vẫn kéo và phóng biểu đồ được khi bảng đang mở.
  * Khi chia màn hình, nút ƒx trên dòng tên mỗi ô mở một menu nhỏ làm cùng các việc đó cho riêng ô ấy (menu). */
 
@@ -193,9 +194,11 @@
         const made = IndicatorGroups.isMade(editing);
         panel.innerHTML =
           `<div class="set-head"><b>Cài đặt ${esc(group.name)}</b>` +
+          (editable
+            ? `<label class="set-name" title="Đổi tên ở mọi biểu đồ">Tên nhóm <input type="text" data-act="rename" value="${esc(group.name)}" maxlength="40" autocomplete="off" spellcheck="false"></label>`
+            : "") +
           (made
-            ? `<label class="set-name">Tên nhóm <input type="text" data-act="rename" value="${esc(group.name)}" maxlength="40" autocomplete="off" spellcheck="false"></label>` +
-              `<button type="button" data-act="delete-group" title="Xóa nhóm này ở mọi biểu đồ; chỉ báo của nhóm được gỡ khỏi biểu đồ đang bật nhóm">Xóa nhóm</button>`
+            ? `<button type="button" data-act="delete-group" title="Xóa nhóm này ở mọi biểu đồ; chỉ báo của nhóm được gỡ khỏi biểu đồ đang bật nhóm">Xóa nhóm</button>`
             : "") +
           `<button type="button" data-act="reset" title="Tham số, màu, độ đậm về mặc định, trên biểu đồ này">Về mặc định</button>` +
           (IndicatorGroups.edited(editing) ? `<button type="button" data-act="restore" title="Bỏ các chỉ báo đã thêm, lấy lại các chỉ báo đã bỏ, ở mọi biểu đồ">Lấy lại danh sách gốc</button>` : "") +
