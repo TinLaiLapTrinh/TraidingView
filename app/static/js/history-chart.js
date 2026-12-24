@@ -22,6 +22,7 @@
   const usable = (res) => (resButton(res) ? res : "D"); // khung tab đã nhớ nhưng nay không còn nút
   // Chỉ số nhóm ngành (NGANH:BDS_TM) chỉ có khung Ngày, Tuần, Tháng: các nút khác tắt khi ô đang xem mã ngành.
   const isSector = (t) => String(t || "").startsWith(window.APP.sectorExchange + ":");
+  const noTradingView = new Set(window.APP.noTradingView || []); // chỉ số TradingView không có (HNX30, VNX50...)
   const SECTOR_FRAMES = new Set(["D", "W", "M"]);
   const SECTOR_HINT = "Chỉ số ngành chỉ có khung Ngày, Tuần, Tháng";
 
@@ -329,7 +330,7 @@
     if (active.ticker === headTicker) return;
     headTicker = window.APP.ticker = active.ticker;
     $("tv-link").href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(headTicker);
-    $("tv-link").hidden = isSector(headTicker); // chỉ số ngành do app tự tính, TradingView không có
+    $("tv-link").hidden = isSector(headTicker) || noTradingView.has(headTicker); // chỉ số ngành do app tự tính, TradingView không có
     document.dispatchEvent(new CustomEvent("symbolchange", { detail: headTicker })); // symbol.js: đầu trang, giá realtime
   }
 

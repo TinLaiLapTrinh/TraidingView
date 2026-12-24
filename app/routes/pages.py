@@ -4,7 +4,7 @@ import re
 
 from flask import Blueprint, abort, current_app, redirect, render_template, url_for
 
-from ..services import sector_index
+from ..services import market_index, sector_index
 
 bp = Blueprint("pages", __name__)
 
@@ -27,7 +27,8 @@ def filter_page():
 
 @bp.get("/nhom-nganh")
 def groups_page():
-    return render_template("groups.html")
+    # Hàng nút "Chỉ số thị trường" ở đầu trang: mở đồ thị chung (VN30, VNMidcap...) như nút đồ thị của từng nhóm ngành.
+    return render_template("groups.html", market_indexes=market_index.CATEGORIES)
 
 
 @bp.get("/rrg")
@@ -64,6 +65,8 @@ def symbol(ticker):
         chart_mode=chart_mode,
         history_exchanges=sorted(cfg["HISTORY_EXCHANGES"] | {sector_index.EXCHANGE}),
         sector_exchange=sector_index.EXCHANGE,
+        index_tickers=market_index.TICKERS,  # thanh thông tin: chỉ số không có sổ lệnh, khối ngoại, định giá
+        no_tradingview=market_index.NO_TRADINGVIEW,  # chỉ số TradingView không có: ẩn nút "Mở trên TradingView"
         refresh_interval=cfg["REFRESH_INTERVAL"],
         assistant=current_app.extensions["assistant"].public(),  # trợ lý AI: có bật không, model chọn được
     )

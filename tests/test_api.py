@@ -115,6 +115,17 @@ def test_symbol_page_link_mode_when_widget_blocked_and_no_history(client):
     assert 'chartMode: "link"' in html
 
 
+def test_groups_page_lists_market_indexes(client):
+    html = client.get("/nhom-nganh").get_data(as_text=True)
+    assert 'href="/symbol/HOSE:VNMIDCAP"' in html and "VNMidcap · Mid cap" in html and "VN30 · Large cap" in html
+
+
+def test_symbol_page_hides_tradingview_link_for_indexes_it_lacks(client):
+    html = client.get("/symbol/HNX:HNX30").get_data(as_text=True)
+    assert "hidden>Mở trên TradingView" in html and '"HNX:HNX30"' in html  # window.APP.noTradingView
+    assert "hidden>Mở trên TradingView" not in client.get("/symbol/HOSE:VN30").get_data(as_text=True)
+
+
 def test_symbol_page_rejects_bad_ticker(client):
     assert client.get("/symbol/<script>").status_code == 404
 
@@ -156,15 +167,16 @@ def test_search_empty_query(client):
     assert client.get("/api/search?q=vnm").get_json()["items"][0]["ticker"] == "HOSE:VNM"
 
 
-def test_search_puts_vn_indexes_before_tradingview_results(monkeypatch):
+def test_search_puts_vn_indexes_before_tradingview_results(client, monkeypatch):
     tv = TradingViewClient()
     found = [{"exchange": "KRX", "symbol": f"VN30{k}", "description": "x", "currency_code": "KRW"} for k in range(12)]
     monkeypatch.setattr(tv, "_request", lambda *a, **k: found)
-    tickers = lambda text: [it["ticker"] for it in tv.search(text)]  # noqa: E731
+    client.app.extensions["tradingview"] = tv
+    tickers = lambda text: [it["ticker"] for it in client.get(f"/api/search?q={text}").get_json()["items"]]  # noqa: E731
     assert tickers("vnindex")[0] == "HOSE:VNINDEX"
     assert tickers("VN-Index")[0] == "HOSE:VNINDEX"
     assert tickers("vn30")[:2] == ["HOSE:VN30", "KRX:VN300"]
-    assert len(tickers("vn")) == 10  # vẫn đúng giới hạn
+    assert len(tv.search("vn")) == 10  # TradingView vẫn đúng giới hạn
     assert tickers("fpt")[0] == "KRX:VN300"  # không khớp chỉ số nào: giữ nguyên thứ tự của TradingView
 
 
@@ -265,6 +277,43 @@ def test_history_index_daily_comes_from_dnse(client):
     assert client.fetches == []  # không gọi VNDirect
     client.get("/api/history/HOSE:VIC")  # cổ phiếu khung Ngày vẫn lấy VNDirect
     assert client.hourly_fetches[-1][1]["symbol"] == "VN30"
+
+
+def test_history_market_index_uses_vndirect_name_without_asking_tradingview(client):
+    # FakeTV coi mọi mã khác VN30 là cổ phiếu: chỉ số trong danh sách không cần hỏi TradingView loại mã.
+    data = client.get("/api/history/HOSE:VNMIDCAP").get_json()
+    assert data["source"] == "VNDirect" and data["adjusted"] is False and data["adjustable"] is False
+    assert data["candles"][-1]["close"] == 239.0  # điểm, không nhân 1000
+    assert client.fetches[-1][:2] == ("VNMID", "D") and client.hourly_fetches == []  # DNSE không có VNMidcap: khỏi hỏi
+    client.get("/api/history/HNX:HNX30?resolution=5")
+    assert client.fetches[-1][:2] == ("HNX30", "5")
+
+
+def test_history_vn100_daily_prepends_older_vndirect_candles(client):
+    # DNSE chỉ có VN100 từ 27/08/2025: phần cũ hơn lấy VNDirect, `source` ghi ngày ghép.
+    client.hourly = {"t": [1797991200, 1798077600], "o": [1600, 1590], "h": [1605, 1592], "l": [1590, 1580],
+                     "c": [1595, 1583.1], "v": [1, 2]}
+    data = client.get("/api/history/HOSE:VN100").get_json()
+    assert data["source"] == "DNSE (trước 23/12/2026: VNDirect)"
+    assert [c["time"] for c in data["candles"]] == [1700000000, 1700006400, 1797984000, 1798070400]
+    assert client.fetches[-1][:2] == ("VN100", "D")
+    client.fetches.clear()
+    client.get("/api/history/HOSE:VN100?from=1797900000&to=1798100000")  # hỏi một đoạn: không ghép
+    assert client.fetches == []
+
+
+def test_history_dnse_only_index_reports_errors(client):
+    assert client.get("/api/history/HOSE:VNXALLSHARE").status_code == 502  # DNSE lỗi, VNDirect không có: không lùi
+    res = client.get("/api/history/HOSE:VNXALLSHARE?resolution=15")
+    assert res.status_code == 400 and "1 giờ trở lên" in res.get_json()["error"]
+
+
+def test_symbol_info_of_market_index(client):
+    data = client.get("/api/symbol/HNX:HNX30").get_json()  # TradingView không có: tính từ nến ngày
+    assert data["type"] == "index" and data["source"] == "VNDirect" and data["description"].startswith("Chỉ số HNX30")
+    assert (data["price"], data["change"], data["change_pct"]) == (239.0, 2.5, 1.06)
+    data = client.get("/api/symbol/HOSE:VNMIDCAP").get_json()  # TradingView có: hỏi như trước, mô tả tiếng Việt
+    assert data["symbol"] == "VNMIDCAP" and data["description"].startswith("Chỉ số VNMidcap · Mid cap")
 
 
 def test_history_passes_from_to(client):

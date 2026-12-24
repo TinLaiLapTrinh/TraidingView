@@ -13,14 +13,6 @@ from .cache import TTLCache
 SCANNER_URL = "https://scanner.tradingview.com/{market}/scan"
 SEARCH_URL = "https://symbol-search.tradingview.com/symbol_search/"
 
-# Chỉ số VN thêm vào kết quả tìm kiếm: symbol-search lọc theo cổ phiếu nên gõ "VNINDEX" không ra gì. Chỉ gồm chỉ số có
-# đủ nến ngày ở VNDirect (kiểm tra 21/12/2026; HNXINDEX có giá nhưng không có nến ngày).
-INDEXES = {
-    "HOSE:VNINDEX": "Chỉ số VN-Index",
-    "HOSE:VN30": "Chỉ số VN30",
-    "HOSE:VN100": "Chỉ số VN100",
-}
-
 VN_EXCHANGES = ("HOSE", "HNX", "UPCOM")
 
 # Thị trường cổ phiếu hỗ trợ: key = tên thị trường trong URL scanner.
@@ -212,7 +204,8 @@ class TradingViewClient:
         return rows[0] if rows else None
 
     def search(self, text, limit=10):
-        """Gợi ý mã theo từ khóa: chỉ số VN khớp phần đầu (INDEXES), rồi tới symbol-search của TradingView.
+        """Gợi ý mã theo từ khóa từ symbol-search của TradingView (chỉ cổ phiếu: chỉ số VN thêm ở /api/search, xem
+        services/market_index.py).
 
         Mã VN trùng đúng từ khóa đứng trước: gõ "MWG" thì TradingView trả mã của sàn Mỹ đầu tiên, mà phím Enter
         mở kết quả đầu.
@@ -224,14 +217,9 @@ class TradingViewClient:
             results = self._request("GET", SEARCH_URL, params=params)
             self._cache.set(cache_key, results)
         typed = text.strip().upper().replace("-", "").replace(" ", "")
-        out = [
-            {"ticker": ticker, "symbol": symbol, "description": name, "exchange": exchange, "currency": None}
-            for ticker, name in INDEXES.items()
-            for exchange, symbol in [ticker.split(":")]
-            if len(typed) >= 2 and symbol.startswith(typed)
-        ]
+        out = []
         vn_first = sorted(results, key=lambda r: not (r.get("exchange") in VN_EXCHANGES and r.get("symbol") == typed))
-        for r in vn_first[: limit - len(out)]:
+        for r in vn_first[:limit]:
             exchange = r.get("exchange") or r.get("source_id") or ""
             symbol = r.get("symbol", "")
             out.append(

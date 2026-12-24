@@ -39,6 +39,8 @@ app/services/
   collector.py, store.py nạp dữ liệu vào kho, ghi hàng loạt
   groups.py, rrg.py      nhóm ngành kiểu công ty chứng khoán, RRG
   sector_index.py        chỉ số nhóm ngành NGANH:BDS_TM vẽ trên trang biểu đồ như một mã
+  market_index.py        chỉ số thị trường (VN30, VNMidcap, VNSmallcap, VN100, HNX30...): danh sách, tên mã ở DNSE/VNDirect,
+                         có trên TradingView không, tìm kiếm, sửa nến lỗi; /api/history lấy nến qua _index_history
   filters.py, indicators.py  bộ lọc và công thức bản Python
   llm.py                 nơi duy nhất gọi NVIDIA, Gemini (mô hình của trợ lý AI)
   assistant.py           trợ lý AI: danh sách model, ngữ cảnh gửi mô hình, chạy nền, lịch sử chat
@@ -86,6 +88,7 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Trường `view` gửi trợ lý (`assistant-core.js`) | `clean_view` trong `assistant.py`, `tests/js/assistant.test.js` |
 | `get candles()` của `chart-cell.js`, `window.ChartPage` của `history-chart.js` | `assistant.js` đọc hai chỗ này để dựng ngữ cảnh |
 | Trường trả về của `/api/panel/*`, `stock_panel.py` | `stock-panel.js`, `tests/test_stock_panel.py` |
+| Danh sách chỉ số trong `market_index.py` | `tests/test_market_index.py`; đo lại tên mã ở DNSE, VNDirect, TradingView trước khi thêm (mã sai trả rỗng, không báo lỗi) |
 | Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
 
 ## Lệnh thường dùng

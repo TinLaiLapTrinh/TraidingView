@@ -1216,6 +1216,14 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 @media (prefers-reduced-motion: reduce) { .lg-live::before { animation: none; } }
 
 /* ---------- Trang Nhóm ngành ---------- */
+/* Hàng chỉ số thị trường ở đầu trang: tên nhóm bên trái, các nút mở đồ thị bên phải; hẹp thì xuống dòng */
+.idx-row { display: flex; align-items: baseline; gap: 6px 12px; margin-bottom: 8px; }
+.idx-cat { flex: none; width: 120px; font-size: 13px; }
+.idx-row .chip { padding: 4px 10px; font-size: 13px; text-decoration: none; }
+.idx-row .chip:hover, .idx-row .chip:focus-visible { color: var(--text); border-color: var(--accent); }
+.idx-note { margin: 8px 0 0; font-size: 12px; }
+.filter-h .muted { font-weight: 400; font-size: 13px; }
+@media (max-width: 640px) { .idx-row { flex-direction: column; } .idx-cat { width: auto; } }
 .groups-toolbar { margin-bottom: 12px; }
 .groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; margin-top: 16px; }
 .group-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; scroll-margin-top: 16px; }

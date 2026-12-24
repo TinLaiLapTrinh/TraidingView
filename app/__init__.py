@@ -172,8 +172,11 @@ def create_app(config_object="app.config.Config"):
 
     register_cli(app)
 
+    from .services.dnse import DnseError
+
     @app.errorhandler(TradingViewError)
     @app.errorhandler(HistoryError)
+    @app.errorhandler(DnseError)  # nến chỉ số chỉ có ở DNSE (VNXALLSHARE, VN50GROWTH): DNSE lỗi thì báo, không lùi nguồn khác
     def handle_upstream_error(exc):
         return jsonify(error=str(exc)), 502
 

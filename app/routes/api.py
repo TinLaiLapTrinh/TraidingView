@@ -8,8 +8,9 @@ import time
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
 from .. import db
-from ..services import sector_index, stock_panel
+from ..services import market_index, sector_index, stock_panel
 from ..services.dnse import BAR_RESOLUTIONS, SECOND_RESOLUTIONS, DnseError
+from ..services.history import HistoryError
 from ..services.tradingview import MARKETS
 from ..services.vps import VpsError
 
@@ -147,20 +148,38 @@ def quotes():
     return jsonify(items=tv().quotes(tickers))
 
 
-@bp.get("/symbol/<ticker>")
-def symbol(ticker):
-    """GET /api/symbol/HOSE:VNM — mã chỉ số ngành (NGANH:BDS_TM) tính từ kho nến, không hỏi TradingView."""
-    ticker = _valid_ticker(ticker)
+def _symbol_info(ticker):
+    """Thông tin một mã (đầu trang, thanh thông tin, trợ lý AI), None nếu không có.
+
+    Chỉ số nhóm ngành (NGANH:BDS_TM) tính từ kho nến; chỉ số thị trường TradingView không có (HNX30, VNX50...) tính từ
+    nến ngày, trường `source` ghi nguồn nến; mã khác hỏi TradingView.
+    """
     code = _sector_code(ticker)
     if code is not None:
-        data = sectors().info(code)
-        return jsonify(data) if data else (jsonify(error=f"Không có nhóm ngành {code}"), 404)
+        return sectors().info(code)
+    ix = market_index.get(ticker)
+    if ix is not None and not ix.tv:
+        result = _index_history(ix, "D", None, None)
+        return market_index.info(ix, result["candles"], result["source"])
     data = tv().symbol(ticker)
-    if data is None:
-        return jsonify(error=f"Không tìm thấy mã {ticker}"), 404
     if isinstance(data, dict):
         data.setdefault("ticker", ticker.upper())
-        _attach_groups([data])
+        if ix is not None:  # chỉ số không có nhóm ngành trong bảng symbols; TradingView ghi tên tiếng Anh ("VNMidcap Index")
+            data["description"] = market_index.description(ix)
+        else:
+            _attach_groups([data])
+    return data
+
+
+@bp.get("/symbol/<ticker>")
+def symbol(ticker):
+    """GET /api/symbol/HOSE:VNM — mã chỉ số ngành (NGANH:BDS_TM) và chỉ số thị trường TradingView không có (HNX:HNX30)
+    tính từ nến, không hỏi TradingView."""
+    ticker = _valid_ticker(ticker)
+    data = _symbol_info(ticker)
+    if data is None:
+        code = _sector_code(ticker)
+        return jsonify(error=f"Không có nhóm ngành {code}" if code is not None else f"Không tìm thấy mã {ticker}"), 404
     return jsonify(data)
 
 
@@ -175,7 +194,7 @@ def history(ticker):
         sự trả về) và `adjustable` (có chuyển đổi được hay không).
     Khung 60, và khung D của chỉ số, lấy từ DNSE; lỗi hoặc không có mã thì lùi về VNDirect. `source` cho biết nguồn
     thực sự dùng. Chỉ số lấy DNSE vì giá cao, thấp giống AmiBroker của người dùng (chọn ngày 24/12/2026, xem dnse.py).
-    Mã chỉ số ngành (NGANH:BDS_TM): xem _sector_history.
+    Mã chỉ số ngành (NGANH:BDS_TM): xem _sector_history. Chỉ số thị trường (HOSE:VNMIDCAP...): xem _index_history.
     """
     ticker = _valid_ticker(ticker)
     exchange, symbol = ticker.split(":", 1)
@@ -183,16 +202,24 @@ def history(ticker):
         return _sector_history(ticker, symbol)
     if exchange not in current_app.config["HISTORY_EXCHANGES"]:
         raise ValueError(f"Chưa hỗ trợ lịch sử giá cho sàn {exchange}")
+    resolution = request.args.get("resolution", "D")
+    start, end = _optional_int_arg("from"), _optional_int_arg("to")
+
+    ix = market_index.get(ticker)
+    if ix is not None:  # biết sẵn là chỉ số và tên ở từng nguồn: khỏi hỏi TradingView loại mã
+        if resolution in SECOND_RESOLUTIONS:
+            raise ValueError("Nến giây chỉ có cho cổ phiếu/ETF sàn có giá realtime (không có cho chỉ số)")
+        result = _index_history(ix, resolution, start, end)
+        return jsonify(ticker=ticker, resolution=resolution, adjusted=False, adjustable=False, source=result["source"],
+                       count=len(result["candles"]), candles=result["candles"])
 
     # Cần loại mã: chỉ số có đơn vị giá khác và không có cổ tức/chia tách để điều chỉnh.
     info = tv().symbol(ticker)
     if info is None:
         return jsonify(error=f"Không tìm thấy mã {ticker}"), 404
 
-    resolution = request.args.get("resolution", "D")
     if resolution in SECOND_RESOLUTIONS:
         return _second_history(ticker, exchange, symbol, info, resolution)
-    start, end = _optional_int_arg("from"), _optional_int_arg("to")
     is_index = info.get("type") == "index"
     adjusted = _bool_arg("adjust", True)
     source = "DNSE"
@@ -239,6 +266,55 @@ def _sector_history(ticker, code):
         count=len(data["candles"]),
         candles=data["candles"],
     )
+
+
+def _index_history(ix, resolution, start, end):
+    """Nến của chỉ số thị trường (services/market_index.py): {candles, adjusted, adjustable, source}.
+
+    Khung 1 giờ và Ngày lấy DNSE nếu DNSE có chỉ số này (giá cao, thấp giống AmiBroker của người dùng), lỗi thì lùi về
+    VNDirect và `source` nói rõ; không có ở VNDirect thì báo lỗi DNSE (502). Nến ngày DNSE của VN100 chỉ từ 27/08/2025:
+    ghép phần cũ hơn của VNDirect vào trước (market_index.SPLICE_OLDER), `source` ghi ngày ghép. Khung phút chỉ có ở
+    VNDirect, tên mã theo VNDirect (VNMIDCAP -> VNMID). Nến lỗi của nguồn (râu vọt hàng chục %) được cắt về thân nến
+    (market_index.repair), `source` ghi số nến đã sửa.
+    """
+    result = _index_candles(ix, resolution, start, end)
+    candles, fixed = market_index.repair(result["candles"])
+    source = result["source"] + (f" · sửa {fixed} nến lỗi" if fixed else "")
+    return {**result, "candles": candles, "source": source}
+
+
+def _index_candles(ix, resolution, start, end):
+    """Nến của chỉ số như nguồn trả (xem _index_history)."""
+    chart = current_app.extensions["dnse_chart"]
+    frame = {"60": "1 giờ", "D": "ngày"}.get(resolution)
+    if ix.dnse and frame:
+        try:
+            if resolution == "60":
+                candles = chart.hourly(ix.symbol, start, end, is_index=True)
+            else:
+                candles = chart.daily(ix.symbol, start, end)
+            if not candles:
+                raise DnseError(f"DNSE không có nến {frame} của chỉ số {ix.name}")
+        except DnseError as exc:
+            if not ix.vnd:
+                raise
+            log.warning("Nến %s %s: lùi về VNDirect (%s)", frame, ix.symbol, exc)
+        else:
+            source = "DNSE"
+            if resolution == "D" and start is None and ix.ticker in market_index.SPLICE_OLDER:
+                try:
+                    older = history_client().candles(ix.vnd, "D", end=end, is_index=True)["candles"]
+                except HistoryError as exc:  # vẫn trả nến DNSE; `source` đúng với nến trả về
+                    log.warning("Nến ngày cũ của %s từ VNDirect: bỏ qua (%s)", ix.symbol, exc)
+                    older = []
+                candles, since = market_index.splice(candles, older)
+                if since:
+                    source = f"DNSE (trước {since}: VNDirect)"
+            return {"candles": candles, "adjusted": False, "adjustable": False, "source": source}
+    if not ix.vnd:
+        raise ValueError(f"Chỉ số {ix.name} chỉ có khung 1 giờ trở lên (VNDirect không có chỉ số này)")
+    result = history_client().candles(ix.vnd, resolution, start=start, end=end, is_index=True)
+    return {**result, "source": "VNDirect"}
 
 
 def _dnse_history(fetch, symbol, frame, is_index):
@@ -514,18 +590,22 @@ def rrg_stream():
 
 @bp.get("/search")
 def search():
-    """GET /api/search?q=vnm — kèm chỉ số nhóm ngành khớp chữ gõ ("bđs", "ngân hàng", "ngành").
+    """GET /api/search?q=vnm — kèm chỉ số thị trường ("vn30", "mid cap", "chỉ số") và chỉ số nhóm ngành ("bđs", "ngành").
 
-    Chỉ số ngành đứng đầu, trừ mã trùng đúng chữ gõ: phím Enter mở kết quả đầu, gõ "VIN" vẫn ra mã VIN."""
+    Thứ tự: mã trùng đúng chữ gõ (chỉ số trước), chỉ số ngành, chỉ số thị trường, rồi kết quả TradingView. Phím Enter mở
+    kết quả đầu: gõ "VIN" vẫn ra mã VIN, gõ "VN30" ra chỉ số VN30, gõ "ngân hàng" ra nhóm ngành của app trước VNFIN."""
     text = (request.args.get("q") or "").strip()
     if len(text) < 1:
         return jsonify(items=[])
     items = tv().search(text)
-    found = sector_index.search(text)
+    found = sector_index.search(text) + market_index.search(text)
     if found:
         typed = text.upper()
-        exact = [it for it in items if it.get("symbol") == typed or it.get("ticker") == typed]
-        items = exact + found + [it for it in items if it not in exact]
+        hit = lambda it: it.get("symbol") == typed or it.get("ticker") == typed  # noqa: E731
+        ours = {it["ticker"] for it in found}
+        items = [it for it in items if it.get("ticker") not in ours]
+        exact = [it for it in found if hit(it)] + [it for it in items if hit(it)]
+        items = exact + [it for it in found if it not in exact] + [it for it in items if it not in exact]
     return jsonify(items=items)
 
 
@@ -547,23 +627,22 @@ def _json_body():
 
 
 def _assistant_info(ticker):
-    """Thông tin mã cho ngữ cảnh: (info, lời ghi chú nếu thiếu). Chỉ số ngành tính từ kho, mã khác hỏi TradingView.
+    """Thông tin mã cho ngữ cảnh: (info, lời ghi chú nếu thiếu). Cùng nguồn với /api/symbol (_symbol_info).
 
-    TradingView lỗi thì vẫn phân tích được bằng số liệu biểu đồ: lỗi được ghi thẳng vào ngữ cảnh để mô hình (và người đọc
+    Nguồn lỗi thì vẫn phân tích được bằng số liệu biểu đồ: lỗi được ghi thẳng vào ngữ cảnh để mô hình (và người đọc
     ngữ cảnh) biết thiếu phần nào, không im lặng bỏ qua.
     """
     from ..services.tradingview import TradingViewError
 
     code = _sector_code(ticker)
-    if code is not None:
-        info = sectors().info(code)
-        if info is None:
-            raise ValueError(f"Không có nhóm ngành {code}")
-        return info, None
     try:
-        info = tv().symbol(ticker)
+        info = _symbol_info(ticker)
     except TradingViewError as exc:
         return None, f"không lấy được thông tin mã từ TradingView ({exc})"
+    except (HistoryError, DnseError) as exc:
+        return None, f"không lấy được nến ngày của chỉ số ({exc})"
+    if info is None and code is not None:
+        raise ValueError(f"Không có nhóm ngành {code}")
     return info, None if info else "TradingView không có thông tin mã này"
 
 
