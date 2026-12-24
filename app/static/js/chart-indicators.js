@@ -136,16 +136,21 @@
     return out;
   }
 
-  /* Đường đổi màu theo ngưỡng (plot.split, Ulcer Index): điểm có giá trị > ngưỡng tô color2, còn lại color. Thư viện tô đoạn nối
-   * theo màu điểm trước, nên đoạn đi lên vượt ngưỡng vẫn mang màu dưới ngưỡng tới điểm đầu tiên vượt. Điểm trong suốt (chỗ hở) giữ nguyên. */
+  /* Đường đổi màu theo ngưỡng (plot.split, Ulcer Index): đoạn nối mang màu của phiên CUỐI đoạn, như AmiBroker (đối chiếu ảnh VN30
+   * tuần ngày 24/12/2026: đoạn 13/07 → 20/07/2026 đi từ 4,36 lên 5,20 đã đỏ). Thư viện tô đoạn nối theo màu điểm đầu đoạn, nên
+   * màu của điểm k lấy theo giá trị của điểm k + 1; điểm cuối theo chính nó. Điểm trong suốt (chỗ hở) giữ nguyên.
+   * Trả thời điểm của các điểm trên ngưỡng (số trên chú thích tô màu theo chính phiên đó). */
   function splitColors(data, threshold, st, alpha = 1) {
     const paint = (c) => (alpha < 1 ? withAlpha(c, alpha) : ink(c));
     const [low, high] = [paint(st.color), paint(st.color2 || st.color)];
-    const above = new Set(); // thời điểm của các điểm trên ngưỡng
-    for (const d of data) {
-      if (d.value === undefined || d.color === "transparent") continue;
-      d.color = d.value > threshold ? high : low;
+    const real = (d) => d !== undefined && d.value !== undefined;
+    const above = new Set();
+    for (let k = 0; k < data.length; k++) {
+      const d = data[k];
+      if (!real(d)) continue;
       if (d.value > threshold) above.add(d.time);
+      if (d.color === "transparent") continue;
+      d.color = (real(data[k + 1]) ? data[k + 1] : d).value > threshold ? high : low;
     }
     return above;
   }

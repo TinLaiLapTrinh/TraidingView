@@ -3238,8 +3238,9 @@ __FRAMES__
     const bars = plot.type === "histogram", values = out[plot.key], sign = plot.colorBy ? out[plot.colorBy] : values, data = [];
     for (let i = 0; i <= end; i++) {
       if (!isNum(values[i])) continue;
-      // plot.split (Ulcer Index): điểm trên ngưỡng mang màu thứ hai, như cột âm của histogram.
-      const second = bars ? sign[i] < 0 : plot.split ? values[i] > plot.split(s.params) : false;
+      // plot.split (Ulcer Index): đoạn nối mang màu thứ hai khi phiên cuối đoạn trên ngưỡng, như AmiBroker (xem splitColors ở web).
+      const ahead = i < end && isNum(values[i + 1]) ? values[i + 1] : values[i];
+      const second = bars ? sign[i] < 0 : plot.split ? ahead > plot.split(s.params) : false;
       const name = second ? plot.key + "2" : plot.key, dim = i > cut ? 0.5 : 1;
       // Thư viện luôn nối hai điểm liền nhau, và tô đoạn nối theo màu điểm trước: muốn hở (SuperTrend đổi chiều) thì điểm trước chỗ hở để trong suốt.
       const hole = plot.gaps && i < end && !isNum(values[i + 1]);

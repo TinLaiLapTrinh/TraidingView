@@ -1467,11 +1467,12 @@ test("Bạch tuộc: chưa có công thức gốc thì chỉ giữ khung trống
   assert.deepEqual(def.params, []);
 });
 
-test("Đường đổi màu theo ngưỡng: điểm trên ngưỡng tô màu thứ hai, chỗ hở giữ trong suốt", () => {
-  const data = [{ time: 1, value: 4 }, { time: 2, value: 5 }, { time: 3, value: 6, color: "transparent" }, { time: 4 }, { time: 5, value: 7 }];
+test("Đường đổi màu theo ngưỡng: đoạn nối mang màu phiên cuối đoạn như AmiBroker, chỗ hở giữ trong suốt", () => {
+  const data = [{ time: 1, value: 4 }, { time: 2, value: 5 }, { time: 3, value: 6, color: "transparent" }, { time: 4 }, { time: 5, value: 7 }, { time: 6, value: 3 }];
   const above = splitColors(data, 5, { color: "#1565c0", color2: "#ef5350" });
-  assert.deepEqual(data.map((d) => d.color), ["#1565c0", "#1565c0", "transparent", undefined, "#ef5350"]); // = ngưỡng vẫn là dưới
-  assert.deepEqual([...above], [5]);
+  // Đoạn 1→2 kết thúc ở 5 (= ngưỡng, vẫn là dưới): xanh. Đoạn 2→3 kết thúc ở 6: đỏ dù bắt đầu ở 5. Đoạn 5→6 kết thúc ở 3: xanh.
+  assert.deepEqual(data.map((d) => d.color), ["#1565c0", "#ef5350", "transparent", undefined, "#1565c0", "#1565c0"]);
+  assert.deepEqual([...above], [3, 5]); // số trên chú thích: tô theo chính phiên đó
 });
 
 test("SuperTrend: đảo chiều khi đóng cửa vượt dải; đường ở dải dưới khi tăng, dải trên khi giảm", () => {

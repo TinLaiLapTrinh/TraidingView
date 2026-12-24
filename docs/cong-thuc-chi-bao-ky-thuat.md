@@ -543,7 +543,7 @@ PSY   = 100 * SUM(UP, N) / N
 | Mức sụt | r = 100 × (Giá đóng cửa − Đỉnh) ÷ Đỉnh, tính riêng tại từng phiên |
 | UI | Căn bậc hai của (tổng r² trong N phiên gần nhất ÷ N) |
 
-Giá trị đầu tiên cần 2N − 1 giá đóng cửa. Giá đi ngang thì UI = 0. Hiển thị: đỏ khi UI > ngưỡng, xanh đậm khi UI ≤ ngưỡng, nét đứt tại ngưỡng. Ví dụ N = 5, giá đóng 100, 100, 100, 100, 100, 98, 96, 96, 98: r của 5 phiên cuối là 0, −2, −4, −4, −2, UI = √(40 ÷ 5) = 2,8284.
+Giá trị đầu tiên cần 2N − 1 giá đóng cửa. Giá đi ngang thì UI = 0. Hiển thị: đỏ khi UI > ngưỡng, xanh đậm khi UI ≤ ngưỡng, nét đứt tại ngưỡng. Đoạn nối hai phiên mang màu của phiên sau, như AmiBroker. Ví dụ VN30 tuần: đoạn 13/07 → 20/07/2026 đi từ 4,36 lên 5,20 tô đỏ. Ví dụ N = 5, giá đóng 100, 100, 100, 100, 100, 98, 96, 96, 98: r của 5 phiên cuối là 0, −2, −4, −4, −2, UI = √(40 ÷ 5) = 2,8284.
 
 ### Biểu thức
 
