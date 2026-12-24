@@ -8,7 +8,7 @@
 
 <section class="quote-head" id="quote-head">
   <div>
-    <h1 id="sym-title">{{ ticker }}</h1>
+    <div class="sym-line"><h1 id="sym-title">{{ ticker }}</h1><span id="sym-star"></span></div>
     <div class="muted" id="sym-desc">Đang tải…</div>
   </div>
   <div class="quote-price">
@@ -228,6 +228,7 @@
 <script src="{{ url_for('static', filename='js/chart-groups.js') }}"></script>
 <script src="{{ url_for('static', filename='js/history-chart.js') }}"></script>
 {% endif %}
+<script src="{{ url_for('static', filename='js/watchlist.js') }}"></script>
 <script src="{{ url_for('static', filename='js/symbol.js') }}"></script>
 {# Trợ lý AI: nút tròn góc trái dưới (js/assistant.js), chỉ hiện khi .env có khóa NVIDIA hoặc Gemini #}
 {% if assistant.enabled %}

@@ -1532,3 +1532,16 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   }
   .ai-toast .tick { stroke-dashoffset: 0; }
 }
+
+/* ---------- Danh mục theo dõi: nút sao (js/watchlist.js) ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Nút sao: danh mục theo dõi (js/watchlist.js). Rỗng = chưa theo dõi, tô vàng = đã có trong danh mục đang chọn */
+.star { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; vertical-align: middle;
+  color: var(--muted); background: transparent; border-color: transparent; }
+.star svg { fill: none; }
+.star:hover { color: var(--flat); background: transparent; border-color: transparent; }
+.star[aria-pressed="true"] { color: var(--flat); }
+.star[aria-pressed="true"] svg { fill: currentColor; }
+.grid .star-col { width: 30px; padding-right: 0; }
+.sym-line { display: flex; align-items: center; gap: 4px; }

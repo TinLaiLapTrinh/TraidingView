@@ -15,6 +15,12 @@
     return "Bán mạnh";
   }
 
+  // Nút sao cạnh tên mã: thêm, bỏ mã ở danh mục theo dõi đang chọn (js/watchlist.js)
+  const starBox = $("sym-star");
+  const drawStar = () => { starBox.innerHTML = Watchlist.star(ticker); };
+  Watchlist.bind(starBox);
+  drawStar();
+
   let tvData = null; // dữ liệu TradingView gần nhất; giá realtime (nếu có) được đè lên khi vẽ
   let shownPrice = null;
 
@@ -115,6 +121,7 @@
   document.addEventListener("symbolchange", (e) => {
     ticker = e.detail;
     tvData = shownPrice = null;
+    drawStar();
     document.title = `${ticker} · StockBoard`;
     $("sym-title").textContent = ticker;
     $("sym-desc").textContent = "Đang tải…";

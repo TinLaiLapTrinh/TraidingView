@@ -20,6 +20,7 @@
   <table class="grid" id="grid">
     <thead>
       <tr>
+        <th class="star-col"><span class="sr-only">Theo dõi</span></th>
         <th data-sort="symbol">Mã</th>
         <th data-sort="price" class="num">Giá</th>
         <th data-sort="change_pct" class="num">% Thay đổi</th>
@@ -48,5 +49,7 @@
     refreshInterval: {{ refresh_interval | tojson }}
   };
 </script>
+{# Nút sao đầu mỗi dòng: danh mục theo dõi lưu trong trình duyệt (js/watchlist.js), dùng chung với trang biểu đồ #}
+<script src="{{ url_for('static', filename='js/watchlist.js') }}"></script>
 <script src="{{ url_for('static', filename='js/screener.js') }}"></script>
 {% endblock %}

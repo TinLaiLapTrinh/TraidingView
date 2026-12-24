@@ -42,7 +42,7 @@
     items.forEach((r) => shown.set(r.ticker, r));
     Realtime.watch(items.map((r) => r.ticker));
     if (!items.length) {
-      rowsEl.innerHTML = `<tr><td class="empty" colspan="8">Không có dữ liệu</td></tr>`;
+      rowsEl.innerHTML = `<tr><td class="empty" colspan="9">Không có dữ liệu</td></tr>`;
       return;
     }
     rowsEl.innerHTML = items
@@ -52,6 +52,7 @@
         const live = !!Realtime.get(r.ticker);
         const cls = live ? Realtime.colorClass(r) : changeClass(r.change_pct);
         return `<tr data-ticker="${esc(r.ticker)}">
+          <td class="star-col">${Watchlist.star(r.ticker)}</td>
           <td><div class="sym">${esc(r.symbol)}</div><div class="desc">${esc(r.description)}</div></td>
           <td class="num ${live ? cls : ""}" data-f="price" data-price="${isNum(r.price) ? r.price : ""}">${fmt.price(r.price, r.currency)}</td>
           <td class="num ${cls}" data-f="pct">${fmt.pct(r.change_pct)}</td>
@@ -159,7 +160,9 @@
   $("prev").addEventListener("click", () => { state.page--; reload(false); });
   $("next").addEventListener("click", () => { state.page++; reload(false); });
 
+  Watchlist.bind(rowsEl); // nút sao đầu dòng: thêm, bỏ mã ở danh mục theo dõi đang chọn
   rowsEl.addEventListener("click", (e) => {
+    if (e.target.closest("[data-star]")) return; // bấm sao không mở biểu đồ
     const tr = e.target.closest("tr[data-ticker]");
     if (tr) location.href = "/symbol/" + encodeURIComponent(tr.dataset.ticker);
   });
