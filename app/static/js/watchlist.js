@@ -6,6 +6,7 @@
  *   Watchlist.has(ticker)        mã có trong danh mục đang chọn không
  *   Watchlist.toggle(ticker)     thêm hoặc bỏ mã ở danh mục đang chọn; trả true nếu vừa thêm
  *   Watchlist.add(ticker) / remove(ticker)
+ *   Watchlist.move(ticker, index) đổi chỗ mã trong danh mục đang chọn (kéo 6 chấm ở bảng Theo dõi); trả true nếu có đổi
  *   Watchlist.select(id) / create(name) / rename(id, name) / drop(id)
  *   Watchlist.star(ticker)       HTML một nút sao; Watchlist.bind(root) nối mọi nút sao trong root (bấm, tô lại khi đổi)
  *   Sự kiện "watchlistchange" trên window mỗi khi đổi, kể cả khi đổi ở cửa sổ khác của trang web.
@@ -68,6 +69,18 @@ const Watchlist = (() => {
     const i = list.tickers.indexOf(t);
     if (i < 0) return false;
     list.tickers.splice(i, 1);
+    save();
+    return true;
+  }
+
+  function move(ticker, index) {
+    const t = norm(ticker);
+    const list = current();
+    const from = list.tickers.indexOf(t);
+    const to = Math.max(0, Math.min(list.tickers.length - 1, Math.trunc(Number(index)) || 0));
+    if (from < 0 || from === to) return false;
+    list.tickers.splice(from, 1);
+    list.tickers.splice(to, 0, t);
     save();
     return true;
   }
@@ -165,7 +178,7 @@ const Watchlist = (() => {
     get lists() { return state.lists.map(copy); },
     get active() { return copy(current()); },
     has: (ticker) => current().tickers.includes(norm(ticker)),
-    toggle, add, remove, select, create, rename, drop, star, bind, paint,
+    toggle, add, remove, move, select, create, rename, drop, star, bind, paint,
   };
 })();
 

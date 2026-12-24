@@ -64,3 +64,23 @@ test("DNSE đã sang ngày mới mà chưa khớp lệnh: giữ nguyên phiên t
   assert.equal(out.ceiling, undefined);
   assert.equal(out.floor, undefined);
 });
+
+test("đầu trang và danh mục Theo dõi dùng chung một luồng; quá 50 mã thì ưu tiên mã của đầu trang", async () => {
+  const { Realtime, sources } = load();
+  const symbolsOf = (es) => new URL(es.url, "http://x").searchParams.get("symbols").split(",");
+  Realtime.watch(["HOSE:FPT"]);
+  Realtime.watch(["HOSE:VCB", "HNX:SHS", "HOSE:FPT", "NASDAQ:AAPL"], "watchlist");
+  await Promise.resolve();
+  assert.equal(sources.length, 1); // hai lần gọi liền nhau: mở luồng một lần
+  assert.deepEqual(symbolsOf(sources[0]), ["HNX:SHS", "HOSE:FPT", "HOSE:VCB"]); // mã sàn nước ngoài bỏ qua
+  Realtime.watch([], "watchlist");
+  await Promise.resolve();
+  assert.deepEqual(symbolsOf(sources.at(-1)), ["HOSE:FPT"]); // đóng Theo dõi: đầu trang vẫn có giá
+  const many = Array.from({ length: 60 }, (_, i) => `HOSE:M${String(i).padStart(2, "0")}`);
+  Realtime.watch(many, "watchlist");
+  Realtime.watch(["HNX:ZZZ"]);
+  await Promise.resolve();
+  const got = symbolsOf(sources.at(-1));
+  assert.equal(got.length, 50);
+  assert.ok(got.includes("HNX:ZZZ"));
+});

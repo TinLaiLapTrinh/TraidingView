@@ -1,6 +1,8 @@
 /* Giá khớp lệnh realtime (DNSE) qua Server-Sent Events: /api/stream?symbols=HOSE:FPT,...
  *
- *   Realtime.watch(tickers)   theo dõi đúng danh sách này (mã sàn khác tự bỏ qua)
+ *   Realtime.watch(tickers, owner)  theo dõi danh sách này (mã sàn khác tự bỏ qua). Mỗi nơi gọi (owner: "page" mặc định là đầu
+ *                             trang, "watchlist" là danh mục Theo dõi) giữ danh sách riêng, luồng gộp tất cả; gọi lại thì thay
+ *                             danh sách của nơi đó. Quá MAX_SYMBOLS mã thì ưu tiên "page", mã có nến, rồi tới nơi khác
  *   Realtime.setBars(list)    nhận thêm nến đang chạy của các cặp [ticker, khung] (1|5|15|30|60|D, giây 1S|5S|15S|30S)
  *   Realtime.onQuote(fn)      fn(quote) mỗi khi có giá mới; quote.ticker = ticker đã gửi
  *   Realtime.onBar(fn)        fn(bar) mỗi khi nến đang chạy đổi (bar.time: unix giây UTC đầu nến)
@@ -11,6 +13,7 @@
  */
 const Realtime = (() => {
   const cfg = window.REALTIME || { enabled: false, exchanges: [] };
+  const MAX_SYMBOLS = 50; // mã mỗi luồng, khớp MAX_QUOTES của api.py (quá thì server trả 400)
   const exchanges = new Set(cfg.exchanges || []);
   const latest = new Map(); // ticker -> quote
   const listeners = new Set();
@@ -19,7 +22,7 @@ const Realtime = (() => {
   const badge = document.getElementById("rt-status");
   let es = null;
   let key = "";
-  let watched = [];
+  const owners = new Map(); // nơi gọi -> danh sách mã
   let bars = []; // các cặp "ticker@khung" đang nhận nến
   let queued = false;
 
@@ -47,8 +50,8 @@ const Realtime = (() => {
     es = null;
   }
 
-  function watch(tickers) {
-    watched = (tickers || []).filter(supports);
+  function watch(tickers, owner = "page") {
+    owners.set(owner, (tickers || []).filter(supports));
     schedule();
   }
 
@@ -69,7 +72,9 @@ const Realtime = (() => {
 
   function connect() {
     // Mã có nến cũng là mã có giá: bấm qua lại giữa các ô thì danh sách không đổi, luồng không phải mở lại.
-    const symbols = [...new Set([...watched, ...bars.map((pair) => pair.split("@")[0])])].sort();
+    const others = [...owners].filter(([o]) => o !== "page").flatMap(([, list]) => list);
+    const wanted = [...(owners.get("page") || []), ...bars.map((pair) => pair.split("@")[0]), ...others];
+    const symbols = [...new Set(wanted)].slice(0, MAX_SYMBOLS).sort();
     const params = new URLSearchParams({ symbols: symbols.join(",") });
     if (bars.length) params.set("bars", bars.join(","));
     const next = symbols.length ? params.toString() : "";

@@ -71,3 +71,16 @@ test("nút sao: trạng thái, chữ gợi ý theo danh mục, mã được tho�
   assert.match(off, /aria-pressed="false"/);
   assert.match(off, /data-star="HOSE:&quot;X"/);
 });
+
+test("kéo đổi thứ tự: chuyển mã tới vị trí mới, ngoài khoảng thì kẹp về đầu hoặc cuối, mã không có thì bỏ qua", () => {
+  fromStorage({ active: "l1", lists: [{ id: "l1", name: "Theo dõi", tickers: ["HOSE:FPT", "HOSE:VCB", "HNX:SHS", "HOSE:GVR"] }] });
+  assert.equal(Watchlist.move("hose:gvr", 0), true);
+  assert.deepEqual(Watchlist.active.tickers, ["HOSE:GVR", "HOSE:FPT", "HOSE:VCB", "HNX:SHS"]);
+  assert.equal(Watchlist.move("HOSE:GVR", 99), true);
+  assert.deepEqual(Watchlist.active.tickers, ["HOSE:FPT", "HOSE:VCB", "HNX:SHS", "HOSE:GVR"]);
+  assert.equal(Watchlist.move("HOSE:VCB", -3), true);
+  assert.deepEqual(Watchlist.active.tickers, ["HOSE:VCB", "HOSE:FPT", "HNX:SHS", "HOSE:GVR"]);
+  assert.equal(Watchlist.move("HOSE:VCB", 0), false); // đứng yên
+  assert.equal(Watchlist.move("HOSE:XXX", 1), false);
+  assert.deepEqual(JSON.parse(store.get(KEY)).lists[0].tickers, ["HOSE:VCB", "HOSE:FPT", "HNX:SHS", "HOSE:GVR"]);
+});

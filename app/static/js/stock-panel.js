@@ -6,8 +6,8 @@
  *              Chỉ số (VN30, VNMidcap, NGANH:BDS_TM...) chỉ có Tổng quan: không có sổ lệnh, khối ngoại, định giá.
  *              Số liệu đi theo giá realtime (người dùng yêu cầu 25/12/2026): vốn hóa, P/E, P/B, tỷ suất cổ tức tính lại theo giá đang
  *              khớp; khối ngoại, GTGD của phiên đang chạy lấy từ VPS, DNSE (VNDirect chỉ có sau phiên); mọi số cùng một phiên.
- *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục; chỉ ghi tên mã, không tải giá (người dùng chọn 24/12/2026),
- *              mỗi mã là link mở trang biểu đồ ở tab mới
+ *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục; mỗi dòng có giá, % thay đổi realtime và đồ thị nhỏ trong
+ *              ngày, kéo 6 chấm để đổi thứ tự, chuột phải để xóa hoặc mở biểu đồ (người dùng yêu cầu 25/12/2026; trước đó chỉ ghi tên mã)
  *   Tín hiệu   chưa làm
  *   Hàng hóa   giá hàng hóa liên quan tới doanh nghiệp (cao su: hai hợp đồng tương lai...): mới có nút, nội dung chưa làm (25/12/2026)
  *   Trợ lý AI  (khi .env có khóa mô hình) khung chat của js/assistant.js, chuyển từ nút tròn góc trái dưới vào đây ngày 24/12/2026.
@@ -204,8 +204,10 @@
       const on = b.dataset.side === which;
       b.setAttribute("aria-pressed", String(on));
     }
+    closeMenu(false);
     render();
     refresh();
+    syncWatchFeed();
     document.dispatchEvent(new CustomEvent("sidepanel", { detail: { open: which } }));
   }
   window.SidePanel = {
@@ -723,11 +725,40 @@
     return cards + how + legend + table + glossary + `<p class="sp-src muted">Nguồn: lệnh khớp DNSE (lô chẵn), bên chủ động do DNSE ghi. Chỉ để tham khảo, không phải khuyến nghị mua bán.</p>`;
   }
 
-  /* ---------- Theo dõi ---------- */
+  /* ---------- Theo dõi ----------
+   * Mỗi dòng (người dùng yêu cầu 25/12/2026, trước đó chỉ ghi tên mã): 6 chấm kéo đổi thứ tự · mã · đồ thị nhỏ trong ngày · giá · %
+   * thay đổi trong phiên. Chuột phải vào dòng: bảng "Xóa khỏi watchlist", "Mở biểu đồ mã".
+   * Giá: TradingView làm nền cho mọi mã (cả mã không có realtime), giá khớp DNSE đè lên (Realtime.overlay, owner "watchlist"; mỗi luồng
+   * tối đa 50 mã, mã của đầu trang được ưu tiên). Đồ thị nhỏ: nến 5 phút của phiên gần nhất, chỉ tải cho dòng đang thấy; giữa hai lần
+   * tải, giá realtime nối vào điểm cuối. Mọi thứ chỉ chạy khi mục Theo dõi đang mở.
+   */
+  const WATCH_QUOTES_MS = 30000; // hỏi lại giá TradingView (nền) mỗi 30 giây
+  const QUOTE_BATCH = 50; // mã mỗi lần hỏi /api/quotes, khớp MAX_QUOTES của api.py
+  const SPARK = {
+    res: "5", // nến 5 phút
+    step: 300, // giây, khớp res
+    lookback: 5 * 86400, // giây: lùi 5 ngày để chắc có phiên gần nhất qua cuối tuần, nghỉ lễ
+    ttl: 5 * 60000, // tải lại nến sau chừng này
+    parallel: 3, // số mã tải nến cùng lúc
+    W: 72, H: 22, pad: 2, // khung vẽ (px)
+  };
+  // Trục ngang của đồ thị nhỏ theo giờ giao dịch (giờ VN, phút trong ngày): 9:00–11:30, 13:00–15:00. Nghỉ trưa không chiếm chỗ; giữa
+  // phiên đường mới đi được một phần khung, nhìn là biết phiên tới đâu.
+  const SESSION = [[9 * 60, 11 * 60 + 30], [13 * 60, 15 * 60]];
+  const SESSION_LEN = SESSION.reduce((s, [a, b]) => s + b - a, 0);
+  const GRIP = `<svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true">${[3, 8, 13]
+    .map((cy) => `<circle cx="2.5" cy="${cy}" r="1.6"/><circle cx="7.5" cy="${cy}" r="1.6"/>`).join("")}</svg>`;
 
   let naming = null; // "create" | "rename": đang hiện ô nhập tên danh mục
+  let rowEls = new Map(); // ticker -> phần tử dòng đang hiện
+  const quotes = new Map(); // ticker -> dòng TradingView gần nhất
+  const sparks = new Map(); // ticker -> { day, pts: [[unix giây, giá]], at, loading }
+  const visible = new Set(); // mã có dòng đang thấy (hoặc sắp thấy khi cuộn)
+  let refocus = null; // mã cần trả lại con trỏ bàn phím vào 6 chấm sau khi vẽ lại
 
   function renderWatch() {
+    closeMenu(false);
+    const top = body.scrollTop;
     const lists = Watchlist.lists;
     const cur = Watchlist.active;
     body.innerHTML = `<div class="sp-pad">
@@ -742,9 +773,10 @@
       <form class="wl-form" id="wl-add"><input name="q" placeholder="Thêm mã, ví dụ FPT" autocomplete="off" aria-label="Thêm mã vào danh mục"><button type="submit">Thêm</button></form>
       <p class="sp-err" id="wl-err" hidden></p>
       <div id="wl-rows"></div>
-      <p class="sp-src muted">Bấm ngôi sao ở đầu trang biểu đồ, ở thanh này hoặc ở bảng giá để thêm, bỏ mã của danh mục đang chọn. Bấm tên mã để mở biểu đồ ở tab mới. Danh mục chỉ ghi tên mã, lưu trên trình duyệt này.</p>
+      <p class="sp-src muted">Kéo 6 chấm ở đầu dòng để đổi thứ tự (hoặc chọn 6 chấm rồi bấm phím mũi tên lên, xuống). Chuột phải vào một dòng để xóa mã khỏi danh mục hoặc mở biểu đồ. Bấm tên mã để mở biểu đồ ở tab mới. Giá và % thay đổi chạy realtime (DNSE), mã không có realtime lấy giá TradingView; đồ thị nhỏ là giá 5 phút của phiên gần nhất, nét đứt là giá tham chiếu. Danh mục lưu trên trình duyệt này.</p>
     </div>`;
     renderWatchRows();
+    body.scrollTop = top;
     const nameBox = body.querySelector("#wl-name input");
     if (nameBox) nameBox.focus();
   }
@@ -753,20 +785,336 @@
     const box = $("wl-rows");
     if (!box) return;
     const { tickers } = Watchlist.active;
+    rowEls = new Map();
+    seen.disconnect();
+    visible.clear();
     if (!tickers.length) {
       box.innerHTML = note("Danh mục trống.");
       return;
     }
-    // Chỉ tên mã: dữ liệu của mã chỉ tải khi mở trang biểu đồ của nó (tab mới, trang đang xem giữ nguyên).
-    box.innerHTML = `<table class="wl-table"><tbody>${tickers
-      .map((t) => {
-        const [ex, sym] = t.split(":");
-        return `<tr${t === ticker ? ` class="current"` : ""}>
-          <td>${Watchlist.star(t)}</td>
-          <td><a class="wl-link" href="/symbol/${enc(t)}" target="_blank" rel="noopener" title="Mở biểu đồ ${esc(t)} ở tab mới"><b>${esc(sym)}</b> <span class="muted">${esc(ex)}</span></a></td></tr>`;
-      })
-      .join("")}</tbody></table>`;
+    box.innerHTML = `<div class="wl-list" role="list" aria-label="Mã trong danh mục">${tickers.map(rowHtml).join("")}</div>`;
+    for (const el of box.querySelectorAll(".wl-row")) {
+      rowEls.set(el.dataset.ticker, el);
+      seen.observe(el);
+    }
+    for (const t of tickers) paintRow(t);
+    if (refocus) {
+      box.querySelector(`[data-grip="${CSS.escape(refocus)}"]`)?.focus({ preventScroll: false });
+      refocus = null;
+    }
   }
+
+  function rowHtml(t) {
+    const [ex, sym] = t.split(":");
+    return `<div class="wl-row${t === ticker ? " current" : ""}" role="listitem" data-ticker="${esc(t)}">
+      <button type="button" class="wl-grip" data-grip="${esc(t)}" title="Kéo để đổi thứ tự · chuột phải: xóa, mở biểu đồ" aria-label="Đổi thứ tự ${esc(sym)}: phím mũi tên lên, xuống">${GRIP}</button>
+      <a class="wl-link" href="/symbol/${enc(t)}" target="_blank" rel="noopener" title="Mở biểu đồ ${esc(t)} ở tab mới"><b>${esc(sym)}</b> <span class="muted">${esc(ex)}</span></a>
+      <span class="wl-spark"></span><span class="wl-price">—</span><span class="wl-chg">—</span></div>`;
+  }
+
+  /* Giá của một mã: TradingView làm nền, giá khớp DNSE đè lên; thiếu tham chiếu thì lấy giá trừ thay đổi (như current()). */
+  function watchQuote(t) {
+    const d = Realtime.overlay({ ...(quotes.get(t) || {}), ticker: t });
+    if (!isNum(d.ref) && isNum(d.price) && isNum(d.change)) return { ...d, ref: d.price - d.change };
+    return d;
+  }
+
+  const isIndexTicker = (t) => isSector(t) || indexTickers.has(t);
+
+  function paintRow(t) {
+    const el = rowEls.get(t);
+    if (!el) return;
+    const d = watchQuote(t);
+    const cls = Realtime.get(t) ? Realtime.colorClass(d) : changeClass(d.change_pct);
+    setCell(el.querySelector(".wl-price"), fmt.price(d.price, isIndexTicker(t) ? null : VND), cls);
+    setCell(el.querySelector(".wl-chg"), fmt.pct(d.change_pct), cls);
+    patch(el.querySelector(".wl-spark"), sparkSvg(t, d));
+  }
+
+  function setCell(node, text, cls) {
+    if (node.textContent !== text) node.textContent = text;
+    const want = `${node.classList[0]} ${cls}`;
+    if (node.className !== want) node.className = want;
+  }
+
+  // Giá realtime tới dồn dập: gom các dòng cần vẽ lại vào một khung hình.
+  const watchDirty = new Set();
+  let watchFrame = 0;
+  function markWatch(t) {
+    watchDirty.add(t);
+    if (watchFrame) return;
+    watchFrame = requestAnimationFrame(() => {
+      watchFrame = 0;
+      for (const x of watchDirty) paintRow(x);
+      watchDirty.clear();
+    });
+  }
+
+  Realtime.onQuote((q) => {
+    if (state.open !== "watch" || !rowEls.has(q.ticker)) return;
+    bumpSpark(q);
+    markWatch(q.ticker);
+  });
+
+  /* ---- Đồ thị nhỏ trong ngày ---- */
+
+  /* Vị trí (0–1) của thời điểm `sec` (unix giây) trên trục giờ giao dịch. */
+  function sessionPos(sec) {
+    const m = ((((sec + 7 * 3600) % 86400) + 86400) % 86400) / 60; // phút trong ngày, giờ VN
+    let done = 0;
+    for (const [a, b] of SESSION) {
+      if (m < a) return done / SESSION_LEN;
+      if (m <= b) return (done + m - a) / SESSION_LEN;
+      done += b - a;
+    }
+    return 1;
+  }
+
+  function sparkSvg(t, d) {
+    const s = sparks.get(t);
+    if (!s || !s.pts || !s.pts.length) return "";
+    const ref = isNum(d.ref) ? d.ref : null;
+    const vals = s.pts.map((p) => p[1]).concat(ref === null ? [] : [ref]);
+    const hi = Math.max(...vals);
+    const lo = Math.min(...vals);
+    const range = hi - lo || 1;
+    const { W, H, pad } = SPARK;
+    const x = (sec) => (pad + sessionPos(sec) * (W - 2 * pad)).toFixed(1);
+    const y = (v) => (pad + ((hi - v) / range) * (H - 2 * pad)).toFixed(1);
+    const last = s.pts[s.pts.length - 1];
+    const pts = s.pts.length > 1 ? s.pts : [[last[0] - SPARK.step, last[1]], last]; // một điểm: vẽ đoạn ngắn cho thấy được
+    const cls = ref === null ? "flat" : changeClass(last[1] - ref);
+    const refLine = ref === null ? "" : `<line class="ref" x1="0" x2="${W}" y1="${y(ref)}" y2="${y(ref)}"/>`;
+    return `<svg class="wl-sparkline ${cls}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Giá 5 phút phiên ${ddmm(s.day)}">${refLine}<polyline points="${pts.map(([sec, v]) => `${x(sec)},${y(v)}`).join(" ")}"/></svg>`;
+  }
+
+  /* Giá khớp mới: sửa điểm cuối (cùng nến 5 phút) hoặc thêm điểm; sang phiên mới thì bắt đầu đường mới. */
+  function bumpSpark(q) {
+    const s = sparks.get(q.ticker);
+    if (!s || !s.pts || !isNum(q.price) || !isNum(q.time)) return;
+    const day = dayVN(q.time);
+    if (s.day && day < s.day) return;
+    if (day !== s.day) {
+      s.day = day;
+      s.pts = [];
+    }
+    const at = Math.floor(q.time / 1000 / SPARK.step) * SPARK.step;
+    const last = s.pts[s.pts.length - 1];
+    if (!last || at > last[0]) s.pts.push([at, q.price]);
+    else if (at === last[0]) last[1] = q.price;
+  }
+
+  async function loadSpark(t) {
+    const s = sparks.get(t) || {};
+    s.loading = true;
+    sparks.set(t, s);
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const r = await api(`history/${enc(t)}`, { resolution: SPARK.res, from: now - SPARK.lookback, to: now });
+      const candles = (r.candles || []).filter((c) => isNum(c.close));
+      const day = candles.length ? dayVN(candles[candles.length - 1].time * 1000) : null; // nến phút: unix giây UTC thật
+      s.day = day;
+      s.pts = day ? candles.filter((c) => dayVN(c.time * 1000) === day).map((c) => [c.time, c.close]) : [];
+      const q = Realtime.get(t);
+      if (q) bumpSpark(q); // giá khớp mới hơn nến cuối của nguồn nến
+    } catch (_) {
+      s.pts = s.pts || []; // mã không có nến phút (chỉ số ngành...): để trống, lần sau thử lại
+    }
+    s.at = Date.now();
+    s.loading = false;
+    markWatch(t);
+  }
+
+  const sparkQueue = [];
+  let sparkRunning = 0;
+  function wantSpark(t) {
+    const s = sparks.get(t);
+    if ((s && (s.loading || Date.now() - s.at < SPARK.ttl)) || sparkQueue.includes(t)) return;
+    sparkQueue.push(t);
+    pumpSparks();
+  }
+  function pumpSparks() {
+    while (sparkRunning < SPARK.parallel && sparkQueue.length) {
+      const t = sparkQueue.shift();
+      if (state.open !== "watch" || !visible.has(t)) continue; // đã cuộn qua hoặc đã đóng mục
+      sparkRunning++;
+      loadSpark(t).finally(() => {
+        sparkRunning--;
+        pumpSparks();
+      });
+    }
+  }
+
+  // Chỉ tải nến cho dòng đang thấy: danh mục có thể tới 300 mã.
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const t = e.target.dataset.ticker;
+      if (e.isIntersecting) {
+        visible.add(t);
+        wantSpark(t);
+      } else {
+        visible.delete(t);
+      }
+    }
+  }, { root: body, rootMargin: "120px 0px" });
+
+  /* ---- Giá nền TradingView, bật tắt luồng realtime ---- */
+
+  let watchTimer = 0;
+  let watchSeq = 0;
+
+  /* Mục Theo dõi mở: nhận giá realtime cho các mã của danh mục, hỏi giá nền ngay rồi định kỳ. Đóng: thôi hết. */
+  function syncWatchFeed() {
+    clearTimeout(watchTimer);
+    const on = state.open === "watch";
+    Realtime.watch(on ? Watchlist.active.tickers : [], "watchlist");
+    if (!on) {
+      watchSeq++;
+      seen.disconnect();
+      visible.clear();
+      sparkQueue.length = 0;
+      return;
+    }
+    loadWatchQuotes();
+  }
+
+  async function loadWatchQuotes() {
+    clearTimeout(watchTimer);
+    const mine = ++watchSeq;
+    if (!document.hidden) {
+      const list = Watchlist.active.tickers;
+      for (let i = 0; i < list.length; i += QUOTE_BATCH) {
+        try {
+          const { items } = await api("quotes", { symbols: list.slice(i, i + QUOTE_BATCH).join(",") });
+          for (const it of items) quotes.set(it.ticker, it);
+        } catch (_) { /* lần sau thử lại */ }
+        if (mine !== watchSeq) return;
+      }
+      for (const t of list) markWatch(t);
+      for (const t of visible) wantSpark(t); // nến đã cũ hơn SPARK.ttl thì tải lại
+    }
+    if (mine === watchSeq && state.open === "watch") watchTimer = setTimeout(loadWatchQuotes, WATCH_QUOTES_MS);
+  }
+
+  /* ---- Kéo 6 chấm để đổi thứ tự ---- */
+
+  let drag = null; // { ticker, row, moved }
+  const EDGE = 28; // px: kéo sát mép trên, dưới của bảng thì bảng tự cuộn
+  body.addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest("[data-grip]");
+    if (!grip || e.button !== 0) return;
+    e.preventDefault();
+    closeMenu(false);
+    grip.setPointerCapture(e.pointerId);
+    grip.focus({ preventScroll: true });
+    drag = { ticker: grip.dataset.grip, row: grip.closest(".wl-row"), moved: false };
+    drag.row.classList.add("dragging");
+    document.body.classList.add("wl-dragging");
+  });
+  body.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const box = body.getBoundingClientRect();
+    if (e.clientY < box.top + EDGE) body.scrollTop -= 8;
+    else if (e.clientY > box.bottom - EDGE) body.scrollTop += 8;
+    // Dòng đang kéo chen vào trước dòng đầu tiên có nửa trên còn ở dưới con trỏ; thả ra mới lưu.
+    const list = drag.row.parentElement;
+    const next = [...list.children].find((r) => {
+      if (r === drag.row) return false;
+      const b = r.getBoundingClientRect();
+      return e.clientY < b.top + b.height / 2;
+    }) || null;
+    if (drag.row.nextElementSibling !== next) {
+      list.insertBefore(drag.row, next);
+      drag.moved = true;
+    }
+  });
+  function endDrag() {
+    if (!drag) return;
+    const { ticker: t, row, moved } = drag;
+    drag = null;
+    row.classList.remove("dragging");
+    document.body.classList.remove("wl-dragging");
+    if (!moved) return;
+    refocus = t;
+    Watchlist.move(t, [...row.parentElement.children].indexOf(row));
+  }
+  body.addEventListener("pointerup", endDrag);
+  body.addEventListener("pointercancel", endDrag);
+  body.addEventListener("lostpointercapture", endDrag);
+  body.addEventListener("keydown", (e) => {
+    const grip = e.target.closest && e.target.closest("[data-grip]");
+    if (!grip || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const t = grip.dataset.grip;
+    refocus = t;
+    if (!Watchlist.move(t, Watchlist.active.tickers.indexOf(t) + (e.key === "ArrowUp" ? -1 : 1))) refocus = null;
+  });
+
+  /* ---- Chuột phải: xóa khỏi danh mục, mở biểu đồ ---- */
+
+  const menu = document.createElement("div");
+  menu.className = "wl-menu";
+  menu.setAttribute("role", "menu");
+  menu.hidden = true;
+  document.body.append(menu);
+  let menuFor = null; // { ticker, back: phần tử nhận lại con trỏ bàn phím khi đóng }
+
+  body.addEventListener("contextmenu", (e) => {
+    const row = e.target.closest(".wl-row");
+    if (!row) return;
+    e.preventDefault();
+    const t = row.dataset.ticker;
+    menu.setAttribute("aria-label", `Mã ${t}`);
+    menu.innerHTML = `<button type="button" role="menuitem" data-menu="remove" class="danger">Xóa khỏi watchlist</button>
+      <button type="button" role="menuitem" data-menu="open">Mở biểu đồ ${esc(t.split(":").pop())}</button>`;
+    menu.hidden = false;
+    // Mở bằng bàn phím (phím menu, Shift+F10) không có tọa độ chuột: đặt ngay dưới dòng.
+    const r = row.getBoundingClientRect();
+    const keyboard = !e.clientX && !e.clientY;
+    const x = Math.min(keyboard ? r.left + 24 : e.clientX, innerWidth - menu.offsetWidth - 6);
+    const y = Math.min(keyboard ? r.bottom : e.clientY, innerHeight - menu.offsetHeight - 6);
+    menu.style.left = `${Math.max(6, x)}px`;
+    menu.style.top = `${Math.max(6, y)}px`;
+    for (const other of body.querySelectorAll(".wl-row.menu-on")) other.classList.remove("menu-on");
+    row.classList.add("menu-on");
+    menuFor = { ticker: t, back: document.activeElement };
+    menu.querySelector("button").focus({ preventScroll: true });
+  });
+
+  function closeMenu(restore) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    for (const row of body.querySelectorAll(".wl-row.menu-on")) row.classList.remove("menu-on");
+    const back = menuFor && menuFor.back;
+    menuFor = null;
+    if (restore && back && back.isConnected) back.focus({ preventScroll: true });
+  }
+
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-menu]");
+    if (!b || !menuFor) return;
+    const t = menuFor.ticker;
+    closeMenu(false);
+    if (b.dataset.menu === "remove") Watchlist.remove(t);
+    else window.open(`/symbol/${enc(t)}`, "_blank", "noopener"); // như bấm tên mã: tab mới, trang đang xem giữ nguyên
+  });
+  menu.addEventListener("keydown", (e) => {
+    const items = [...menu.querySelectorAll("[data-menu]")];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeMenu(true);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+    } else if (e.key === "Tab") {
+      closeMenu(false);
+    }
+  });
+  document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) closeMenu(false); }, true);
+  addEventListener("blur", () => closeMenu(false));
+  addEventListener("resize", () => closeMenu(false));
+  body.addEventListener("scroll", () => closeMenu(false), true);
 
   body.addEventListener("change", (e) => {
     if (e.target.id === "wl-select") Watchlist.select(e.target.value);
@@ -823,7 +1171,9 @@
   }
 
   addEventListener(Watchlist.CHANGE, () => {
-    if (state.open === "watch") renderWatch();
+    if (state.open !== "watch") return;
+    renderWatch();
+    syncWatchFeed(); // mã thêm, bớt: luồng realtime và giá nền đổi theo
   });
   Watchlist.bind(body); // mọi nút sao trong thanh (đầu bảng Thông tin, bảng Theo dõi): bấm thì thêm, bỏ; tô lại khi danh mục đổi
 
@@ -872,7 +1222,11 @@
     if (mine === seq && interval()) timer = setTimeout(refresh, interval());
   }
 
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && state.open) refresh(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !state.open) return;
+    refresh();
+    if (state.open === "watch") loadWatchQuotes();
+  });
 
   document.addEventListener("symbolchange", (e) => {
     ticker = e.detail;
