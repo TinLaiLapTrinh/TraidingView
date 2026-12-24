@@ -1314,6 +1314,9 @@
       "tenkan kijun senkou chikou kumo may khe may may mong dao gam can bang dg65 dg129 ho tro khang cu vung do vung can trendline xu huong du bao du doan gia tuong lai forecast kich ban xac suat bollinger",
     pane: "price",
     frames: true,
+    // Dự phóng chạy nền (người dùng yêu cầu 24/12/2026): bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku thì vẫn tính đủ,
+    // nhưng chỉ vẽ các phần này; các đường Ichimoku ẩn đi. Xem priceOnly, quiet trong chart-indicators.js.
+    priceOnly: ["pricePath", "priceRange", "past", "drawnAhead"],
     params: [
       ...base.params,
       { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 10, min: 1, max: 26 },

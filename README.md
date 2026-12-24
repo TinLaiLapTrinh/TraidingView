@@ -88,10 +88,11 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 ### Dự phóng trên biểu đồ
 
 - Nút **Dự phóng 5 / 10 / 15 / 20 / 26 / Tắt** trên thanh công cụ áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn trên 10 thì 10 nến đầu vẽ mũi tên đậm, phần sau nhạt hơn.
+- **Dự phóng chạy nền:** bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku (ví dụ chỉ dùng Nhóm 4, 5) thì Ichimoku vẫn được tính nhưng không vẽ; chỉ hiện mũi tên giá, xác suất và số liệu ở bảng Thông số, chú thích ghi "Dự phóng giá … · Ichimoku chạy nền". Bật một nhóm có Ichimoku (Nhóm 1, 2, 3) thì hiện đủ đường; tắt nhóm đó thì dự phóng vẫn chạy nền. Dự phóng chỉ dựng từ Ichimoku như trang backtest đã kiểm, không dựng từ các chỉ báo khác đang bật.
 - Mũi tên trắng là đường giá dự phóng, kèm xác suất làm tròn 5% (`≈65%`). Mũi tên lớn là kịch bản dễ xảy ra nhất; kịch bản khác chỉ vẽ khi từ 25% trở lên.
 - **Xác suất là khả năng giá chạm vùng đó trước, không phải xác suất tăng giá.** Số này nhạy: giá nhích một bước giá có thể đổi vài điểm, có hôm hơn 20 điểm. Khung Tháng ít dữ liệu, chỉ để tham khảo.
 - Nút **Giá** (cuối hàng nút nhóm chỉ báo) ẩn hoặc hiện mũi tên giá, các đường Ichimoku vẫn còn.
-- Nút **Ichimoku** cạnh nút Giá ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab đang mở. Mũi tên giá vẫn còn.
+- Nút **Ichimoku** cạnh nút Giá ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab đang mở. Mũi tên giá vẫn còn. Lúc dự phóng chạy nền nút này mờ đi.
 - Đường Ichimoku dự phóng vẽ đi ngang rồi bẻ chéo ở đúng nến mà đỉnh hay đáy cũ rơi khỏi cửa sổ (chỗ công thức (cao nhất + thấp nhất) ÷ 2 đổi), như đường trong lịch sử. Chỉ đổi nét vẽ, con số dự phóng giữ nguyên.
 - Nút **Chồng các dự phóng cũ** vẽ lại tối đa 40 dự phóng trong quá khứ, cách nhau đúng một tầm dự phóng, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó; rê chuột vào để xem ngày tính, giá trị thật và lệch bao nhiêu. Không tính trendline vẽ tay. Lần bật đầu mất khoảng 0,2 giây.
 - Trendline vẽ tay được kéo dài qua đoạn dự phóng, và được tính là một mốc nếu đủ gần giá. Chưa đo trên quá khứ xem có giúp đoán đúng hơn không.

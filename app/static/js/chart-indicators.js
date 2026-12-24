@@ -891,6 +891,9 @@
       this.toned = null; // cột đang tô theo độ cao: { key, values, data, peak }
       this.past = new Map(); // các dự phóng cũ đã tính, Ichimoku dự phóng tự ghi vào
       this.hidden = !!spec.hidden;
+      // Bật bằng nút Dự phóng: không nhóm nào đang bật có Ichimoku thì chạy nền (quiet), chỉ vẽ def.priceOnly. quiet do syncQuiet đặt.
+      this.priceOnly = !!(spec.priceOnly && this.def.priceOnly);
+      this.quiet = false;
       this.homes = homesOf(this.def, this.look);
       this.places = readPlaces(spec.places, this.def.pane, this.homes);
       this.band = null; // dải đang chiếm ở đáy khung nến khi chồng lên nến
@@ -910,7 +913,7 @@
 
     toJSON() {
       return { type: this.type, params: this.params, styles: this.styles, hidden: this.hidden, base: this.base, colors: this.colors, places: this.places,
-        ...(this.item ? { item: this.item, lent: this.lent } : {}), ...(this.tone ? { tone: this.tone } : {}) };
+        ...(this.item ? { item: this.item, lent: this.lent } : {}), ...(this.tone ? { tone: this.tone } : {}), ...(this.priceOnly ? { priceOnly: true } : {}) };
     }
 
     /* Các mục cùng slot (RSI và MFI) nằm chung một khung riêng. */
@@ -966,7 +969,7 @@
     }
 
     label() {
-      return this.def.label(this.params);
+      return this.quiet ? `Dự phóng giá ${this.params.ahead} nến · Ichimoku chạy nền` : this.def.label(this.params);
     }
 
     plotLabel(plot, params = this.params) {
@@ -974,7 +977,13 @@
     }
 
     isShown(plot) {
-      return !this.hidden && this.styles[plot.key].visible;
+      return !this.hidden && this.styles[plot.key].visible && (!this.quiet || this.def.priceOnly.includes(plot.key));
+    }
+
+    /* Kiểu vẽ đưa cho hình vẽ tự do: lúc chạy nền, các đường không vẽ coi như ẩn, để nét của dự phóng cũ theo chúng cũng không vẽ. */
+    shownStyles() {
+      if (!this.quiet) return this.styles;
+      return Object.fromEntries(Object.entries(this.styles).map(([key, st]) => [key, this.def.priceOnly.includes(key) ? st : { ...st, visible: false }]));
     }
 
     mainColor() {
@@ -1216,7 +1225,7 @@
             color: st.color,
             color2: st.color2,
             weight: WEIGHTS[st.weight],
-            styles: this.styles,
+            styles: this.shownStyles(),
           });
         } else if (!show) {
           handle.setData([]);
@@ -1382,7 +1391,7 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 10;
+  const VERSION = 11;
 
   // Bản 9: hai Ichimoku chỉ dùng một bộ số, một bộ màu và độ đậm (xem ichimoku.js).
   const ICHIMOKU_PERIODS = ["tenkan", "kijun", "senkouB", "shift", "chikou", "dg1", "dg2"];
@@ -1404,7 +1413,9 @@
    * đúng 9 – 17 – 26 – 26 – 26; 65 – 129 (số tự đặt cũng bỏ), Tenkan, Kijun, Chikou, hai dao găm về màu và độ đậm mới, Chikou
    * hiện. Khối lượng về nằm trong khung nến. Chỉ một lần: sau đó người dùng đổi lại thì giữ.
    * Trước bản 10 (22/12/2026, người dùng yêu cầu): hai màu của VPVR là ngoài / trong vùng chính, nay là mua / bán (xanh biển,
-   * vàng) nên màu cũ bỏ đi; đường POC đỏ cũ trùng màu nến giảm về đỏ tươi mới, màu tự chọn khác thì giữ. */
+   * vàng) nên màu cũ bỏ đi; đường POC đỏ cũ trùng màu nến giảm về đỏ tươi mới, màu tự chọn khác thì giữ.
+   * Trước bản 11 (24/12/2026, người dùng yêu cầu): Ichimoku dự phóng của người dùng (bật bằng nút Dự phóng, không thuộc nhóm) luôn vẽ đủ
+   * các đường Ichimoku. Nay nó là dự phóng chạy nền: không nhóm nào đang bật có Ichimoku thì chỉ hiện mũi tên giá. */
   function readList(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
     const version = list && (value.version || 0);
@@ -1426,6 +1437,7 @@
       }
       if (def.id === "ichimoku-forecast") {
         const p = spec.params;
+        if (version < 11 && !spec.item) out.priceOnly = true;
         if (version < 6 && p && p.ahead === 26) out.params = { ...p, ahead: undefined };
         if (version < 5 && spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
         if (version < 7 && out.styles && out.styles.trendlines) out.styles = { ...out.styles, trendlines: { ...out.styles.trendlines, visible: undefined } };
@@ -1934,6 +1946,7 @@
     }
 
     function refresh() {
+      syncQuiet();
       layoutPanes();
       positionPaneLegends();
       syncCollapse();
@@ -1981,6 +1994,7 @@
         return null;
       }
       const inst = new Instance(host, { ...spec, colors: spec.colors || (spec.item ? undefined : pickColors(def)) });
+      inst.quiet = inst.priceOnly && !ichimokuOn(); // đặt trước khi tính lần đầu, khỏi tính hai lần
       instances.push(inst);
       if (!(inst.hidden && def.collapseHidden)) {
         inst.attach();
@@ -2027,8 +2041,9 @@
       if (!params) {
         if (inst && !inst.hidden) toggleHidden(inst);
       } else if (!inst) {
-        addInstance({ type, params });
+        addInstance({ type, params, priceOnly: true }); // nút Dự phóng: không có nhóm Ichimoku thì chạy nền
       } else {
+        if (inst.item) inst.priceOnly = !!inst.def.priceOnly; // lấy lại từ nhóm: tắt nhóm thì dự phóng vẫn chạy, chạy nền
         release(inst); // người dùng tự bật: tắt nhóm thì vẫn ở lại
         inst.update({ ...inst.params, ...params }, inst.styles);
         if (inst.hidden) return toggleHidden(inst);
@@ -2134,6 +2149,23 @@
       chart.timeScale().setVisibleLogicalRange({ from: view.from + shift, to: view.to + shift });
     }
 
+    /* Có nhóm nào đang bật chứa Ichimoku dự phóng không: có thì dự phóng hiện đủ đường, không thì dự phóng của người dùng chạy nền. */
+    const ichimokuOn = () => Groups.itemsOf([...groupsOn]).includes("ichimoku");
+
+    /* Đặt lại chế độ chạy nền của từng chỉ báo theo các nhóm đang bật; đổi thì vẽ lại. */
+    function syncQuiet() {
+      const on = ichimokuOn();
+      for (const inst of instances) {
+        const quiet = inst.priceOnly && !on;
+        if (quiet === inst.quiet) continue;
+        inst.quiet = quiet;
+        inst.applyStyles();
+        inst.recompute();
+        placeRow(inst);
+        inst.renderRow();
+      }
+    }
+
     const isGroupOn = (id) => {
       if (id !== "volume") return groupsOn.has(id);
       const volume = itemOf("volume"); // ô đang cất thì chưa có chỉ báo nào
@@ -2151,6 +2183,7 @@
           if (on) bring(key);
           else if (!needed.includes(key)) putAway(key);
         }
+        syncQuiet(); // trong holdView: hiện, ẩn mây dự phóng làm phần tương lai dài, ngắn đi
         repinBottom();
       });
       save();
@@ -2172,6 +2205,7 @@
         holdView(() => {
           for (const key of gone) putAway(key);
           for (const key of added) bring(key);
+          syncQuiet();
           repinBottom();
         });
       }
@@ -2622,10 +2656,13 @@
       show,
       redraw,
       groups,
-      /* { params, styles, rows: [{ label, text }] } của chỉ báo loại này, rows là các dòng cố định của chú thích; null = không có hoặc đang ẩn. */
+      /* { params, styles, quiet, rows: [{ label, text }] } của chỉ báo loại này, rows là các dòng cố định của chú thích, quiet: đang chạy nền
+       * (chỉ vẽ mũi tên giá); null = không có hoặc đang ẩn. */
       find(type) {
         const inst = firstOf(type);
-        return inst && !inst.hidden ? { params: inst.params, styles: inst.styles, rows: inst.statics.map((s) => ({ label: s.label, text: inst.staticText(s) })) } : null;
+        return inst && !inst.hidden
+          ? { params: inst.params, styles: inst.styles, quiet: inst.quiet, rows: inst.statics.map((s) => ({ label: s.label, text: inst.staticText(s) })) }
+          : null;
       },
       futureBars,
     };

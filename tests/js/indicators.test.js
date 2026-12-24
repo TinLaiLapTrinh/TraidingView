@@ -289,6 +289,20 @@ test("Bản lưu có dự phóng 26 nến (mặc định cũ) chuyển sang 10 n
   assert.deepEqual(open(5), [9, 10, 10, 65]);
 });
 
+test("Dự phóng chạy nền: các phần còn vẽ là plot có thật; bản lưu trước bản 11, dự phóng của người dùng thành chạy nền một lần", () => {
+  const def = Indicators.get("ichimoku-forecast");
+  const keys = def.plots.map((p) => p.key);
+  for (const key of def.priceOnly) assert.ok(keys.includes(key), key);
+  assert.ok(def.priceOnly.includes("pricePath") && !def.priceOnly.includes("tenkan") && !def.priceOnly.includes("cloudAhead"));
+  const own = { type: def.id, params: { ahead: 15 } };
+  const grouped = { type: def.id, item: "ichimoku", lent: null };
+  const [mine, group, rsi] = readList({ version: 10, list: [own, grouped, { type: "rsi" }] });
+  assert.equal(mine.priceOnly, true); // bật bằng nút Dự phóng: từ nay chạy nền khi không có nhóm Ichimoku
+  assert.equal(group.priceOnly, undefined); // của nhóm: vẫn vẽ đủ
+  assert.equal(rsi.priceOnly, undefined);
+  assert.equal(readList({ version: 11, list: [own] })[0].priceOnly, undefined); // đã chuyển rồi thì để nguyên
+});
+
 test("Hai Ichimoku chung màu, độ đậm (Chikou đậm nhất); bản lưu trước bản 9 về màu, độ đậm mới một lần, Chikou dự phóng hiện lên", () => {
   const color = (id, key) => Indicators.get(id).plots.find((x) => x.key === key).color;
   const LINES = ["tenkan", "kijun", "chikou", "dg1", "dg2"];

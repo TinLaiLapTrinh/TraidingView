@@ -13,13 +13,14 @@
   const FORECAST = IndicatorGroups.item("ichimoku").def;
   // Ẩn hiện một phần của Ichimoku dự phóng mà không phải mở cài đặt; plots: tên plot của chỉ báo đó, đường đầu tiên quyết định nút sáng hay
   // không. tab: đổi cùng lúc mọi đồ thị trong tab đang mở (người dùng yêu cầu 24/12/2026 cho nút Ichimoku), không thì chỉ ô đang chọn.
+  // bare: vẫn dùng được khi dự phóng chạy nền (đường đó có trong priceOnly của ichimoku-forecast.js).
   const CHIPS = [
-    { id: "price", plots: ["pricePath"], name: "Giá", line: true, title: "Ẩn hoặc hiện mũi tên giá dự phóng. Các đường Ichimoku vẫn còn" },
+    { id: "price", plots: ["pricePath"], name: "Giá", line: true, bare: true, title: "Ẩn hoặc hiện mũi tên giá dự phóng. Các đường Ichimoku vẫn còn" },
     {
       id: "ichimoku", plots: ["forecast", "cloudAhead"], name: "Ichimoku", line: true, dash: true, tab: true,
       title: "Ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab này. Mũi tên giá vẫn còn",
     },
-    { id: "past", plots: ["past"], name: "Chồng các dự phóng cũ", title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
+    { id: "past", plots: ["past"], name: "Chồng các dự phóng cũ", bare: true, title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
   ];
   const chipOf = (id) => CHIPS.find((c) => c.id === id);
   const SECOND = { histogram: [" dương", " âm"] }; // tên hai màu của một phần vẽ, khi chỉ báo không tự đặt (plot.names)
@@ -291,12 +292,15 @@
         }
         const chip = !group && chipOf(b.dataset.chip);
         const shown = chip && sourceOf(chip);
-        const on = group ? groups.isOn(group) : !!shown && shown.styles[chip.plots[0]].visible;
+        const background = shown && shown.quiet && !chip.bare; // dự phóng chạy nền: phần Ichimoku không vẽ, nút đó không có tác dụng
+        const on = group ? groups.isOn(group) : !!shown && !background && shown.styles[chip.plots[0]].visible;
         b.classList.toggle("active", on);
         b.setAttribute("aria-pressed", String(on));
         if (chip) {
-          b.disabled = !shown;
-          b.title = shown ? chip.title : "Dự phóng đang tắt: bấm số phiên ở mục Dự phóng để bật";
+          b.disabled = !shown || background;
+          b.title = !shown
+            ? "Dự phóng đang tắt: bấm số phiên ở mục Dự phóng để bật"
+            : background ? "Ichimoku đang chạy nền, chỉ hiện mũi tên giá: bật một nhóm có Ichimoku (Nhóm 1, 2, 3) để hiện các đường" : chip.title;
         }
       }
       drawPanel();
