@@ -1,4 +1,4 @@
-/* Thanh thông tin bên phải trang biểu đồ (người dùng duyệt 24/12/2026): thanh dọc ba nút ở mép phải, bấm một nút thì mở bảng,
+/* Thanh thông tin bên phải trang biểu đồ (người dùng duyệt 24/12/2026): thanh dọc ở mép phải, bấm một nút thì mở bảng,
  * bấm lại thì đóng.
  *   Thông tin  Tổng quan (giao dịch hôm nay, kỹ thuật, khối ngoại, tự doanh, định giá, sở hữu) · Dự phóng · Sổ lệnh · Mức giá ·
  *              Liên quan (chưa làm). Bảng Thông số cũ ở thanh công cụ đã gộp vào đây (người dùng yêu cầu 24/12/2026): giá và
@@ -7,6 +7,9 @@
  *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục; chỉ ghi tên mã, không tải giá (người dùng chọn 24/12/2026),
  *              mỗi mã là link mở trang biểu đồ ở tab mới
  *   Tín hiệu   chưa làm
+ *   Trợ lý AI  (khi .env có khóa mô hình) khung chat của js/assistant.js, chuyển từ nút tròn góc trái dưới vào đây ngày 24/12/2026.
+ *              Khung đó do assistant.js dựng và giữ (chat đang chạy không mất khi đổi mục), file này chỉ ẩn .sp-body và báo
+ *              sự kiện "sidepanel"; assistant.js mở, đóng mục này qua window.SidePanel.
  * Số liệu: /api/panel/overview (VNDirect), /api/panel/book (VPS), /api/panel/trades (DNSE).
  * Giá, trần sàn, khối lượng, kỹ thuật của mã đang xem lấy từ symbol.js (sự kiện "symboldata"), mã đổi theo sự kiện "symbolchange";
  * số liệu dự phóng và nguồn nến của ô đang chọn từ history-chart.js (sự kiện "chartinfo").
@@ -40,6 +43,7 @@
 
   const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
   const state = {
+    // Trợ lý AI không mở lại khi tải trang: mở mục đó là tự gửi bản phân tích, tốn một lượt gọi mô hình
     open: ["info", "watch", "signal"].includes(saved.open) ? saved.open : null,
     sub: SUBS.some(([id]) => id === saved.sub) ? saved.sub : "overview",
     flow: saved.flow === "prop" ? "prop" : "foreign", // đồ thị nhỏ ở Tổng quan: khối ngoại hay tự doanh
@@ -154,16 +158,24 @@
   /* ---------- Khung: thanh dọc, đầu bảng, tab con ---------- */
 
   function setOpen(which) {
+    if (which && !rail.querySelector(`[data-side="${which}"]`)) which = null; // không có nút đó (trợ lý chưa bật)
     state.open = which;
     persist();
     panel.hidden = !which;
+    panel.dataset.open = which || "";
+    body.hidden = which === "ai"; // khung trợ lý nằm cạnh .sp-body, assistant.js tự hiện
     for (const b of rail.querySelectorAll("[data-side]")) {
       const on = b.dataset.side === which;
       b.setAttribute("aria-pressed", String(on));
     }
     render();
     refresh();
+    document.dispatchEvent(new CustomEvent("sidepanel", { detail: { open: which } }));
   }
+  window.SidePanel = {
+    open: (which) => { if (state.open !== which) setOpen(which); },
+    get current() { return state.open; },
+  };
 
   rail.addEventListener("click", (e) => {
     const b = e.target.closest("[data-side]");

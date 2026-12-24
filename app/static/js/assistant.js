@@ -1,4 +1,9 @@
-/* Trợ lý AI trên trang biểu đồ: nút tròn góc trái dưới, khung chat nhỏ, thông báo khi phân tích xong.
+/* Trợ lý AI trên trang biểu đồ: khung chat, thông báo khi phân tích xong.
+ *
+ * Chỗ đặt: trang có thanh bên phải (stock-panel.js) thì trợ lý là mục thứ 4 "Trợ lý AI" của thanh dọc, khung chat nằm trong bảng
+ * bên phải (người dùng yêu cầu 24/12/2026, trước đó là nút tròn góc trái dưới). Mở, đóng đi qua window.SidePanel và sự kiện
+ * "sidepanel" của stock-panel.js; khung do file này dựng một lần và giữ nguyên khi đổi sang mục khác, nên chữ đang chạy không mất.
+ * Trang không có thanh đó (mã nước ngoài vẽ bằng widget TradingView) vẫn dùng nút tròn góc trái dưới.
  *
  * Bấm nút: mở khung. Chưa có chat của mã đang xem thì tự gửi "Phân tích <mã> khung <khung>" kèm ngữ cảnh: số liệu ô biểu đồ
  * đang chọn (AssistantCore.snapshot), server ghép thêm thông tin mã và số liệu cơ bản (services/assistant.py).
@@ -71,24 +76,33 @@
     back: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>`,
   };
 
-  const fab = document.createElement("button");
-  fab.type = "button";
-  fab.className = "ai-fab";
-  fab.setAttribute("aria-expanded", "false");
-  fab.setAttribute("aria-controls", "ai-panel");
-  fab.setAttribute("aria-label", "Mở trợ lý AI phân tích biểu đồ");
-  fab.innerHTML = `
-    <span class="ai-fab-glow" aria-hidden="true"></span>
-    <span class="ai-fab-ring" aria-hidden="true"></span>
-    <span class="ai-fab-core">${CANDLES}<span class="ai-fab-x">${ICON.close}</span></span>
-    <span class="ai-spark s1" aria-hidden="true">✦</span><span class="ai-spark s2" aria-hidden="true">✦</span>
-    <span class="ai-badge" hidden></span>
-    <span class="ai-fab-label" aria-hidden="true">Trợ lý AI</span>`;
+  // Nút "Trợ lý AI" của thanh bên phải (symbol.html dựng sẵn). Không có thanh đó thì dựng nút tròn góc trái dưới.
+  const railBtn = document.querySelector('#side-rail [data-side="ai"]');
+  const sideBox = railBtn && document.getElementById("side-panel");
+  const docked = !!(sideBox && window.SidePanel);
+
+  let btn = railBtn;
+  if (!docked) {
+    btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ai-fab";
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-controls", "ai-panel");
+    btn.setAttribute("aria-label", "Mở trợ lý AI phân tích biểu đồ");
+    btn.innerHTML = `
+      <span class="ai-fab-glow" aria-hidden="true"></span>
+      <span class="ai-fab-ring" aria-hidden="true"></span>
+      <span class="ai-fab-core">${CANDLES}<span class="ai-fab-x">${ICON.close}</span></span>
+      <span class="ai-spark s1" aria-hidden="true">✦</span><span class="ai-spark s2" aria-hidden="true">✦</span>
+      <span class="ai-badge" hidden></span>
+      <span class="ai-fab-label" aria-hidden="true">Trợ lý AI</span>`;
+  }
+  const BTN_TITLE = btn.title;
 
   const panel = document.createElement("section");
-  panel.className = "ai-panel";
+  panel.className = docked ? "ai-panel docked" : "ai-panel";
   panel.id = "ai-panel";
-  panel.setAttribute("role", "dialog");
+  panel.setAttribute("role", docked ? "region" : "dialog");
   panel.setAttribute("aria-label", "Trợ lý AI");
   panel.hidden = true;
   const groups = {};
@@ -99,7 +113,7 @@
       <div class="ai-title"><strong>Trợ lý StockBoard</strong><span class="ai-sub"></span></div>
       <button type="button" class="ai-icon" data-act="new" title="Phân tích mới với số liệu đang xem" aria-label="Phân tích mới">${ICON.spark}</button>
       <button type="button" class="ai-icon" data-act="history" title="Lịch sử chat" aria-label="Lịch sử chat" aria-pressed="false">${ICON.history}</button>
-      <button type="button" class="ai-icon" data-act="close" title="Thu nhỏ (Esc). Trợ lý vẫn chạy tiếp, xong sẽ báo" aria-label="Thu nhỏ">${ICON.min}</button>
+      ${docked ? "" : `<button type="button" class="ai-icon" data-act="close" title="Thu nhỏ (Esc). Trợ lý vẫn chạy tiếp, xong sẽ báo" aria-label="Thu nhỏ">${ICON.min}</button>`}
     </header>
     <div class="ai-model">
       <label for="ai-model">Model</label>
@@ -125,9 +139,14 @@
     </form>`;
 
   const toasts = document.createElement("div");
-  toasts.className = "ai-toasts";
+  toasts.className = docked ? "ai-toasts docked" : "ai-toasts";
   toasts.setAttribute("aria-live", "polite");
-  document.body.append(panel, fab, toasts);
+  if (docked) {
+    sideBox.append(panel);
+    document.body.append(toasts);
+  } else {
+    document.body.append(panel, btn, toasts);
+  }
 
   const $ = (sel) => panel.querySelector(sel);
   const chatBox = $(".ai-chat");
@@ -140,7 +159,7 @@
   const input = form.querySelector("textarea");
   const sendBtn = form.querySelector(".ai-send");
   const modelSelect = $("#ai-model");
-  const badge = fab.querySelector(".ai-badge");
+  const badge = btn.querySelector(".ai-badge");
 
   /* ---------- Model ---------- */
 
@@ -166,17 +185,37 @@
   const watching = () => streams.size > 0;
 
   function syncFab() {
-    fab.classList.toggle("busy", watching());
-    fab.classList.toggle("open", isOpen());
-    fab.setAttribute("aria-expanded", String(isOpen()));
+    btn.classList.toggle("busy", watching());
+    if (docked) {
+      btn.title = watching() ? "Trợ lý AI đang phân tích, xong sẽ báo" : BTN_TITLE;
+      placeToasts();
+      return;
+    }
+    btn.classList.toggle("open", isOpen());
+    btn.setAttribute("aria-expanded", String(isOpen()));
     toasts.classList.toggle("beside", isOpen()); // khung đang mở: thông báo nổi bên phải khung, không che chữ
-    fab.setAttribute("aria-label", isOpen() ? "Thu nhỏ trợ lý AI" : watching() ? "Trợ lý AI đang phân tích, bấm để xem" : "Mở trợ lý AI phân tích biểu đồ");
+    btn.setAttribute("aria-label", isOpen() ? "Thu nhỏ trợ lý AI" : watching() ? "Trợ lý AI đang phân tích, bấm để xem" : "Mở trợ lý AI phân tích biểu đồ");
+  }
+
+  /* Thanh bên phải: thông báo nổi ở góc phải dưới, sát bên trái thanh dọc; bảng bên phải đang mở (trợ lý hay mục khác) thì sát
+     bên trái bảng để không che chữ. Vị trí đổi theo cỡ cửa sổ, toàn màn hình, nên tính lại mỗi lần đổi mục và mỗi lần báo. */
+  function placeToasts() {
+    if (!docked) return;
+    const edge = (sideBox.hidden ? railBtn.parentElement : sideBox).getBoundingClientRect().left;
+    const width = toasts.offsetWidth || 360;
+    toasts.style.right = `${Math.max(12, Math.min(innerWidth - width - 12, innerWidth - edge + 12))}px`;
   }
 
   /* ---------- Mở, đóng khung ---------- */
 
+  let quiet = false; // đang mở bằng code (bấm thông báo): không tự gửi phân tích
   function open() {
     if (isOpen()) return;
+    if (docked) {
+      quiet = true;
+      try { window.SidePanel.open("ai"); } finally { quiet = false; }
+      return;
+    }
     panel.hidden = false;
     requestAnimationFrame(() => {
       panel.classList.add("open");
@@ -187,6 +226,10 @@
   }
 
   function close() {
+    if (docked) {
+      if (window.SidePanel.current === "ai") window.SidePanel.open(null);
+      return;
+    }
     if (panel.hidden) return;
     panel.classList.remove("open");
     syncFab();
@@ -195,15 +238,34 @@
     else setTimeout(done, 260);
   }
 
-  /* Bấm nút tròn: mở khung; chưa có chat của mã đang xem thì tự gửi phân tích kèm ngữ cảnh. */
-  function toggle() {
-    if (isOpen()) return close();
-    open();
+  /* Người dùng vừa mở khung: chưa có chat của mã đang xem thì tự gửi phân tích kèm ngữ cảnh. */
+  function afterOpen() {
     syncHead();
     if (historyBox.hidden && (!chat || chat.ticker !== ticker())) startAnalysis();
     else focusInput();
   }
-  fab.addEventListener("click", toggle);
+
+  if (docked) {
+    // stock-panel.js đổi mục (bấm nút thanh dọc, hoặc open/close ở trên): hiện hay ẩn khung theo đó.
+    document.addEventListener("sidepanel", (e) => {
+      const on = e.detail.open === "ai";
+      placeToasts();
+      if (on === isOpen()) return;
+      panel.hidden = !on;
+      panel.classList.toggle("open", on);
+      syncFab();
+      if (!on) return;
+      badge.hidden = true;
+      badge.textContent = "";
+      if (!quiet) afterOpen();
+    });
+  } else {
+    btn.addEventListener("click", () => {
+      if (isOpen()) return close();
+      open();
+      afterOpen();
+    });
+  }
 
   function focusInput() {
     if (!historyBox.hidden) return;
@@ -339,6 +401,7 @@
 
   function notify(msg, label) {
     const ok = msg.status === "done";
+    placeToasts();
     if (!isOpen()) {
       badge.hidden = false;
       badge.textContent = String((Number(badge.textContent) || 0) + 1);
@@ -663,7 +726,7 @@
     if (e.key === "Escape") {
       e.preventDefault();
       close();
-      fab.focus();
+      btn.focus();
     }
   });
 

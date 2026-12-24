@@ -92,7 +92,7 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - **Đầu trang:** mã, tên công ty và giá một dòng; các chỉ số (mở cửa, cao, thấp, khối lượng, vốn hóa, P/E…) gom thành một dải ô nhỏ. Trang rộng tối đa 1720 px như trang RRG.
 - **Hàng 1 (thanh công cụ), xếp theo việc:** khung thời gian (khi không chia ô), **ƒx Chỉ báo**, **Vẽ**, **Loại giá** (Điều chỉnh / Gốc), **Thang giá** (Tự động / Cố định / ⟲); bên phải là **Mở trên TradingView**, **Toàn màn hình**. Bảng Thông số cũ đã gộp vào mục Thông tin của thanh bên phải (24/12/2026).
 - **Hàng 2:** Khối lượng và 6 nhóm chỉ báo bên trái; mọi nút dự phóng bên phải (tầm dự phóng, Giá, Ichimoku, Dự phóng cũ). Màn hình hẹp thì phần dự phóng xuống dòng chứ không cuộn ngang.
-- **Thanh dọc bên trái:** công cụ vẽ (rộng 56 px). **Thanh dọc bên phải:** ba nút Thông tin, Theo dõi, Tín hiệu; bấm một nút thì mở bảng rộng 340 px, bấm lại thì đóng. Trình duyệt nhớ bảng nào đang mở.
+- **Thanh dọc bên trái:** công cụ vẽ (rộng 56 px). **Thanh dọc bên phải:** các nút Thông tin, Theo dõi, Tín hiệu và Trợ lý AI (khi có khóa mô hình); bấm một nút thì mở bảng rộng 340 px (Trợ lý AI 400 px), bấm lại thì đóng. Trình duyệt nhớ bảng nào đang mở, trừ Trợ lý AI: mở mục đó là tự gửi bản phân tích nên không tự mở lại khi tải trang.
 
 ### Thanh thông tin bên phải
 
@@ -122,6 +122,10 @@ Chỉ có cho mã sàn HOSE, HNX, UPCOM, chỉ số thị trường và chỉ s�
   - Có thể tạo nhiều danh mục, đổi tên, xóa; nút sao thêm hoặc bỏ mã ở danh mục đang chọn. Thêm mã bằng ô "Thêm mã".
   - Danh mục chỉ ghi tên mã, không tải giá. Mỗi mã là link: bấm thì mở trang biểu đồ của mã đó ở tab mới, lúc đó mới tải dữ liệu.
   - Danh mục lưu trong trình duyệt (`stockboard.watchlists`), mỗi máy một bộ riêng.
+- **Trợ lý AI** (cần `NVIDIA_API_KEY` hoặc `GEMINI_API_KEY`; trước 24/12/2026 là nút tròn góc trái dưới):
+  - Bấm nút: chưa có chat của mã đang xem thì tự gửi "Phân tích <mã>" kèm số liệu ô biểu đồ đang chọn. Nút ✦ phân tích lại, nút đồng hồ mở lịch sử chat.
+  - Câu trả lời chạy nền: đổi sang mục khác, đóng bảng, kể cả rời trang vẫn chạy tiếp. Đang chạy thì ba cây nến trên nút nhảy; xong mà bảng đang đóng thì nút hiện số đỏ và nổi thông báo ở góc phải dưới, bấm vào mở đúng chat đó.
+  - Trang mã nước ngoài (biểu đồ nhúng TradingView, không có thanh bên phải) vẫn dùng nút tròn góc trái dưới.
 - Sổ lệnh cần nguồn VPS (`VPS_ENABLED=1`); lệnh khớp và mức giá cần khóa DNSE. Thiếu thì phần đó báo lỗi, phần khác vẫn chạy.
 
 ### Dự phóng trên biểu đồ

@@ -1,6 +1,7 @@
 """Trợ lý AI: client NVIDIA/Gemini (luồng giả), dựng ngữ cảnh, chạy nền, lưu lịch sử, API. Không gọi mạng, SQLite tạm."""
 
 import json
+import re
 import time
 
 import pytest
@@ -265,8 +266,9 @@ def test_disabled_without_keys(app):
     assert app.extensions["assistant"].public()["enabled"] is False
     r = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW})
     assert r.status_code == 503 and "NVIDIA_API_KEY" in r.get_json()["error"]
-    assert "ai-fab" not in c.get("/symbol/HOSE:FPT").get_data(as_text=True)
-    assert "assistant.js" not in c.get("/symbol/HOSE:FPT").get_data(as_text=True)
+    html = c.get("/symbol/HOSE:FPT").get_data(as_text=True)
+    assert "ai-fab" not in html and "assistant.js" not in html
+    assert 'data-side="ai"' not in html  # thanh bên phải không có mục Trợ lý AI
 
 
 def test_symbol_page_includes_assistant_when_enabled(app):
@@ -274,6 +276,9 @@ def test_symbol_page_includes_assistant_when_enabled(app):
     html = app.test_client().get("/symbol/HOSE:FPT").get_data(as_text=True)
     assert "assistant.js" in html and "gemini-3.5-flash-lite" in html
     assert "nemotron" not in html  # không có khóa NVIDIA: không hiện model NVIDIA
+    # Trợ lý là mục thứ 4 của thanh bên phải, sau Thông tin, Theo dõi, Tín hiệu
+    sides = re.findall(r'data-side="(\w+)"', html)
+    assert sides == ["info", "watch", "signal", "ai"]
 
 
 def test_new_chat_runs_in_background_and_saves_history(app):

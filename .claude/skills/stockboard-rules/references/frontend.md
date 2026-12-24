@@ -36,7 +36,7 @@ Mọi chuỗi từ API (tên công ty, mã, nhóm ngành) phải qua `esc()` tr�
 
 ## Trợ lý AI
 
-Nút tròn góc trái dưới của trang biểu đồ (`assistant.js`, phần thuần ở `assistant-core.js`). Ngữ cảnh lấy từ ô đang chọn qua `window.ChartPage.active` (nến của ô: `cell.candles`), chỉ báo tính lại bằng chính `Indicators` với tham số mặc định. Nút cách đáy 72px để không che logo TradingView. Câu trả lời chạy nền trên server: tin chưa xong nằm ở localStorage `stockboard.assistant.pending`, mở trang lần sau thì hỏi lại và báo. Chữ của mô hình chỉ vào trang qua `AssistantCore.markdown` (đã thoát HTML).
+Mục thứ 4 "Trợ lý AI" của thanh bên phải trang biểu đồ (`assistant.js`, phần thuần ở `assistant-core.js`; nút do `symbol.html` dựng khi trợ lý bật). Khung chat do `assistant.js` dựng một lần, gắn vào `#side-panel` cạnh `.sp-body`; mở, đóng qua `window.SidePanel` và sự kiện `sidepanel` của `stock-panel.js`. Trang không có thanh đó (widget TradingView) thì vẫn là nút tròn góc trái dưới. Ngữ cảnh lấy từ ô đang chọn qua `window.ChartPage.active` (nến của ô: `cell.candles`), chỉ báo tính lại bằng chính `Indicators` với tham số mặc định. Nút cách đáy 72px để không che logo TradingView. Câu trả lời chạy nền trên server: tin chưa xong nằm ở localStorage `stockboard.assistant.pending`, mở trang lần sau thì hỏi lại và báo. Chữ của mô hình chỉ vào trang qua `AssistantCore.markdown` (đã thoát HTML).
 
 ## Thêm một trang
 

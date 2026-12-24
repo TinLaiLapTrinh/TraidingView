@@ -138,6 +138,19 @@
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></svg>
         <span>Tín hiệu</span>
       </button>
+      {# Trợ lý AI (js/assistant.js): khung chat mở trong bảng bên phải, chỉ có khi .env có khóa NVIDIA hoặc Gemini.
+         Ba cây nến là hình của trợ lý; đang phân tích thì nến nhảy, có bản xong chưa xem thì hiện số đỏ #}
+      {% if assistant.enabled %}
+      <button type="button" data-side="ai" aria-pressed="false" title="Trợ lý AI: phân tích mã đang xem, hỏi thêm, lịch sử chat">
+        <svg class="ai-candles" viewBox="0 0 32 32" width="20" height="20" aria-hidden="true">
+          <g class="c c1"><path d="M8 7v18"/><rect x="5.5" y="11" width="5" height="9" rx="1.2"/></g>
+          <g class="c c2"><path d="M16 4v20"/><rect x="13.5" y="8" width="5" height="11" rx="1.2"/></g>
+          <g class="c c3"><path d="M24 9v18"/><rect x="21.5" y="13" width="5" height="9" rx="1.2"/></g>
+        </svg>
+        <span>Trợ lý AI</span>
+        <span class="ai-badge" hidden></span>
+      </button>
+      {% endif %}
     </nav>
   </div>
   {# Một ô biểu đồ; history-chart.js dựng bao nhiêu ô tùy kiểu chia màn hình. Dòng tên chỉ hiện khi đang chia ô. #}
@@ -243,7 +256,8 @@
 {% if chart_mode == "history" %}
 <script src="{{ url_for('static', filename='js/stock-panel.js') }}"></script>
 {% endif %}
-{# Trợ lý AI: nút tròn góc trái dưới (js/assistant.js), chỉ hiện khi .env có khóa NVIDIA hoặc Gemini #}
+{# Trợ lý AI (js/assistant.js), chỉ có khi .env có khóa NVIDIA hoặc Gemini: mục thứ 4 của thanh bên phải; trang không có thanh đó
+   (mã nước ngoài vẽ bằng widget TradingView) thì vẫn là nút tròn góc trái dưới #}
 {% if assistant.enabled %}
 <script>window.ASSISTANT = {{ assistant | tojson }};</script>
 <script src="{{ url_for('static', filename='js/assistant-core.js') }}"></script>

@@ -1220,7 +1220,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .grid.compact .desc { max-width: 200px; }
 
 /* ---------- Trợ lý AI (js/assistant.js) ----------
- * Nút tròn góc trái dưới: viền cầu vồng xoay, ba cây nến nhún nhảy, sóng radar, hai ngôi sao lấp lánh; đang phân tích thì xoay
+ * Trang có thanh bên phải: trợ lý là mục "Trợ lý AI" của thanh đó, khung chat nằm trong bảng bên phải (xem phần thanh thông tin).
+ * Trang không có thanh đó: nút tròn góc trái dưới, viền cầu vồng xoay, ba cây nến nhún nhảy, sóng radar, hai ngôi sao lấp lánh; đang phân tích thì xoay
  * nhanh và nến nhảy như cột âm lượng; mở khung thì nến biến thành dấu ×. Khung chat bật lên từ chính nút đó. */
 .ai-fab, .ai-panel, .ai-toasts {
   --ai-1: #2962ff;  /* = --accent */
@@ -1518,12 +1519,12 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 @keyframes ai-burst { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(1.9); opacity: 0; } }
 
 @media (max-width: 520px) {
-  .ai-panel { left: 8px; right: 8px; width: auto; bottom: 136px; height: calc(100vh - 150px); }
+  .ai-panel:not(.docked) { left: 8px; right: 8px; width: auto; bottom: 136px; height: calc(100vh - 150px); }
   .ai-toasts.beside { left: 18px; bottom: 140px; }
   .ai-model-note { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ai-fab, .ai-fab *, .ai-fab::after, .ai-panel, .ai-panel *, .ai-panel::before, .ai-toast, .ai-toast * {
+  .ai-fab, .ai-fab *, .ai-fab::after, .ai-panel, .ai-panel *, .ai-panel::before, .ai-toast, .ai-toast *, .side-rail .ai-candles * {
     animation: none !important; transition: none !important;
   }
   .ai-toast .tick { stroke-dashoffset: 0; }
@@ -1547,7 +1548,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 /* Thanh dọc ở mép phải: luôn hiện, bấm một nút thì mở bảng tương ứng, bấm lại thì đóng */
 .side-rail { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 56px; padding: 8px 0;
   border-left: 1px solid var(--border); background: var(--panel); }
-.side-rail button { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 50px; padding: 6px 0 5px;
+.side-rail button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 50px; padding: 6px 0 5px;
   font-size: 10px; line-height: 1.2; color: var(--muted); background: transparent; border-color: transparent; }
 .side-rail button:hover { color: var(--text); background: var(--panel-2); border-color: transparent; }
 .side-rail button[aria-pressed="true"] { color: var(--active-text); background: rgba(41, 98, 255, .25); border-color: var(--accent); }
@@ -1555,6 +1556,21 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 /* contain: chữ trong bảng đổi theo giá realtime mà không bắt trình duyệt tính lại bố cục của biểu đồ bên cạnh */
 .side-panel { position: relative; flex: none; width: 340px; border-left: 1px solid var(--border); contain: content; }
 .side-panel[hidden] { display: none; }
+.sp-body[hidden] { display: none; }
+
+/* Mục Trợ lý AI (js/assistant.js): khung chat lấp đầy bảng, rộng 400px như khung nổi cũ để bảng markdown đủ chỗ.
+   Hình ba cây nến đứng yên như các nút khác, đang phân tích thì nhảy như cột âm lượng; số đỏ: bản phân tích xong chưa xem. */
+.side-panel[data-open="ai"] { width: 400px; }
+.ai-panel.docked { position: absolute; inset: 0; z-index: auto; width: auto; height: auto; border: 0; border-radius: 0;
+  box-shadow: none; backdrop-filter: none; opacity: 1; transform: none; transition: none; }
+.side-rail .ai-candles { width: 20px; height: 20px; }
+.side-rail .ai-candles .c, .side-rail .ai-candles .c2 rect { animation: none; }
+.side-rail button.busy .ai-candles .c { animation: ai-eq .55s ease-in-out infinite alternate; }
+.side-rail button.busy .ai-candles .c2 { animation-delay: .18s; }
+.side-rail button.busy .ai-candles .c3 { animation-delay: .36s; }
+.side-rail .ai-badge { top: 1px; right: 5px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; box-shadow: 0 0 0 2px var(--panel); }
+/* Thông báo "đã hoàn tất": góc phải dưới, assistant.js đặt `right` sát bên trái thanh dọc hoặc bên trái khung đang mở */
+.ai-toasts.docked { left: auto; right: 72px; bottom: 24px; }
 .sp-body { position: absolute; inset: 0; overflow: auto; font-size: 13px; background: var(--panel); font-variant-numeric: tabular-nums; }
 .sp-pad { padding: 12px 16px; }
 .sp-h { margin: 0 0 10px; font-size: 15px; }
