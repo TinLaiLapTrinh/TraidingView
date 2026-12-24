@@ -1532,18 +1532,23 @@
 
   /* Các nhóm chỉ báo của bản lưu: groups: nhóm đang bật; rest: { mục: cài đặt đã cất khi tắt nhóm }; pairs: các mã trong bảng tương quan;
    * members: { nhóm: [mục] } lúc lưu, để biết từ đó tới giờ nhóm đã thêm bỏ gì (syncMembers). Bản lưu trước khi có nhóm thì chưa bật
-   * nhóm nào; trước khi sửa được nhóm (24/12/2026) thì nhóm là bản gốc. */
+   * nhóm nào; trước khi sửa được nhóm (24/12/2026) thì nhóm là bản gốc. Nhóm tự tạo đã bị xóa (ở biểu đồ khác) mà bản lưu còn bật thì
+   * vẫn giữ id và danh sách mục lúc lưu, để syncMembers gỡ các chỉ báo của nó. */
   function readGroups(value) {
     const { GROUPS, PAIRS } = Groups;
     const { groups, rest, pairs, members, version } = value && !Array.isArray(value) ? value : {};
     const kept = Object.entries(rest || {}).filter(([key, spec]) => Groups.item(key) && spec && spec.type === Groups.item(key).def);
     const specs = readList({ version, list: kept.map(([, spec]) => spec) });
     const had = (id) => members && typeof members === "object" && Array.isArray(members[id]) && members[id].filter((key) => typeof key === "string");
+    const all = Groups.list();
+    const on = Array.isArray(groups) ? groups.filter((id) => typeof id === "string") : [];
+    const lost = [...new Set(on.filter((id) => Groups.MADE_RE.test(id) && !all.some((g) => g.id === id)))];
+    const base = (g) => (GROUPS.find((b) => b.id === g.id) || g).items; // nhóm gốc: bản gốc; nhóm tự tạo: danh sách hiện tại
     return {
-      groups: GROUPS.map((g) => g.id).filter((id) => Array.isArray(groups) && groups.includes(id)),
+      groups: [...all.map((g) => g.id), ...lost].filter((id) => on.includes(id)),
       rest: Object.fromEntries(kept.map(([key], k) => [key, specs[k]])),
       pairs: Array.isArray(pairs) ? [...new Set(pairs.filter((s) => typeof s === "string" && /^[A-Z0-9]+:[A-Z0-9]+$/.test(s)))] : [...PAIRS],
-      members: Object.fromEntries(GROUPS.map((g) => [g.id, had(g.id) || [...g.items]])),
+      members: Object.fromEntries([...all.map((g) => [g.id, had(g.id) || [...base(g)]]), ...lost.map((id) => [id, had(id) || []])]),
     };
   }
 
@@ -2150,7 +2155,7 @@
       drop(inst);
       if (inst.item && !inst.lent) rest[inst.item] = inst.toJSON();
       // Xóa tay tới chỉ báo cuối cùng của nhóm thì nhóm đó thành tắt. Ichimoku không tính: nó có nút riêng (Dự phóng).
-      for (const id of [...groupsOn]) if (!Groups.groupOf(id).items.some((key) => key !== "ichimoku" && itemOf(key))) groupsOn.delete(id);
+      for (const id of [...groupsOn]) if (!(Groups.groupOf(id)?.items || []).some((key) => key !== "ichimoku" && itemOf(key))) groupsOn.delete(id);
       const forecast = instances.find((i) => i.item === "ichimoku");
       if (forecast && !Groups.itemsOf([...groupsOn]).includes("ichimoku")) release(forecast);
       save();
@@ -2269,16 +2274,19 @@
     }
 
     /* Danh sách nhóm vừa đổi (bảng ⚙ của biểu đồ nào cũng được, hoặc cửa sổ khác), hay biểu đồ vừa mở mà lần trước theo danh sách khác:
-     * nhóm đang bật thì thêm mục mới vào, gỡ mục đã bỏ (trừ mục mà nhóm khác đang bật vẫn cần). Chỉ so với lần trước, nên mục người dùng
-     * tự gỡ khỏi biểu đồ không bị thêm lại. quiet: đang mở biểu đồ, việc lưu và vẽ lại để addSaved làm. */
+     * nhóm đang bật thì thêm mục mới vào, gỡ mục đã bỏ (trừ mục mà nhóm khác đang bật vẫn cần); nhóm tự tạo vừa bị xóa thì tắt, gỡ mọi
+     * mục của nó. Chỉ so với lần trước, nên mục người dùng tự gỡ khỏi biểu đồ không bị thêm lại. quiet: đang mở biểu đồ, việc lưu và
+     * vẽ lại để addSaved làm. */
     function syncMembers(quiet) {
       if (!tab) return; // ô đang cất
       const [before, now] = [members, Groups.members()];
       members = now;
+      const lost = [...groupsOn].filter((id) => !now[id]);
+      for (const id of lost) groupsOn.delete(id);
       const on = [...groupsOn];
       const added = [...new Set(on.flatMap((id) => now[id].filter((key) => !(before[id] || []).includes(key))))];
       const needed = Groups.itemsOf(on);
-      const gone = [...new Set(on.flatMap((id) => before[id] || []))].filter((key) => !needed.includes(key));
+      const gone = [...new Set([...on, ...lost].flatMap((id) => before[id] || []))].filter((key) => !needed.includes(key));
       if (added.length || gone.length) {
         holdView(() => {
           for (const key of gone) putAway(key);

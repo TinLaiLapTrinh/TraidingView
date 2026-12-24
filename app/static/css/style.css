@@ -369,6 +369,10 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .study button:last-child { padding: 2px 7px; border-left: 0; border-radius: 0 6px 6px 0; }
 .study-bar .study button.active, .study button[aria-expanded="true"] { color: var(--active-text); border-color: var(--accent); background: rgba(41, 98, 255, .25); }
 .study button.active + button { border-color: var(--accent); }
+/* Nút + tạo nhóm mới: ô vuông cuối hàng nhóm */
+.study-bar .study-new { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; width: 26px; padding: 0; font-size: 16px; line-height: 1; color: var(--muted); border-color: var(--border); border-radius: 6px; }
+.study-bar .study-new:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+.set-name input { width: 160px; }
 .chip { display: inline-flex; align-items: center; gap: 8px; }
 .chip .key { width: 18px; border-top: 3px solid var(--c, var(--text)); }
 .chip .key.dash { border-top-style: dashed; } /* nút Ichimoku: nét đứt như đường dự phóng */

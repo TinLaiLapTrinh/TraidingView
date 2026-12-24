@@ -1789,7 +1789,81 @@ test("Nhóm chỉ báo: bản lưu danh sách nhóm hỏng thì bỏ phần hỏ
   assert.deepEqual(got.items["ma#1"].params, { type: "SMA", period: 1000 }); // tham số kẹp trong giới hạn
   assert.deepEqual(got.items["ma#1"].colors, { ma: "#ABCDEF" });
   assert.deepEqual(got.groups, { trade: ["rsi", "ma#1"] }); // nhóm Khối lượng không sửa được
-  assert.deepEqual(IndicatorGroups.readCustom(null), { groups: {}, items: {} });
+  assert.deepEqual(IndicatorGroups.readCustom(null), { groups: {}, items: {}, made: [], seq: 0 });
+  // Nhóm tự tạo: id phải đúng dạng own + số, không trùng; tên trống thì đặt tạm; mục lạ bỏ; seq không nhỏ hơn id đã có.
+  const made = IndicatorGroups.readCustom({
+    items: { "ma#1": { def: "ma", params: { period: 10 } } },
+    made: [{ id: "own3", name: "  Lướt   sóng ", items: ["rsi", "ma#1", "la", "rsi"] }, { id: "own3", name: "trùng" }, { id: "trade", name: "x" }, { id: "own4" }, "hỏng"],
+    seq: 2,
+  });
+  assert.deepEqual(made.made, [{ id: "own3", name: "Lướt sóng", items: ["rsi", "ma#1"] }, { id: "own4", name: "Nhóm mới", items: [] }]);
+  assert.equal(made.seq, 4);
+});
+
+test("Nhóm chỉ báo tự tạo: tạo, thêm chỉ báo, đổi tên, xóa; mọi biểu đồ cùng theo", () => {
+  const map = new Map();
+  globalThis.localStorage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)) };
+  const heard = [];
+  globalThis.dispatchEvent = (e) => heard.push(e.type);
+  const G = IndicatorGroups;
+  try {
+    G.reload();
+    const id = G.createGroup();
+    assert.equal(id, "own1");
+    assert.deepEqual(G.groupOf(id), { id, name: "Nhóm 7", items: [] }); // sau 6 nhóm gốc
+    assert.deepEqual(G.list().map((g) => g.id), [...GROUPS.map((g) => g.id), id]); // đứng sau các nhóm gốc
+    assert.equal(G.editable(id) && G.isMade(id) && !G.isMade("trade") && !G.edited(id), true);
+    // Thêm chỉ báo như nhóm gốc: MA 10 mới thì thành mục tự thêm, RSI thì dùng lại mục gốc.
+    assert.equal(G.add(id, "ma", { period: 10 }), "ma#1");
+    assert.equal(G.add(id, "rsi"), "rsi");
+    assert.deepEqual(G.members()[id], ["ma#1", "rsi"]);
+    assert.deepEqual(G.itemsOf(["trade", id]).filter((k) => k === "rsi"), ["rsi"]); // bật cùng nhóm 1: RSI vẫn một đường
+    G.remove(id, "rsi");
+    assert.deepEqual(G.groupOf(id).items, ["ma#1"]);
+    // Đổi tên: bỏ khoảng trắng thừa, tên trống thì không đổi; tên nhóm gốc không đổi được.
+    assert.equal(G.renameGroup(id, "  Lướt   sóng  "), true);
+    assert.equal(G.renameGroup(id, "   "), false);
+    assert.equal(G.renameGroup("trade", "Khác"), false);
+    assert.equal(G.groupOf(id).name, "Lướt sóng");
+    // Nhóm thứ hai lấy số nhóm nhỏ nhất chưa dùng; lưu lại rồi đọc lại (cửa sổ khác) vẫn còn.
+    const second = G.createGroup();
+    assert.equal(G.groupOf(second).name, "Nhóm 7");
+    G.reload();
+    assert.deepEqual(G.list().slice(-2).map((g) => [g.id, g.name, g.items]), [[id, "Lướt sóng", ["ma#1"]], [second, "Nhóm 7", []]]);
+    // Xóa: không còn trong danh sách; id của nhóm đã xóa không dùng lại (tab đang đóng có thể còn ghi nó đang bật).
+    G.deleteGroup(id);
+    assert.equal(G.groupOf(id), null);
+    assert.equal(Object.hasOwn(G.members(), id), false);
+    G.deleteGroup("trade"); // nhóm gốc không xóa được
+    assert.ok(G.groupOf("trade"));
+    assert.equal(G.createGroup(), "own3");
+    assert.ok(heard.length >= 8 && heard.every((type) => type === G.CHANGE));
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.dispatchEvent;
+    G.reload();
+  }
+});
+
+test("Nhóm chỉ báo tự tạo: bản lưu của biểu đồ bật nhóm đã bị xóa thì vẫn giữ để gỡ chỉ báo của nó", () => {
+  const map = new Map();
+  globalThis.localStorage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)) };
+  globalThis.dispatchEvent = () => {};
+  const G = IndicatorGroups;
+  try {
+    G.reload();
+    const id = G.createGroup();
+    G.add(id, "rsi");
+    const got = readGroups({ groups: [id, "own9", "la", "trade"], members: { [id]: ["rsi"], own9: ["ma#4", 5] } });
+    // own1 còn, own9 đã xóa: cả hai giữ id; own9 giữ danh sách mục lúc lưu để syncMembers gỡ ra. "la" không phải nhóm: bỏ.
+    assert.deepEqual(got.groups, ["trade", id, "own9"]);
+    assert.deepEqual([got.members[id], got.members.own9], [["rsi"], ["ma#4"]]);
+    assert.deepEqual(readGroups({ groups: [id] }).members[id], ["rsi"]); // bản lưu chưa ghi nhóm này: lấy danh sách hiện tại
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.dispatchEvent;
+    G.reload();
+  }
 });
 
 test("Hộp ƒx: nút Thêm, Tắt của từng chỉ báo", () => {
