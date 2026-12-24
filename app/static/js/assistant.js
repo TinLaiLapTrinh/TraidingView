@@ -5,8 +5,9 @@
  * "sidepanel" của stock-panel.js; khung do file này dựng một lần và giữ nguyên khi đổi sang mục khác, nên chữ đang chạy không mất.
  * Trang không có thanh đó (mã nước ngoài vẽ bằng widget TradingView) vẫn dùng nút tròn góc trái dưới.
  *
- * Bấm nút: mở khung. Chưa có chat của mã đang xem thì tự gửi "Phân tích <mã> khung <khung>" kèm ngữ cảnh: số liệu ô biểu đồ
- * đang chọn (AssistantCore.snapshot), server ghép thêm thông tin mã và số liệu cơ bản (services/assistant.py).
+ * Bấm nút: mở khung. Không tự gửi gì (người dùng yêu cầu 25/12/2026, trước đó chưa có chat của mã đang xem là tự gửi ngay): khung
+ * trống có nút "Phân tích <mã>", bấm mới gửi kèm ngữ cảnh: số liệu ô biểu đồ đang chọn (AssistantCore.snapshot), server ghép thêm
+ * thông tin mã và số liệu cơ bản (services/assistant.py).
  * Câu trả lời chạy nền trên server: đóng khung, sang tab trình duyệt khác, kể cả rời trang, nó vẫn chạy tiếp và được lưu.
  * Xong mà khung đang đóng (hoặc tab đang ẩn, hoặc khung đang mở chat khác) thì nổi thông báo
  * "Bản phân tích FPT của trợ lý đã hoàn tất"; bấm vào mở đúng chat đó. Tin chưa xong lúc rời trang nằm trong localStorage
@@ -208,7 +209,7 @@
 
   /* ---------- Mở, đóng khung ---------- */
 
-  let quiet = false; // đang mở bằng code (bấm thông báo): không tự gửi phân tích
+  let quiet = false; // đang mở bằng code (bấm thông báo): không đặt con trỏ vào ô nhập
   function open() {
     if (isOpen()) return;
     if (docked) {
@@ -238,11 +239,11 @@
     else setTimeout(done, 260);
   }
 
-  /* Người dùng vừa mở khung: chưa có chat của mã đang xem thì tự gửi phân tích kèm ngữ cảnh. */
+  /* Người dùng vừa mở khung: không tự gửi phân tích. Chưa có chat thì syncHead hiện nút "Phân tích <mã>" (syncIntro); chat của mã
+     khác thì hiện dải gợi ý phân tích mã đang xem (syncOther). */
   function afterOpen() {
     syncHead();
-    if (historyBox.hidden && (!chat || chat.ticker !== ticker())) startAnalysis();
-    else focusInput();
+    focusInput();
   }
 
   if (docked) {
@@ -456,6 +457,26 @@
     sendBtn.disabled = !chat || !chat.id || running || starting;
     input.disabled = !chat || !chat.id || starting;
     syncOther();
+    syncIntro();
+  }
+
+  /* Khung trống (chưa có chat, chưa gửi gì): lời giới thiệu và nút phân tích mã đang xem. */
+  function syncIntro() {
+    let box = chatBox.querySelector(".ai-intro");
+    const show = !chat && !starting && historyBox.hidden && !chatBox.querySelector(".ai-msg");
+    if (!show) return box && box.remove();
+    const label = isSector(ticker()) ? "chỉ số ngành này" : ticker().split(":").pop();
+    if (box && box.dataset.label === label) return;
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "ai-intro";
+      chatBox.append(box);
+    }
+    box.dataset.label = label;
+    box.innerHTML = `<span class="ai-avatar">${CANDLES}</span>
+      <p>Trợ lý đọc số liệu của biểu đồ đang xem (nến, chỉ báo, giá realtime) rồi phân tích. Bấm nút dưới đây để bắt đầu.</p>
+      <button type="button">${ICON.spark} Phân tích ${esc(label)}</button>`;
+    box.querySelector("button").onclick = startAnalysis;
   }
 
   /* Đang xem mã khác với mã của chat: gợi ý phân tích mã đó. */
