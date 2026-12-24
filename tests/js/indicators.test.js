@@ -8,7 +8,8 @@ require(JS + "indicators/core.js");
 const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
 const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, ink, withAlpha, WEIGHTS } = require(JS + "chart-indicators.js");
-const { ITEMS, GROUPS, PARTS, PAIRS, TONES, itemsOf, fits } = require(JS + "indicators/groups.js");
+const IndicatorGroups = require(JS + "indicators/groups.js");
+const { ITEMS, GROUPS, PARTS, PAIRS, TONES, itemsOf, fits } = IndicatorGroups;
 const { TA, Indicators } = globalThis;
 
 const close = (actual, expected, eps = 1e-9) =>
@@ -1583,7 +1584,8 @@ test("Nhóm chỉ báo: nhận ra chỉ báo người dùng đã tự thêm", ()
 });
 
 test("Nhóm chỉ báo: đọc bản lưu", () => {
-  const none = { groups: [], rest: {}, pairs: PAIRS };
+  const base = Object.fromEntries(GROUPS.map((g) => [g.id, g.items]));
+  const none = { groups: [], rest: {}, pairs: PAIRS, members: base };
   for (const old of [null, [], [{ type: "rsi" }], { version: 8, list: [] }]) assert.deepEqual(readGroups(old), none); // bản lưu trước khi có nhóm
   const got = readGroups({
     version: 8,
@@ -1592,8 +1594,76 @@ test("Nhóm chỉ báo: đọc bản lưu", () => {
     rest: { rsi: { type: "rsi", params: { period: 21 } }, mfi: { type: "rsi" }, la: { type: "rsi" }, macd: null },
     pairs: ["HOSE:VCB", "HOSE:VCB", "vcb", 3, "<b>:X"],
   });
-  assert.deepEqual(got, { groups: ["trade", "west"], rest: { rsi: { type: "rsi", params: { period: 21 } } }, pairs: ["HOSE:VCB"] });
+  assert.deepEqual(got, { groups: ["trade", "west"], rest: { rsi: { type: "rsi", params: { period: 21 } } }, pairs: ["HOSE:VCB"], members: base });
   assert.deepEqual(readGroups({ pairs: [] }).pairs, []); // đã xóa hết thì để trống, không tự thêm lại
+  // Danh sách nhóm lúc lưu: nhóm nào thiếu hoặc hỏng thì coi là bản gốc (bản lưu trước khi sửa được nhóm).
+  const { members } = readGroups({ members: { trade: ["rsi", 3, "ma#2"], west: "hỏng" } });
+  assert.deepEqual([members.trade, members.west, members.market], [["rsi", "ma#2"], base.west, base.market]);
+});
+
+test("Nhóm chỉ báo: thêm, bỏ chỉ báo trong nhóm, mọi biểu đồ cùng theo", () => {
+  const map = new Map();
+  globalThis.localStorage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)) };
+  const heard = [];
+  globalThis.dispatchEvent = (e) => heard.push(e.type);
+  const G = IndicatorGroups;
+  try {
+    G.reload();
+    assert.deepEqual(G.groupOf("trade").items, GROUPS.find((g) => g.id === "trade").items); // chưa sửa: bản gốc
+    // Thêm MA 50 vào nhóm 1: đã có mục ma50 (nhóm 4) thì dùng lại, bật hai nhóm vẫn chỉ một đường.
+    assert.equal(G.add("trade", "ma", { period: 50 }), "ma50");
+    // Cùng loại, tham số khác thì thêm được nhiều lần; bản thứ hai cùng loại trong nhóm lấy màu khác.
+    assert.equal(G.add("market", "ma", { period: 20 }), "ma#1");
+    assert.equal(G.add("market", "ma", { period: 30, type: "EMA" }), "ma#2");
+    assert.deepEqual(G.item("ma#1").colors, {});
+    assert.match(G.item("ma#2").colors.ma, /^#[0-9a-f]{6}$/);
+    assert.deepEqual(G.item("ma#2").params, { type: "EMA", period: 30 });
+    assert.equal(G.add("market", "ma", { period: 20 }), null); // đúng chỉ báo, đúng tham số: nhóm có rồi
+    assert.equal(G.add("volume", "rsi"), null); // nhóm Khối lượng không sửa
+    assert.equal(G.add("trade", "volume"), null); // chỉ báo mặc định không thêm vào nhóm
+    assert.deepEqual(G.groupOf("market").items.slice(-2), ["ma#1", "ma#2"]);
+    assert.deepEqual(G.itemsOf(["trade", "west"]).filter((k) => k === "ma50"), ["ma50"]);
+    // Bỏ mục gốc khỏi một nhóm: nhóm khác vẫn còn.
+    G.remove("trade", "vpvr");
+    assert.equal(G.groupOf("trade").items.includes("vpvr"), false);
+    assert.equal(G.groupOf("west").items.includes("vpvr"), true);
+    // Chỉ báo người dùng tự thêm, trùng hết tham số với mục tự thêm, thì nhóm dùng luôn.
+    assert.equal(G.fits("ma#1", "ma", Indicators.defaults(Indicators.get("ma"), { period: 20 })), true);
+    assert.equal(G.fits("ma#1", "ma", Indicators.defaults(Indicators.get("ma"), { period: 21 })), false);
+    // Lưu lại: mở cửa sổ khác (đọc lại) vẫn thấy như vậy; mỗi lần đổi đều báo cho các biểu đồ.
+    G.reload();
+    assert.deepEqual(G.groupOf("market").items.slice(-2), ["ma#1", "ma#2"]);
+    assert.equal(G.edited("trade") && G.edited("market") && !G.edited("west"), true);
+    assert.ok(heard.length >= 5 && heard.every((type) => type === G.CHANGE));
+    // Bỏ rồi thêm lại đúng như cũ: lại là bản gốc. Lấy lại danh sách gốc: mục tự thêm vẫn giữ, thêm lại thì dùng tên cũ.
+    G.remove("market", "ma#1");
+    G.remove("market", "ma#2");
+    assert.equal(G.edited("market"), false);
+    G.restore("trade");
+    assert.equal(G.edited("trade"), false);
+    assert.equal(G.add("west", "ma", { period: 20 }), "ma#1");
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.dispatchEvent;
+    G.reload();
+  }
+});
+
+test("Nhóm chỉ báo: bản lưu danh sách nhóm hỏng thì bỏ phần hỏng", () => {
+  const got = IndicatorGroups.readCustom({
+    groups: { trade: ["rsi", "rsi", "la", 3, "ma#1", "x#9"], volume: ["rsi"], west: "hỏng" },
+    items: {
+      "ma#1": { def: "ma", params: { period: 99999 }, colors: { ma: "#ABCDEF", x: "đỏ" } },
+      "x#9": { def: "không-có" },
+      "volume#2": { def: "volume" },
+      "<b>": { def: "rsi" },
+    },
+  });
+  assert.deepEqual(Object.keys(got.items), ["ma#1"]);
+  assert.deepEqual(got.items["ma#1"].params, { type: "SMA", period: 1000 }); // tham số kẹp trong giới hạn
+  assert.deepEqual(got.items["ma#1"].colors, { ma: "#ABCDEF" });
+  assert.deepEqual(got.groups, { trade: ["rsi", "ma#1"] }); // nhóm Khối lượng không sửa được
+  assert.deepEqual(IndicatorGroups.readCustom(null), { groups: {}, items: {} });
 });
 
 test("Cột MACD: cột cao nhất giữ nguyên màu, cột càng thấp càng nhạt", () => {

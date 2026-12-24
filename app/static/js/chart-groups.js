@@ -1,15 +1,16 @@
 /* Hàng nút khối lượng và 5 nhóm chỉ báo dưới thanh công cụ của biểu đồ, cùng bảng cài đặt ⚙ của từng nhóm.
  *
  * Nhóm có gì: js/indicators/groups.js. Bật, tắt, lưu: phần "Khối lượng và các nhóm chỉ báo" của js/chart-indicators.js.
- * Như thanh công cụ, mọi nút ở đây chỉ tác động đồ thị của ô đang chọn, và mỗi đồ thị nhớ riêng.
+ * Như thanh công cụ, mọi nút ở đây chỉ tác động đồ thị của ô đang chọn, và mỗi đồ thị nhớ riêng. Riêng thêm, bỏ chỉ báo của nhóm
+ * (✕ và dòng "Thêm vào nhóm" ở bảng ⚙) đổi danh sách nhóm cho mọi biểu đồ (IndicatorGroups.add / remove).
  * Bảng ⚙ nổi trên biểu đồ, không đẩy biểu đồ xuống; vẫn kéo và phóng biểu đồ được khi bảng đang mở.
  * Khi chia màn hình, nút ƒx trên dòng tên mỗi ô mở một menu nhỏ làm cùng các việc đó cho riêng ô ấy (menu). */
 
 (function () {
   "use strict";
 
-  const { TONES, ITEMS, GROUPS, PARTS, groupOf } = IndicatorGroups;
-  const FORECAST = ITEMS.ichimoku.def;
+  const { TONES, GROUPS, PARTS, groupOf } = IndicatorGroups;
+  const FORECAST = IndicatorGroups.item("ichimoku").def;
   // Ẩn hiện một phần của Ichimoku dự phóng mà không phải mở cài đặt; plots: tên plot của chỉ báo đó, đường đầu tiên quyết định nút sáng hay
   // không. tab: đổi cùng lúc mọi đồ thị trong tab đang mở (người dùng yêu cầu 24/12/2026 cho nút Ichimoku), không thì chỉ ô đang chọn.
   const CHIPS = [
@@ -22,6 +23,8 @@
   ];
   const chipOf = (id) => CHIPS.find((c) => c.id === id);
   const SECOND = { histogram: [" dương", " âm"] }; // tên hai màu của một phần vẽ, khi chỉ báo không tự đặt (plot.names)
+
+  const START = "ma"; // chỉ báo chọn sẵn ở dòng "Thêm vào nhóm"
 
   const meaning = (r) => (r >= 0.7 ? "cùng chiều rõ" : r >= 0.3 ? "cùng chiều vừa" : r > -0.3 ? "gần như không liên quan" : r > -0.7 ? "ngược chiều vừa" : "ngược chiều rõ");
   const shortOf = (ticker) => ticker.split(":").pop();
@@ -40,6 +43,7 @@
     let editing = null; // nhóm đang mở cài đặt
     let drawn = ""; // bảng ⚙ đang vẽ cho những gì: chưa đổi thì không dựng lại, để ô đang gõ dở còn nguyên
     let table = "";
+    let adding = { def: START, params: {} }; // dòng "Thêm vào nhóm": chỉ báo và tham số đang chọn, giữ nguyên khi bảng dựng lại
     const engine = () => cell().indicators;
 
     bar.innerHTML =
@@ -64,8 +68,22 @@
     const tint = (at, value) => `<input type="color" ${at} value="${esc(value)}">`;
     const labelOf = (plot, params) => (typeof plot.label === "function" ? plot.label(params) : plot.label);
 
-    function rowOf(key) {
+    const weightOf = (at, value, name) =>
+      `<select ${at} aria-label="Độ đậm ${esc(name)}" title="Độ đậm nét">` +
+      Object.entries(ChartIndicators.WEIGHTS).map(([level, w]) => `<option value="${level}"${Number(level) === value ? " selected" : ""}>${level} · ${esc(w.name)}</option>`).join("") +
+      `</select>`;
+    // Nút bỏ mục khỏi nhóm, cho mọi biểu đồ; nhóm Khối lượng không có.
+    const dropOf = (key, name) =>
+      IndicatorGroups.editable(editing)
+        ? `<button type="button" class="set-drop" data-remove="${esc(key)}" aria-label="Bỏ ${esc(name)} khỏi nhóm" title="Bỏ khỏi nhóm này, ở mọi biểu đồ">✕</button>`
+        : "";
+    // Tên mục: MA kèm số phiên; nhóm có hai mục cùng loại (RSI 14, RSI 21) thì kèm tham số cho khỏi nhầm.
+    const nameOf = (def, params, twin) => (def.id === "ma" ? `MA ${params.period}` : twin && def.label ? def.label(params) : def.short || def.name);
+
+    function rowOf(key, group) {
       const { def, params, styles, tone } = engine().groups.look(key);
+      const twin = group.items.filter((k) => IndicatorGroups.item(k).def === def.id).length > 1;
+      const title = nameOf(def, params, twin);
       const numbers = def.params.map((p) => {
         const at = attrs(key, "param", p.key);
         if (p.type === "symbol") return field("So với mã", `<input type="text" ${at} value="${esc(shortOf(params[p.key]))}" autocomplete="off" spellcheck="false" placeholder="VCB">`);
@@ -75,9 +93,10 @@
       const colors = def.plots.filter((plot) => styles[plot.key].visible).flatMap((plot) => {
         const name = labelOf(plot, params);
         const [first, second] = !plot.color2 ? ["", ""] : plot.names ? plot.names.map((n) => ` ${n}`) : SECOND[plot.type] || ["", " (màu 2)"];
+        const weight = styles[plot.key].weight ? weightOf(attrs(key, "weight", plot.key), styles[plot.key].weight, name) : "";
         return [
-          plot.color ? field(name + first, tint(attrs(key, "color", plot.key), styles[plot.key].color)) : "",
-          plot.color2 ? field(name + second, tint(attrs(key, "color2", plot.key), styles[plot.key].color2)) : "",
+          plot.color ? field(name + first, tint(attrs(key, "color", plot.key), styles[plot.key].color) + weight) : "",
+          plot.color2 ? field(name + second, tint(attrs(key, "color2", plot.key), styles[plot.key].color2) + (plot.color ? "" : weight)) : "",
         ];
       });
       const fading = !tone ? [] : [
@@ -86,7 +105,7 @@
           ? [field("Trong suốt tối đa (%)", number(attrs(key, "tone", "faint"), tone.faint, { min: 0, max: 100, type: "int" }))]
           : [field("Dương, cột thấp", tint(attrs(key, "tone", "pale"), tone.pale)), field("Âm, cột thấp", tint(attrs(key, "tone", "pale2"), tone.pale2))]),
       ];
-      return `<div class="set"><b>${esc(def.id === "ma" ? `MA ${params.period}` : def.short || def.name)}</b>${[...numbers, ...fading, ...colors].join("")}</div>`;
+      return `<div class="set"><b>${esc(title)}</b>${dropOf(key, title)}${[...numbers, ...fading, ...colors].join("")}</div>`;
     }
 
     const partOn = (part, styles) => part.keys.some((key) => styles[key].visible);
@@ -97,7 +116,24 @@
         const color = ChartIndicators.ink(styles[part.keys[0]].color); // giao diện sáng: màu trắng đổi sang màu chữ
         return `<button type="button" class="chip" data-part="${k}" aria-pressed="${partOn(part, styles)}"><span class="key" style="--c:${esc(color)}" aria-hidden="true"></span>${esc(part.label(params))}</button>`;
       });
-      return `<div class="set"><b>Ichimoku</b>${chips.join("")}</div>`;
+      return `<div class="set"><b>Ichimoku</b>${dropOf("ichimoku", "Ichimoku")}${chips.join("")}</div>`;
+    }
+
+    /* Dòng cuối bảng ⚙: chọn chỉ báo và tham số rồi thêm vào nhóm, cho mọi biểu đồ. Tham số mã (Tương quan) chọn sau ở dòng của nó. */
+    function addRow() {
+      const defs = Indicators.list().filter((d) => !d.builtin);
+      const def = Indicators.get(adding.def) || defs[0];
+      const params = Indicators.defaults(def, adding.params);
+      const fields = def.params.filter((p) => p.type !== "symbol").map((p) => {
+        const at = `data-add="param" data-key="${esc(p.key)}"`;
+        const options = p.type === "select" && p.options.map((o) => (typeof o === "object" ? o.value : o));
+        return field(p.label, options ? choice(at, options, params[p.key]) : number(at, params[p.key], p));
+      });
+      const list = defs.map((d) => `<option value="${esc(d.id)}"${d === def ? " selected" : ""}>${esc(d.name)}</option>`).join("");
+      return (
+        `<div class="set set-add"><b>Thêm vào nhóm</b><label>Chỉ báo<select data-add="def">${list}</select></label>${fields.join("")}` +
+        `<button type="button" data-act="add-item" title="Thêm vào nhóm này, ở mọi biểu đồ">Thêm</button><span class="set-note" role="status"></span></div>`
+      );
     }
 
     /* Bảng tương quan của nhóm 3: mỗi dòng một mã đem so với mã đang xem. */
@@ -132,17 +168,24 @@
       if (!group) return void (drawn = table = "");
       const { groups } = engine();
       const { ticker, res, tab } = cell();
-      const now = JSON.stringify([editing, tab, ticker, res, group.items.map((key) => { const { params, styles, tone } = groups.look(key); return [params, styles, tone]; })]);
+      const now = JSON.stringify([editing, tab, ticker, res, IndicatorGroups.edited(editing), group.items.map((key) => { const { params, styles, tone } = groups.look(key); return [key, params, styles, tone]; })]);
       if (now !== drawn) {
         drawn = now;
         table = "";
         const held = panel.contains(document.activeElement) && document.activeElement;
         const pick = held && [...held.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
+        const editable = IndicatorGroups.editable(editing);
         panel.innerHTML =
-          `<div class="set-head"><b>Cài đặt ${esc(group.name)}</b><button type="button" data-act="reset">Về mặc định</button>` +
-          `<span class="muted">Áp dụng cho biểu đồ ${esc(shortOf(ticker))} đang chọn. Chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt.</span>` +
+          `<div class="set-head"><b>Cài đặt ${esc(group.name)}</b>` +
+          `<button type="button" data-act="reset" title="Tham số, màu, độ đậm về mặc định, trên biểu đồ này">Về mặc định</button>` +
+          (IndicatorGroups.edited(editing) ? `<button type="button" data-act="restore" title="Bỏ các chỉ báo đã thêm, lấy lại các chỉ báo đã bỏ, ở mọi biểu đồ">Lấy lại danh sách gốc</button>` : "") +
+          `<span class="muted">${editable
+            ? `Tham số, màu, độ đậm: riêng biểu đồ ${esc(shortOf(ticker))} đang chọn. Thêm, bỏ (✕) chỉ báo: mọi biểu đồ.`
+            : `Áp dụng cho biểu đồ ${esc(shortOf(ticker))} đang chọn.`} Chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt.</span>` +
           `<button type="button" class="push" data-act="close">Đóng</button></div>` +
-          group.items.map((key) => (key === "ichimoku" ? partsRow() : rowOf(key))).join("") +
+          group.items.map((key) => (key === "ichimoku" ? partsRow() : rowOf(key, group))).join("") +
+          (group.items.length ? "" : `<p class="muted">Nhóm chưa có chỉ báo nào.</p>`) +
+          (editable ? addRow() : "") +
           (group.items.includes("correlation") ? pairsBox() : "");
         if (pick) panel.querySelector(pick)?.focus(); // bảng vừa dựng lại: trả con trỏ bàn phím về ô cũ
       }
@@ -325,16 +368,26 @@
       if (await addPair(input, say)) input.value = "";
     }
 
+    /* Thêm chỉ báo đang chọn ở dòng cuối vào nhóm đang mở. Mọi ô nghe sự kiện IndicatorGroups.CHANGE rồi tự vẽ thêm, bảng tự dựng lại. */
+    function addItem() {
+      const note = panel.querySelector(".set-add .set-note");
+      if (panel.querySelector('.set-add [aria-invalid="true"]')) return void (note.textContent = "Sửa ô tham số đang báo đỏ trước đã.");
+      if (!IndicatorGroups.add(editing, adding.def, adding.params)) note.textContent = "Nhóm đã có chỉ báo này với đúng tham số đó.";
+    }
+
     const showParts = (parts, visible) =>
       engine().groups.edit("ichimoku", { styles: Object.fromEntries(parts.flatMap((part) => part.keys).map((key) => [key, { visible }])) });
 
     panel.addEventListener("click", (e) => {
       const button = e.target.closest("button");
       if (!button) return;
-      const { act, part, show, drop } = button.dataset;
+      const { act, part, show, drop, remove } = button.dataset;
       const { groups } = engine();
       if (act === "close") close();
       else if (act === "add") addTyped();
+      else if (act === "add-item") addItem();
+      else if (act === "restore") IndicatorGroups.restore(editing);
+      else if (remove) IndicatorGroups.remove(editing, remove);
       else if (act === "reset") {
         for (const key of groupOf(editing).items) {
           if (key === "ichimoku") showParts(PARTS, true); // chỉ các phần có trong bảng này; tầm dự phóng, màu là lựa chọn ở chỗ khác
@@ -349,12 +402,28 @@
       if (e.key === "Enter" && e.target.matches(".pair-add")) addTyped();
     });
 
+    /* Ô của dòng "Thêm vào nhóm": đổi chỉ báo thì dựng lại riêng dòng đó; tham số sai thì báo đỏ, chưa thêm được. */
+    function changeAdding(input) {
+      if (input.dataset.add === "def") {
+        adding = { def: input.value, params: {} };
+        panel.querySelector(".set-add").outerHTML = addRow();
+        return panel.querySelector('.set-add [data-add="def"]').focus();
+      }
+      const spec = Indicators.get(adding.def).params.find((p) => p.key === input.dataset.key);
+      const { ok, value } = Indicators.check(spec, input.value);
+      invalid(input, ok ? "" : `Cần số từ ${spec.min} tới ${spec.max}`);
+      if (ok) adding.params = { ...adding.params, [spec.key]: value };
+      panel.querySelector(".set-add .set-note").textContent = "";
+    }
+
     panel.addEventListener("change", async (e) => {
       const input = e.target;
-      const { item, param, color, color2, tone } = input.dataset;
+      const { item, param, color, color2, tone, weight } = input.dataset;
+      if (input.dataset.add) return changeAdding(input);
       if (!item) return;
       const { groups } = engine();
       if (color || color2) return groups.edit(item, { styles: { [color || color2]: { [color ? "color" : "color2"]: input.value } } });
+      if (weight) return groups.edit(item, { styles: { [weight]: { weight: Number(input.value) } } });
       const spec = tone === "faint" ? { type: "int", min: 0, max: 100 } : param && groups.look(item).def.params.find((p) => p.key === param);
       if (!spec) return groups.edit(item, { tone: { [tone]: input.value } }); // kiểu làm nhạt, gam nhạt: chỉ chọn được giá trị đúng
       if (spec.type === "symbol") {
@@ -366,6 +435,8 @@
       invalid(input, ok ? "" : `Cần số từ ${spec.min} tới ${spec.max}`);
       if (ok) groups.edit(item, tone ? { tone: { [tone]: value } } : { params: { [param]: value } }); // chưa đúng thì giữ số cũ
     });
+
+    addEventListener(IndicatorGroups.CHANGE, () => sync()); // nhóm vừa thêm bỏ chỉ báo: dựng lại bảng ⚙ đang mở
 
     return { sync, close, menu };
   }

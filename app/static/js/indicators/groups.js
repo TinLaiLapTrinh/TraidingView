@@ -1,8 +1,10 @@
 /* Khối lượng và 5 nhóm chỉ báo: hàng nút dưới thanh công cụ của biểu đồ, bấm một cái là bật cả nhóm.
  *
- * Chỉ có khai báo và vài hàm thuần, không đụng DOM. Bật, tắt, lưu: js/chart-indicators.js. Nút và bảng ⚙: js/chart-groups.js.
- * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) có cùng các nhóm này: sửa GROUPS, ITEMS ở đây thì sửa cả ở đó.
+ * Khai báo nhóm gốc, danh sách nhóm người dùng đã sửa (lưu ở trình duyệt, xem phần cuối), không đụng DOM.
+ * Bật, tắt, lưu chỉ báo của từng biểu đồ: js/chart-indicators.js. Nút và bảng ⚙: js/chart-groups.js.
+ * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) có cùng các nhóm gốc này: sửa GROUPS, ITEMS ở đây thì sửa cả ở đó.
  * Đừng nhầm với js/groups.js: file đó là trang Nhóm ngành.
+ * Đọc mục và nhóm qua item(), groupOf(), itemsOf(): chúng tính cả phần người dùng đã sửa; ITEMS, GROUPS chỉ là bản gốc.
  *
  *   ITEMS   { tên mục: { def, params, colors, weight, slot, tone, same } }
  *           def: id chỉ báo; params: tham số khác mặc định của chỉ báo; colors: màu khác mặc định (tên đường, thêm "2" là màu thứ hai);
@@ -66,19 +68,152 @@
 
   const PAIRS = ["HOSE:VNINDEX", "HOSE:VN30"]; // các mã so tương quan có sẵn trong bảng của nhóm 3
 
-  const groupOf = (id) => GROUPS.find((g) => g.id === id);
+  /* ---------- Nhóm người dùng đã sửa ----------
+   * Người dùng yêu cầu 24/12/2026: thêm, bỏ chỉ báo trong từng nhóm; sửa một lần là mọi biểu đồ (mọi tab, mọi mã) theo. Tham số, màu,
+   * độ đậm vẫn riêng từng biểu đồ như trước (bản lưu chỉ báo của tab). Một chỉ báo thêm được nhiều lần với tham số khác (MA 20, MA 50).
+   * Lưu ở khóa CUSTOM_KEY: { version, groups: { id nhóm: [tên mục] } (chỉ nhóm đã sửa), items: { "ma#1": { def, params, colors } } }.
+   * Mục tự thêm không xóa đi khi bỏ khỏi nhóm: biểu đồ của tab khác có thể còn giữ nó, tới lúc mở mới gỡ (syncMembers trong
+   * chart-indicators.js); thêm lại đúng chỉ báo, đúng tham số thì dùng lại mục cũ. Khối lượng là chỉ báo mặc định, không sửa nhóm đó. */
+
+  const CUSTOM_KEY = "stockboard.indicatorGroups";
+  const CUSTOM_VERSION = 1;
+  const CHANGE = "indicatorgroups"; // sự kiện trên window mỗi khi danh sách nhóm đổi, kể cả từ cửa sổ trình duyệt khác
+  const FIXED = ["volume"]; // nhóm không thêm bỏ được
+  const CUSTOM_RE = /^[a-z0-9-]+#\d+$/; // tên mục tự thêm: id chỉ báo # số thứ tự
+  const HEX = /^#[0-9a-f]{6}$/i;
+  // Màu đường chính của bản thứ hai trở đi cùng loại trong một nhóm (MA 20 cạnh MA 50), để khỏi trùng màu; đổi được ở ⚙.
+  const SPARE_COLORS = ["#ff9800", "#26c6da", "#ec407a", "#9ccc65", "#7e57c2", "#8d6e63"];
+
+  let custom = null; // đọc lần đầu khi cần: lúc nạp file này, có trang chưa đăng ký xong các chỉ báo
+
+  /* Mục tự thêm: tham số đầy đủ, same = mọi tham số (chỉ báo người dùng tự thêm phải trùng hết mới coi là mục này). */
+  function makeItem(def, params, colors) {
+    const spec = root.Indicators.get(def);
+    return { def, params: root.Indicators.defaults(spec, params), colors, same: spec.params.map((p) => p.key) };
+  }
+
+  /* Bản lưu → { groups, items }; mục, nhóm, màu hỏng hoặc chỉ báo không còn thì bỏ qua. */
+  function readCustom(value) {
+    const out = { groups: {}, items: {} };
+    if (!value || typeof value !== "object") return out;
+    const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+    for (const [key, saved] of Object.entries(obj(value.items))) {
+      const { def, params, colors } = obj(saved);
+      if (!CUSTOM_RE.test(key) || typeof def !== "string" || !root.Indicators.get(def) || root.Indicators.get(def).builtin) continue;
+      out.items[key] = makeItem(def, obj(params), Object.fromEntries(Object.entries(obj(colors)).filter(([, c]) => HEX.test(c))));
+    }
+    const known = (key) => typeof key === "string" && (Object.hasOwn(ITEMS, key) || Object.hasOwn(out.items, key));
+    for (const g of GROUPS) {
+      const saved = obj(value.groups)[g.id];
+      if (!FIXED.includes(g.id) && Array.isArray(saved)) out.groups[g.id] = [...new Set(saved.filter(known))];
+    }
+    return out;
+  }
+
+  function state() {
+    if (custom) return custom;
+    let saved = null;
+    try {
+      saved = JSON.parse(root.localStorage.getItem(CUSTOM_KEY) || "null");
+    } catch (_) { /* hỏng, hoặc không có localStorage (test): như chưa sửa */ }
+    return (custom = readCustom(saved));
+  }
+
+  const changed = () => typeof root.dispatchEvent === "function" && root.dispatchEvent(new Event(CHANGE));
+
+  function store() {
+    const items = Object.fromEntries(Object.entries(custom.items).map(([key, { def, params, colors }]) => [key, { def, params, colors }]));
+    try {
+      root.localStorage.setItem(CUSTOM_KEY, JSON.stringify({ version: CUSTOM_VERSION, groups: custom.groups, items }));
+    } catch (_) { /* trình duyệt chặn localStorage: chỉ mất phần ghi nhớ */ }
+    changed();
+  }
+
+  /* Mục theo tên, gốc hoặc tự thêm; null nếu không có. */
+  const item = (key) => (Object.hasOwn(ITEMS, key) ? ITEMS[key] : Object.hasOwn(state().items, key) ? state().items[key] : null);
+
+  /* Nhóm theo id, với danh sách mục hiện tại. */
+  function groupOf(id) {
+    const group = GROUPS.find((g) => g.id === id);
+    const items = group && state().groups[id];
+    return items ? { ...group, items } : group;
+  }
 
   /* Các mục của những nhóm này, không trùng, theo thứ tự nhóm. */
-  const itemsOf = (ids) => [...new Set(GROUPS.filter((g) => ids.includes(g.id)).flatMap((g) => g.items))];
+  const itemsOf = (ids) => [...new Set(GROUPS.filter((g) => ids.includes(g.id)).flatMap((g) => groupOf(g.id).items))];
+
+  /* { id nhóm: [tên mục] } của mọi nhóm lúc này: biểu đồ ghi lại để lần mở sau biết nhóm đã đổi gì. */
+  const members = () => Object.fromEntries(GROUPS.map((g) => [g.id, groupOf(g.id).items]));
+
+  const editable = (id) => !FIXED.includes(id) && GROUPS.some((g) => g.id === id);
+  const edited = (id) => Object.hasOwn(state().groups, id);
+
+  /* Đặt danh sách mục của nhóm; trùng bản gốc thì coi như chưa sửa. */
+  function setItems(id, items) {
+    const base = GROUPS.find((g) => g.id === id).items;
+    if (items.length === base.length && items.every((key, k) => key === base[k])) delete state().groups[id];
+    else state().groups[id] = items;
+    store();
+  }
+
+  /* Thêm chỉ báo `def` với tham số `params` vào nhóm `id`, mọi biểu đồ theo. Đã có mục cùng chỉ báo, cùng tham số (ở nhóm nào cũng được)
+   * thì dùng lại mục đó, bật hai nhóm vẫn chỉ vẽ một lần. Trả về tên mục; null nếu nhóm đã có nó hoặc không thêm được. */
+  function add(id, def, params = {}) {
+    const spec = root.Indicators.get(def);
+    if (!editable(id) || !spec || spec.builtin) return null;
+    const full = root.Indicators.defaults(spec, params);
+    const items = groupOf(id).items;
+    const same = (key) => item(key).def === def && spec.params.every((p) => root.Indicators.defaults(spec, item(key).params || {})[p.key] === full[p.key]);
+    let key = [...Object.keys(ITEMS), ...Object.keys(state().items)].find(same);
+    if (key && items.includes(key)) return null;
+    if (!key) {
+      const seq = Math.max(0, ...Object.keys(state().items).map((k) => Number(k.split("#")[1]))) + 1;
+      const kin = items.filter((k) => item(k).def === def).length; // nhóm đã có mấy bản cùng loại
+      const first = spec.plots.find((plot) => plot.color);
+      key = `${def}#${seq}`;
+      state().items[key] = makeItem(def, full, kin && first ? { [first.key]: SPARE_COLORS[(kin - 1) % SPARE_COLORS.length] } : {});
+    }
+    setItems(id, [...items, key]);
+    return key;
+  }
+
+  /* Bỏ một mục khỏi nhóm, mọi biểu đồ theo. */
+  function remove(id, key) {
+    if (!editable(id)) return;
+    const items = groupOf(id).items;
+    if (items.includes(key)) setItems(id, items.filter((k) => k !== key));
+  }
+
+  /* Nhóm về danh sách gốc trong GROUPS. */
+  function restore(id) {
+    if (!edited(id)) return;
+    delete state().groups[id];
+    store();
+  }
+
+  /* Đọc lại bản lưu (cửa sổ khác vừa sửa, hoặc test). */
+  function reload() {
+    custom = null;
+    changed();
+  }
+
+  if (typeof root.addEventListener === "function") {
+    root.addEventListener("storage", (e) => {
+      if (e.key === CUSTOM_KEY || e.key === null) reload(); // null: cả localStorage vừa bị xóa
+    });
+  }
 
   /* Chỉ báo người dùng tự thêm (loại, tham số) có phải là mục này không: có rồi thì nhóm dùng luôn, không vẽ thêm bản thứ hai. */
   function fits(key, type, params) {
-    const { def, params: own = {}, same = [] } = ITEMS[key];
-    if (type !== def) return false;
-    const base = root.Indicators.defaults(root.Indicators.get(def), own);
-    return same.every((name) => params[name] === base[name]);
+    const own = item(key);
+    if (!own || type !== own.def) return false;
+    const base = root.Indicators.defaults(root.Indicators.get(own.def), own.params || {});
+    return (own.same || []).every((name) => params[name] === base[name]);
   }
 
-  root.IndicatorGroups = { TONES, ITEMS, GROUPS, PARTS, PAIRS, groupOf, itemsOf, fits };
+  root.IndicatorGroups = {
+    TONES, ITEMS, GROUPS, PARTS, PAIRS, CUSTOM_KEY, CHANGE,
+    item, groupOf, itemsOf, members, editable, edited, fits, add, remove, restore, reload, readCustom,
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = root.IndicatorGroups;
 })(globalThis);

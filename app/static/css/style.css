@@ -397,6 +397,12 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .set-pairs th { font-weight: 400; color: var(--muted); }
 .set-pairs .num { font-variant-numeric: tabular-nums; }
 .set-pairs p { margin: 4px 0 0; }
+/* Bỏ một chỉ báo khỏi nhóm (✕ cạnh tên) và dòng "Thêm vào nhóm" ở cuối bảng ⚙ */
+.study-set .set-drop { margin-left: -12px; padding: 0 6px; border-color: transparent; background: none; color: var(--muted); line-height: 20px; }
+.study-set .set-drop:hover, .study-set .set-drop:focus-visible { color: var(--danger-text); border-color: var(--border); }
+.set-add { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--border); }
+.set-note { color: var(--danger-text); }
+.set-note:empty { display: none; }
 .set-say { color: var(--flat); }
 
 .full-btn, .info-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }

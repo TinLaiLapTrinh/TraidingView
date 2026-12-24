@@ -667,6 +667,8 @@
       indicators.retheme();
       drawings.retheme();
     });
+    // Nhóm chỉ báo vừa được thêm bỏ (ở ô nào cũng được, mọi biểu đồ theo): nhóm đang bật ở ô này thì vẽ thêm, gỡ bớt ngay.
+    addEventListener(IndicatorGroups.CHANGE, () => indicators.groups.sync());
 
     const cell = {
       el,

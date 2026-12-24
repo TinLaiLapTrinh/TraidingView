@@ -108,3 +108,4 @@ Khác biệt có chủ ý, đừng "sửa" cho giống TradingView: Ichimoku Tr�
 - `time` của nến phút/giờ/giây được cộng 7 giờ khi đưa vào biểu đồ. Dùng `timeOf(c)`, không dùng thẳng `c.time`.
 - Phiên tương lai cho mây Ichimoku bỏ thứ Bảy, Chủ nhật nhưng không biết ngày lễ.
 - Logo TradingView trên biểu đồ là yêu cầu của giấy phép, giữ nguyên.
+- Nhóm chỉ báo: người dùng thêm, bỏ được mục của nhóm, lưu chung cho mọi biểu đồ ở `stockboard.indicatorGroups` (`indicators/groups.js`). Đọc mục và nhóm qua `IndicatorGroups.item()`, `groupOf()`, `itemsOf()`; `ITEMS`, `GROUPS` chỉ là bản gốc (trang backtest dùng bản này). Mỗi biểu đồ ghi `members` (danh sách nhóm lúc lưu) để lần mở sau thêm, gỡ phần nhóm đã đổi (`syncMembers` trong `chart-indicators.js`); danh sách đổi thì có sự kiện `indicatorgroups` trên window.

@@ -877,9 +877,9 @@
       this.uid = `ind${++uidSeq}`;
       this.type = spec.type;
       this.def = Indicators.get(spec.type);
-      this.item = Object.hasOwn(Groups.ITEMS, spec.item) ? spec.item : null; // mục của nhóm chỉ báo; null = người dùng tự thêm
+      this.item = typeof spec.item === "string" && Groups.item(spec.item) ? spec.item : null; // mục của nhóm chỉ báo; null = người dùng tự thêm
       this.lent = this.item && ["shown", "hidden"].includes(spec.lent) ? spec.lent : null; // chỉ báo của người dùng mà nhóm mượn, xem toggleGroup
-      this.look = this.item && !this.lent ? Groups.ITEMS[this.item] : null; // nét riêng của mục: slot, tone, màu...
+      this.look = this.item && !this.lent ? Groups.item(this.item) : null; // nét riêng của mục: slot, tone, màu...
       // Tham số mặc định riêng (ví dụ SMA 50), dùng cho nút Mặc định. Mục của nhóm luôn lấy theo groups.js, để bản đã lưu
       // nhận mặc định mới (ví dụ VPVR bám trái từ 22/12/2026); tham số người dùng đã chỉnh nằm ở spec.params, không mất.
       this.base = (this.look && this.look.params) || spec.base || {};
@@ -1440,17 +1440,20 @@
     });
   }
 
-  /* Các nhóm chỉ báo của bản lưu: groups: nhóm đang bật; rest: { mục: cài đặt đã cất khi tắt nhóm }; pairs: các mã trong bảng tương quan.
-   * Bản lưu trước khi có nhóm thì chưa bật nhóm nào. */
+  /* Các nhóm chỉ báo của bản lưu: groups: nhóm đang bật; rest: { mục: cài đặt đã cất khi tắt nhóm }; pairs: các mã trong bảng tương quan;
+   * members: { nhóm: [mục] } lúc lưu, để biết từ đó tới giờ nhóm đã thêm bỏ gì (syncMembers). Bản lưu trước khi có nhóm thì chưa bật
+   * nhóm nào; trước khi sửa được nhóm (24/12/2026) thì nhóm là bản gốc. */
   function readGroups(value) {
-    const { GROUPS, ITEMS, PAIRS } = Groups;
-    const { groups, rest, pairs, version } = value && !Array.isArray(value) ? value : {};
-    const kept = Object.entries(rest || {}).filter(([key, spec]) => Object.hasOwn(ITEMS, key) && spec && spec.type === ITEMS[key].def);
+    const { GROUPS, PAIRS } = Groups;
+    const { groups, rest, pairs, members, version } = value && !Array.isArray(value) ? value : {};
+    const kept = Object.entries(rest || {}).filter(([key, spec]) => Groups.item(key) && spec && spec.type === Groups.item(key).def);
     const specs = readList({ version, list: kept.map(([, spec]) => spec) });
+    const had = (id) => members && typeof members === "object" && Array.isArray(members[id]) && members[id].filter((key) => typeof key === "string");
     return {
       groups: GROUPS.map((g) => g.id).filter((id) => Array.isArray(groups) && groups.includes(id)),
       rest: Object.fromEntries(kept.map(([key], k) => [key, specs[k]])),
       pairs: Array.isArray(pairs) ? [...new Set(pairs.filter((s) => typeof s === "string" && /^[A-Z0-9]+:[A-Z0-9]+$/.test(s)))] : [...PAIRS],
+      members: Object.fromEntries(GROUPS.map((g) => [g.id, had(g.id) || [...g.items]])),
     };
   }
 
@@ -1647,7 +1650,7 @@
 
     function save() {
       try {
-        localStorage.setItem(tabKey(STORAGE_KEY, tab), JSON.stringify({ version: VERSION, list: instances.map((i) => i.toJSON()), groups: [...groupsOn], rest, pairs }));
+        localStorage.setItem(tabKey(STORAGE_KEY, tab), JSON.stringify({ version: VERSION, list: instances.map((i) => i.toJSON()), groups: [...groupsOn], rest, pairs, members }));
       } catch (_) {
         /* trình duyệt chặn localStorage: chỉ mất phần ghi nhớ */
       }
@@ -2069,9 +2072,10 @@
     const groupsOn = new Set();
     let rest = {};
     let pairs = [];
+    let members = Groups.members(); // danh sách nhóm mà biểu đồ này đã theo, xem syncMembers
 
     const itemOf = (key) => instances.find((i) => i.item === key) || instances.find((i) => !i.item && Groups.fits(key, i.type, i.params));
-    const specOf = (key) => ({ type: Groups.ITEMS[key].def, ...rest[key], item: key, lent: null, hidden: false });
+    const specOf = (key) => ({ type: Groups.item(key).def, ...rest[key], item: key, lent: null, hidden: false });
 
     function setHidden(inst, hidden) {
       inst.setHidden(hidden);
@@ -2152,6 +2156,29 @@
       refresh();
     }
 
+    /* Danh sách nhóm vừa đổi (bảng ⚙ của biểu đồ nào cũng được, hoặc cửa sổ khác), hay biểu đồ vừa mở mà lần trước theo danh sách khác:
+     * nhóm đang bật thì thêm mục mới vào, gỡ mục đã bỏ (trừ mục mà nhóm khác đang bật vẫn cần). Chỉ so với lần trước, nên mục người dùng
+     * tự gỡ khỏi biểu đồ không bị thêm lại. quiet: đang mở biểu đồ, việc lưu và vẽ lại để addSaved làm. */
+    function syncMembers(quiet) {
+      if (!tab) return; // ô đang cất
+      const [before, now] = [members, Groups.members()];
+      members = now;
+      const on = [...groupsOn];
+      const added = [...new Set(on.flatMap((id) => now[id].filter((key) => !(before[id] || []).includes(key))))];
+      const needed = Groups.itemsOf(on);
+      const gone = [...new Set(on.flatMap((id) => before[id] || []))].filter((key) => !needed.includes(key));
+      if (added.length || gone.length) {
+        holdView(() => {
+          for (const key of gone) putAway(key);
+          for (const key of added) bring(key);
+          repinBottom();
+        });
+      }
+      if (quiet || JSON.stringify(before) === JSON.stringify(now)) return;
+      save();
+      refresh();
+    }
+
     /* Đổi cài đặt một mục: change = { params, styles: { đường: {...} }, tone }, chỉ ghi phần đổi. Mục chưa có trên biểu đồ thì sửa bản đã cất. */
     function editItem(target, { params, styles, tone }) {
       const inst = typeof target === "string" ? peek(target) : target;
@@ -2191,8 +2218,9 @@
       reset(key) {
         const inst = peek(key);
         if (inst.tone) inst.tone = readTone(inst.look.tone);
-        editItem(itemOf(key) || key, { params: { ...inst.defaultParams(), ...Groups.ITEMS[key].params }, styles: inst.defaultStyles() });
+        editItem(itemOf(key) || key, { params: { ...inst.defaultParams(), ...Groups.item(key).params }, styles: inst.defaultStyles() });
       },
+      sync: () => syncMembers(),
       get pairs() { return pairs; },
       setPairs(next) {
         pairs = next;
@@ -2489,12 +2517,14 @@
       const { list: saved, ...state } = loadSaved(tab);
       groupsOn.clear();
       for (const id of state.groups) groupsOn.add(id);
-      ({ rest, pairs } = state);
+      ({ rest, pairs, members } = state);
       const specs = saved ? [...saved] : [...defaults];
       const missing = Indicators.list().filter((d) => d.builtin && !specs.some((s) => s.type === d.id));
       for (const d of missing.reverse()) specs.unshift(defaults.find((s) => s.type === d.id) || { type: d.id });
       for (const spec of specs) addInstance(spec, true);
-      if (saved && missing.length) save();
+      const before = JSON.stringify(members);
+      syncMembers(true); // lúc biểu đồ này đóng, nhóm có thể đã được thêm bỏ ở biểu đồ khác
+      if (saved && (missing.length || JSON.stringify(members) !== before)) save();
       refresh();
     }
 
