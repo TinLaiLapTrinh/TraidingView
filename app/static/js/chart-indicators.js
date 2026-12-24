@@ -25,7 +25,7 @@
   const HEX = /^#[0-9a-f]{6}$/i;
   const PALETTE = ["#f5a623", "#2962ff", "#e040fb", "#00bcd4", "#ff7043", "#8bc34a", "#ffeb3b", "#ab47bc"];
   const PANE_SEPARATOR = 1; // px giữa hai pane
-  const AUTO_SIZE = 20; // px: cỡ nút A ở góc dưới bên phải khung chỉ báo, khớp .pane-auto trong style.css
+  const AUTO_SIZE = 20; // px: cỡ nút A ở đáy trục giá của khung chỉ báo, khớp .pane-auto trong style.css
   const REF = "~close"; // đường giá đóng cửa trong pane riêng của chỉ báo vẽ theo giá
   const REF_COLOR = "#9598a1";
   const DOT_RADIUS = 3; // px: bán kính chấm của plot.dots (chấm xanh Bạch tuộc), thấy rõ mà không che đường
@@ -1839,7 +1839,9 @@
       placeAutoButtons(heights);
     }
 
-    /* ---------- Nút A ở góc dưới bên phải mỗi khung chỉ báo riêng ----------
+    /* ---------- Nút A ở đáy trục giá của mỗi khung chỉ báo riêng ----------
+     * Nằm trong trục giá, mờ tới khi rê chuột vào, để không đè lên đường chỉ báo (người dùng yêu cầu 25/12/2026; trước đó nằm trong khung,
+     * sát mép trái trục).
      * Như nút A của TradingView (người dùng yêu cầu 24/12/2026): sáng là thang của khung đó tự vừa với đường đang thấy, khung đứng yên
      * khi kéo biểu đồ; tắt là thang giữ nguyên, kéo lên xuống hay kéo trục để co giãn tay. Kéo trục của khung cũng tắt A (thư viện tự
      * tắt autoScale), nhấp đúp trục thì bật lại. Không nhớ qua lần tải trang: dựng lại khung là về A sáng. */
@@ -1885,7 +1887,8 @@
           : "Đang kéo tay: bấm để khung chỉ báo này tự vừa và đứng yên";
         button.setAttribute("aria-label", `Tự vừa khung ${inst.label()}`);
         button.style.top = `${paneTop(heights, idx) + heights[idx] - AUTO_SIZE - 4}px`;
-        button.style.right = `${axis + 4}px`;
+        // Sát mép phải trục giá: số trên trục căn trái nên nhãn ngắn (0, −100) không bị nút đè.
+        button.style.right = `${Math.max(2, Math.min(4, (axis - AUTO_SIZE) / 2))}px`;
       }
     }
     // Kéo hay nhấp đúp trục của một khung làm thư viện đổi autoScale: đọc lại sau khi thả chuột.

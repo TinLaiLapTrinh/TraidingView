@@ -608,7 +608,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .lg-pane:hover { z-index: 4; } /* hai chỉ báo chung một khung: dòng đang rê vào dài ra, đè lên dòng bên cạnh */
 .lg-pane .lg-ind { max-width: calc(100% + 6px); } /* bù lề trái -6px, nếu không tên và giá trị luôn bị tách hai dòng */
 .lg-collapsed .lg-pane { display: none; } /* nút "N chỉ báo" đang thu gọn: tên ở góc khung riêng cũng ẩn */
-/* Nút A ở góc dưới bên phải khung chỉ báo riêng, sát trục giá (chart-indicators.js, AUTO_SIZE = 20px) */
+/* Nút A ở đáy trục giá của khung chỉ báo riêng (chart-indicators.js, AUTO_SIZE = 20px): mờ tới khi rê chuột vào */
 .pane-auto {
   position: absolute;
   z-index: 3;
@@ -624,9 +624,13 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   border: 1px solid var(--border);
   border-radius: 4px;
   cursor: pointer;
+  opacity: .3;
+  transition: opacity .15s;
 }
 .pane-auto[hidden] { display: none; }
-.pane-auto:hover { color: var(--text); }
+.pane-auto:hover, .pane-auto:focus-visible { color: var(--text); opacity: 1; }
+@media (hover: none) { .pane-auto { opacity: .7; } } /* màn cảm ứng không rê được: vẫn phải thấy để bấm */
+@media (prefers-reduced-motion: reduce) { .pane-auto { transition: none; } }
 .pane-auto.active { color: var(--active-text); border-color: var(--accent); background: rgba(41, 98, 255, .35); }
 
 /* ---------- Thanh công cụ vẽ (chart-drawings.js) ---------- */
