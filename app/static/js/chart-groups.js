@@ -20,7 +20,7 @@
       id: "ichimoku", plots: ["forecast", "cloudAhead"], name: "Ichimoku", line: true, dash: true, tab: true,
       title: "Ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab này. Mũi tên giá vẫn còn",
     },
-    { id: "past", plots: ["past"], name: "Chồng các dự phóng cũ", bare: true, title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
+    { id: "past", plots: ["past"], name: "Dự phóng cũ", bare: true, title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
   ];
   const chipOf = (id) => CHIPS.find((c) => c.id === id);
   const SECOND = { histogram: [" dương", " âm"] }; // tên hai màu của một phần vẽ, khi chỉ báo không tự đặt (plot.names)
@@ -31,8 +31,8 @@
   const shortOf = (ticker) => ticker.split(":").pop();
 
   /**
-   * create({ bar, panel, cell, cells, stash, resolve })
-   *   bar, panel: chỗ đặt hàng nút và bảng ⚙
+   * create({ bar, chips, panel, cell, cells, stash, resolve })
+   *   bar, panel: chỗ đặt hàng nút nhóm và bảng ⚙; chips: chỗ đặt các nút ẩn hiện phần dự phóng (cạnh nút tầm dự phóng)
    *   cell():     ô biểu đồ đang chọn
    *   cells():    các ô đang hiện đồ thị của tab đang mở (nút đồng bộ cả tab)
    *   stash(type, plots, visible): ẩn / hiện các đường đó ở những đồ thị của tab đang mở mà chưa có ô (đang ẩn)
@@ -40,7 +40,7 @@
    * Trả về { sync(), close(), menu(nút) }. sync: gọi mỗi khi chỉ báo của ô đang chọn đổi, kể cả mỗi lệnh khớp. close: đóng menu của ô
    * hoặc bảng ⚙, false = đang đóng sẵn. menu: mở / đóng menu chỉ báo dưới nút ƒx trên dòng tên của ô đang chọn.
    */
-  function create({ bar, panel, cell, cells = () => [cell()], stash = () => {}, resolve }) {
+  function create({ bar, chips, panel, cell, cells = () => [cell()], stash = () => {}, resolve }) {
     let editing = null; // nhóm đang mở cài đặt
     let drawn = ""; // bảng ⚙ đang vẽ cho những gì: chưa đổi thì không dựng lại, để ô đang gõ dở còn nguyên
     let table = "";
@@ -54,10 +54,10 @@
           `<span class="study"><button type="button" data-group="${id}" title="Bật hoặc tắt cả nhóm trên biểu đồ đang chọn">${esc(name)}</button>` +
           `<button type="button" data-set="${id}" aria-controls="${panel.id}" aria-label="Cài đặt ${esc(name)}" title="Cài đặt tham số và màu">⚙</button></span>`
       ).join("") +
-      `</div><div class="seg" role="group" aria-label="Ẩn hoặc hiện phần dự phóng">` +
-      CHIPS.map(({ id, name, line, dash }) => `<button type="button" class="chip" data-chip="${id}">${line ? `<span class="key${dash ? " dash" : ""}" aria-hidden="true"></span>` : ""}${esc(name)}</button>`).join("") +
       `</div>`;
-    const buttons = [...bar.querySelectorAll("button")];
+    chips.innerHTML = CHIPS.map(({ id, name, line, dash }) =>
+      `<button type="button" class="chip" data-chip="${id}">${line ? `<span class="key${dash ? " dash" : ""}" aria-hidden="true"></span>` : ""}${esc(name)}</button>`).join("");
+    const buttons = [...bar.querySelectorAll("button"), ...chips.querySelectorAll("button")];
 
     /* ---------- Bảng ⚙ ---------- */
 
@@ -333,12 +333,14 @@
 
     /* ---------- Bấm, gõ ---------- */
 
-    bar.addEventListener("click", (e) => {
+    const press = (e) => {
       const { group, set, chip } = (e.target.closest("button") || e.target).dataset;
       if (group) engine().groups.toggle(group); // đổi xong ô tự gọi sync
       else if (set) open(set === editing ? null : set);
       else if (chip) flip(chipOf(chip));
-    });
+    };
+    bar.addEventListener("click", press);
+    chips.addEventListener("click", press);
 
     const invalid = (input, why) => {
       input.setAttribute("aria-invalid", String(!!why));

@@ -85,16 +85,22 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - **Khung Tuần, Tháng** gộp từ nến ngày ngay trên trình duyệt (nguồn không có sẵn), nên dùng được cả giá điều chỉnh lẫn giá gốc. Nến cuối là tuần / tháng đang chạy, cập nhật theo nến ngày realtime.
 - **Thang giá:** **Cố định** (mặc định) giữ biểu đồ đứng yên theo chiều dọc, thang giá tự vừa với vùng đang xem. **Tự động** cho kéo biểu đồ tự do theo cả chiều ngang lẫn chiều dọc, thang giá giữ nguyên trong lúc kéo. Kéo trục giá để co giãn tay cũng chuyển sang Tự động; nhấp đúp trục giá để về Cố định. Mỗi khung chỉ báo riêng (RSI, MACD…) có nút **A** ở góc dưới bên phải: A sáng là khung đó tự vừa và đứng yên, tắt A thì kéo, co giãn tay được. **⟲** đưa về các phiên gần nhất và vừa thang giá. Lựa chọn được nhớ (khóa `stockboard.priceScale`) cho ô đầu; khi chia màn hình, các ô thêm (ví dụ ô W, M) luôn mở ở Cố định.
 
+### Bố cục trang biểu đồ
+
+- **Đầu trang:** mã, tên công ty và giá một dòng; các chỉ số (mở cửa, cao, thấp, khối lượng, vốn hóa, P/E…) gom thành một dải ô nhỏ. Trang rộng tối đa 1720 px như trang RRG.
+- **Hàng 1 (thanh công cụ), xếp theo việc:** khung thời gian (khi không chia ô), **ƒx Chỉ báo**, **Vẽ**, **Loại giá** (Điều chỉnh / Gốc), **Thang giá** (Tự động / Cố định / ⟲); bên phải là **Mở trên TradingView**, **Thông số**, **Toàn màn hình**.
+- **Hàng 2:** Khối lượng và 5 nhóm chỉ báo bên trái; mọi nút dự phóng bên phải (tầm dự phóng, Giá, Ichimoku, Dự phóng cũ). Màn hình hẹp thì phần dự phóng xuống dòng chứ không cuộn ngang.
+
 ### Dự phóng trên biểu đồ
 
-- Nút **Dự phóng 5 / 10 / 15 / 20 / 26 / Tắt** trên thanh công cụ áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn trên 10 thì 10 nến đầu vẽ mũi tên đậm, phần sau nhạt hơn.
+- Nút **Dự phóng 5 / 10 / 15 / 20 / 26 / Tắt** (bên phải hàng nút nhóm chỉ báo, cùng chỗ với các nút Giá, Ichimoku, Dự phóng cũ) áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn trên 10 thì 10 nến đầu vẽ mũi tên đậm, phần sau nhạt hơn.
 - **Dự phóng chạy nền:** bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku (ví dụ chỉ dùng Nhóm 4, 5) thì Ichimoku vẫn được tính nhưng không vẽ; chỉ hiện mũi tên giá, xác suất và số liệu ở bảng Thông số, chú thích ghi "Dự phóng giá … · Ichimoku chạy nền". Bật một nhóm có Ichimoku (Nhóm 1, 2, 3) thì hiện đủ đường; tắt nhóm đó thì dự phóng vẫn chạy nền. Dự phóng chỉ dựng từ Ichimoku như trang backtest đã kiểm, không dựng từ các chỉ báo khác đang bật.
 - Mũi tên trắng là đường giá dự phóng, kèm xác suất làm tròn 5% (`≈65%`). Mũi tên lớn là kịch bản dễ xảy ra nhất; kịch bản khác chỉ vẽ khi từ 25% trở lên.
 - **Xác suất là khả năng giá chạm vùng đó trước, không phải xác suất tăng giá.** Số này nhạy: giá nhích một bước giá có thể đổi vài điểm, có hôm hơn 20 điểm. Khung Tháng ít dữ liệu, chỉ để tham khảo.
-- Nút **Giá** (cuối hàng nút nhóm chỉ báo) ẩn hoặc hiện mũi tên giá, các đường Ichimoku vẫn còn.
+- Nút **Giá** (cạnh nút tầm dự phóng) ẩn hoặc hiện mũi tên giá, các đường Ichimoku vẫn còn.
 - Nút **Ichimoku** cạnh nút Giá ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab đang mở. Mũi tên giá vẫn còn. Lúc dự phóng chạy nền nút này mờ đi.
 - Đường Ichimoku dự phóng vẽ đi ngang rồi bẻ chéo ở đúng nến mà đỉnh hay đáy cũ rơi khỏi cửa sổ (chỗ công thức (cao nhất + thấp nhất) ÷ 2 đổi), như đường trong lịch sử. Chỉ đổi nét vẽ, con số dự phóng giữ nguyên.
-- Nút **Chồng các dự phóng cũ** vẽ lại tối đa 40 dự phóng trong quá khứ, cách nhau đúng một tầm dự phóng, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó; rê chuột vào để xem ngày tính, giá trị thật và lệch bao nhiêu. Không tính trendline vẽ tay. Lần bật đầu mất khoảng 0,2 giây.
+- Nút **Dự phóng cũ** vẽ lại tối đa 40 dự phóng trong quá khứ, cách nhau đúng một tầm dự phóng, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó; rê chuột vào để xem ngày tính, giá trị thật và lệch bao nhiêu. Không tính trendline vẽ tay. Lần bật đầu mất khoảng 0,2 giây.
 - Trendline vẽ tay được kéo dài qua đoạn dự phóng, và được tính là một mốc nếu đủ gần giá. Chưa đo trên quá khứ xem có giúp đoán đúng hơn không.
 - Nút **Thông số** mở bảng bên phải: giá, chỉ số cơ bản, số liệu dự phóng của ô đang chọn. Trình duyệt nhớ đang mở hay đóng.
 

@@ -385,7 +385,8 @@
   /* ---------- Khối lượng, các nhóm chỉ báo ---------- */
 
   const groups = ChartGroups.create({
-    bar: $("study-bar"),
+    bar: $("study-groups"),
+    chips: $("forecast-chips"),
     panel: $("study-set"),
     cell: () => active,
     cells: () => cells.filter((c) => c.tab && layout.slots.includes(c.tab)),
