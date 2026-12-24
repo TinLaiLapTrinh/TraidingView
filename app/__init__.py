@@ -168,6 +168,17 @@ def create_app(config_object="app.config.Config"):
     app.register_blueprint(pages_bp)
     app.register_blueprint(api_bp, url_prefix="/api")
 
+    # Đường dẫn file tĩnh kèm ?v=<giờ sửa file>: sửa JS, CSS xong thì trình duyệt tải bản mới ngay. Không có số này, trình duyệt
+    # có thể dùng bản cũ trong bộ nhớ đệm cho vài file mà tải mới vài file khác, trang chạy lẫn hai phiên bản code.
+    @app.url_defaults
+    def static_version(endpoint, values):
+        if endpoint != "static" or "v" in values or "filename" not in values:
+            return
+        try:
+            values["v"] = int(os.stat(os.path.join(app.static_folder, values["filename"])).st_mtime)
+        except OSError:
+            pass  # file không có: để link như cũ, trình duyệt báo 404
+
     from .cli import register_cli
 
     register_cli(app)

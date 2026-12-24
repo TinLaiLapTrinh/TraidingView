@@ -33,6 +33,9 @@ Mọi chuỗi từ API (tên công ty, mã, nhóm ngành) phải qua `esc()` tr�
 - **Tự làm mới** chỉ khi tab đang hiện: `if (!document.hidden)`.
 - **Giá TradingView chậm hơn DNSE:** khi vẽ lại bằng dữ liệu TradingView, đè giá realtime lên bằng `Realtime.overlay(row)`, nếu không giá sẽ nhảy lùi.
 - **Múi giờ:** nến ngày hiển thị với `timeZone: "UTC"`; giờ khớp lệnh với `"Asia/Ho_Chi_Minh"`.
+- **File tĩnh luôn qua `url_for('static', ...)`:** `app/__init__.py` tự gắn `?v=<giờ sửa file>`, nên sửa JS/CSS xong trình duyệt tải bản mới, không trộn file cũ với file mới. Đừng viết tay `/static/...`.
+- **Đặt khung nhìn biểu đồ khi đã có bề rộng:** trang mở ở tab nền có `timeScale().width()` bằng 0; `showView()` của `chart-cell.js` chờ `subscribeSizeChange` rồi mới đặt, nếu không cả lịch sử bị dồn lại.
+- **Một chỉ báo lỗi không kéo theo chỉ báo khác:** `Instance.recompute` (`chart-indicators.js`) bắt lỗi từng chỉ báo, ghi `console.error` và hiện "lỗi khi tính" ở chú thích; trước đây một chỉ báo ném lỗi làm các pane sau trống đường.
 
 ## Trợ lý AI
 

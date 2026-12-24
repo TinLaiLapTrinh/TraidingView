@@ -1266,12 +1266,22 @@
       this.toned = null;
       this.statics = [];
       this.status = "";
-      const active = candles.length > 0 && this.def.plots.some((p) => this.isShown(p));
+      let active = candles.length > 0 && this.def.plots.some((p) => this.isShown(p));
       let out = {};
       if (active) {
-        const input = this.def.scope === "visible" ? this.host.visibleCandles() : candles;
-        if (input.length) out = this.def.compute(input, this.params, this.host.context(this)) || {};
-        if (this.def.legend) this.statics = this.def.legend(out, this.params);
+        // Một chỉ báo tính lỗi (dữ liệu lạ, tham số lạ) chỉ làm trống chính nó: lỗi lọt ra ngoài thì vòng tính lại ở setData,
+        // updateData dừng giữa chừng, mọi chỉ báo xếp sau còn khung mà không có đường, phải tắt bật lại mới hiện.
+        try {
+          const input = this.def.scope === "visible" ? this.host.visibleCandles() : candles;
+          if (input.length) out = this.def.compute(input, this.params, this.host.context(this)) || {};
+          if (this.def.legend) this.statics = this.def.legend(out, this.params);
+        } catch (err) {
+          console.error(`Chỉ báo ${this.def.id} tính lỗi`, err);
+          out = {};
+          this.statics = [];
+          this.status = "lỗi khi tính";
+          active = false;
+        }
       }
       if (this.def.format === "volume") this.unit = out.volume ? unitOf(out.volume) : null; // null: chưa có nến, ghi kiểu gọn
 

@@ -100,6 +100,19 @@ def test_symbol_page_history_mode_for_vietnam_exchanges(client):
         assert 'id="tv-chart"' not in html
 
 
+def test_static_urls_carry_the_file_version(client):
+    """Sửa JS, CSS thì link đổi theo: trình duyệt không chạy lẫn file cũ trong bộ nhớ đệm với file mới."""
+    import os
+    import re
+
+    html = client.get("/symbol/HOSE:VIC").get_data(as_text=True)
+    m = re.search(r'src="/static/js/chart-indicators\.js\?v=(\d+)"', html)
+    assert m, "thiếu ?v= trên link file tĩnh"
+    path = os.path.join(client.application.static_folder, "js", "chart-indicators.js")
+    assert int(m.group(1)) == int(os.stat(path).st_mtime)
+    assert re.search(r'href="/static/css/style\.css\?v=\d+"', html)
+
+
 def test_symbol_page_widget_mode_for_other_exchanges(client):
     html = client.get("/symbol/NASDAQ:AAPL").get_data(as_text=True)
     assert 'id="tv-chart"' in html

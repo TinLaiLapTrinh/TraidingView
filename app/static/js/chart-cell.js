@@ -351,7 +351,14 @@
       refreshLegend();
     }
     chart.timeScale().subscribeVisibleLogicalRangeChange(() => { if (pinned !== null) placePin(); });
-    chart.timeScale().subscribeSizeChange(() => { if (pinned !== null) placePin(); });
+    let viewWaiting = false; // đoạn đang xem chờ biểu đồ có bề ngang (showView)
+    chart.timeScale().subscribeSizeChange((width) => {
+      if (pinned !== null) placePin();
+      if (viewWaiting && width > 0) {
+        viewWaiting = false;
+        showView();
+      }
+    });
 
     /* ---------- Thang giá: chế độ "auto" / "fixed" ---------- */
     // "auto" (nút Cố định): thang giá co giãn theo vùng đang xem, biểu đồ đứng yên theo chiều dọc. "fixed" (nút Tự động): thang giá
@@ -419,9 +426,21 @@
 
     function keepView() {
       const range = chart.timeScale().getVisibleLogicalRange();
-      if (!tabId || !range || state.loaded !== state.res) return;
+      if (!tabId || !range || state.loaded !== state.res || viewWaiting) return; // chưa đặt đoạn đang xem thì khỏi nhớ
       const last = state.candles.length - 1;
       views.set(tabId, { ticker, res: state.res, from: range.from - last, to: range.to - last });
+    }
+
+    /* Đặt đoạn đang xem sau khi nạp nến: đoạn của lần trước nếu còn nhớ, không thì các phiên gần nhất.
+     * Trang mở ở tab nền (bấm mã ở bảng giá, danh mục theo dõi): trình duyệt chưa cho biểu đồ kích thước, đặt lúc đó thì thư viện
+     * tính độ rộng nến theo bề ngang 0, tới khi xem tab thì cả lịch sử bị dồn vào một khung. Chờ có bề ngang rồi mới đặt. */
+    function showView() {
+      if (!chart.timeScale().width()) {
+        viewWaiting = true;
+        return;
+      }
+      viewWaiting = false;
+      if (!restoreView()) resetView();
     }
 
     /* Trả tab về đúng đoạn đang xem lúc rời đi; false nếu không có gì để trả về. */
@@ -468,7 +487,7 @@
     function render(candles) {
       setCandles(candles);
       chart.applyOptions({ timeScale: { timeVisible: !isDaily(state.res), secondsVisible: isSeconds(state.res) } });
-      if (!restoreView()) resetView();
+      showView();
       showLastLegend();
       // Nến realtime có thể về trước khi lịch sử tải xong: áp ngay các nến đã nhận (cũ hơn lịch sử thì bỏ).
       const queued = liveQueue;
@@ -729,7 +748,7 @@
         drawings.open(tabId, ticker);
         indicators.open(tabId);
         if (!same) return load(res);
-        if (!restoreView()) resetView();
+        showView();
         changed();
       },
 
