@@ -147,26 +147,29 @@ Nút gạt ở góc phải thanh trên cùng (mặt trăng – mặt trời): g�
 
 Nằm dọc bên trái biểu đồ nến, bật / tắt bằng nút **Vẽ** (màn hình hẹp thì đóng sẵn). Có cả khi toàn màn hình.
 
-| Nút | Cách dùng |
+Chia mục như TradingView, FireAnt. Mỗi mục là một nút mang công cụ bạn dùng gần nhất của mục đó (nhớ cho lần sau). Bấm nút để cầm công cụ đó; bấm **mũi tên nhỏ** bên phải nút, hoặc chuột phải lên nút, để mở danh sách công cụ của mục.
+
+| Mục | Công cụ, cách dùng |
 |---|---|
 | Con trỏ | bấm vào hình để chọn, kéo để dời, kéo chấm tròn để sửa từng điểm |
-| Đường xu hướng | bấm hai điểm (hoặc nhấn - kéo - thả); lúc vẽ và lúc chọn có ghi % thay đổi và số nến |
-| Đường ngang | bấm một lần; giá hiện trên trục giá |
-| Fibonacci thoái lui | bấm đầu sóng rồi cuối sóng; mức 0 ở cuối sóng, 1 ở đầu sóng |
-| Đánh sóng | bấm lần lượt đỉnh, đáy; bấm đúp, Enter hoặc chuột phải để kết thúc |
-| Lãi / lỗ | bấm giá vào, rồi giá cắt lỗ; chốt lời tự đặt xa gấp 2 lần cắt lỗ, kéo chấm để đổi |
-| Cọ vẽ, Ghi chú | cọ: giữ chuột và kéo; ghi chú: Enter để xong, Shift+Enter xuống dòng, bấm đúp để sửa |
-| Thước đo | % thay đổi, số nến, số ngày, tổng khối lượng giữa hai điểm; không lưu, bấm chỗ khác là mất |
+| Đường kẻ | đường xu hướng (bấm hai điểm hoặc nhấn - kéo - thả; lúc vẽ và lúc chọn ghi % thay đổi, số nến), tia, đường kéo dài hai phía, đường ngang (giá hiện trên trục giá), tia ngang, đường dọc, kênh song song (bấm hai điểm cạnh đầu rồi chỗ đặt cạnh kia), **kênh hồi quy tuyến tính** (bấm nến đầu, nến cuối: đường giữa là hồi quy giá đóng cửa, hai đường kia cách 2 lần độ lệch chuẩn), **chĩa ba Andrews** (bấm điểm gốc, rồi đỉnh và đáy kế tiếp) |
+| Fibonacci và Gann | Fibonacci thoái lui (đầu sóng rồi cuối sóng; 0 ở cuối sóng, 1 ở đầu sóng), Fibonacci mở rộng (đầu sóng, cuối sóng, điểm hồi → mức 0,382 … 2,618 tính từ điểm hồi), Fibonacci vùng thời gian (nến đầu, nến cách một đơn vị → đường dọc ở 1, 2, 3, 5, 8, 13… đơn vị), **quạt Fibonacci**, **quạt Gann** (đường 1/1 nối hai điểm bấm, thêm 8/1 … 1/8). Mỗi mức một màu, khoảng giữa hai mức tô nhạt |
+| Mẫu hình | đánh sóng (bấm lần lượt đỉnh, đáy; bấm đúp, Enter hoặc chuột phải để kết thúc), ABCD, XABCD (ghi tỉ lệ các chân sóng theo giá), vai – đầu – vai (7 điểm, kẻ đường viền cổ), sóng Elliott 1 – 5, sóng điều chỉnh A – B – C |
+| Dự báo và đo | **Vị thế mua (Long)**, **Vị thế bán (Short)**: bấm một lần vào giá vào, cắt lỗ đặt sẵn, chốt lời xa gấp 2 lần, kéo chấm để đổi; **vùng giá** (chênh lệch và %), **khoảng ngày** (số nến, số ngày, khối lượng); thước đo (không lưu, bấm chỗ khác là mất) |
+| Hình và cọ | cọ vẽ (giữ chuột và kéo), **bút dạ quang** (nét to, trong, màu vàng), chữ nhật, tròn / elip, tam giác, mũi tên |
+| Ghi chú | ghi chú (Enter để xong, Shift+Enter xuống dòng, bấm đúp để sửa), **nhãn giá** (bong bóng ghi giá ở điểm bấm) |
 | Nam châm | hút điểm vẽ vào giá mở, cao, thấp, đóng của nến ở gần con trỏ |
-| ⋯ | đường kẻ: tia, đường kéo dài hai phía, tia ngang, đường dọc, kênh song song (bấm hai điểm cạnh đầu rồi bấm chỗ đặt cạnh kia); Fibonacci mở rộng (đầu sóng, cuối sóng, điểm hồi → mức 0,382 … 2,618 tính từ điểm hồi), Fibonacci vùng thời gian (nến đầu, nến cách một đơn vị → đường dọc ở 1, 2, 3, 5, 8, 13… đơn vị); hình: chữ nhật, tròn / elip, tam giác, mũi tên; mẫu hình: ABCD, XABCD (ghi tỉ lệ các chân sóng theo giá), vai – đầu – vai (7 điểm, kẻ đường viền cổ), sóng Elliott 1 – 5, sóng điều chỉnh A – B – C; dán hình đã sao chép, ẩn hình, khóa hình, hoàn tác |
+| Khóa | không cho chọn, kéo nhầm hình đã vẽ |
+| Con mắt | ẩn / hiện mọi hình vẽ (không nhớ qua lần mở sau) |
 | Thùng rác | đang chọn hình nào thì xóa hình đó, không chọn thì xóa hết của mã đang xem (có nút Hoàn tác) |
 
-- **Chuột phải** trên biểu đồ (khi không cầm công cụ vẽ) mở menu như FireAnt: khóa đường dọc của con trỏ tại phiên đó (đường đứng yên qua mọi khung chỉ báo, chú thích ghi số của phiên đó; đổi khung, đổi mã vẫn giữ, sang tab khác thì bỏ), sao chép / cắt hình đang chọn (chuột phải lên hình là chọn hình đó), dán hình, xóa hình vẽ sau cùng, xóa tất cả hình vẽ (đều có Hoàn tác), đặt lại biểu đồ, quay lại mã trước (như nút Back của trình duyệt), tải lại trang.
+- **Chuột phải** trên biểu đồ (khi không cầm công cụ vẽ) mở menu như FireAnt: khóa đường dọc của con trỏ tại phiên đó (đường đứng yên qua mọi khung chỉ báo, chú thích ghi số của phiên đó; đổi khung, đổi mã vẫn giữ, sang tab khác thì bỏ), sao chép / cắt hình đang chọn (chuột phải lên hình là chọn hình đó), dán hình, hoàn tác hình vẽ, xóa hình vẽ sau cùng, xóa tất cả hình vẽ (đều có Hoàn tác), đặt lại biểu đồ, quay lại mã trước (như nút Back của trình duyệt), tải lại trang.
 - **Gõ mã ngay trên biểu đồ:** bấm vào biểu đồ (hay bất cứ đâu không phải ô nhập) rồi gõ chữ, chữ tự vào ô tìm mã; Enter là sang mã đầu danh sách.
 - **Sao chép, cắt, dán hình vẽ:** chọn hình rồi **Ctrl+C** / **Ctrl+X** (hoặc nút Sao chép, Cắt trên thanh sửa hình, hoặc chuột phải), chọn ô biểu đồ cần dán rồi **Ctrl+V**. Hình dán vào đúng ngày, đúng giá của hình gốc, dán được sang ô khác, khung khác, mã khác; mã khác giá lệch thì hình có thể nằm ngoài vùng đang xem. Tải lại trang thì hình đã chép mất.
 - Phím: **Delete** xóa hình đang chọn, **Ctrl+Z** hoàn tác, **Esc** hoặc chuột phải để thôi vẽ (Esc lần lượt: thôi vẽ, thu ô đang phóng to, rồi mới thoát toàn màn hình).
 - Hình vẽ nhớ theo từng mã ở từng tab, trong trình duyệt này (khóa `stockboard.drawings.v1.<mã>`), máy khác không thấy. Đổi khung thời gian thì hình vẫn ở đúng ngày; xem khung nhỏ chỉ có vài tháng thì điểm nằm trước đó được ước vị trí, độ dốc chỉ gần đúng.
-- Số của Fibonacci và của khung lãi / lỗ chỉ hiện khi rê chuột vào hoặc đang chọn hình; ghi chú và số thứ tự sóng luôn hiện.
+- Số của Fibonacci, quạt Fibonacci, quạt Gann và khung Mua / Bán chỉ hiện khi rê chuột vào hoặc đang chọn hình; ghi chú, số thứ tự sóng, số của vùng giá và khoảng ngày luôn hiện.
+- Hình vẽ bằng công cụ **Lãi / lỗ** cũ tự thành Vị thế mua hoặc Vị thế bán theo chỗ đặt chốt lời.
 - Chỉ vẽ được trên pane nến, không vẽ được lên pane RSI, MACD.
 - Hình nằm theo mức giá đang hiện. Chuyển Điều chỉnh / Gốc, hoặc sau khi cổ phiếu chia cổ tức (giá điều chỉnh quá khứ đổi) thì hình cũ lệch khỏi nến.
 

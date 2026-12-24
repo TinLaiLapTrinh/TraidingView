@@ -635,7 +635,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  width: 44px;
+  width: 48px;
   padding: 8px 0;
   overflow: hidden auto; /* cửa sổ thấp: cuộn trong thanh */
   scrollbar-width: none;
@@ -657,16 +657,20 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .draw-bar button:hover:not(:disabled) { background: var(--panel-2); border-color: transparent; }
 .draw-bar button:focus-visible { border-color: var(--accent); }
 .draw-bar button[aria-pressed="true"] { color: var(--pressed); background: rgba(41, 98, 255, .25); }
-.draw-bar button.flag::after { /* đang ẩn hoặc đang khóa hình vẽ */
-  content: "";
+/* Một mục của thanh (chart-drawings.js, buildBar): nút công cụ dùng gần nhất, mũi tên nhỏ sát mép phải mở bảng công cụ của mục */
+.draw-bar .dg { position: relative; flex: none; display: flex; justify-content: center; width: 100%; }
+.draw-bar .dg-more {
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--flat);
+  top: 0;
+  right: 0;
+  width: 9px;
+  height: 34px;
+  color: var(--muted);
+  opacity: .5;
 }
+.draw-bar .dg:hover .dg-more, .draw-bar .dg-more[aria-expanded="true"], .draw-bar .dg-more:focus-visible { opacity: 1; }
+.draw-bar .dg-more:hover:not(:disabled) { color: var(--text); background: var(--panel-2); }
+.draw-bar [data-act="lock"][aria-pressed="true"], .draw-bar [data-act="hide"][aria-pressed="true"] { color: var(--flat); background: rgba(245, 166, 35, .15); }
 .draw-bar hr, .draw-menu hr { width: 24px; margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
 .draw-menu {
   position: absolute;
@@ -679,7 +683,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 8px 24px var(--shadow);
-  max-height: calc(100% - 8px); /* bảng "Thêm" dài hơn biểu đồ thấp: cuộn trong bảng */
+  max-height: calc(100% - 8px); /* bảng công cụ dài hơn biểu đồ thấp: cuộn trong bảng */
   overflow-y: auto;
 }
 .draw-menu hr { width: auto; }
@@ -688,6 +692,12 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .draw-menu [aria-checked="true"]::after { content: "✓"; float: right; color: var(--up); }
 .draw-menu .dm-head { padding: 6px 10px 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .draw-menu .dm-head:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
+/* Bảng công cụ của một mục: biểu tượng + tên, công cụ đang cầm có dấu ✓ */
+.dm-tools button { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.dm-tools button svg { flex: none; color: var(--muted); }
+.dm-tools button:hover svg, .dm-tools [aria-checked="true"] svg { color: var(--text); }
+.dm-tools [aria-checked="true"] { color: var(--pressed); }
+.dm-tools [aria-checked="true"]::after { margin-left: auto; padding-left: 12px; }
 
 /* Menu chuột phải trên biểu đồ (history-chart.js): nổi trên cả thẻ biểu đồ toàn màn hình (z-index 100) */
 .chart-menu { position: fixed; z-index: 300; }

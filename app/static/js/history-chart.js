@@ -60,6 +60,7 @@
         item("copy", `Sao chép ${shape ? ChartDrawings.lower(shape) : "hình đang chọn"} (Ctrl+C)`, !shape) +
         item("cut", `Cắt ${shape ? ChartDrawings.lower(shape) : "hình đang chọn"} (Ctrl+X)`, !shape) +
         item("paste", "Dán hình đã sao chép (Ctrl+V)", !cell.drawings.canPaste) +
+        item("undo", "Hoàn tác hình vẽ (Ctrl+Z)", !cell.drawings.canUndo) +
         `<hr>` +
         item("last", "Xóa hình vẽ sau cùng", !count) +
         item("all", `Xóa tất cả hình vẽ${count ? ` (${count})` : ""}`, !count) +
@@ -92,6 +93,7 @@
       else if (act === "copy") cell.drawings.copy();
       else if (act === "cut") cell.drawings.cut();
       else if (act === "paste") cell.drawings.paste();
+      else if (act === "undo") cell.drawings.undo();
       else if (act === "last") cell.drawings.removeLast();
       else if (act === "all") cell.drawings.removeAll();
       else if (act === "reset") cell.resetView();

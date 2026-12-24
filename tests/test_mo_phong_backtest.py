@@ -532,8 +532,10 @@ def test_sector_index_weighs_by_size_and_skips_single_stock_sectors():
 def test_page_borrows_the_drawing_bar_and_its_styles_from_the_web_app():
     bar, css = mp.cut_out(*mp.DRAW_BAR), mp.cut_out(*mp.DRAW_CSS)
     assert bar.count("<div") == bar.count("</div>") == 1 and "{" not in bar  # trọn một khối, không lẫn mã Jinja
-    assert {f'data-tool="{t}"' in bar for t in ("", "trend", "hline", "fib", "wave", "position", "brush", "text", "ruler")} == {True}
-    assert css.count("{") == css.count("}") and ".draw-bar button" in css and ".draw-menu" in css
+    # Nút do chart-drawings.js dựng vào khối rỗng này (buildBar), ở cả web lẫn trang backtest
+    drawings = (mp.ROOT / "app" / "static" / "js" / "chart-drawings.js").read_text(encoding="utf-8")
+    assert 'id="draw-bar"' in bar and "<button" not in bar and "function buildBar(bar)" in drawings
+    assert css.count("{") == css.count("}") and ".draw-bar button" in css and ".draw-menu" in css and ".draw-bar .dg" in css
     # Biến màu mà phần CSS mượn dùng phải có trong :root của trang backtest, thiếu thì màu, bóng đổ mất mà không báo lỗi
     borrowed = css + mp.cut_out(*mp.SNAP_CSS) + mp.cut_out(*mp.SPLIT_CSS)
     for name in set(re.findall(r"var\((--[\w-]+)", borrowed)):

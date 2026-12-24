@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
 const { makeTimeAxis } = require(JS + "chart-indicators.js");
-const { TOOLS, MORE, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs } = require(JS + "chart-drawings.js");
+const { TOOLS, GROUPS, ICONS, positionOf, regression, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs } = require(JS + "chart-drawings.js");
 
 // shapeOf ghi số bằng fmt của common.js (chỉ có trong trình duyệt).
 globalThis.fmt = { num: (v, d = 2) => String(Number(v.toFixed(d))), pct: (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}%` };
@@ -92,7 +92,10 @@ const pt = (x, p) => ({ x, y: view.y(p), i: x / 10, p });
 const draw = (tool, points, more) => shapeOf({ tool, color: "#ffffff", width: 2, ...more }, points, view);
 
 test("Mọi công cụ đều vẽ ra được và bấm trúng được chính nét của nó", () => {
-  const points = { hline: 1, hray: 1, vline: 1, text: 1, wave: 4, brush: 5, position: 3, channel: 3, fibext: 3, triangle: 3, abcd: 4, xabcd: 5, hs: 7, elliott: 6, elliottabc: 4 };
+  const points = {
+    hline: 1, hray: 1, vline: 1, text: 1, pricelabel: 1, wave: 4, brush: 5, highlighter: 5, long: 3, short: 3, channel: 3, pitchfork: 3, fibext: 3,
+    triangle: 3, abcd: 4, xabcd: 5, hs: 7, elliott: 6, elliottabc: 4,
+  };
   const prices = [100, 60, 180, 140, 160, 120, 150];
   for (const tool of Object.keys(TOOLS)) {
     const pts = prices.slice(0, points[tool] || 2).map((p, k) => pt(100 + k * 50, p));
@@ -125,12 +128,128 @@ test("Tia kéo tới mép khung theo đúng hướng", () => {
   assert.deepEqual(rayEnd({ x: 100, y: 100 }, { x: 100, y: 50 }, view), { x: 100, y: 0 });
 });
 
-test("Bảng Thêm: mỗi công cụ ít dùng có đúng một chỗ, và đều có tên, gợi ý", () => {
-  const listed = MORE.flatMap((g) => g.tools);
+test("Thanh công cụ chia mục: mỗi công cụ có đúng một chỗ, đủ tên, gợi ý, biểu tượng; đủ các mục và công cụ người dùng muốn", () => {
+  const listed = GROUPS.flatMap((g) => g.tools);
   assert.equal(new Set(listed).size, listed.length);
-  for (const key of listed) assert.ok(TOOLS[key] && TOOLS[key].name && TOOLS[key].hint, key);
-  for (const key of ["extended", "hray", "channel", "fibext", "fibtime", "arrow", "ellipse", "triangle", "abcd", "xabcd", "hs", "elliott", "elliottabc"]) assert.ok(listed.includes(key), key);
-  assert.deepEqual(MORE.find((g) => g.name === "Mẫu hình").tools, ["abcd", "xabcd", "hs", "elliott", "elliottabc"]);
+  assert.deepEqual(new Set(listed), new Set(Object.keys(TOOLS))); // công cụ nào cũng có mục, không mục nào có công cụ lạ
+  for (const key of listed) assert.ok(TOOLS[key].name && TOOLS[key].hint && ICONS[key], key);
+  assert.deepEqual(GROUPS.map((g) => g.name), ["Đường kẻ", "Fibonacci và Gann", "Mẫu hình", "Dự báo và đo", "Hình và cọ", "Ghi chú"]);
+  for (const key of ["long", "short", "pricerange", "daterange", "pricelabel", "regression", "fibfan", "gannfan", "pitchfork", "highlighter"]) assert.ok(listed.includes(key), key);
+  assert.deepEqual(GROUPS.find((g) => g.name === "Mẫu hình").tools, ["wave", "abcd", "xabcd", "hs", "elliott", "elliottabc"]);
+  for (const key of ["cursor", "magnet", "lock", "unlock", "eye", "eyeOff", "trash", "chevron"]) assert.ok(ICONS[key], key);
+});
+
+test("Fibonacci nhiều màu: mỗi mức một màu, tô nhạt giữa hai mức liền nhau, nhãn cùng màu với mức", () => {
+  const shape = draw("fib", [pt(100, 100), pt(200, 300)]);
+  const levels = shape.lines.slice(1); // bỏ nét đứt nối hai điểm
+  assert.equal(levels.length, 7);
+  assert.equal(new Set(levels.map((l) => l.color)).size, 6); // 0 và 1 cùng màu xám, như TradingView
+  assert.equal(shape.fills.length, 6); // 7 mức, 6 khoảng
+  assert.ok(shape.fills.every((f) => f.color && f.alpha < 0.2));
+  const half = shape.texts.find((t) => t.text.startsWith("0.5 "));
+  assert.equal(half.color, levels[3].color);
+  const ext = draw("fibext", [pt(100, 100), pt(200, 200), pt(300, 150)]);
+  assert.equal(new Set(ext.lines.slice(1).map((l) => l.color)).size, 7); // 8 mức mở rộng: 0 và 1 cùng màu
+  const time = draw("fibtime", [pt(100, 100), pt(150, 100)]).lines.slice(1);
+  assert.equal(new Set(time.map((l) => l.color)).size, time.length);
+});
+
+test("Mua, Bán: một lần bấm ra khung đủ ba điểm; Mua cắt lỗ dưới, chốt lời trên; Bán ngược lại", () => {
+  const entry = { t: 5 * DAY, p: 100 };
+  assert.deepEqual(positionOf("long", entry, 4, 9 * DAY), [entry, { t: 9 * DAY, p: 96 }, { t: 9 * DAY, p: 108 }]);
+  assert.deepEqual(positionOf("short", entry, 4, 9 * DAY), [entry, { t: 9 * DAY, p: 104 }, { t: 9 * DAY, p: 92 }]);
+  assert.equal(TOOLS.long.count, 1);
+  const texts = (tool, prices) => draw(tool, prices.map((p, k) => pt(100 + k * 100, p))).texts.map((t) => t.text);
+  assert.ok(texts("long", [100, 96, 108]).some((t) => t.startsWith("Mua 100")));
+  assert.ok(texts("short", [100, 104, 92]).some((t) => t.startsWith("Bán 100")));
+});
+
+test("Bản lưu cũ có khung Lãi / lỗ (position): đọc thành Mua hoặc Bán theo chỗ đặt chốt lời", () => {
+  const base = { color: "#ff0000", width: 2, res: "D" };
+  const points = (stop, target) => [{ t: 1, p: 100 }, { t: 2, p: stop }, { t: 2, p: target }];
+  const [up, down] = readDrawings([{ ...base, tool: "position", points: points(95, 110) }, { ...base, tool: "position", points: points(105, 90) }]);
+  assert.deepEqual([up.tool, down.tool], ["long", "short"]);
+  assert.deepEqual(up.points, points(95, 110));
+  assert.deepEqual(readDrawings([{ ...base, tool: "position", points: points(95, 110).slice(0, 2) }]), []);
+});
+
+test("Kênh hồi quy: đường giữa là hồi quy giá đóng cửa, hai đường kia cách 2 lần độ lệch chuẩn", () => {
+  const closes = [10, 12, 14, 16, 18, 20];
+  assert.deepEqual(regression((i) => closes[i], 0, 5), { slope: 2, intercept: 10, dev: 0 });
+  const zigzag = [10, 14, 10, 14]; // hồi quy: 10,8 + 0,8 × i; phần dư -0,8; 2,4; -2,4; 0,8 → độ lệch chuẩn √3,2
+  const fit = regression((i) => zigzag[i], 0, 3);
+  assert.ok(Math.abs(fit.slope - 0.8) < 1e-9 && Math.abs(fit.intercept - 10.8) < 1e-9 && Math.abs(fit.dev - Math.sqrt(3.2)) < 1e-9);
+  assert.equal(regression((i) => [5][i], 0, 3), null); // chỉ một nến có giá
+  // Trên biểu đồ: nến i ở x = 10 × i, giá đóng cửa 100 + 10 × i ± 10 xen kẽ
+  const prices = Array.from({ length: 21 }, (_, i) => 100 + 10 * i + (i % 2 ? 10 : -10));
+  const shape = shapeOf({ tool: "regression", color: "#ffffff", width: 2 }, [pt(0, 50), pt(200, 50)], { ...view, close: (i) => prices[i] });
+  const [top, bottom, mid] = shape.lines;
+  assert.equal(shape.lines.length, 3);
+  assert.equal(mid.dash, true);
+  const priceAt = (q) => view.y(0) - q.y;
+  assert.ok(priceAt(top.pts[0]) > priceAt(mid.pts[0]) && priceAt(mid.pts[0]) > priceAt(bottom.pts[0]));
+  assert.ok(Math.abs(priceAt(top.pts[0]) - priceAt(mid.pts[0]) - (priceAt(mid.pts[0]) - priceAt(bottom.pts[0]))) < 1e-9); // cách đều đường giữa
+  assert.equal(shape.handles[0].y, mid.pts[0].y); // chấm kéo nằm trên đường giữa
+  assert.equal(draw("regression", [pt(0, 50), pt(200, 50)]).lines.length, 1); // chưa có giá đóng cửa: chỉ nối hai điểm
+});
+
+test("Quạt Fibonacci, quạt Gann: tia 0 (Fibonacci), 1/1 (Gann) đi qua điểm thứ hai; mỗi tia một màu", () => {
+  const slope = (l) => (l.pts[1].y - l.pts[0].y) / (l.pts[1].x - l.pts[0].x);
+  const fib = draw("fibfan", [pt(100, 100), pt(200, 200)]);
+  const rays = fib.lines.slice(1);
+  assert.equal(rays.length, 7);
+  assert.equal(slope(rays[0]), -1); // qua điểm cuối sóng: giá lên 100 trong 100 px
+  assert.equal(slope(rays[6]), 0); // mức 1: nằm ngang ở giá đầu sóng
+  assert.ok(Math.abs(slope(rays[3]) + 0.5) < 1e-9); // mức 0.5: nửa đường
+  assert.equal(new Set(rays.map((l) => l.color)).size, 6);
+  const gann = draw("gannfan", [pt(100, 100), pt(200, 200)]);
+  assert.equal(gann.lines.length, 9);
+  [-8, -4, -3, -2, -1, -0.5, -1 / 3, -0.25, -0.125].forEach((k, n) => assert.ok(Math.abs(slope(gann.lines[n]) - k) < 1e-9, `${n}`));
+  assert.deepEqual(gann.texts.map((t) => t.text), ["8/1", "4/1", "3/1", "2/1", "1/1", "1/2", "1/3", "1/4", "1/8"]);
+  assert.equal(new Set(gann.lines.map((l) => l.color)).size, 9);
+});
+
+test("Chĩa ba Andrews: đường giữa từ điểm gốc qua trung điểm đỉnh – đáy, hai răng song song với nó", () => {
+  const shape = draw("pitchfork", [pt(100, 100), pt(200, 200), pt(200, 100)]);
+  const [median, upper, lower] = shape.lines;
+  const slope = (l) => (l.pts[1].y - l.pts[0].y) / (l.pts[1].x - l.pts[0].x);
+  assert.equal(median.pts[0].x, 100);
+  assert.equal(slope(median), -0.5); // trung điểm (200, giá 150)
+  assert.equal(slope(upper), -0.5);
+  assert.equal(slope(lower), -0.5);
+  assert.deepEqual(upper.pts[0], pt(200, 200));
+  assert.equal(shape.fills.length, 1);
+  assert.equal(draw("pitchfork", [pt(100, 100), pt(200, 200)]).lines.length, 1); // đang vẽ dở
+});
+
+test("Vùng giá, khoảng ngày: khung giữa hai điểm, mũi tên dọc (giá) hoặc ngang (ngày), số đo ghi ở dưới", () => {
+  const price = shapeOf({ tool: "pricerange", color: "#2962ff", width: 2 }, [pt(100, 100), pt(200, 150)], view, "+50 (+50.00%)");
+  assert.equal(price.lines[2].arrow, true);
+  assert.equal(price.lines[2].pts[0].x, price.lines[2].pts[1].x); // dọc
+  assert.equal(price.texts[0].text, "+50 (+50.00%)");
+  const date = shapeOf({ tool: "daterange", color: "#2962ff", width: 2 }, [pt(100, 100), pt(200, 150)], view, ["10 nến · 14 ngày"]);
+  assert.equal(date.lines[2].pts[0].y, date.lines[2].pts[1].y); // ngang
+  assert.equal(date.fills.length, 1);
+});
+
+test("Nhãn giá: bong bóng ghi giá, đuôi chỉ đúng điểm bấm; sát mép trên thì lật xuống dưới", () => {
+  const shape = draw("pricelabel", [pt(100, 150)]);
+  assert.equal(shape.texts[0].text, "150");
+  assert.deepEqual(shape.fills[0].poly[0], { x: 100, y: view.y(150) });
+  assert.ok(shape.area.y + shape.area.h < view.y(150)); // nằm trên điểm
+  assert.ok(hitShape(shape, shape.area.x + 5, shape.area.y + 5, 1));
+  const top = draw("pricelabel", [pt(100, 395)]); // y = 5: sát mép trên
+  assert.ok(top.area.y > view.y(395));
+});
+
+test("Bút dạ quang: nét to, trong; bấm vào mép nét to vẫn trúng", () => {
+  const pts = [pt(100, 100), pt(200, 100)];
+  const shape = draw("highlighter", pts);
+  assert.ok(shape.lines[0].w > 10 && shape.lines[0].alpha < 0.5);
+  assert.equal(shape.handles.length, 0);
+  assert.ok(hitShape(shape, 150, view.y(100) - 8, 2)); // cách tâm nét 8 px
+  assert.equal(hitShape(draw("brush", pts), 150, view.y(100) - 8, 2), false);
+  assert.equal(TOOLS.highlighter.color, "#ffd600");
 });
 
 test("Mẫu hình ABCD, XABCD: tên ở đúng điểm, đỉnh ghi phía trên, đáy phía dưới; tỉ lệ hai chân sóng theo giá", () => {
@@ -238,6 +357,10 @@ test("Bản lưu của công cụ mới: đủ số điểm thì đọc được
     { tool: "abcd", points: [p(1), p(2), p(3), p(4)] }, { tool: "xabcd", points: [p(1), p(2), p(3), p(4), p(5)] },
     { tool: "hs", points: [1, 2, 3, 4, 5, 6, 7].map(p) }, { tool: "elliott", points: [1, 2, 3, 4, 5, 6].map(p) },
     { tool: "elliottabc", points: [p(1), p(2), p(3), p(4)] },
+    { tool: "long", points: [p(1), p(2), { t: 2, p: 20 }] }, { tool: "short", points: [p(1), p(2), { t: 2, p: 5 }] },
+    { tool: "pricerange", points: [p(1), p(2)] }, { tool: "daterange", points: [p(1), p(2)] }, { tool: "pricelabel", points: [p(1)] },
+    { tool: "regression", points: [p(1), p(2)] }, { tool: "fibfan", points: [p(1), p(2)] }, { tool: "gannfan", points: [p(1), p(2)] },
+    { tool: "pitchfork", points: [p(1), p(2), p(3)] }, { tool: "highlighter", points: [{ t: 1, p: 10, f: 0.5 }, p(2)] },
   ].map((d) => ({ ...d, ...base }));
   assert.deepEqual(readDrawings(ok), ok);
   assert.deepEqual(readDrawings([{ ...base, tool: "channel", points: [p(1), p(2)] }, { ...base, tool: "hray", points: [p(1), p(2)] }, { ...base, tool: "hs", points: [p(1), p(2), p(3)] }]), []);
@@ -260,4 +383,13 @@ test("Lựa chọn của thanh công cụ: màn hình hẹp thì đóng sẵn, n
   assert.equal(readPrefs(null, false).open, false);
   assert.equal(readPrefs({ open: true }, false).open, true);
   assert.deepEqual(readPrefs({ magnet: "x", color: "red", width: 9 }, true), readPrefs(null, true));
+});
+
+test("Mỗi mục nhớ công cụ dùng gần nhất; chưa chọn hoặc bản lưu sai thì là công cụ đầu mục", () => {
+  const fresh = readPrefs(null, true).recent;
+  assert.deepEqual(fresh, { lines: "trend", fib: "fib", patterns: "wave", measure: "long", shapes: "brush", notes: "text" });
+  const saved = readPrefs({ recent: { lines: "pitchfork", fib: "trend", notes: "toString" } }, true).recent;
+  assert.equal(saved.lines, "pitchfork");
+  assert.equal(saved.fib, "fib"); // đường xu hướng không thuộc mục Fibonacci
+  assert.equal(saved.notes, "text");
 });
