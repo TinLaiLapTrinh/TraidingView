@@ -650,7 +650,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  width: 48px;
+  width: 56px; /* rộng thêm cho dễ bấm (người dùng yêu cầu 24/12/2026) */
   padding: 8px 0;
   overflow: hidden auto; /* cửa sổ thấp: cuộn trong thanh */
   scrollbar-width: none;
@@ -663,8 +663,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   background: transparent;
   border-color: transparent;
@@ -678,8 +678,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   position: absolute;
   top: 0;
   right: 0;
-  width: 9px;
-  height: 34px;
+  width: 11px;
+  height: 38px;
   color: var(--muted);
   opacity: .5;
 }

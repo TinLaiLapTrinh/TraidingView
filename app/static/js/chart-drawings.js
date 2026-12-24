@@ -159,7 +159,7 @@
     trash: '<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6"/>',
     chevron: '<path d="M9 6l6 6-6 6"/>',
   };
-  const icon = (key, size = 18) =>
+  const icon = (key, size = 20) =>
     `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[key]}</svg>`;
 
   const finite = (v) => typeof v === "number" && Number.isFinite(v);
@@ -1499,7 +1499,7 @@
       menu.setAttribute("role", "menu");
       menu.setAttribute("aria-label", g.name);
       menu.innerHTML = `<div class="dm-head">${esc(g.name)}</div>` + g.tools.map((key) =>
-        `<button type="button" role="menuitemradio" aria-checked="${key === tool}" data-tool="${key}">${icon(key)}<span>${esc(TOOLS[key].name)}</span></button>`).join("");
+        `<button type="button" role="menuitemradio" aria-checked="${key === tool}" data-tool="${key}">${icon(key, 18)}<span>${esc(TOOLS[key].name)}</span></button>`).join("");
       menu.hidden = false;
       menu.style.left = `${bar.offsetWidth + 4}px`;
       menu.style.top = `${clamp(anchor.offsetTop - bar.scrollTop, 4, Math.max(4, body.clientHeight - menu.offsetHeight - 8))}px`;
