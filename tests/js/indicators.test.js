@@ -7,7 +7,7 @@ const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
 const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex", "psy", "ulcer", "bachtuoc"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
-const { makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, ink, withAlpha, WEIGHTS } = require(JS + "chart-indicators.js");
+const { makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, pickerState, ink, withAlpha, WEIGHTS } = require(JS + "chart-indicators.js");
 const IndicatorGroups = require(JS + "indicators/groups.js");
 const { ITEMS, GROUPS, PARTS, PAIRS, TONES, itemsOf, fits } = IndicatorGroups;
 const { TA, Indicators } = globalThis;
@@ -1790,6 +1790,17 @@ test("Nhóm chỉ báo: bản lưu danh sách nhóm hỏng thì bỏ phần hỏ
   assert.deepEqual(got.items["ma#1"].colors, { ma: "#ABCDEF" });
   assert.deepEqual(got.groups, { trade: ["rsi", "ma#1"] }); // nhóm Khối lượng không sửa được
   assert.deepEqual(IndicatorGroups.readCustom(null), { groups: {}, items: {} });
+});
+
+test("Hộp ƒx: nút Thêm, Tắt của từng chỉ báo", () => {
+  const ma = Indicators.get("ma");
+  const volume = Indicators.get("volume");
+  assert.deepEqual(pickerState(ma, []), { shown: 0, hidden: 0, canAdd: true, canOff: false }); // chưa có: chỉ Thêm
+  // MA thêm mấy lần vẫn một dòng; Tắt gỡ hết, kể cả bản đang ẩn.
+  assert.deepEqual(pickerState(ma, [{ hidden: false }, { hidden: true }, { hidden: false }]), { shown: 2, hidden: 1, canAdd: true, canOff: true });
+  // Khối lượng (chỉ báo mặc định) luôn một bản: đang hiện thì chỉ Tắt (ẩn), đang ẩn thì chỉ Thêm (hiện lại).
+  assert.deepEqual(pickerState(volume, [{ hidden: false }]), { shown: 1, hidden: 0, canAdd: false, canOff: true });
+  assert.deepEqual(pickerState(volume, [{ hidden: true }]), { shown: 0, hidden: 1, canAdd: true, canOff: false });
 });
 
 test("Cột MACD: cột cao nhất giữ nguyên màu, cột càng thấp càng nhạt", () => {

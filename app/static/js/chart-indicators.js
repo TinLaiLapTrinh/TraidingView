@@ -880,13 +880,24 @@
 
   const PLACE_NAMES = { own: "Tạo pane mới", over: "Ghép vào pane nến" };
 
-  /* Nhóm nút chọn một trong nhiều chỗ đặt: name là tên nhóm radio, options là [[giá trị, chữ]]. */
+  /* Nhóm nút chọn một trong nhiều chỗ đặt: name là tên nhóm radio, options là [[giá trị, chữ]]. Mỗi biểu đồ có hộp tìm và popup cài đặt
+   * riêng, mà radio cùng tên ngoài form thì chung một nhóm trên cả trang: tên phải riêng từng biểu đồ (placeSeq), không thì chỉ hộp
+   * dựng sau cùng còn nút được chọn và hộp ƒx của ô khác không thêm được chỉ báo (lỗi người dùng báo 24/12/2026). */
+  let placeSeq = 0;
   const placeChoice = (name, options, value) =>
     `<span class="place-choice" role="radiogroup" aria-label="Chỗ đặt chỉ báo">` +
     options
       .map(([v, text]) => `<label><input type="radio" name="${name}" value="${v}"${v === value ? " checked" : ""}><span>${text}</span></label>`)
       .join("") +
     `</span>`;
+
+  /* Hộp ƒx: chỉ báo `def` đang có mấy bản hiện, mấy bản ẩn trên biểu đồ (mine: các bản đó), và hai nút Thêm, Tắt bấm được không.
+   * Chỉ báo mặc định (Khối lượng) luôn có đúng một bản: Thêm là hiện lại, Tắt là ẩn. */
+  function pickerState(def, mine) {
+    const shown = mine.filter((i) => !i.hidden).length;
+    const hidden = mine.length - shown;
+    return def.builtin ? { shown, hidden, canAdd: hidden > 0, canOff: shown > 0 } : { shown, hidden, canAdd: true, canOff: mine.length > 0 };
+  }
 
   /* Chỗ đặt mặc định của một chỉ báo: def.home nếu có (Khối lượng nằm trong khung nến); mục có thang riêng của nhóm chỉ báo
    * (RSI, MACD...) luôn có khung riêng, như trang backtest; còn lại theo PLACES. look: nét riêng của mục nhóm, null nếu không phải. */
@@ -2332,8 +2343,13 @@
       relate,
     };
 
-    /* ---------- Hộp tìm chỉ báo ---------- */
+    /* ---------- Hộp tìm chỉ báo ----------
+     * Mỗi chỉ báo một dòng (MA thêm mấy lần vẫn một dòng "Moving Average"), không ghi nhóm; nút Thêm, Tắt bên phải tên, theo yêu cầu
+     * người dùng 24/12/2026. Thêm: một bản mới, cài đặt mặc định. Tắt: gỡ mọi bản của chỉ báo đó trên biểu đồ này, kể cả bản do nhóm
+     * bật (removeInstance tự tắt nhóm khi nhóm không còn gì). Chỉ báo mặc định (Khối lượng) chỉ ẩn, hiện. Chỉnh chỉ báo trong nhóm: ⚙ của nhóm. */
 
+    const placeName = `ip-place-${++placeSeq}`;
+    const settingsPlace = `is-place-${placeSeq}`;
     const picker = document.createElement("dialog");
     picker.className = "ind-picker";
     picker.setAttribute("aria-label", "Chỉ báo");
@@ -2342,10 +2358,11 @@
       `<button type="button" class="icon-btn" data-act="close" aria-label="Đóng">${ICONS.close}</button></div>` +
       `<div class="ip-search-wrap"><input type="search" class="ip-search" autocomplete="off" spellcheck="false" ` +
       `placeholder="Tìm: ichimoku, trung bình, rsi, fibo…" aria-label="Tìm chỉ báo"></div>` +
-      `<div class="ip-place"><span class="muted">Khi thêm:</span>${placeChoice("ip-place", [["", "Theo mặc định"], ...Object.entries(PLACE_NAMES)], "")}</div>` +
-      `<ul class="ip-list" role="listbox" aria-label="Danh sách chỉ báo"></ul>` +
+      `<div class="ip-place"><span class="muted">Khi thêm:</span>${placeChoice(placeName, [["", "Theo mặc định"], ...Object.entries(PLACE_NAMES)], "")}</div>` +
+      `<ul class="ip-list" aria-label="Danh sách chỉ báo"></ul>` +
       `<p class="ip-empty muted" hidden>Không có chỉ báo nào khớp.</p>` +
-      `<p class="ip-foot muted">Bấm để thêm vào biểu đồ. Rê chuột vào tên chỉ báo ở góc biểu đồ để ẩn, cài đặt hoặc xóa.</p>`;
+      `<p class="ip-foot muted">Thêm: thêm một bản với cài đặt mặc định (Enter cũng là Thêm). Tắt: gỡ mọi bản của chỉ báo đó khỏi biểu đồ này, ` +
+      `kể cả bản do nhóm bật. Chỉnh chỉ báo trong nhóm: nút ⚙ cạnh tên nhóm. Rê chuột vào tên chỉ báo ở góc biểu đồ để ẩn, cài đặt từng bản.</p>`;
     document.body.appendChild(picker);
     const search = picker.querySelector(".ip-search");
     const list = picker.querySelector(".ip-list");
@@ -2361,34 +2378,46 @@
       active = Math.min(active, Math.max(0, matches.length - 1));
       list.innerHTML = matches
         .map((d, k) => {
-          const mine = instances.filter((i) => i.def === d);
-          const count = mine.length;
-          const status = d.builtin ? (mine.some((i) => i.hidden) ? "Đang tắt · bấm để bật" : "Đang bật · bấm để tắt") : `Đang dùng ${count}`;
+          const { shown, hidden, canAdd, canOff } = pickerState(d, instances.filter((i) => i.def === d));
+          const status = [shown && `Đang bật ${shown}`, hidden && `${shown ? "ẩn" : "Đang ẩn"} ${hidden}`].filter(Boolean).join(" · ");
+          const name = esc(d.name);
           return (
-            `<li role="option" class="ip-item${k === active ? " active" : ""}" data-id="${esc(d.id)}" aria-selected="${k === active}">` +
-            `<span class="ip-main"><span class="ip-name">${esc(d.name)}</span>` +
+            `<li class="ip-item${k === active ? " active" : ""}" data-id="${esc(d.id)}">` +
+            `<span class="ip-main"><span class="ip-name">${name}</span>` +
             `<span class="ip-tag" title="Chỗ đặt mặc định ở trang thường">${homesOf(d, null).page === "own" ? "Pane riêng" : "Pane nến"}</span>` +
             (d.builtin ? `<span class="ip-tag">Mặc định</span>` : "") +
-            (count ? `<span class="ip-count">${status}</span>` : "") +
-            `</span><span class="ip-desc">${esc(d.desc ? d.desc[0].toUpperCase() + d.desc.slice(1) : "")}</span></li>`
+            (status ? `<span class="ip-count">${status}</span>` : "") +
+            `<span class="ip-acts">` +
+            `<button type="button" data-do="add" aria-label="Thêm ${name}"${canAdd ? "" : " disabled"} ` +
+            `title="${d.builtin ? "Hiện lại trên biểu đồ này" : "Thêm một bản, cài đặt mặc định"}">Thêm</button>` +
+            `<button type="button" data-do="off" aria-label="Tắt ${name}"${canOff ? "" : " disabled"} ` +
+            `title="${d.builtin ? "Ẩn đi (chỉ báo mặc định, không gỡ được)" : "Gỡ mọi bản trên biểu đồ này, kể cả bản do nhóm bật"}">Tắt</button>` +
+            `</span></span><span class="ip-desc">${esc(d.desc ? d.desc[0].toUpperCase() + d.desc.slice(1) : "")}</span></li>`
           );
         })
         .join("");
       picker.querySelector(".ip-empty").hidden = matches.length > 0;
     }
 
-    function pick(def) {
-      const existing = def.builtin && instances.find((i) => i.def === def);
-      if (existing) {
-        toggleHidden(existing); // chỉ báo mặc định chỉ có một: bấm để bật / tắt
-      } else {
+    /* Nút Thêm / Tắt của một dòng: what = "add" | "off". focus: bấm chuột vào nút thì sau khi dựng lại trả con trỏ về nút đó. */
+    function pick(def, what, focus) {
+      const mine = instances.filter((i) => i.def === def);
+      const { canAdd, canOff } = pickerState(def, mine);
+      if (what === "add" ? !canAdd : !canOff) return;
+      if (def.builtin) {
+        toggleHidden(mine[0]); // chỉ báo mặc định chỉ có một: chỉ ẩn, hiện
+      } else if (what === "add") {
         // Chọn hẳn một chỗ thì dùng cho cả trang thường lẫn toàn màn hình; sau đó mỗi nơi đổi riêng được.
-        const place = picker.querySelector("[name=ip-place]:checked").value;
+        const place = picker.querySelector(`[name="${placeName}"]:checked`)?.value || "";
         addInstance({ type: def.id, places: place ? { page: place, full: place } : undefined });
+      } else {
+        for (const inst of mine) removeInstance(inst);
       }
       renderPicker();
-      const item = list.querySelector(`[data-id="${def.id}"]`);
-      if (item) item.classList.add("added");
+      const item = list.querySelector(`[data-id="${CSS.escape(def.id)}"]`);
+      if (!item) return;
+      if (what === "add") item.classList.add("added");
+      if (focus) (item.querySelector(`[data-do="${what}"]:not(:disabled)`) || item.querySelector("button:not(:disabled)") || search).focus();
     }
 
     function openPicker() {
@@ -2412,12 +2441,12 @@
         if (el) el.scrollIntoView({ block: "nearest" });
       } else if (e.key === "Enter" && matches[active]) {
         e.preventDefault();
-        pick(matches[active]);
+        pick(matches[active], "add");
       }
     });
     list.addEventListener("click", (e) => {
-      const item = e.target.closest(".ip-item");
-      if (item) pick(Indicators.get(item.dataset.id));
+      const button = e.target.closest("button[data-do]");
+      if (button) pick(Indicators.get(button.closest(".ip-item").dataset.id), button.dataset.do, true);
     });
     picker.addEventListener("click", (e) => {
       if (e.target === picker || e.target.closest("[data-act=close]")) picker.close();
@@ -2476,7 +2505,7 @@
     function placeRowHtml(inst, place) {
       const here = host.full ? "toàn màn hình" : "trang thường";
       return (
-        `<div class="is-place">${placeChoice("is-place", Object.entries(PLACE_NAMES), place)}` +
+        `<div class="is-place">${placeChoice(settingsPlace, Object.entries(PLACE_NAMES), place)}` +
         `<span class="muted">Áp dụng khi xem ở ${here}; ${host.full ? "trang thường" : "toàn màn hình"} nhớ riêng.</span></div>`
       );
     }
@@ -2526,7 +2555,7 @@
       dlg.querySelectorAll("[data-color]").forEach((el) => { styles[el.dataset.color].color = el.value; });
       dlg.querySelectorAll("[data-color2]").forEach((el) => { styles[el.dataset.color2].color2 = el.value; });
       dlg.querySelectorAll("[data-weight]").forEach((el) => { styles[el.dataset.weight].weight = Number(el.value); });
-      return { params, styles, place: dlg.querySelector("[name=is-place]:checked").value, invalid };
+      return { params, styles, place: dlg.querySelector(`[name="${settingsPlace}"]:checked`).value, invalid };
     }
 
     function validateSettings() {
@@ -2735,6 +2764,6 @@
     };
   }
 
-  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, ink, WEIGHTS };
+  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, pickerState, ink, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);
