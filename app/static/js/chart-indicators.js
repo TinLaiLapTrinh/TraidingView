@@ -1774,16 +1774,19 @@
     collapseBtn.className = "lg-collapse";
     legendBox.appendChild(collapseBtn);
     // Chú thích chỉ báo trên khung giá mặc định thu gọn, mỗi lần mở biểu đồ đều vậy (người dùng yêu cầu 24/12/2026); bấm vẫn mở ra xem được.
+    // Thu gọn thì tên ở góc các khung chỉ báo riêng (Bạch tuộc, RSI...) cũng ẩn theo (người dùng yêu cầu 25/12/2026): nút đếm cả chúng.
     let collapsed = true;
     collapseBtn.addEventListener("click", () => {
       collapsed = !collapsed;
       syncCollapse();
+      positionPaneLegends(); // khung riêng theo giá chừa chỗ cho chú thích: hiện lại thì đo lại
     });
 
     function syncCollapse() {
-      const count = legendBox.querySelectorAll(".lg-ind").length;
+      const count = instances.length; // mỗi chỉ báo một dòng, ở khung giá hoặc góc khung riêng
       collapseBtn.hidden = count === 0;
       legendBox.classList.toggle("collapsed", collapsed);
+      wrap.classList.toggle("lg-collapsed", collapsed);
       collapseBtn.innerHTML = collapsed ? `${ICONS.down}<span>${count} chỉ báo</span>` : ICONS.up;
       collapseBtn.title = collapsed ? "Hiện chú thích chỉ báo" : "Thu gọn chú thích chỉ báo";
       collapseBtn.setAttribute("aria-expanded", String(!collapsed));

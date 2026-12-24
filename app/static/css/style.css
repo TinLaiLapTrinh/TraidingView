@@ -607,6 +607,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 }
 .lg-pane:hover { z-index: 4; } /* hai chỉ báo chung một khung: dòng đang rê vào dài ra, đè lên dòng bên cạnh */
 .lg-pane .lg-ind { max-width: calc(100% + 6px); } /* bù lề trái -6px, nếu không tên và giá trị luôn bị tách hai dòng */
+.lg-collapsed .lg-pane { display: none; } /* nút "N chỉ báo" đang thu gọn: tên ở góc khung riêng cũng ẩn */
 /* Nút A ở góc dưới bên phải khung chỉ báo riêng, sát trục giá (chart-indicators.js, AUTO_SIZE = 20px) */
 .pane-auto {
   position: absolute;
