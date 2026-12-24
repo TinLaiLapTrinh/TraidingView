@@ -21,6 +21,11 @@ DCHART_URL = "https://dchart-api.vndirect.com.vn/dchart/history"
 FINFO_URL = "https://api-finfo.vndirect.com.vn/v4/stock_prices"
 STOCKS_URL = "https://api-finfo.vndirect.com.vn/v4/stocks"
 RATIOS_LATEST_URL = "https://api-finfo.vndirect.com.vn/v4/ratios/latest"
+# Thanh thông tin trang biểu đồ (đối chiếu FPT ngày 24/12/2026): khối ngoại theo ngày (có cả phiên đang chạy), tự doanh
+# theo ngày (tới phiên trước), sự kiện quyền (cổ tức tiền). KL theo cổ phiếu, giá trị theo đồng, cổ tức đồng/cổ phiếu.
+FOREIGNS_URL = "https://api-finfo.vndirect.com.vn/v4/foreigns"
+PROPRIETARY_URL = "https://api-finfo.vndirect.com.vn/v4/proprietary_trading"
+EVENTS_URL = "https://api-finfo.vndirect.com.vn/v4/events"
 FINFO_PAGE_SIZE = 5000
 FINFO_MAX_PAGES = 5
 
@@ -226,6 +231,89 @@ class HistoryClient:
                 seen[rc] = rd
                 latest[rc] = d.get("value")
         return latest
+
+    # ---------- Thanh thông tin trang biểu đồ ----------
+    def _cached(self, key, fetch):
+        hit = self._cache.get(key)
+        if hit is None:
+            hit = fetch()
+            self._cache.set(key, hit)
+        return hit
+
+    @staticmethod
+    def _num(v):
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+    @staticmethod
+    def _int(v):
+        return int(round(v)) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+    def foreign_flow(self, code, days=20):
+        """Khối ngoại mua bán khớp lệnh theo ngày, cũ -> mới: [{date, buy_volume, sell_volume, buy_value, sell_value,
+        net_value, room, room_total}]. Có cả phiên đang chạy (VNDirect cập nhật trong phiên). room = số cổ phiếu nhà đầu tư
+        nước ngoài còn được mua, room_total = tổng room theo luật."""
+
+        def fetch():
+            raw = self._get_json(FOREIGNS_URL, {"q": f"code:{code}", "sort": "tradingDate", "size": days})
+            rows = [r for r in raw.get("data") or [] if r.get("tradingDate")]
+            return [
+                {
+                    "date": r["tradingDate"],
+                    "buy_volume": self._int(r.get("buyVol")),
+                    "sell_volume": self._int(r.get("sellVol")),
+                    "buy_value": self._int(r.get("buyVal")),
+                    "sell_value": self._int(r.get("sellVal")),
+                    "net_value": self._int(r.get("netVal")),
+                    "room": self._int(r.get("currentRoom")),
+                    "room_total": self._int(r.get("totalRoom")),
+                }
+                for r in sorted(rows, key=lambda r: r["tradingDate"])
+            ]
+
+        return self._cached(("foreigns", code, days), fetch)
+
+    def proprietary_flow(self, code, days=20):
+        """Tự doanh công ty chứng khoán mua bán theo ngày (tới phiên trước), cũ -> mới:
+        [{date, buy_volume, sell_volume, buy_value, sell_value, net_value}]."""
+
+        def fetch():
+            raw = self._get_json(PROPRIETARY_URL, {"q": f"code:{code}", "sort": "date", "size": days})
+            rows = [r for r in raw.get("data") or [] if r.get("date")]
+            return [
+                {
+                    "date": r["date"],
+                    "buy_volume": self._int(r.get("buyingVol")),
+                    "sell_volume": self._int(r.get("sellingVol")),
+                    "buy_value": self._int(r.get("buyingVal")),
+                    "sell_value": self._int(r.get("sellingVal")),
+                    "net_value": self._int(r.get("netVal")),
+                }
+                for r in sorted(rows, key=lambda r: r["date"])
+            ]
+
+        return self._cached(("proprietary", code, days), fetch)
+
+    def cash_dividends(self, code, size=12):
+        """Các lần trả cổ tức bằng tiền gần nhất, mới -> cũ: [{ex_date, amount}] (amount: đồng/cổ phiếu, ex_date: ngày GDKHQ)."""
+
+        def fetch():
+            raw = self._get_json(
+                EVENTS_URL,
+                {"q": f"code:{code}~type:DIVIDEND~locale:VN", "sort": "effectiveDate:desc", "size": size},
+            )
+            out = []
+            for r in raw.get("data") or []:
+                amount = self._num(r.get("dividend"))
+                if r.get("effectiveDate") and amount:
+                    out.append({"ex_date": r["effectiveDate"], "amount": amount})
+            return sorted(out, key=lambda r: r["ex_date"], reverse=True)
+
+        return self._cached(("dividends", code, size), fetch)
+
+    def ratios_cached(self, code, ratio_codes):
+        """ratios_latest giữ trong cache (thanh thông tin hỏi lại mỗi lần đổi mã)."""
+        codes = tuple(ratio_codes)
+        return self._cached(("ratios", code, codes), lambda: self.ratios_latest(code, codes))
 
     # ---------- Public API ----------
     def candles(self, symbol, resolution="D", start=None, end=None, *, is_index=False, adjusted=True):

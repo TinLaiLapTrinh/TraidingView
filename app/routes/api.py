@@ -8,9 +8,10 @@ import time
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
 from .. import db
-from ..services import sector_index
+from ..services import sector_index, stock_panel
 from ..services.dnse import BAR_RESOLUTIONS, SECOND_RESOLUTIONS, DnseError
 from ..services.tradingview import MARKETS
+from ..services.vps import VpsError
 
 bp = Blueprint("api", __name__)
 
@@ -268,6 +269,59 @@ def _second_history(ticker, exchange, symbol, info, resolution):
         count=len(candles),
         candles=candles,
     )
+
+
+# ---------- Thanh thông tin bên phải trang biểu đồ ----------
+def _panel_stock(ticker):
+    """(sàn, mã) của mã sàn Việt Nam cho thanh thông tin; sàn khác báo 400."""
+    ticker = _valid_ticker(ticker)
+    exchange, _, symbol = ticker.partition(":")
+    if exchange not in current_app.config["HISTORY_EXCHANGES"]:
+        raise ValueError(f"Thanh thông tin chỉ có cho mã sàn {', '.join(sorted(current_app.config['HISTORY_EXCHANGES']))}")
+    return ticker, exchange, symbol
+
+
+@bp.get("/panel/overview/<ticker>")
+def panel_overview(ticker):
+    """GET /api/panel/overview/HOSE:FPT — chỉ số cơ bản, sở hữu, cổ tức tiền, khối ngoại và tự doanh 20 phiên (VNDirect)."""
+    ticker, _, symbol = _panel_stock(ticker)
+    h = history_client()
+    data = stock_panel.overview(
+        h.ratios_cached(symbol, stock_panel.PROFILE_RATIOS),
+        h.foreign_flow(symbol, stock_panel.FLOW_DAYS),
+        h.proprietary_flow(symbol, stock_panel.FLOW_DAYS),
+        h.cash_dividends(symbol),
+    )
+    return jsonify(ticker=ticker, source="VNDirect", **data)
+
+
+@bp.get("/panel/book/<ticker>")
+def panel_book(ticker):
+    """GET /api/panel/book/HOSE:FPT — 3 bước giá mua, bán và khối ngoại trong phiên (ảnh chụp bảng giá VPS)."""
+    ticker, _, symbol = _panel_stock(ticker)
+    feed = current_app.extensions.get("vps")
+    if feed is None:
+        return jsonify(error="Sổ lệnh cần nguồn VPS, đang tắt (VPS_ENABLED=0 trong .env)"), 503
+    try:
+        book = feed.order_book(symbol)
+    except VpsError as exc:
+        return jsonify(error=f"Không lấy được sổ lệnh từ VPS: {exc}"), 502
+    return jsonify(ticker=ticker, source="VPS", book=book)
+
+
+@bp.get("/panel/trades/<ticker>")
+def panel_trades(ticker):
+    """GET /api/panel/trades/HOSE:FPT — lệnh khớp phiên gần nhất kèm bên chủ động (DNSE): mua bán chủ động, các mức giá,
+    VWAP, POC, vùng 70% khối lượng. Xem stock_panel.summarize_trades."""
+    ticker, exchange, symbol = _panel_stock(ticker)
+    rt = current_app.extensions.get("dnse")
+    if rt is None:
+        return jsonify(error="Lệnh khớp cần giá realtime DNSE: thiếu DNSE_API_KEY / DNSE_API_SECRET trong .env"), 503
+    try:
+        day, trades = rt.day_trades(symbol)
+    except DnseError as exc:
+        return jsonify(error=f"Không lấy được lệnh khớp từ DNSE: {exc}"), 502
+    return jsonify(ticker=ticker, source="DNSE", **stock_panel.summarize_trades(trades, exchange, day))
 
 
 @bp.get("/filter")

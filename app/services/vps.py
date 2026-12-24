@@ -23,12 +23,16 @@ Các sự kiện khác (board = bước giá/nước ngoài, soddlot = LÔ LẺ,
 bị bỏ qua mà không parse: riêng board đã ~1000 gói/phút cho 20 mã, và giá lô lẻ không phải giá khớp.
 Gói `stock` chỉ có trường vừa đổi (không có r/c/f): tham chiếu lấy từ ảnh chụp REST.
 REST ảnh chụp: https://bgapidatafeed.vps.com.vn/getliststockdata/<mã,...>, /getlistindexdetail/<mã chỉ số>
+Sổ lệnh của thanh thông tin (order_book) cũng lấy từ ảnh chụp REST này, mỗi mã tối đa một lần mỗi BOOK_TTL giây,
+không đụng tới kết nối Socket.IO.
 
 Giá tham chiếu, trần, sàn của PHIÊN (session_quotes): chỉ nhận từ ảnh chụp chụp trong REF_FROM – REF_UNTIL giờ Việt Nam và
 ghi kèm ngày. Ngoài khoảng đó bảng giá có thể còn tham chiếu của phiên trước (sáng sớm) hoặc đã có tham chiếu của phiên sau
 (tối, DNSE công bố khoảng 20:45). Kết nối mở từ trước giờ đó thì khi vào khoảng này tự chụp lại một lần, không cần nối lại.
 
-Đơn vị: giá cổ phiếu theo nghìn đồng (x1000); chỉ số giữ nguyên điểm.
+Đơn vị: giá cổ phiếu theo nghìn đồng (x1000); chỉ số giữ nguyên điểm. Khối lượng trong ảnh chụp (lot, bước giá g1-g6,
+fBVol, fSVolume, fRoom) theo lô 10 cổ phiếu (x10), giá trị fBValue, fSValue theo nghìn đồng (x1000): đối chiếu FPT ngày
+24/12/2026 với DNSE (lot 247.100 = totalVolumeTraded) và VNDirect (fBVol 82.435 x10 ~ buyVol 801.754 cp, fRoom x10 = currentRoom).
 """
 
 import asyncio
@@ -53,6 +57,11 @@ HEADERS = {
     ),
 }
 PRICE_UNIT = 1000
+VOLUME_UNIT = 10  # khối lượng trong ảnh chụp: lô 10 cổ phiếu
+VALUE_UNIT = 1000  # giá trị khối ngoại: nghìn đồng
+BOOK_SIDES = (("bids", (1, 2, 3)), ("asks", (4, 5, 6)))  # g1-g3: ba giá mua tốt nhất, g4-g6: ba giá bán tốt nhất
+BOOK_TTL = 3.0  # giây: sổ lệnh một mã hỏi VPS tối đa một lần mỗi 3 giây dù nhiều người cùng xem
+BOOK_CACHE_MAX = 200  # mã: giữ sổ lệnh gần nhất của tối đa chừng này mã
 
 # Mã chỉ số của VPS (trường "mc" / "hashValue") -> tên chỉ số dùng trong app.
 INDEX_CODES = {"10": "VNINDEX", "11": "VN30", "02": "HNXINDEX", "03": "UPCOMINDEX"}
@@ -105,6 +114,49 @@ def stock_fields(d):
         "high": _vnd(d.get("highPrice", d.get("hp"))),  # REST: highPrice; sự kiện stock: hp
         "low": _vnd(d.get("lowPrice", d.get("lp"))),
     }
+
+
+def _shares(v):
+    n = _num(v)
+    return int(round(n * VOLUME_UNIT)) if n is not None else None
+
+
+def _level(raw):
+    """Một bước giá "47.55|1780|i" -> {"price": 47550, "volume": 17800}; không có lệnh ("0.0|0|i") -> None.
+
+    Trong phiên ATO/ATC ô giá có thể là chữ ("ATO", "ATC"): price None, label giữ chữ đó.
+    """
+    parts = str(raw or "").split("|")
+    if len(parts) < 2:
+        return None
+    volume = _num(parts[1])
+    if not volume:
+        return None
+    price = _num(parts[0])
+    level = {"price": int(round(price * PRICE_UNIT)) if price else None, "volume": int(round(volume * VOLUME_UNIT))}
+    if not price:
+        level["label"] = parts[0].strip().upper() or None
+    return level
+
+
+def book_fields(d):
+    """Ảnh chụp REST của một mã -> sổ lệnh 3 bước giá mỗi bên và giao dịch khối ngoại trong phiên (đơn vị đầy đủ)."""
+    out = stock_fields(d)
+    if out is None:
+        return None
+    for side, cells in BOOK_SIDES:
+        out[side] = [lv for lv in (_level(d.get(f"g{i}")) for i in cells) if lv]
+    out["volume"] = _shares(d.get("lot")) or None  # 0 = chưa khớp lệnh nào
+    out["last_side"] = d.get("side") if d.get("side") in ("B", "S") else None  # bên chủ động của lệnh khớp gần nhất
+    value = lambda k: int(round(_num(d.get(k)) * VALUE_UNIT)) if _num(d.get(k)) is not None else None  # noqa: E731
+    out["foreign"] = {
+        "buy_volume": _shares(d.get("fBVol")),
+        "sell_volume": _shares(d.get("fSVolume")),
+        "buy_value": value("fBValue"),
+        "sell_value": value("fSValue"),
+        "room": _shares(d.get("fRoom")),
+    }
+    return out
 
 
 def _vn_now():
@@ -186,6 +238,8 @@ class VpsFeed:
         self._thread = None
         self._closing = False
         self._sleep_event = None  # threading.Event để close() đánh thức luồng đang chờ
+        self._books = {}  # mã -> (time.monotonic() lúc lấy, sổ lệnh hoặc None)
+        self._books_blocked_until = 0.0  # time.monotonic(): VPS vừa chặn thì không hỏi sổ lệnh trước lúc này
 
     # ----- API công khai -----
     def ensure_running(self, symbols):
@@ -326,6 +380,34 @@ class VpsFeed:
             with self._lock:
                 self._refs_day = day
                 self._version += 1
+
+    def order_book(self, symbol):
+        """Sổ lệnh 3 bước giá + khối ngoại trong phiên của một mã (xem book_fields), None nếu VPS không có mã này.
+
+        Ảnh chụp REST, không mở kết nối Socket.IO; giữ BOOK_TTL giây cho mọi người xem. VPS báo chặn (VpsBlocked)
+        thì không hỏi lại trong BLOCKED_WAIT giây. Ném VpsError khi lỗi.
+        """
+        symbol = symbol.upper()
+        now = time.monotonic()
+        with self._lock:
+            if now < self._books_blocked_until:
+                raise VpsBlocked("VPS đang tạm chặn, thử lại sau ít phút")
+            hit = self._books.get(symbol)
+            if hit and now - hit[0] < BOOK_TTL:
+                return hit[1]
+        try:
+            rows = self._get("/getliststockdata/" + symbol) or []
+        except VpsBlocked:
+            with self._lock:
+                self._books_blocked_until = time.monotonic() + BLOCKED_WAIT
+            raise
+        row = next((r for r in rows if isinstance(r, dict) and str(r.get("sym") or "").upper() == symbol), None)
+        book = book_fields(row) if row else None
+        with self._lock:
+            if len(self._books) >= BOOK_CACHE_MAX and symbol not in self._books:
+                self._books.pop(min(self._books, key=lambda k: self._books[k][0]))
+            self._books[symbol] = (time.monotonic(), book)
+        return book
 
     def _refs_due(self):
         """Đang trong giờ lấy tham chiếu mà chưa chụp cho hôm nay, và đã qua SNAPSHOT_EVERY từ lần chụp trước."""
