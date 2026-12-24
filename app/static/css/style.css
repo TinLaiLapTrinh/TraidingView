@@ -630,6 +630,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+  max-height: calc(100% - 8px); /* bảng "Thêm" dài hơn biểu đồ thấp: cuộn trong bảng */
+  overflow-y: auto;
 }
 .draw-menu hr { width: auto; }
 .draw-menu button { padding: 7px 10px; text-align: left; background: transparent; border-color: transparent; }

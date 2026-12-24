@@ -8,7 +8,7 @@
  * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
  * Riêng khi bật nút gạt "Liên kết mã" (nhớ trong trình duyệt): mọi đồ thị ở mọi tab cùng sang mã đó (tabs.retick).
  * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), chỉ có nến và khối lượng.
- * Chuột phải trên biểu đồ: menu như FireAnt (khóa đường dọc, xóa hình vẽ, quay lại mã trước, tải lại trang).
+ * Chuột phải trên biểu đồ: menu như FireAnt (khóa đường dọc, sao chép / cắt / dán hình vẽ, xóa hình vẽ, quay lại mã trước, tải lại trang).
  * Gõ chữ khi không ở trong ô nhập nào: chữ vào ô tìm mã, Enter là sang mã đó. */
 
 (function () {
@@ -50,11 +50,16 @@
     function open(cell, x, y) {
       const t = cell.timeAt(x);
       const count = cell.drawings.count;
+      const shape = cell.drawings.selectedName; // chuột phải lên một hình thì hình đó vừa được chọn
       target = { cell, t };
       box.innerHTML =
         (cell.pinned !== null
           ? item("unpin", `Bỏ khóa đường dọc (${cell.pinLabel})`)
           : item("pin", t === null ? "Khóa đường dọc của con trỏ" : `Khóa đường dọc tại ${cell.labelOf(t)}`, t === null)) +
+        `<hr>` +
+        item("copy", `Sao chép ${shape ? ChartDrawings.lower(shape) : "hình đang chọn"} (Ctrl+C)`, !shape) +
+        item("cut", `Cắt ${shape ? ChartDrawings.lower(shape) : "hình đang chọn"} (Ctrl+X)`, !shape) +
+        item("paste", "Dán hình đã sao chép (Ctrl+V)", !cell.drawings.canPaste) +
         `<hr>` +
         item("last", "Xóa hình vẽ sau cùng", !count) +
         item("all", `Xóa tất cả hình vẽ${count ? ` (${count})` : ""}`, !count) +
@@ -84,6 +89,9 @@
       const act = button.dataset.act;
       if (act === "pin") cell.pin(t);
       else if (act === "unpin") cell.pin(null);
+      else if (act === "copy") cell.drawings.copy();
+      else if (act === "cut") cell.drawings.cut();
+      else if (act === "paste") cell.drawings.paste();
       else if (act === "last") cell.drawings.removeLast();
       else if (act === "all") cell.drawings.removeAll();
       else if (act === "reset") cell.resetView();

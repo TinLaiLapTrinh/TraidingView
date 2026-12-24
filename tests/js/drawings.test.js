@@ -92,8 +92,8 @@ const pt = (x, p) => ({ x, y: view.y(p), i: x / 10, p });
 const draw = (tool, points, more) => shapeOf({ tool, color: "#ffffff", width: 2, ...more }, points, view);
 
 test("Mọi công cụ đều vẽ ra được và bấm trúng được chính nét của nó", () => {
-  const points = { hline: 1, hray: 1, vline: 1, text: 1, wave: 4, brush: 5, position: 3, channel: 3, fibext: 3, triangle: 3 };
-  const prices = [100, 60, 180, 140, 160];
+  const points = { hline: 1, hray: 1, vline: 1, text: 1, wave: 4, brush: 5, position: 3, channel: 3, fibext: 3, triangle: 3, abcd: 4, xabcd: 5, hs: 7, elliott: 6, elliottabc: 4 };
+  const prices = [100, 60, 180, 140, 160, 120, 150];
   for (const tool of Object.keys(TOOLS)) {
     const pts = prices.slice(0, points[tool] || 2).map((p, k) => pt(100 + k * 50, p));
     const shape = draw(tool, pts, { text: "đỉnh cũ" });
@@ -129,7 +129,54 @@ test("Bảng Thêm: mỗi công cụ ít dùng có đúng một chỗ, và đề
   const listed = MORE.flatMap((g) => g.tools);
   assert.equal(new Set(listed).size, listed.length);
   for (const key of listed) assert.ok(TOOLS[key] && TOOLS[key].name && TOOLS[key].hint, key);
-  for (const key of ["extended", "hray", "channel", "fibext", "fibtime", "arrow", "ellipse", "triangle"]) assert.ok(listed.includes(key), key);
+  for (const key of ["extended", "hray", "channel", "fibext", "fibtime", "arrow", "ellipse", "triangle", "abcd", "xabcd", "hs", "elliott", "elliottabc"]) assert.ok(listed.includes(key), key);
+  assert.deepEqual(MORE.find((g) => g.name === "Mẫu hình").tools, ["abcd", "xabcd", "hs", "elliott", "elliottabc"]);
+});
+
+test("Mẫu hình ABCD, XABCD: tên ở đúng điểm, đỉnh ghi phía trên, đáy phía dưới; tỉ lệ hai chân sóng theo giá", () => {
+  const named = (shape) => Object.fromEntries(shape.texts.filter((t) => t.bold).map((t) => [t.text, t.side]));
+  const ratios = (shape) => shape.texts.filter((t) => !t.bold).map((t) => t.text);
+  // A 100 → B 200 → C 138.2 (hồi 0,618 sóng AB) → D 238.2 (CD dài 1,618 lần BC)
+  const abcd = draw("abcd", [pt(100, 100), pt(200, 200), pt(300, 138.2), pt(400, 238.2)]);
+  assert.deepEqual(named(abcd), { A: "below", B: "above", C: "below", D: "above" });
+  assert.deepEqual(ratios(abcd), ["0.618", "1.618"]);
+  // X 100 → A 300 → B 176.4 (hồi 0,618 XA) → C 250 (hồi 73,6 ÷ 123,6 = 0,595 AB) → D 142.8 (hồi 0,786 XA, CD = 107,2 ÷ 73,6 = 1,457 BC)
+  const xabcd = draw("xabcd", [pt(100, 100), pt(200, 300), pt(300, 176.4), pt(400, 250), pt(500, 142.8)]);
+  assert.deepEqual(Object.keys(named(xabcd)), ["X", "A", "B", "C", "D"]);
+  assert.deepEqual(ratios(xabcd), ["0.618", "0.595", "1.457", "0.786"]);
+  assert.equal(xabcd.fills.length, 2); // hai tam giác XAB, BCD
+  // Đang vẽ dở (mới bấm A, B, chưa có C): chỉ đường AB và tên A, B; chưa có tỉ lệ.
+  const half = draw("abcd", [pt(100, 100), pt(200, 200)]);
+  assert.deepEqual([Object.keys(named(half)), ratios(half)], [["A", "B"], []]);
+});
+
+test("Vai – đầu – vai: đường viền cổ qua hai chân cổ, kéo từ điểm đầu tới điểm cuối; vai đầu ngược (đáy) thì tên ở dưới", () => {
+  const prices = [100, 160, 120, 200, 130, 150, 90];
+  const shape = draw("hs", prices.map((p, k) => pt(100 + k * 50, p)));
+  const names = shape.texts.map((t) => [t.text, t.side]);
+  assert.deepEqual(names, [["Vai trái", "above"], ["Đầu", "above"], ["Vai phải", "above"]]);
+  const neck = shape.lines.find((l) => l.pts.length === 2);
+  // Chân cổ (200, 120) và (300, 130): giá lên 0,1 mỗi px, ở x = 100 là 110, ở x = 400 là 140.
+  assert.deepEqual(neck.pts.map((p) => [p.x, view.y(0) - p.y]), [[100, 110], [400, 140]]);
+  assert.equal(shape.fills.length, 3);
+  const inverse = draw("hs", prices.map((p, k) => pt(100 + k * 50, 300 - p)));
+  assert.deepEqual(inverse.texts.map((t) => t.side), ["below", "below", "below"]);
+});
+
+test("Sóng Elliott: tên (1) tới (5) và (A) (B) (C) ở cuối từng sóng, chỗ bắt đầu không có tên", () => {
+  const impulse = draw("elliott", [100, 150, 120, 220, 190, 250].map((p, k) => pt(100 + k * 50, p)));
+  assert.deepEqual(impulse.texts.map((t) => `${t.text} ${t.side}`), ["(1) above", "(2) below", "(3) above", "(4) below", "(5) above"]);
+  const fix = draw("elliottabc", [250, 180, 220, 150].map((p, k) => pt(100 + k * 50, p)));
+  assert.deepEqual(fix.texts.map((t) => `${t.text} ${t.side}`), ["(A) below", "(B) above", "(C) below"]);
+});
+
+test("Sao chép rồi dán: bản dán đọc lại đúng như hình gốc (cùng ngày, giá, màu, chữ), hình hỏng thì không dán", () => {
+  const original = { tool: "xabcd", points: [1, 2, 3, 4, 5].map((t) => ({ t: t * DAY, p: 100 + t })), color: "#ff9800", width: 3, res: "W" };
+  const clip = JSON.parse(JSON.stringify(original));
+  assert.deepEqual(readDrawings([clip]), [original]);
+  const note = { tool: "text", points: [{ t: DAY, p: 50, f: 0.25 }], color: "#ffffff", width: 2, res: "D", text: "vùng mua" };
+  assert.deepEqual(readDrawings([JSON.parse(JSON.stringify(note))]), [note]);
+  assert.deepEqual(readDrawings([{ ...original, points: original.points.slice(0, 4) }]), []);
 });
 
 test("Đường kéo dài và tia ngang: chạm hai mép, tia ngang chỉ sang phải", () => {
@@ -188,9 +235,12 @@ test("Bản lưu của công cụ mới: đủ số điểm thì đọc được
     { tool: "channel", points: [p(1), p(2), p(3)] }, { tool: "fibext", points: [p(1), p(2), p(3)] }, { tool: "triangle", points: [p(1), p(2), p(3)] },
     { tool: "hray", points: [p(1)] }, { tool: "extended", points: [p(1), p(2)] }, { tool: "fibtime", points: [p(1), p(2)] },
     { tool: "arrow", points: [p(1), p(2)] }, { tool: "ellipse", points: [p(1), p(2)] },
+    { tool: "abcd", points: [p(1), p(2), p(3), p(4)] }, { tool: "xabcd", points: [p(1), p(2), p(3), p(4), p(5)] },
+    { tool: "hs", points: [1, 2, 3, 4, 5, 6, 7].map(p) }, { tool: "elliott", points: [1, 2, 3, 4, 5, 6].map(p) },
+    { tool: "elliottabc", points: [p(1), p(2), p(3), p(4)] },
   ].map((d) => ({ ...d, ...base }));
   assert.deepEqual(readDrawings(ok), ok);
-  assert.deepEqual(readDrawings([{ ...base, tool: "channel", points: [p(1), p(2)] }, { ...base, tool: "hray", points: [p(1), p(2)] }]), []);
+  assert.deepEqual(readDrawings([{ ...base, tool: "channel", points: [p(1), p(2)] }, { ...base, tool: "hray", points: [p(1), p(2)] }, { ...base, tool: "hs", points: [p(1), p(2), p(3)] }]), []);
 });
 
 test("Bản lưu hỏng: chỉ bỏ hình hỏng, hình còn lại vẫn đọc được", () => {

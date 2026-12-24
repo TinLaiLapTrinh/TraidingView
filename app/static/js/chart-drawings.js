@@ -2,7 +2,9 @@
  *
  * Một thanh dùng chung cho mọi ô biểu đồ: mỗi ô gọi create() một lần, nút và phím chỉ tác động tới ô đang chọn (isActive).
  * Nút nằm trong symbol.html (#draw-bar): data-tool là công cụ, data-act là việc khác (nam châm, thêm, xóa). Công cụ ít dùng
- * (kênh, Fibonacci mở rộng, elip, mũi tên...) nằm trong bảng "Thêm" (MORE).
+ * (kênh, Fibonacci mở rộng, elip, mũi tên, mẫu hình ABCD, vai – đầu – vai, sóng Elliott...) nằm trong bảng "Thêm" (MORE).
+ * Sao chép, cắt, dán hình đang chọn: Ctrl+C, Ctrl+X, Ctrl+V, menu chuột phải hoặc nút trên thanh sửa hình. Dán vào ô đang chọn,
+ * đúng ngày và giá của hình gốc (người dùng chọn ngày 24/12/2026), sang ô khác, khung khác, mã khác đều được.
  * Trang backtest (ichimoku_forecast/mo_phong_backtest.py) mượn nguyên thanh nút, CSS và file này. onChange, shapes có là để
  * Ichimoku dự phóng tính lại theo đường xu hướng vẽ tay, ở cả hai trang.
  * Mọi hình vẽ bằng MỘT primitive gắn vào series nến, nên tự chạy theo khi kéo, thu phóng và chỉ có trên pane nến.
@@ -65,12 +67,18 @@
     arrow: { name: "Mũi tên", count: 2, stored: [2, 2], hint: "Bấm gốc mũi tên, rồi bấm đầu mũi tên" },
     ellipse: { name: "Hình tròn / elip", count: 2, stored: [2, 2], hint: "Bấm hai góc đối nhau của khung bao" },
     triangle: { name: "Tam giác", count: 3, stored: [3, 3], hint: "Bấm lần lượt ba đỉnh" },
+    abcd: { name: "Mẫu hình ABCD", count: 4, stored: [4, 4], hint: "Bấm lần lượt các điểm A, B, C, D" },
+    xabcd: { name: "Mẫu hình XABCD (Harmonic)", count: 5, stored: [5, 5], hint: "Bấm lần lượt các điểm X, A, B, C, D" },
+    hs: { name: "Vai – đầu – vai", count: 7, stored: [7, 7], hint: "Bấm điểm đầu, vai trái, chân cổ, đầu, chân cổ, vai phải, điểm cuối" },
+    elliott: { name: "Sóng Elliott 1 – 5", count: 6, stored: [6, 6], hint: "Bấm chỗ bắt đầu, rồi lần lượt điểm cuối sóng 1 tới sóng 5" },
+    elliottabc: { name: "Sóng điều chỉnh A – B – C", count: 4, stored: [4, 4], hint: "Bấm chỗ bắt đầu, rồi lần lượt điểm cuối sóng A, B, C" },
   };
   // Bảng "Thêm", chia theo loại
   const MORE = [
     { name: "Đường kẻ", tools: ["ray", "extended", "hray", "vline", "channel"] },
     { name: "Fibonacci", tools: ["fibext", "fibtime"] },
     { name: "Hình", tools: ["rect", "ellipse", "triangle", "arrow"] },
+    { name: "Mẫu hình", tools: ["abcd", "xabcd", "hs", "elliott", "elliottabc"] },
   ];
   const MORE_TOOLS = MORE.flatMap((g) => g.tools);
   const QUIET = ["fib", "fibext", "position"]; // số đi kèm chỉ hiện khi rê chuột vào hoặc đang chọn; ghi chú, số thứ tự sóng thì luôn hiện
@@ -78,6 +86,7 @@
   const finite = (v) => typeof v === "number" && Number.isFinite(v);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const say = (price) => fmt.num(price, price >= 10000 ? 0 : 2); // giá cổ phiếu tính bằng đồng: bỏ số lẻ
+  const lower = (name) => name[0].toLowerCase() + name.slice(1); // tên công cụ giữa câu: chỉ chữ đầu, giữ nguyên XABCD, Elliott
 
   /* Màu chữ đọc được trên nền `hex` (nhãn ở trục giá, trục thời gian). */
   function textOn(hex) {
@@ -234,6 +243,21 @@
     const box = (p, q, color, alpha) =>
       out.fills.push({ x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), w: Math.abs(p.x - q.x), h: Math.abs(p.y - q.y), color, alpha });
     const area = (poly, alpha) => out.fills.push({ poly, alpha });
+    // Tên ở từng điểm của mẫu hình (A, B, "Đầu", "(3)"...): điểm cao hơn điểm liền trước thì tên ở trên, thấp hơn thì ở dưới; điểm
+    // đầu so với điểm sau nó. Tên rỗng thì bỏ. Điểm chưa bấm tới (đang vẽ dở) thì chưa có tên.
+    const marks = (names) => names.forEach((name, k) => {
+      const p = pts[k];
+      const near = k ? pts[k - 1] : pts[1];
+      if (!name || !p) return;
+      label(name, p.x, p.y, { align: "center", side: !near || p.y <= near.y ? "above" : "below", size: 13, bold: true, plain: true, gap: 6 });
+    });
+    // Tỉ lệ hai chân sóng theo giá (top ÷ bottom), ghi giữa nét đứt nối p – q, như TradingView. Chân dưới bằng 0 thì không ghi.
+    const leg = (p, q) => Math.abs(q.p - p.p);
+    const span = (p, q, top, bottom) => {
+      if (!p || !q || !bottom) return;
+      line([p, q], { dash: true, alpha: 0.6 });
+      label(fmt.num(top / bottom, 3), (p.x + q.x) / 2, (p.y + q.y) / 2, { align: "center", size: 11 });
+    };
     const levels = (ratios, priceOf, left) => { // các mức Fibonacci: đường ngang từ `left` tới mép phải, nhãn tỉ lệ (giá)
       let last = null;
       for (const ratio of ratios) {
@@ -294,6 +318,37 @@
       } else {
         line([a, b]);
       }
+    } else if (d.tool === "abcd") {
+      line(pts);
+      span(a, c, c && leg(b, c), leg(a, b)); // C hồi bao nhiêu phần sóng AB
+      span(b, pts[3], pts[3] && leg(c, pts[3]), c && leg(b, c)); // CD dài bằng mấy lần BC
+      marks(["A", "B", "C", "D"]);
+    } else if (d.tool === "xabcd") {
+      const [x, A, B, C, D] = pts;
+      if (B) area([x, A, B], 0.12);
+      if (D) area([B, C, D], 0.12);
+      line(pts);
+      span(x, B, B && leg(A, B), leg(x, A));
+      span(A, C, C && leg(B, C), B && leg(A, B));
+      span(B, D, D && leg(C, D), C && leg(B, C));
+      span(x, D, D && leg(A, D), leg(x, A)); // D hồi bao nhiêu phần sóng XA
+      marks(["X", "A", "B", "C", "D"]);
+    } else if (d.tool === "hs") {
+      const [start, left, neck1, head, neck2, right, end] = pts;
+      if (neck1) area([start, left, neck1], 0.12); // tô vai trái, đầu, vai phải: phần nằm giữa đường giá và chân cổ
+      if (neck2) area([neck1, head, neck2], 0.12);
+      if (end) area([neck2, right, end], 0.12);
+      line(pts);
+      if (neck2 && Math.abs(neck2.x - neck1.x) >= 1) {
+        // Đường viền cổ: qua hai chân cổ, kéo dài từ điểm đầu tới điểm cuối của mẫu hình.
+        const at = (x) => neck1.y + ((neck2.y - neck1.y) * (x - neck1.x)) / (neck2.x - neck1.x);
+        const [from, to] = [Math.min(start.x, neck1.x), Math.max((end || neck2).x, neck2.x)];
+        line([{ x: from, y: at(from) }, { x: to, y: at(to) }]);
+      }
+      marks(["", "Vai trái", "", "Đầu", "", "Vai phải", ""]);
+    } else if (d.tool === "elliott" || d.tool === "elliottabc") {
+      line(pts);
+      marks(d.tool === "elliott" ? ["", "(1)", "(2)", "(3)", "(4)", "(5)"] : ["", "(A)", "(B)", "(C)"]);
     } else if (d.tool === "vline") {
       line([{ x: a.x, y: 0 }, { x: a.x, y: v.height }]);
     } else if (d.tool === "rect") {
@@ -530,6 +585,7 @@
    * Trả về { setData(candles, times, res), open(tab, ticker), shapes(tool), release(), take(tool) }.
    */
   let prefs = null; // màu, nam châm, khóa...: chung cho mọi ô biểu đồ trên trang
+  let clipboard = null; // bản lưu của hình vừa sao chép hoặc cắt: chung mọi ô, dán sang ô, khung, mã khác được; tải lại trang thì mất
 
   function create({ chart, series, wrap, surface, body, bar, toggle, isActive, settle = () => {}, onChange = () => {} }) {
     prefs = prefs || readPrefs(load(PREFS), innerWidth > 720);
@@ -732,6 +788,8 @@
       `<input type="color" title="Màu" aria-label="Màu hình vẽ">` +
       `<select title="Độ dày nét" aria-label="Độ dày nét">${[1, 2, 3, 4].map((w) => `<option value="${w}">${w} px</option>`).join("")}</select>` +
       `<button type="button" data-act="retext">Sửa chữ</button>` +
+      `<button type="button" data-act="copy" title="Sao chép hình này (Ctrl+C), dán bằng Ctrl+V">Sao chép</button>` +
+      `<button type="button" data-act="cut" title="Cắt hình này (Ctrl+X), dán bằng Ctrl+V">Cắt</button>` +
       `<button type="button" data-act="delete" title="Xóa hình này (phím Delete)">Xóa</button>`;
     const colorInput = editBox.querySelector("input");
     const widthInput = editBox.querySelector("select");
@@ -817,6 +875,39 @@
       const count = list.length;
       change(() => { list = []; });
       toast(`Đã xóa ${count} hình vẽ của ${ticker.split(":").pop()}.`, true);
+    }
+
+    /* ---------- Sao chép, cắt, dán ---------- */
+
+    const nameOf = (d) => lower(TOOLS[d.tool].name);
+
+    /* Chép hình đang chọn vào clipboard; cut: rồi xóa nó khỏi biểu đồ (hoàn tác được). false nếu không có hình nào đang chọn. */
+    function copy(cut) {
+      if (!selected || hidden) return false;
+      const d = selected;
+      clipboard = JSON.parse(JSON.stringify(d));
+      if (!cut) toast(`Đã sao chép ${nameOf(d)}. Ctrl+V để dán vào biểu đồ đang chọn.`);
+      else {
+        remove(d);
+        toast(`Đã cắt ${nameOf(d)}. Ctrl+V để dán vào biểu đồ đang chọn.`, true);
+      }
+      return true;
+    }
+
+    /* Dán hình trong clipboard đúng ngày và giá của hình gốc, rồi chọn nó để kéo đi được ngay. */
+    function paste() {
+      const [d] = clipboard && tab ? readDrawings([clipboard]) : [];
+      if (!d) return false;
+      hidden = false; // đang ẩn hình mà dán thì không thấy gì
+      change(() => list.push(d));
+      if (!prefs.locked) select(d);
+      const v = view();
+      const seen = v && d.points.some((q) => {
+        const [x, y] = [v.x(indexOf(q)), v.y(q.p)];
+        return finite(x) && finite(y) && x >= 0 && x <= v.width && y >= 0 && y <= v.height;
+      });
+      toast(`Đã dán ${nameOf(d)} đúng ngày, giá của hình gốc${seen ? "" : ", hiện nằm ngoài vùng đang xem"}.`, true);
+      return true;
     }
 
     /* ---------- Ghi chú ---------- */
@@ -989,7 +1080,9 @@
       if (!pos || !pos.inside) return;
       if (e.button === 2) {
         noMenu = !!tool;
-        if (tool) stop();
+        if (tool) return stop();
+        const hit = hitTest(pos, false); // chuột phải lên một hình: chọn nó, để menu chuột phải sao chép, cắt được đúng hình đó
+        if (hit) select(hit.d);
         return;
       }
       if (e.button !== 0 || !e.isPrimary) return;
@@ -1099,6 +1192,9 @@
       return true;
     }
 
+    // Ctrl (Cmd trên Mac) + phím, không Shift. So cả e.code: bộ gõ tiếng Việt hay bàn phím khác vẫn nhận đúng phím.
+    const shortcut = (e, key) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === key || e.code === `Key${key.toUpperCase()}`);
+
     document.addEventListener("keydown", (e) => {
       if (!isActive() || document.querySelector("dialog[open]")) return;
       if (e.target instanceof Element && e.target.closest("input:not([type=color]), textarea, select")) return;
@@ -1108,8 +1204,14 @@
         stop();
       } else if ((e.key === "Delete" || e.key === "Backspace") && selected && !hidden) {
         remove(selected);
-      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && undo.length && !draft) {
+      } else if (shortcut(e, "z") && undo.length && !draft) {
         undoLast();
+      } else if (shortcut(e, "c") && selected && !hidden && !draft && !String(getSelection())) {
+        copy(false); // đang bôi đen chữ trên trang thì để trình duyệt chép chữ
+      } else if (shortcut(e, "x") && selected && !hidden && !draft) {
+        copy(true);
+      } else if (shortcut(e, "v") && clipboard && !draft) {
+        paste();
       } else {
         return;
       }
@@ -1128,6 +1230,7 @@
         item(`data-act="hide"`, "Ẩn hình vẽ", hidden) +
         item(`data-act="lock"`, "Khóa, không cho kéo nhầm", prefs.locked) +
         `<hr>` +
+        item(`data-act="paste"${clipboard ? "" : " disabled"}`, "Dán hình đã sao chép (Ctrl+V)") +
         item(`data-act="undo"${undo.length ? "" : " disabled"}`, "Hoàn tác (Ctrl+Z)");
       menu.hidden = false;
       menu.style.left = `${bar.offsetWidth + 4}px`;
@@ -1171,6 +1274,7 @@
         savePrefs();
       }
       if (act === "undo") return undoLast();
+      if (act === "paste") return void paste();
       if (hidden || prefs.locked) selected = null;
       sync();
     });
@@ -1209,7 +1313,9 @@
     editBox.addEventListener("click", (e) => {
       const button = e.target.closest("button");
       if (!button || !selected) return;
-      if (button.dataset.act === "delete") remove(selected);
+      const { act } = button.dataset;
+      if (act === "delete") remove(selected);
+      else if (act === "copy" || act === "cut") copy(act === "cut");
       else openEditor(selected, false);
     });
 
@@ -1248,9 +1354,15 @@
         const d = list.at(-1);
         if (!d) return;
         remove(d);
-        toast(`Đã xóa ${TOOLS[d.tool].name.toLowerCase()} vẽ sau cùng.`, true);
+        toast(`Đã xóa ${nameOf(d)} vẽ sau cùng.`, true);
       },
       removeAll: () => { if (list.length) removeAll(); },
+      /* Sao chép, cắt hình đang chọn, dán hình đã chép (menu chuột phải). selectedName: tên hình đang chọn, null nếu không có. */
+      get selectedName() { return selected && !hidden ? TOOLS[selected.tool].name : null; },
+      get canPaste() { return !!clipboard; },
+      copy: () => copy(false),
+      cut: () => copy(true),
+      paste,
       /* Ô khác vừa được chọn: bỏ chọn hình, cất công cụ và đưa nó cho ô kia. */
       release() {
         const held = tool;
@@ -1267,6 +1379,6 @@
     };
   }
 
-  root.ChartDrawings = { create, store, TOOLS, MORE, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, distanceToSegment, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs };
+  root.ChartDrawings = { create, store, TOOLS, MORE, lower, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, distanceToSegment, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartDrawings;
 })(globalThis);
