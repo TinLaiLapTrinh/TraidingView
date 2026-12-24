@@ -88,6 +88,7 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Trường `view` gửi trợ lý (`assistant-core.js`) | `clean_view` trong `assistant.py`, `tests/js/assistant.test.js` |
 | `get candles()` của `chart-cell.js`, `window.ChartPage` của `history-chart.js` | `assistant.js` đọc hai chỗ này để dựng ngữ cảnh |
 | Trường trả về của `/api/panel/*`, `stock_panel.py` | `stock-panel.js`, `tests/test_stock_panel.py` |
+| Sự kiện `symboldata` (`symbol.js`), `chartinfo` (`history-chart.js`) | `stock-panel.js` (thanh Thông tin, gồm cả bảng Thông số cũ) |
 | Danh sách chỉ số trong `market_index.py` | `tests/test_market_index.py`; đo lại tên mã ở DNSE, VNDirect, TradingView trước khi thêm (mã sai trả rỗng, không báo lỗi) |
 | Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
 

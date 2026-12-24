@@ -350,8 +350,8 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 
 .chart-toolbar .ext { margin-left: auto; font-size: 12px; }
 .chart-toolbar .ext:hover { color: var(--text); }
-/* Chỉ số nhóm ngành không có trên TradingView nên nút ẩn: nút Thông số nhận chỗ đẩy về mép phải. */
-.chart-toolbar .ext[hidden] + .info-btn { margin-left: auto; }
+/* Chỉ số nhóm ngành, chỉ số TradingView không có: nút ẩn, nút Toàn màn hình nhận chỗ đẩy về mép phải. */
+.chart-toolbar .ext[hidden] + .full-btn { margin-left: auto; }
 
 /* Hàng dưới thanh công cụ: nhóm chỉ báo bên trái (chart-groups.js), mọi nút dự phóng bên phải. Hẹp quá thì phần dự phóng xuống dòng,
    không cuộn ngang, để nút nào cũng thấy */
@@ -420,8 +420,7 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .set-note:empty { display: none; }
 .set-say { color: var(--flat); }
 
-.full-btn, .info-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
-.info-btn[aria-pressed="true"] { color: var(--active-text); border-color: var(--accent); background: rgba(41, 98, 255, .25); }
+.full-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; }
 .full-btn .shrink, .full-btn[aria-pressed="true"] .grow { display: none; }
 .full-btn[aria-pressed="true"] .shrink { display: inline; }
 
@@ -441,8 +440,10 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .hist-card.full .search input { padding: 4px 10px; }
 .hist-card.full .search-results { top: 34px; width: max(100%, min(360px, calc(100vw - 24px))); right: auto; }
 .hist-card.full .chart-toolbar { padding: 6px 12px; gap: 6px 12px; }
-.hist-card.full .info-btn { margin-left: auto; }
+.hist-card.full .full-btn { margin-left: auto; }
 .hist-card.full .ext { display: none; }
+/* Dòng nguồn nến: toàn màn hình thì đọc ở cuối mục Tổng quan của thanh Thông tin */
+.hist-card.full .hist-note { display: none; }
 /* Khung giây quá nhỏ cho màn lớn: ẩn, trừ khi đang xem chính khung đó */
 .hist-card.full #tf-group [data-res$="S"]:not(.active) { display: none; }
 body.chart-full { overflow: hidden; }
@@ -455,28 +456,6 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 /* Nến và các pane chỉ báo chung một khung cao cố định, vừa một màn hình (chart-indicators.js chia chiều cao bên trong) */
 .hist-wrap { position: relative; height: clamp(560px, calc(100vh - 210px), 900px); } /* 210px: dải tab, thanh công cụ hai hàng, hàng nhóm chỉ báo, dòng nguồn giá */
 
-/* Bảng thông số bên phải: đứng cạnh biểu đồ chứ không đè lên trục giá. Phần chữ cuộn riêng nên không đẩy biểu đồ cao thêm. */
-.info-panel { position: relative; flex: none; width: 280px; border-left: 1px solid var(--border); }
-.info-panel[hidden] { display: none; }
-.info-body { position: absolute; inset: 0; overflow: auto; padding: 12px; font-size: 13px; background: var(--panel); }
-.info-close { float: right; padding: 0 7px; font-size: 16px; line-height: 1.4; color: var(--muted); background: transparent; border-color: transparent; }
-.info-body h2 { margin: 0 0 6px; font-size: 14px; }
-.info-body h2 .muted { font-weight: 400; font-size: 12px; }
-.info-body dl { margin: 0 0 12px; }
-.info-body dt { font-size: 12px; color: var(--muted); }
-.info-body dd { margin: 0 0 6px; }
-.info-body p { margin: 0 0 12px; font-size: 12px; }
-.info-body .quote-head { display: block; margin-bottom: 12px; }
-.info-body .quote-head h1 { font-size: 18px; }
-.info-body .quote-price { text-align: left; }
-.info-body .quote-price .big { width: fit-content; margin-left: -4px; font-size: 24px; }
-.info-body .stats { grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-bottom: 16px; }
-.info-body .stat { padding: 0; background: none; border: 0; }
-.info-body .stat .v { font-size: 13px; }
-.info-body .hist-note { padding: 0; }
-@media (max-width: 900px) { /* không đủ chỗ đứng cạnh: phủ lên phần phải của biểu đồ */
-  .info-panel { position: absolute; z-index: 8; top: 0; right: 0; bottom: 0; max-width: 85%; }
-}
 .hist-chart { position: absolute; inset: 0; }
 .cell[hidden], .cell-head { display: none; }
 
@@ -1573,7 +1552,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .side-rail button:hover { color: var(--text); background: var(--panel-2); border-color: transparent; }
 .side-rail button[aria-pressed="true"] { color: var(--active-text); background: rgba(41, 98, 255, .25); border-color: var(--accent); }
 
-.side-panel { position: relative; flex: none; width: 340px; border-left: 1px solid var(--border); }
+/* contain: chữ trong bảng đổi theo giá realtime mà không bắt trình duyệt tính lại bố cục của biểu đồ bên cạnh */
+.side-panel { position: relative; flex: none; width: 340px; border-left: 1px solid var(--border); contain: content; }
 .side-panel[hidden] { display: none; }
 .sp-body { position: absolute; inset: 0; overflow: auto; font-size: 13px; background: var(--panel); font-variant-numeric: tabular-nums; }
 .sp-pad { padding: 12px 16px; }
@@ -1591,13 +1571,13 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .sp-price { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
 .sp-last { font-size: 22px; font-weight: 600; }
 .sp-price .chg { font-size: 13px; }
-.sp-tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--panel); }
-.sp-tabs button { flex: 1; padding: 8px 2px; font-size: 13px; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+.sp-live { margin-left: auto; font-size: 11px; white-space: nowrap; }
+.sp-tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 0; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.sp-tabs button { flex: 1 1 auto; padding: 8px 1px; font-size: 12.5px; white-space: nowrap; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
 .sp-tabs button:hover { color: var(--text); }
 .sp-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 
 .sp-sec { padding: 10px 16px 4px; border-bottom: 1px solid var(--border); }
-.sp-sec:last-of-type { border-bottom: 0; }
 .sp-sec h3 { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .sp-sec h3 .muted { font-weight: 400; letter-spacing: 0; text-transform: none; }
 .sp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 0 0 8px; }
@@ -1605,6 +1585,10 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .sp-grid dt { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-grid dd { margin: 0; white-space: nowrap; }
 .sp-seg { margin-bottom: 6px; }
+/* Mục Dự phóng: tên dòng nhỏ ở trên, câu số liệu đủ dòng ở dưới */
+.sp-list { margin: 0 0 8px; }
+.sp-list dt { font-size: 11px; color: var(--muted); }
+.sp-list dd { margin: 0 0 8px; line-height: 1.45; }
 .sp-seg button[aria-pressed="true"] { color: var(--text); background: var(--panel-2); border-color: var(--border); }
 
 /* Đồ thị nhỏ (SVG): lưới mảnh, chữ màu chữ, cột màu theo dấu */

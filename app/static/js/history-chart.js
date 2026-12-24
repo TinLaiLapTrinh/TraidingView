@@ -1,10 +1,11 @@
-/* Trang biểu đồ: nối thanh công cụ, dải tab, màn hình chia ô, ô tìm mã, bảng thông số, toàn màn hình với các ô biểu đồ.
+/* Trang biểu đồ: nối thanh công cụ, dải tab, màn hình chia ô, ô tìm mã, toàn màn hình với các ô biểu đồ.
  *
  *   chart-tabs.js    các tab, mỗi tab một hay nhiều đồ thị; đồ thị là một bộ ghi nhớ (mã, khung, chỉ báo, hình vẽ)
  *   chart-layout.js  đồ thị nào của tab nằm ở ô nào, kéo thả, vạch ngăn
  *   chart-cell.js    một ô: biểu đồ thật của một đồ thị
  *   chart-groups.js  hàng nút khối lượng, 6 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
  * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
+ * Số liệu dự phóng và nguồn nến của ô đang chọn đi sang thanh Thông tin bên phải (stock-panel.js) qua sự kiện "chartinfo".
  * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
  * Riêng khi bật nút gạt "Liên kết mã" (nhớ trong trình duyệt): mọi đồ thị ở mọi tab cùng sang mã đó (tabs.retick).
  * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), chỉ có nến và khối lượng.
@@ -376,7 +377,7 @@
   $("view-reset").addEventListener("click", () => active.resetView());
   $("ind-picker-btn").addEventListener("click", () => active.indicators.openPicker());
 
-  /* ---------- Dự phóng: chọn 5 / 10 / 15 / 20 / 26 phiên, số liệu ở bảng bên phải ---------- */
+  /* ---------- Dự phóng: chọn 5 / 10 / 15 / 20 / 26 phiên, số liệu ở thanh Thông tin bên phải ---------- */
 
   const aheadButtons = [...document.querySelectorAll("#ahead-group [data-ahead]")];
   for (const b of aheadButtons) {
@@ -407,9 +408,8 @@
     },
   });
 
-  const infoPanel = $("info-panel");
-  const infoRows = $("info-forecast");
-  let infoHtml = "";
+  let chartInfo = null; // số liệu vừa gửi thanh Thông tin
+  let chartKey = "";
 
   function syncForecast() {
     groups.sync();
@@ -420,37 +420,25 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
     }
-    if (infoPanel.hidden) return;
-    $("info-frame").textContent = `${active.ticker.split(":").pop()} · khung ${resButton(active.res)?.textContent.trim() || active.res}${ahead ? ` · ${ahead} nến tới` : ""}`;
-    const rows = !shown
-      ? `<dd class="muted">Đang tắt. Bấm số phiên ở mục Dự phóng trên thanh công cụ để bật.</dd>`
-      : shown.rows.map(({ label, text }) => `<dt>${esc(label)}</dt><dd>${esc(text)}</dd>`).join("") || `<dd class="muted">Chưa có số liệu.</dd>`;
-    if (rows === infoHtml) return; // giá realtime tính lại liên tục: chữ không đổi thì để yên cho người đọc bôi đen, cuộn
-    infoHtml = rows;
-    infoRows.innerHTML = rows;
+    // Thanh Thông tin (stock-panel.js): mục Dự phóng và dòng nguồn nến. Giá realtime làm hàm này chạy liên tục (tới 4 lần
+    // mỗi giây): chỉ báo tin khi chữ thật sự đổi, để thanh không vẽ lại vô ích và người đọc vẫn bôi đen, cuộn được.
+    const detail = {
+      ticker: active.ticker,
+      frame: resButton(active.res)?.textContent.trim() || active.res,
+      ahead,
+      rows: shown ? shown.rows.map(({ label, text }) => ({ label, text })) : null,
+      note: active.note,
+    };
+    const key = JSON.stringify(detail);
+    if (key === chartKey) return;
+    chartKey = key;
+    chartInfo = detail;
+    document.dispatchEvent(new CustomEvent("chartinfo", { detail }));
   }
-
-  /* ---------- Bảng thông số ---------- */
 
   const remember = (key, on) => { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) { /* không nhớ được thì thôi */ } };
   const recall = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
-  const INFO_KEY = "stockboard.infoPanel";
   const FULL_KEY = "stockboard.chartFull";
-
-  function setInfo(on) {
-    infoPanel.hidden = !on;
-    $("info-btn").setAttribute("aria-pressed", String(on));
-    if (active) syncForecast();
-  }
-  $("info-btn").addEventListener("click", () => {
-    setInfo(infoPanel.hidden);
-    remember(INFO_KEY, !infoPanel.hidden);
-  });
-  $("info-close").addEventListener("click", () => {
-    setInfo(false);
-    remember(INFO_KEY, false);
-    $("info-btn").focus();
-  });
 
   function syncZoom() {
     for (const cell of cells) {
@@ -563,8 +551,7 @@
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-  // Đầu trang, bảng thông số và ghi chú nguồn giá cũng bị che khi toàn màn hình: mang vào bảng bên phải.
-  const [quoteHead, stats, histNote] = ["quote-head", "stats", "hist-note"].map($);
+  // Đầu trang, bảng chỉ số và ghi chú nguồn giá bị che khi toàn màn hình: thanh Thông tin bên phải có đủ các số này.
   // Nút gạt sáng / tối cũng nằm trên thanh trên cùng: toàn màn hình thì mang lên cuối dải tab, vẫn là "phía trên cùng".
   const themeSwitch = $("theme-switch");
 
@@ -575,13 +562,9 @@
     document.body.classList.toggle("chart-full", on);
     if (on) {
       card.querySelector(".chart-toolbar").prepend(searchBox);
-      $("info-page").append(quoteHead, stats);
-      $("info-note").append(histNote);
       if (themeSwitch) card.querySelector(".chart-top").append(themeSwitch);
     } else {
       topbar.insertBefore(searchBox, searchHome);
-      card.before(quoteHead, stats);
-      card.append(histNote);
       if (themeSwitch) topbar.append(themeSwitch);
     }
     fullBtn.setAttribute("aria-pressed", String(on));
@@ -614,7 +597,6 @@
     try { ChartIndicators.store.forget(FORECAST); } catch (_) { /* hết chỗ lưu: để nguyên */ }
     remember(FORECAST_OFF, true);
   }
-  setInfo(recall(INFO_KEY) === "1");
   setFull(recall(FULL_KEY) !== "0"); // trước khi dựng ô: chỉ báo ở khung riêng khỏi phải dựng hai lần
   if (tabs.first) layout.choose(ChartLayout.START);
   if (tabs.current.ticker === window.APP.ticker) show(tabs.current);
@@ -629,5 +611,6 @@
   window.ChartPage = {
     get active() { return active; },
     forecastRows: () => (active && active.indicators.find(FORECAST)?.rows) || [],
+    get info() { return chartInfo; }, // thanh Thông tin nạp sau file này: đọc bản cuối, sau đó nghe sự kiện "chartinfo"
   };
 })();

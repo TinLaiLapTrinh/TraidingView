@@ -90,21 +90,23 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 ### Bố cục trang biểu đồ
 
 - **Đầu trang:** mã, tên công ty và giá một dòng; các chỉ số (mở cửa, cao, thấp, khối lượng, vốn hóa, P/E…) gom thành một dải ô nhỏ. Trang rộng tối đa 1720 px như trang RRG.
-- **Hàng 1 (thanh công cụ), xếp theo việc:** khung thời gian (khi không chia ô), **ƒx Chỉ báo**, **Vẽ**, **Loại giá** (Điều chỉnh / Gốc), **Thang giá** (Tự động / Cố định / ⟲); bên phải là **Mở trên TradingView**, **Thông số**, **Toàn màn hình**.
+- **Hàng 1 (thanh công cụ), xếp theo việc:** khung thời gian (khi không chia ô), **ƒx Chỉ báo**, **Vẽ**, **Loại giá** (Điều chỉnh / Gốc), **Thang giá** (Tự động / Cố định / ⟲); bên phải là **Mở trên TradingView**, **Toàn màn hình**. Bảng Thông số cũ đã gộp vào mục Thông tin của thanh bên phải (24/12/2026).
 - **Hàng 2:** Khối lượng và 6 nhóm chỉ báo bên trái; mọi nút dự phóng bên phải (tầm dự phóng, Giá, Ichimoku, Dự phóng cũ). Màn hình hẹp thì phần dự phóng xuống dòng chứ không cuộn ngang.
-- **Thanh dọc bên trái:** công cụ vẽ (rộng 56 px). **Thanh dọc bên phải:** ba nút Thông tin, Theo dõi, Tín hiệu; bấm một nút thì mở bảng rộng 340 px, bấm lại thì đóng. Bảng này đứng riêng, không thay bảng Thông số. Trình duyệt nhớ bảng nào đang mở.
+- **Thanh dọc bên trái:** công cụ vẽ (rộng 56 px). **Thanh dọc bên phải:** ba nút Thông tin, Theo dõi, Tín hiệu; bấm một nút thì mở bảng rộng 340 px, bấm lại thì đóng. Trình duyệt nhớ bảng nào đang mở.
 
 ### Thanh thông tin bên phải
 
-Chỉ có cho mã sàn HOSE, HNX, UPCOM. Mã đổi theo ô đang chọn.
+Chỉ có cho mã sàn HOSE, HNX, UPCOM, chỉ số thị trường và chỉ số nhóm ngành. Mã đổi theo ô đang chọn. Chỉ số chỉ có Tổng quan (giao dịch, kỹ thuật) và Dự phóng.
 
 - **Tổng quan:**
   - Giao dịch hôm nay: tham chiếu, trần, sàn, mở cửa, cao, thấp, KL và GT khớp (giá realtime), KLTB 10 và 20 phiên (VNDirect, chưa tính hôm nay).
+  - Kỹ thuật khung Ngày: cao, thấp 52 tuần, SMA 20, SMA 50, RSI 14, tín hiệu kỹ thuật (TradingView; chỉ số TradingView không có thì tính từ nến ngày).
   - Nước ngoài: mua, bán, ròng, room còn lại trong phiên. Tự doanh: phiên gần nhất, vì tự doanh công bố sau phiên.
   - Đồ thị cột mua bán ròng 20 phiên (tỷ đồng), đổi qua lại giữa Nước ngoài và Tự doanh. Rê chuột vào cột để xem mua, bán từng ngày.
   - Định giá: vốn hóa, P/E, P/B, EPS, cổ tức tiền 12 tháng và tỷ suất, ROE và ROA (bình quân 5 quý), biên lãi ròng, nợ trên vốn chủ.
   - Sở hữu: CP lưu hành, free float, nước ngoài, nhà nước. Tỷ lệ của tổ chức chưa có nguồn công khai nên để "—".
-  - Nguồn của phần này là VNDirect.
+  - Nguồn của phần này là VNDirect. Dòng cuối ghi nguồn nến của biểu đồ (khi toàn màn hình, dòng dưới biểu đồ bị che).
+- **Dự phóng:** số liệu dự phóng của ô đang chọn (kịch bản, xác suất, độ tin cậy). Bật bằng nút Dự phóng 5 / 10 / 15 / 20 / 26.
 - **Sổ lệnh:**
   - 3 bước giá mua, bán (VPS), tổng đặt mua so với đặt bán, chênh lệch giá, bên nào áp đảo.
   - Danh sách lệnh khớp (DNSE) với giờ, giá, +/− so với tham chiếu, KL, bên chủ động (M mua, B bán, ATO/ATC). Nút **Lệnh lớn** chỉ giữ lệnh từ 5 lần KL trung bình mỗi lệnh của phiên.
@@ -125,7 +127,7 @@ Chỉ có cho mã sàn HOSE, HNX, UPCOM. Mã đổi theo ô đang chọn.
 ### Dự phóng trên biểu đồ
 
 - Nút **Dự phóng 5 / 10 / 15 / 20 / 26 / Tắt** (bên phải hàng nút nhóm chỉ báo, cùng chỗ với các nút Giá, Ichimoku, Dự phóng cũ) áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn trên 10 thì 10 nến đầu vẽ mũi tên đậm, phần sau nhạt hơn.
-- **Dự phóng chạy nền:** bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku (ví dụ chỉ dùng Nhóm 5, 6) thì Ichimoku vẫn được tính nhưng không vẽ; chỉ hiện mũi tên giá, xác suất và số liệu ở bảng Thông số, chú thích ghi "Dự phóng giá … · Ichimoku chạy nền". Bật một nhóm có Ichimoku (Nhóm 1, 2, 4) thì hiện đủ đường; tắt nhóm đó thì dự phóng vẫn chạy nền. Dự phóng chỉ dựng từ Ichimoku như trang backtest đã kiểm, không dựng từ các chỉ báo khác đang bật.
+- **Dự phóng chạy nền:** bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku (ví dụ chỉ dùng Nhóm 5, 6) thì Ichimoku vẫn được tính nhưng không vẽ; chỉ hiện mũi tên giá, xác suất và số liệu ở mục Dự phóng của thanh Thông tin, chú thích ghi "Dự phóng giá … · Ichimoku chạy nền". Bật một nhóm có Ichimoku (Nhóm 1, 2, 4) thì hiện đủ đường; tắt nhóm đó thì dự phóng vẫn chạy nền. Dự phóng chỉ dựng từ Ichimoku như trang backtest đã kiểm, không dựng từ các chỉ báo khác đang bật.
 - Mũi tên trắng là đường giá dự phóng, kèm xác suất làm tròn 5% (`≈65%`). Mũi tên lớn là kịch bản dễ xảy ra nhất; kịch bản khác chỉ vẽ khi từ 25% trở lên.
 - **Xác suất là khả năng giá chạm vùng đó trước, không phải xác suất tăng giá.** Số này nhạy: giá nhích một bước giá có thể đổi vài điểm, có hôm hơn 20 điểm. Khung Tháng ít dữ liệu, chỉ để tham khảo.
 - Nút **Giá** (cạnh nút tầm dự phóng) ẩn hoặc hiện mũi tên giá, các đường Ichimoku vẫn còn.
@@ -133,7 +135,7 @@ Chỉ có cho mã sàn HOSE, HNX, UPCOM. Mã đổi theo ô đang chọn.
 - Đường Ichimoku dự phóng vẽ đi ngang rồi bẻ chéo ở đúng nến mà đỉnh hay đáy cũ rơi khỏi cửa sổ (chỗ công thức (cao nhất + thấp nhất) ÷ 2 đổi), như đường trong lịch sử. Chỉ đổi nét vẽ, con số dự phóng giữ nguyên.
 - Nút **Dự phóng cũ** vẽ lại tối đa 40 dự phóng trong quá khứ, cách nhau đúng một tầm dự phóng, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó; rê chuột vào để xem ngày tính, giá trị thật và lệch bao nhiêu. Không tính trendline vẽ tay. Lần bật đầu mất khoảng 0,2 giây.
 - Trendline vẽ tay được kéo dài qua đoạn dự phóng, và được tính là một mốc nếu đủ gần giá. Chưa đo trên quá khứ xem có giúp đoán đúng hơn không.
-- Nút **Thông số** mở bảng bên phải: giá, chỉ số cơ bản, số liệu dự phóng của ô đang chọn. Trình duyệt nhớ đang mở hay đóng.
+- Số liệu dự phóng của ô đang chọn nằm ở mục **Thông tin → Dự phóng** của thanh bên phải.
 
 ### Các tab biểu đồ
 

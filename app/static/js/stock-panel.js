@@ -1,12 +1,20 @@
 /* Thanh thông tin bên phải trang biểu đồ (người dùng duyệt 24/12/2026): thanh dọc ba nút ở mép phải, bấm một nút thì mở bảng,
- * bấm lại thì đóng. Đứng riêng, không thay bảng Thông số.
- *   Thông tin  Tổng quan (giao dịch hôm nay, khối ngoại, tự doanh, định giá, sở hữu) · Sổ lệnh · Mức giá · Thông tin liên quan (chưa làm)
+ * bấm lại thì đóng.
+ *   Thông tin  Tổng quan (giao dịch hôm nay, kỹ thuật, khối ngoại, tự doanh, định giá, sở hữu) · Dự phóng · Sổ lệnh · Mức giá ·
+ *              Liên quan (chưa làm). Bảng Thông số cũ ở thanh công cụ đã gộp vào đây (người dùng yêu cầu 24/12/2026): giá và
+ *              chỉ số kỹ thuật vào Tổng quan, số liệu dự phóng thành tab Dự phóng, dòng nguồn nến xuống cuối Tổng quan.
+ *              Chỉ số (VN30, VNMidcap, NGANH:BDS_TM...) chỉ có Tổng quan và Dự phóng: không có sổ lệnh, khối ngoại, định giá.
  *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục; chỉ ghi tên mã, không tải giá (người dùng chọn 24/12/2026),
  *              mỗi mã là link mở trang biểu đồ ở tab mới
  *   Tín hiệu   chưa làm
  * Số liệu: /api/panel/overview (VNDirect), /api/panel/book (VPS), /api/panel/trades (DNSE).
- * Giá, trần sàn, khối lượng của mã đang xem lấy từ symbol.js (sự kiện "symboldata"), mã đổi theo sự kiện "symbolchange".
+ * Giá, trần sàn, khối lượng, kỹ thuật của mã đang xem lấy từ symbol.js (sự kiện "symboldata"), mã đổi theo sự kiện "symbolchange";
+ * số liệu dự phóng và nguồn nến của ô đang chọn từ history-chart.js (sự kiện "chartinfo").
  * Chỉ hỏi server cho phần đang mở, khi trang đang hiện.
+ *
+ * Chạy mượt: giá realtime tới nhiều lần mỗi giây nên mọi lần vẽ gom vào một khung hình (requestAnimationFrame), và nội dung chia
+ * thành từng khối (patch): khối nào chữ không đổi thì để nguyên, nên đồ thị nhỏ, bảng lệnh khớp, chỗ đang cuộn, đoạn đang bôi đen
+ * và chú thích đang rê chuột không bị dựng lại theo từng nhịp giá.
  */
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -16,16 +24,19 @@
   const body = panel.querySelector(".sp-body");
 
   const KEY = "stockboard.sidePanel";
+  const OLD_INFO_KEY = "stockboard.infoPanel"; // bảng Thông số cũ: "1" = đang mở
   const LIVE_MS = 5000; // Sổ lệnh, Mức giá: hỏi lại mỗi 5 giây (server giữ sổ lệnh 3 giây, hỏi DNSE tối đa 3 giây một lần)
   const OVERVIEW_MS = 60000; // Tổng quan: khối ngoại trong phiên đổi chậm
   const TAPE_SHOWN = 80; // số dòng lệnh khớp hiện trong Sổ lệnh
   const VN_TIME = { timeZone: "Asia/Ho_Chi_Minh", hour12: false };
   const SUBS = [
     ["overview", "Tổng quan"],
+    ["forecast", "Dự phóng"],
     ["book", "Sổ lệnh"],
     ["levels", "Mức giá"],
     ["related", "Liên quan"],
   ];
+  const INDEX_SUBS = new Set(["overview", "forecast"]); // chỉ số: không có sổ lệnh, lệnh khớp, tin của doanh nghiệp
 
   const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
   const state = {
@@ -34,12 +45,29 @@
     flow: saved.flow === "prop" ? "prop" : "foreign", // đồ thị nhỏ ở Tổng quan: khối ngoại hay tự doanh
     large: !!saved.large, // Sổ lệnh: chỉ hiện lệnh lớn
   };
+  // Ai đang để bảng Thông số cũ mở mà chưa từng dùng thanh này: lần đầu mở sẵn mục Thông tin, nơi bảng đó đã gộp vào.
+  try {
+    if (!("open" in saved) && localStorage.getItem(OLD_INFO_KEY) === "1") state.open = "info";
+    localStorage.removeItem(OLD_INFO_KEY);
+  } catch (_) { /* không đọc được thì thôi */ }
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) { /* không nhớ được thì thôi */ } };
 
   let ticker = window.APP.ticker;
   let quote = null; // số liệu symbol.js vừa vẽ cho `ticker` (đã đè giá realtime)
+  let chart = (window.ChartPage && window.ChartPage.info) || null; // dự phóng, nguồn nến của ô đang chọn (history-chart.js)
   const data = { overview: null, book: null, trades: null }; // mỗi mục {ticker, at, value | error}
   const isVN = (t) => window.APP.historyExchanges.includes(String(t || "").split(":")[0]);
+  const isSector = (t) => String(t || "").startsWith(window.APP.sectorExchange + ":");
+  const indexTickers = new Set(window.APP.indexTickers || []);
+
+  /* "stock": cổ phiếu, ETF sàn Việt Nam; "index": chỉ số thị trường hoặc nhóm ngành; "other": mã khác. */
+  function kindOf() {
+    if (isSector(ticker) || indexTickers.has(ticker) || (quote && quote.type === "index")) return "index";
+    return isVN(ticker) ? "stock" : "other";
+  }
+  const subsOf = (kind) => (kind === "stock" ? SUBS : SUBS.filter(([id]) => INDEX_SUBS.has(id)));
+  /* Tab đang xem: tab đã chọn nếu mã này có, không thì Tổng quan (không ghi đè lựa chọn đã lưu). */
+  const currentSub = () => (subsOf(kindOf()).some(([id]) => id === state.sub) ? state.sub : "overview");
 
   /* ---------- Định dạng ---------- */
   const VND = "VND";
@@ -55,9 +83,18 @@
   const clock = (ms) => new Date(ms).toLocaleTimeString("vi-VN", VN_TIME);
   const todayVN = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }); // YYYY-MM-DD
   const enc = encodeURIComponent;
+  /* Đơn vị giá: cổ phiếu là đồng, chỉ số là điểm (2 số lẻ) dù nguồn ghi gì. */
+  const unit = () => (kindOf() === "index" ? null : VND);
+
+  /* Số liệu của mã đang xem, thêm giá tham chiếu cho chỉ số (đóng cửa phiên trước) để tô màu như bảng giá. */
+  function current() {
+    const d = quote || {};
+    if (isNum(d.ref) || !isNum(d.price) || !isNum(d.change)) return d;
+    return { ...d, ref: d.price - d.change };
+  }
 
   /* Màu giá theo trần, sàn, tham chiếu như bảng giá. */
-  function tone(price, q = quote) {
+  function tone(price, q = current()) {
     if (!isNum(price) || !q || !isNum(q.ref)) return "";
     if (isNum(q.ceiling) && price >= q.ceiling) return "ceil";
     if (isNum(q.floor) && price <= q.floor) return "floor";
@@ -68,6 +105,51 @@
   const section = (title, inner, extra = "") => `<section class="sp-sec"><h3>${title}${extra}</h3>${inner}</section>`;
   const grid = (rows) =>
     `<dl class="sp-grid">${rows.map(([k, v, cls = "", tip = ""]) => `<div${tip ? ` title="${esc(tip)}"` : ""}><dt>${esc(k)}</dt><dd class="${cls}">${esc(v)}</dd></div>`).join("")}</dl>`;
+
+  /* ---------- Vẽ từng khối: chỉ thay khối có chữ đổi ---------- */
+
+  const painted = new WeakMap(); // phần tử -> HTML đang hiện
+  let tipAt = null; // phần tử có chú thích đang hiện
+
+  function patch(el, html) {
+    if (!el || painted.get(el) === html) return;
+    if (tipAt && el.contains(tipAt)) hideTip(); // phần tử dưới chuột sắp bị thay
+    const scrolls = [...el.querySelectorAll(".sp-tape-wrap")].map((n) => n.scrollTop); // bảng lệnh khớp cuộn riêng
+    el.innerHTML = html;
+    painted.set(el, html);
+    el.querySelectorAll(".sp-tape-wrap").forEach((n, i) => { if (scrolls[i]) n.scrollTop = scrolls[i]; });
+  }
+
+  /* Nội dung tab: mỗi phần tử của parts là một khối. Đổi mã, đổi tab thì dựng lại khung, đưa phần đầu nội dung lên trên cùng. */
+  function paint(view, parts) {
+    const box = $("sp-content");
+    if (!box) return;
+    if (box.dataset.view !== view || box.children.length !== parts.length) {
+      const head = $("sp-head");
+      const changed = box.dataset.view !== view;
+      box.dataset.view = view;
+      box.replaceChildren(...parts.map(() => document.createElement("div")));
+      hideTip();
+      if (changed && head && body.scrollTop > head.offsetHeight) body.scrollTop = head.offsetHeight; // dải tab dính trên cùng
+    }
+    parts.forEach((html, i) => patch(box.children[i], html));
+  }
+
+  // Giá realtime tới dồn dập: gom các lần vẽ vào một khung hình. Trang ẩn thì trình duyệt hoãn tới khi hiện lại.
+  let frame = 0;
+  const dirty = { head: false, content: false };
+  function schedule(head, content) {
+    dirty.head = dirty.head || head;
+    dirty.content = dirty.content || content;
+    if (!frame) frame = requestAnimationFrame(flush);
+  }
+  function flush() {
+    frame = 0;
+    if (state.open !== "info") return;
+    if (dirty.head) renderHead();
+    if (dirty.content) renderContent();
+    dirty.head = dirty.content = false;
+  }
 
   /* ---------- Khung: thanh dọc, đầu bảng, tab con ---------- */
 
@@ -89,7 +171,7 @@
   });
 
   function render() {
-    tip.hidden = true;
+    hideTip();
     if (state.open === "info") renderInfo();
     else if (state.open === "watch") renderWatch();
     else if (state.open === "signal") {
@@ -100,12 +182,17 @@
   function renderInfo() {
     body.innerHTML = `
       <header class="sp-head" id="sp-head"></header>
-      <div class="sp-tabs" role="tablist" aria-label="Thông tin cổ phiếu">
-        ${SUBS.map(([id, label]) => `<button type="button" role="tab" data-sub="${id}" aria-selected="${id === state.sub}">${label}</button>`).join("")}
-      </div>
+      <div class="sp-tabs" id="sp-tabs" role="tablist" aria-label="Thông tin"></div>
       <div class="sp-content" id="sp-content"></div>`;
     renderHead();
     renderContent();
+  }
+
+  function renderTabs() {
+    const sub = currentSub();
+    patch($("sp-tabs"), subsOf(kindOf())
+      .map(([id, label]) => `<button type="button" role="tab" data-sub="${id}" aria-selected="${id === sub}">${label}</button>`)
+      .join(""));
   }
 
   body.addEventListener("click", (e) => {
@@ -113,7 +200,6 @@
     if (sub) {
       state.sub = sub.dataset.sub;
       persist();
-      for (const b of body.querySelectorAll("[data-sub]")) b.setAttribute("aria-selected", String(b === sub));
       renderContent();
       refresh();
       return;
@@ -133,43 +219,62 @@
   });
 
   function renderHead() {
-    const head = $("sp-head");
-    if (!head) return;
     const d = quote;
     const [exchange, symbol] = ticker.split(":");
-    const live = !!Realtime.get(ticker);
-    const cls = d ? (live ? Realtime.colorClass(d) : changeClass(d.change_pct)) : "";
-    head.innerHTML = `
+    const rt = Realtime.get(ticker);
+    const cls = d ? (rt ? Realtime.colorClass(d) : changeClass(d.change_pct)) : "";
+    const cur = unit();
+    const about = d ? [d.description, d.group, d.sector, d.industry].filter(Boolean).join(" · ") : "Đang tải…";
+    patch($("sp-head"), `
       <div class="sp-title"><strong>${esc(symbol)}</strong> <span class="muted">${esc(exchange)}</span>${Watchlist.star(ticker)}</div>
-      <div class="sp-name muted">${esc((d && d.description) || "")}</div>
-      <div class="sp-price"><span class="sp-last ${cls}">${d ? fmt.price(d.price, d.currency) : "—"}</span>
-        <span class="chg ${cls}">${d ? `${fmt.signed(d.change, d.currency)} (${fmt.pct(d.change_pct)})` : ""}</span></div>`;
+      <div class="sp-name muted" title="${esc(about)}">${esc(about)}</div>
+      <div class="sp-price"><span class="sp-last ${cls}">${d ? fmt.price(d.price, cur) : "—"}</span>
+        <span class="chg ${cls}">${d ? `${fmt.signed(d.change, cur)} (${fmt.pct(d.change_pct)})` : ""}</span>
+        ${rt && isNum(rt.time) ? `<span class="sp-live muted" title="Giờ của lệnh khớp gần nhất (DNSE)">Khớp ${clock(rt.time)}</span>` : ""}</div>`);
   }
 
-  /* Vẽ lại phần nội dung, giữ chỗ đang cuộn (số liệu tự làm mới mỗi vài giây). */
+  /* Vẽ nội dung tab đang xem (tab và khối nào không đổi thì để nguyên). */
   function renderContent() {
-    const box = $("sp-content");
-    if (!box) return;
-    const tape = box.querySelector(".sp-tape-wrap");
-    const keep = [body.scrollTop, tape ? tape.scrollTop : 0];
-    tip.hidden = true;
-    if (!isVN(ticker)) box.innerHTML = note("Thanh thông tin chỉ có cho mã sàn HOSE, HNX, UPCOM.");
-    else if (state.sub === "overview") box.innerHTML = overviewHtml();
-    else if (state.sub === "book") box.innerHTML = bookHtml();
-    else if (state.sub === "levels") box.innerHTML = levelsHtml();
-    else box.innerHTML = `<div class="sp-pad">${note("Thông tin liên quan (tin tức, sự kiện) đang được phát triển.")}</div>`;
-    body.scrollTop = keep[0];
-    const tapeNow = box.querySelector(".sp-tape-wrap");
-    if (tapeNow) tapeNow.scrollTop = keep[1];
+    renderTabs();
+    const sub = currentSub();
+    const kind = kindOf();
+    const view = `${ticker}|${sub}|${kind}`;
+    if (kind === "other") paint(view, [note("Thanh thông tin chỉ có cho mã sàn HOSE, HNX, UPCOM.")]);
+    else if (sub === "overview") paint(view, kind === "index" ? indexOverview() : stockOverview());
+    else if (sub === "forecast") paint(view, [forecastHtml()]);
+    else if (sub === "book") paint(view, bookParts());
+    else if (sub === "levels") paint(view, [levelsHtml()]);
+    else paint(view, [`<div class="sp-pad">${note("Thông tin liên quan (tin tức, sự kiện) đang được phát triển.")}</div>`]);
   }
 
   /* ---------- Tổng quan ---------- */
 
-  function overviewHtml() {
-    const d = quote || {};
+  /* Dòng nguồn cuối Tổng quan: nguồn số liệu, rồi nguồn nến của biểu đồ (trước đây nằm dưới biểu đồ, bị che khi toàn màn hình). */
+  function sourceLine(text) {
+    const c = chart && chart.ticker === ticker && chart.note ? `Biểu đồ: ${esc(chart.note)}` : "";
+    return text || c ? `<p class="sp-src muted">${text}${text && c ? "<br>" : ""}${c}</p>` : "";
+  }
+
+  /* Chỉ báo kỹ thuật khung Ngày của mã (bảng Thông số cũ). Tín hiệu chỉ có khi số liệu từ TradingView. */
+  function techHtml(d, cur) {
+    const rows = [
+      ["Cao nhất 52 tuần", fmt.price(d.high_52w, cur), tone(d.high_52w, d)],
+      ["Thấp nhất 52 tuần", fmt.price(d.low_52w, cur), tone(d.low_52w, d)],
+      ["SMA 20", fmt.price(d.sma20, cur), "", "Trung bình giá đóng cửa 20 phiên"],
+      ["SMA 50", fmt.price(d.sma50, cur), "", "Trung bình giá đóng cửa 50 phiên"],
+      ["RSI (14)", fmt.num(d.rsi), "", "Trên 70: mua nhiều (quá mua), dưới 30: bán nhiều (quá bán)"],
+    ];
+    if (d.signal) rows.push(["Tín hiệu kỹ thuật", d.signal, "", "Tổng hợp chỉ báo của TradingView. Chỉ để tham khảo"]);
+    return section("Kỹ thuật <span class=\"muted\">· khung Ngày</span>", grid(rows));
+  }
+
+  const techSource = (d) => (d.source ? `tính từ nến ngày ${esc(d.source)}` : isSector(ticker) ? "tính từ kho nến StockBoard" : "TradingView");
+
+  function stockOverview() {
+    const d = current();
     const ov = data.overview && data.overview.ticker === ticker ? data.overview : null;
     const p = (ov && ov.value && ov.value.profile) || {};
-    const trade = grid([
+    const trade = section("Giao dịch", grid([
       ["Tham chiếu", fmt.price(d.ref, VND), "flat"],
       ["Trần", fmt.price(d.ceiling, VND), "ceil"],
       ["Sàn", fmt.price(d.floor, VND), "floor"],
@@ -180,14 +285,14 @@
       ["GT khớp", ty(d.value)],
       ["KLTB 10 phiên", num(p.avg_volume_10), "", "Khối lượng khớp lệnh trung bình 10 phiên gần nhất, chưa tính hôm nay (VNDirect)"],
       ["KLTB 20 phiên", num(p.avg_volume_20), "", "Khối lượng khớp lệnh trung bình 20 phiên gần nhất, chưa tính hôm nay (VNDirect)"],
-    ]);
-    let out = section("Giao dịch", trade);
-    if (!ov) return out + note("Đang tải số liệu VNDirect…");
-    if (ov.error) return out + `<p class="sp-empty sp-err">${esc(ov.error)}</p>`;
+    ]));
+    const tech = quote ? techHtml(d, VND) : "";
+    const src = sourceLine(`Nguồn: VNDirect (khối ngoại, tự doanh, định giá, sở hữu), ${techSource(d)} (kỹ thuật). Tự doanh công bố sau phiên. Chỉ để tham khảo.`);
+    if (!ov) return [trade, tech, note("Đang tải số liệu VNDirect…"), "", src];
+    if (ov.error) return [trade, tech, `<p class="sp-empty sp-err">${esc(ov.error)}</p>`, "", src];
     const v = ov.value;
-    out += flowsHtml(v.foreign, v.proprietary);
     const cash = isNum(p.dividend_cash) ? `${num(p.dividend_cash)} đ` : "—";
-    out += section("Định giá", grid([
+    const value = section("Định giá", grid([
       ["Vốn hóa", isNum(p.market_cap) ? `${num(p.market_cap / 1e9)} tỷ` : "—"],
       ["P/E", num(p.pe, 2)],
       ["P/B", num(p.pb, 2)],
@@ -196,15 +301,30 @@
       ["ROE / ROA", `${pct(p.roe, 1)} · ${pct(p.roa, 1)}`, "", "Bình quân 5 quý gần nhất (VNDirect)"],
       ["Biên LN ròng", pct(p.net_margin, 1)],
       ["Nợ / Vốn chủ", isNum(p.debt_to_equity) ? `${num(p.debt_to_equity, 2)} lần` : "—"],
-    ]));
-    out += section("Sở hữu", grid([
+    ])) + section("Sở hữu", grid([
       ["CP lưu hành", isNum(p.shares_outstanding) ? vol(p.shares_outstanding) : "—"],
       ["Free float", pct(p.free_float, 1)],
       ["Nước ngoài", pct(p.foreign_ownership, 1)],
       ["Nhà nước", pct(p.state_ownership, 1)],
       ["Tổ chức", "—", "", "Chưa có nguồn công khai cho tỷ lệ sở hữu của tổ chức"],
     ]));
-    return out + `<p class="sp-src muted">Nguồn: VNDirect (khối ngoại, tự doanh, định giá, sở hữu). Tự doanh công bố sau phiên. Chỉ để tham khảo.</p>`;
+    return [trade, tech, flowsHtml(v.foreign, v.proprietary), value, src];
+  }
+
+  /* Chỉ số: không có trần sàn, khối ngoại, định giá. Tham chiếu là đóng cửa phiên trước. */
+  function indexOverview() {
+    const d = current();
+    const rows = [
+      ["Tham chiếu", fmt.price(d.ref, null), "flat", "Đóng cửa phiên trước"],
+      ["Mở cửa", fmt.price(d.open, null), tone(d.open, d)],
+      ["Cao nhất", fmt.price(d.high, null), tone(d.high, d)],
+      ["Thấp nhất", fmt.price(d.low, null), tone(d.low, d)],
+      ["Khối lượng", vol(d.volume)],
+    ];
+    if (isNum(d.value)) rows.push(["Giá trị", ty(d.value)]);
+    if (isNum(d.market_cap)) rows.push(["Vốn hóa", `${num(d.market_cap / 1e9)} tỷ`, "", "Tổng vốn hóa các mã của chỉ số"]);
+    if (!quote) return [section("Giao dịch", grid(rows)), note("Đang tải…"), sourceLine("")];
+    return [section("Giao dịch", grid(rows)), techHtml(d, null), sourceLine(`Nguồn kỹ thuật: ${techSource(d)}. Chỉ để tham khảo.`)];
   }
 
   function flowsHtml(foreign, prop) {
@@ -295,24 +415,39 @@
     return 10 * p;
   }
 
+  /* ---------- Dự phóng (bảng Thông số cũ): số liệu Ichimoku dự phóng của ô biểu đồ đang chọn ---------- */
+
+  function forecastHtml() {
+    const c = chart && chart.ticker === ticker ? chart : null;
+    const head = c ? ` <span class="muted">· khung ${esc(c.frame)}${c.ahead ? ` · ${c.ahead} nến tới` : ""}</span>` : "";
+    let inner;
+    if (!c) inner = note("Đang chờ biểu đồ…");
+    else if (!c.rows) inner = note("Đang tắt. Bấm số phiên ở mục Dự phóng (5, 10, 15, 20, 26) trên thanh công cụ để bật.");
+    else if (!c.rows.length) inner = note("Chưa có số liệu.");
+    else inner = `<dl class="sp-list">${c.rows.map(({ label, text }) => `<dt>${esc(label)}</dt><dd>${esc(text)}</dd>`).join("")}</dl>`;
+    return section(`Dự phóng${head}`, inner) +
+      `<p class="sp-src muted">Xác suất là khả năng giá chạm vùng đó trước, đếm từ tối đa 200 kịch bản dựng trên biến động của chính mã này; không phải xác suất tăng giá. Chỉ để tham khảo, không phải khuyến nghị mua bán.</p>`;
+  }
+
   /* ---------- Sổ lệnh ---------- */
 
-  function bookHtml() {
+  function bookParts() {
     const b = data.book && data.book.ticker === ticker ? data.book : null;
     const tr = data.trades && data.trades.ticker === ticker ? data.trades : null;
-    let out = "";
-    if (!b) out += note("Đang tải sổ lệnh…");
-    else if (b.error) out += `<p class="sp-empty sp-err">${esc(b.error)}</p>`;
-    else if (!b.value) out += note("VPS không có sổ lệnh của mã này.");
-    else out += depthHtml(b.value);
-    if (!tr) out += note("Đang tải lệnh khớp…");
-    else if (tr.error) out += `<p class="sp-empty sp-err">${esc(tr.error)}</p>`;
-    else out += tapeHtml(tr.value);
-    return out + `<p class="sp-src muted">Nguồn: sổ lệnh VPS, lệnh khớp DNSE (lô chẵn). Tự làm mới mỗi 5 giây.</p>`;
+    let depth;
+    if (!b) depth = note("Đang tải sổ lệnh…");
+    else if (b.error) depth = `<p class="sp-empty sp-err">${esc(b.error)}</p>`;
+    else if (!b.value) depth = note("VPS không có sổ lệnh của mã này.");
+    else depth = depthHtml(b.value);
+    let tape;
+    if (!tr) tape = note("Đang tải lệnh khớp…");
+    else if (tr.error) tape = `<p class="sp-empty sp-err">${esc(tr.error)}</p>`;
+    else tape = tapeHtml(tr.value);
+    return [depth, tape, `<p class="sp-src muted">Nguồn: sổ lệnh VPS, lệnh khớp DNSE (lô chẵn). Tự làm mới mỗi 5 giây.</p>`];
   }
 
   function depthHtml(book) {
-    const q = { ...(quote || {}), ref: book.ref, ceiling: book.ceiling, floor: book.floor };
+    const q = { ...current(), ref: book.ref, ceiling: book.ceiling, floor: book.floor };
     const rows = [0, 1, 2].map((i) => [book.bids[i], book.asks[i]]);
     const max = Math.max(1, ...book.bids.map((l) => l.volume), ...book.asks.map((l) => l.volume));
     const price = (l) => (l ? (l.price ? fmt.price(l.price, VND) : esc(l.label || "")) : "");
@@ -347,7 +482,7 @@
 
   function tapeHtml(t) {
     if (!t.count) return section("Khớp lệnh", note("Chưa có lệnh khớp trong phiên."));
-    const q = quote || {};
+    const q = current();
     const rows = (state.large ? t.large : t.tape).slice(0, TAPE_SHOWN);
     const sideCell = (r) =>
       r.auction ? `<td class="aside auc">${esc(r.auction)}</td>` : r.side === "B" ? `<td class="aside up">M</td>` : r.side === "S" ? `<td class="aside down">B</td>` : `<td class="aside muted">—</td>`;
@@ -410,7 +545,7 @@
     if (tr.error) return `<p class="sp-empty sp-err">${esc(tr.error)}</p>`;
     const t = tr.value;
     if (!t.levels.length) return note("Chưa có lệnh khớp trong phiên.");
-    const q = quote || {};
+    const q = current();
     const va = t.value_area || [];
     const cards = `<div class="sp-cards">
       <div title="Giá bình quân theo khối lượng của mọi lệnh khớp trong phiên"><span>VWAP</span><b>${fmt.price(Math.round(t.vwap), VND)}</b></div>
@@ -555,9 +690,10 @@
   let seq = 0;
 
   function interval() {
-    if (state.open !== "info" || !isVN(ticker)) return 0;
-    if (state.sub === "overview") return OVERVIEW_MS;
-    return state.sub === "book" || state.sub === "levels" ? LIVE_MS : 0;
+    if (state.open !== "info" || kindOf() !== "stock") return 0;
+    const sub = currentSub();
+    if (sub === "overview") return OVERVIEW_MS;
+    return sub === "book" || sub === "levels" ? LIVE_MS : 0;
   }
 
   async function settle(promise) {
@@ -567,17 +703,18 @@
   async function load(mine) {
     const t = ticker;
     const at = Date.now();
-    if (state.sub === "overview") {
+    const sub = currentSub();
+    if (sub === "overview") {
       const res = await settle(api(`panel/overview/${enc(t)}`));
       data.overview = { ticker: t, at, ...res };
-    } else if (state.sub === "book") {
+    } else if (sub === "book") {
       const [book, trades] = await Promise.all([settle(api(`panel/book/${enc(t)}`)), settle(api(`panel/trades/${enc(t)}`))]);
       data.book = { ticker: t, at, error: book.error, value: book.value && book.value.book };
       data.trades = { ticker: t, at, ...trades };
     } else {
       data.trades = { ticker: t, at, ...(await settle(api(`panel/trades/${enc(t)}`))) };
     }
-    if (mine === seq && t === ticker && state.open === "info") renderContent();
+    if (mine === seq && t === ticker && state.open === "info") schedule(false, true);
   }
 
   /* Tải phần đang mở ngay rồi hẹn lần sau; gọi lại (đổi mã, đổi tab) thì bỏ hẹn cũ. */
@@ -602,10 +739,17 @@
 
   document.addEventListener("symboldata", (e) => {
     if (e.detail.ticker !== ticker) return;
+    const before = kindOf();
     quote = e.detail;
+    if (kindOf() !== before) refresh(); // mã lạ hóa ra là chỉ số: thôi hỏi sổ lệnh, khối ngoại
     if (state.open !== "info") return;
-    renderHead();
-    if (state.sub === "overview") renderContent(); // giá realtime: phần Giao dịch đổi theo
+    schedule(true, currentSub() === "overview"); // giá realtime: phần Giao dịch đổi theo
+  });
+
+  document.addEventListener("chartinfo", (e) => {
+    chart = e.detail;
+    const sub = currentSub();
+    if (state.open === "info" && (sub === "forecast" || sub === "overview")) schedule(false, true); // Tổng quan có dòng nguồn nến
   });
 
   /* ---------- Chú thích khi rê chuột (cột, dòng mức giá, đường delta) ---------- */
@@ -613,9 +757,14 @@
   tip.className = "sp-tip";
   tip.hidden = true;
   panel.append(tip);
+  function hideTip() {
+    tip.hidden = true;
+    tipAt = null;
+  }
   body.addEventListener("pointermove", (e) => {
     const el = e.target.closest("[data-tip]");
-    if (!el) { tip.hidden = true; return; }
+    if (!el) { hideTip(); return; }
+    tipAt = el;
     tip.textContent = el.dataset.tip;
     tip.hidden = false;
     const box = panel.getBoundingClientRect();
@@ -623,8 +772,8 @@
     tip.style.left = `${Math.max(6, x)}px`;
     tip.style.top = `${e.clientY - box.top + 16}px`;
   });
-  body.addEventListener("pointerleave", () => { tip.hidden = true; });
-  body.addEventListener("scroll", () => { tip.hidden = true; }, true);
+  body.addEventListener("pointerleave", hideTip);
+  body.addEventListener("scroll", hideTip, true);
 
   setOpen(state.open);
 })();

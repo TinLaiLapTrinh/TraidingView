@@ -124,6 +124,7 @@ def test_symbol_page_hides_tradingview_link_for_indexes_it_lacks(client):
     html = client.get("/symbol/HNX:HNX30").get_data(as_text=True)
     assert "hidden>Mở trên TradingView" in html and '"HNX:HNX30"' in html  # window.APP.noTradingView
     assert "hidden>Mở trên TradingView" not in client.get("/symbol/HOSE:VN30").get_data(as_text=True)
+    assert 'id="info-btn"' not in html  # bảng Thông số đã gộp vào thanh Thông tin
 
 
 def test_symbol_page_rejects_bad_ticker(client):

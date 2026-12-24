@@ -23,6 +23,7 @@
 
   let tvData = null; // dữ liệu TradingView gần nhất; giá realtime (nếu có) được đè lên khi vẽ
   let shownPrice = null;
+  let statsHtml = ""; // giá realtime vẽ lại liên tục: bảng chỉ số chỉ thay khi chữ đổi
 
   function render(tv) {
     const d = Realtime.overlay({ ...tv, ticker }); // khớp đúng ticker đã gửi cho /api/stream
@@ -72,11 +73,12 @@
       ["RSI (14)", fmt.num(d.rsi)],
       ["Tín hiệu kỹ thuật", recommendation(d.recommend)],
     ];
-    $("stats").innerHTML = stats
+    const html = stats
       .map(([k, v]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`)
       .join("");
-    // Thanh thông tin bên phải (js/stock-panel.js) dùng chung số liệu này: giá, trần sàn, khối lượng...
-    document.dispatchEvent(new CustomEvent("symboldata", { detail: d }));
+    if (html !== statsHtml) $("stats").innerHTML = statsHtml = html;
+    // Thanh thông tin bên phải (js/stock-panel.js) dùng chung số liệu này: giá, trần sàn, khối lượng, kỹ thuật...
+    document.dispatchEvent(new CustomEvent("symboldata", { detail: { ...d, signal: isNum(d.recommend) ? recommendation(d.recommend) : null } }));
   }
 
   async function load() {
@@ -129,6 +131,7 @@
     $("sym-desc").textContent = "Đang tải…";
     // Thay số bằng "—" chứ không xóa trắng: đầu trang co lại thì cả biểu đồ bên dưới nhảy mỗi lần đổi tab.
     for (const el of [$("sym-price"), $("sym-change"), ...$("stats").querySelectorAll(".v")]) el.textContent = "—";
+    statsHtml = "";
     $("sym-live").hidden = true;
     showError("");
     Realtime.watch([ticker]);

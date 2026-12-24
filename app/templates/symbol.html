@@ -60,7 +60,8 @@
       <button type="button" data-res="M">M</button>
     </div>
     {# Thanh công cụ xếp theo việc (người dùng duyệt 24/12/2026): khung thời gian, công cụ (chỉ báo, vẽ), dữ liệu (loại giá, thang giá),
-       rồi bên phải là cách xem (Thông số, Toàn màn hình). Nhóm chỉ báo và mọi nút dự phóng ở hàng dưới (.study-bar) #}
+       rồi bên phải là Toàn màn hình. Bảng Thông số cũ đã gộp vào thanh Thông tin bên phải. Nhóm chỉ báo và mọi nút dự phóng ở
+       hàng dưới (.study-bar) #}
     <button type="button" class="ind-picker-btn" id="ind-picker-btn" title="Thêm chỉ báo">
       <span class="fx" aria-hidden="true">ƒx</span> Chỉ báo
     </button>
@@ -85,11 +86,6 @@
     {# Chỉ số nhóm ngành do app tự tính và chỉ số TradingView không có (HNX30, VNX50...): ẩn nút (history-chart.js ẩn hiện khi đổi mã) #}
     <a class="ext muted" id="tv-link" href="https://www.tradingview.com/chart/?symbol={{ ticker | urlencode }}"
        target="_blank" rel="noopener noreferrer"{% if exchange == sector_exchange or ticker in no_tradingview %} hidden{% endif %}>Mở trên TradingView ↗</a>
-    <button type="button" class="info-btn" id="info-btn" aria-pressed="false" aria-controls="info-panel" title="Bật / tắt bảng giá, chỉ số và số liệu dự phóng bên phải">
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
-           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
-      Thông số
-    </button>
     <button type="button" class="full-btn" id="full-btn" aria-pressed="false" title="Mở rộng / thu nhỏ biểu đồ (Esc để thu nhỏ)">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -123,21 +119,11 @@
        ẩn, xóa): nút do js/chart-drawings.js dựng (buildBar), trang backtest cũng mượn đúng khối này #}
     <div class="draw-bar" id="draw-bar" role="toolbar" aria-orientation="vertical" aria-label="Công cụ vẽ" hidden></div>
     <div class="hist-grid" id="hist-grid"></div>
-    {# Bảng thông số bên phải (history-chart.js). Khi toàn màn hình, #quote-head, #stats, #hist-note được mang vào #info-page #}
-    <aside class="info-panel" id="info-panel" aria-label="Thông số" hidden>
-      <div class="info-body">
-        <button type="button" class="info-close" id="info-close" title="Đóng bảng thông số" aria-label="Đóng bảng thông số">×</button>
-        <div id="info-page"></div>
-        <h2>Dự phóng <span class="muted" id="info-frame"></span></h2>
-        <dl id="info-forecast"></dl>
-        <p class="muted">Xác suất là khả năng giá chạm vùng đó trước, đếm từ tối đa 200 kịch bản dựng trên biến động của chính mã này; không phải xác suất tăng giá. Chỉ để tham khảo, không phải khuyến nghị mua bán.</p>
-        <div id="info-note"></div>
-      </div>
-    </aside>
-    {# Thanh thông tin bên phải (js/stock-panel.js): bảng mở khi bấm một nút của thanh dọc ở mép phải, đứng riêng với bảng Thông số #}
+    {# Thanh thông tin bên phải (js/stock-panel.js): bảng mở khi bấm một nút của thanh dọc ở mép phải. Mục Thông tin gồm cả phần
+       của bảng Thông số cũ (giá, chỉ số kỹ thuật, số liệu dự phóng, nguồn nến), gộp ngày 24/12/2026 #}
     <aside class="side-panel" id="side-panel" aria-label="Thanh thông tin" hidden><div class="sp-body"></div></aside>
     <nav class="side-rail" id="side-rail" aria-label="Thanh thông tin">
-      <button type="button" data-side="info" aria-pressed="false" title="Thông tin cổ phiếu: tổng quan, sổ lệnh, mức giá khớp">
+      <button type="button" data-side="info" aria-pressed="false" title="Thông tin: tổng quan, kỹ thuật, dự phóng, sổ lệnh, mức giá khớp">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
         <span>Thông tin</span>
