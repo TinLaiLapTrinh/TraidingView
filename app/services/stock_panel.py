@@ -31,7 +31,7 @@ PROFILE_RATIOS = {
     "NMVOLUME_AVG_CR_10D": ("avg_volume_10", 1),  # KL khớp lệnh trung bình 10 phiên tới phiên trước, cổ phiếu
     "NMVOLUME_AVG_CR_20D": ("avg_volume_20", 1),
 }
-FLOW_DAYS = 20  # số phiên của đồ thị khối ngoại, tự doanh
+FLOW_DAYS = 20  # số phiên của đồ thị khối ngoại, tự doanh, giá trị giao dịch
 DIVIDEND_WINDOW_DAYS = 365  # cổ tức tiền cộng dồn các lần có ngày GDKHQ trong 12 tháng gần nhất
 
 # ---------- Lệnh khớp trong phiên ----------
@@ -67,8 +67,8 @@ def dividend_cash(dividends, today=None, window=DIVIDEND_WINDOW_DAYS):
     return sum(paid) if paid else None
 
 
-def overview(ratios, foreign, proprietary, dividends, today=None):
-    """Ghép tổng quan một mã: chỉ số cơ bản, sở hữu, cổ tức tiền 12 tháng, khối ngoại và tự doanh theo ngày."""
+def overview(ratios, foreign, proprietary, dividends, trading=(), today=None):
+    """Ghép tổng quan một mã: chỉ số cơ bản, sở hữu, cổ tức tiền 12 tháng, khối ngoại, tự doanh, giá trị giao dịch theo ngày."""
     profile = profile_fields(ratios)
     profile["dividend_cash"] = dividend_cash(dividends, today)
     profile["institutional_ownership"] = None  # chưa có nguồn công khai
@@ -77,6 +77,7 @@ def overview(ratios, foreign, proprietary, dividends, today=None):
         "dividends": dividends[:4],
         "foreign": foreign[-FLOW_DAYS:],
         "proprietary": proprietary[-FLOW_DAYS:],
+        "trading": list(trading)[-FLOW_DAYS:],
     }
 
 

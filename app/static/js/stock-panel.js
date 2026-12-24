@@ -46,7 +46,7 @@
     // Trợ lý AI không mở lại khi tải trang: mở mục đó là tự gửi bản phân tích, tốn một lượt gọi mô hình
     open: ["info", "watch", "signal"].includes(saved.open) ? saved.open : null,
     sub: SUBS.some(([id]) => id === saved.sub) ? saved.sub : "overview",
-    flow: saved.flow === "prop" ? "prop" : "foreign", // đồ thị nhỏ ở Tổng quan: khối ngoại hay tự doanh
+    flow: ["prop", "value"].includes(saved.flow) ? saved.flow : "foreign", // đồ thị 20 phiên ở Tổng quan: khối ngoại, tự doanh, GTGD
     large: !!saved.large, // Sổ lệnh: chỉ hiện lệnh lớn
   };
   // Ai đang để bảng Thông số cũ mở mà chưa từng dùng thanh này: lần đầu mở sẵn mục Thông tin, nơi bảng đó đã gộp vào.
@@ -83,6 +83,10 @@
     return `${signed && b > 0 ? "+" : ""}${b.toLocaleString("vi-VN", { maximumFractionDigits: Math.abs(b) < 10 ? 2 : 1 })} tỷ`;
   };
   const vol = (v) => (isNum(v) ? fmt.compact(v) : "—");
+  /* Số tỷ đồng không kèm chữ "tỷ", để ghép hai số chung đơn vị: "92,3 / 48,6 tỷ". */
+  const bn = (v) => (isNum(v) ? (v / 1e9).toLocaleString("vi-VN", { maximumFractionDigits: Math.abs(v / 1e9) < 10 ? 2 : 1 }) : "—");
+  /* Số cổ phiếu lưu hành như FireAnt: 1,89 tỷ; dưới một tỷ thì 428,1 triệu. */
+  const shares = (v) => (!isNum(v) ? "—" : v >= 1e9 ? `${num(v / 1e9, 2)} tỷ` : v >= 1e6 ? `${num(v / 1e6, 1)} triệu` : num(v));
   const ddmm = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
   const clock = (ms) => new Date(ms).toLocaleTimeString("vi-VN", VN_TIME);
   const todayVN = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }); // YYYY-MM-DD
@@ -107,8 +111,12 @@
 
   const note = (text) => `<p class="sp-empty muted">${esc(text)}</p>`;
   const section = (title, inner, extra = "") => `<section class="sp-sec"><h3>${title}${extra}</h3>${inner}</section>`;
-  const grid = (rows) =>
-    `<dl class="sp-grid">${rows.map(([k, v, cls = "", tip = ""]) => `<div${tip ? ` title="${esc(tip)}"` : ""}><dt>${esc(k)}</dt><dd class="${cls}">${esc(v)}</dd></div>`).join("")}</dl>`;
+  /* Danh sách kiểu FireAnt (người dùng chọn 24/12/2026): mỗi dòng tên bên trái, số bên phải; hai số cùng loại chung một dòng
+     ("Trần / Sàn"). list: [tên, html của số (dựng bằng val, pair), chú thích khi rê chuột]. */
+  const rows = (list) =>
+    `<dl class="sp-rows">${list.map(([k, html, tip = ""]) => `<div${tip ? ` title="${esc(tip)}"` : ""}><dt>${esc(k)}</dt><dd>${html}</dd></div>`).join("")}</dl>`;
+  const val = (text, cls = "") => (cls ? `<span class="${cls}">${esc(text)}</span>` : esc(text));
+  const pair = (a, b) => `${a} / ${b}`;
 
   /* ---------- Vẽ từng khối: chỉ thay khối có chữ đổi ---------- */
 
@@ -269,15 +277,13 @@
 
   /* Chỉ báo kỹ thuật khung Ngày của mã (bảng Thông số cũ). Tín hiệu chỉ có khi số liệu từ TradingView. */
   function techHtml(d, cur) {
-    const rows = [
-      ["Cao nhất 52 tuần", fmt.price(d.high_52w, cur), tone(d.high_52w, d)],
-      ["Thấp nhất 52 tuần", fmt.price(d.low_52w, cur), tone(d.low_52w, d)],
-      ["SMA 20", fmt.price(d.sma20, cur), "", "Trung bình giá đóng cửa 20 phiên"],
-      ["SMA 50", fmt.price(d.sma50, cur), "", "Trung bình giá đóng cửa 50 phiên"],
-      ["RSI (14)", fmt.num(d.rsi), "", "Trên 70: mua nhiều (quá mua), dưới 30: bán nhiều (quá bán)"],
+    const list = [
+      ["Cao / Thấp 52 tuần", pair(val(fmt.price(d.high_52w, cur), tone(d.high_52w, d)), val(fmt.price(d.low_52w, cur), tone(d.low_52w, d)))],
+      ["SMA 20 / 50", pair(val(fmt.price(d.sma20, cur)), val(fmt.price(d.sma50, cur))), "Trung bình giá đóng cửa 20 phiên và 50 phiên"],
+      ["RSI (14)", val(fmt.num(d.rsi)), "Trên 70: mua nhiều (quá mua), dưới 30: bán nhiều (quá bán)"],
     ];
-    if (d.signal) rows.push(["Tín hiệu kỹ thuật", d.signal, "", "Tổng hợp chỉ báo của TradingView. Chỉ để tham khảo"]);
-    return section("Kỹ thuật <span class=\"muted\">· khung Ngày</span>", grid(rows));
+    if (d.signal) list.push(["Tín hiệu kỹ thuật", val(d.signal), "Tổng hợp chỉ báo của TradingView. Chỉ để tham khảo"]);
+    return section("Kỹ thuật <span class=\"muted\">· khung Ngày</span>", rows(list));
   }
 
   const techSource = (d) => (d.source ? `tính từ nến ngày ${esc(d.source)}` : isSector(ticker) ? "tính từ kho nến StockBoard" : "TradingView");
@@ -286,130 +292,129 @@
     const d = current();
     const ov = data.overview && data.overview.ticker === ticker ? data.overview : null;
     const p = (ov && ov.value && ov.value.profile) || {};
-    const trade = section("Giao dịch", grid([
-      ["Tham chiếu", fmt.price(d.ref, VND), "flat"],
-      ["Trần", fmt.price(d.ceiling, VND), "ceil"],
-      ["Sàn", fmt.price(d.floor, VND), "floor"],
-      ["Mở cửa", fmt.price(d.open, VND), tone(d.open, d)],
-      ["Cao nhất", fmt.price(d.high, VND), tone(d.high, d)],
-      ["Thấp nhất", fmt.price(d.low, VND), tone(d.low, d)],
-      ["KL khớp", num(d.volume)],
-      ["GT khớp", ty(d.value)],
-      ["KLTB 10 phiên", num(p.avg_volume_10), "", "Khối lượng khớp lệnh trung bình 10 phiên gần nhất, chưa tính hôm nay (VNDirect)"],
-      ["KLTB 20 phiên", num(p.avg_volume_20), "", "Khối lượng khớp lệnh trung bình 20 phiên gần nhất, chưa tính hôm nay (VNDirect)"],
+    const trade = section("Giao dịch", rows([
+      ["Tham chiếu", val(fmt.price(d.ref, VND), "flat")],
+      ["Trần / Sàn", pair(val(fmt.price(d.ceiling, VND), "ceil"), val(fmt.price(d.floor, VND), "floor"))],
+      ["Mở cửa", val(fmt.price(d.open, VND), tone(d.open, d))],
+      ["Cao / Thấp", pair(val(fmt.price(d.high, VND), tone(d.high, d)), val(fmt.price(d.low, VND), tone(d.low, d)))],
+      ["KL / GT khớp", pair(val(vol(d.volume)), val(ty(d.value)))],
+      ["KLTB 10 / 20 phiên", pair(val(vol(p.avg_volume_10)), val(vol(p.avg_volume_20))),
+        "Khối lượng khớp lệnh trung bình 10 phiên và 20 phiên gần nhất, chưa tính hôm nay (VNDirect)"],
     ]));
     const tech = quote ? techHtml(d, VND) : "";
-    const src = sourceLine(`Nguồn: VNDirect (khối ngoại, tự doanh, định giá, sở hữu), ${techSource(d)} (kỹ thuật). Tự doanh công bố sau phiên. Chỉ để tham khảo.`);
+    const src = sourceLine(`Nguồn: VNDirect (khối ngoại, tự doanh, giá trị giao dịch, định giá, sở hữu), ${techSource(d)} (kỹ thuật). Tự doanh công bố sau phiên. Chỉ để tham khảo.`);
     if (!ov) return [trade, tech, note("Đang tải số liệu VNDirect…"), "", src];
     if (ov.error) return [trade, tech, `<p class="sp-empty sp-err">${esc(ov.error)}</p>`, "", src];
     const v = ov.value;
-    const cash = isNum(p.dividend_cash) ? `${num(p.dividend_cash)} đ` : "—";
-    const value = section("Định giá", grid([
-      ["Vốn hóa", isNum(p.market_cap) ? `${num(p.market_cap / 1e9)} tỷ` : "—"],
-      ["P/E", num(p.pe, 2)],
-      ["P/B", num(p.pb, 2)],
-      ["EPS (TTM)", isNum(p.eps) ? `${num(p.eps)} đ` : "—"],
-      ["Cổ tức tiền / Tỷ suất", `${cash} · ${pct(p.dividend_yield)}`, "", "Cổ tức tiền: cộng các lần có ngày giao dịch không hưởng quyền trong 12 tháng qua. Tỷ suất do VNDirect tính"],
-      ["ROE / ROA", `${pct(p.roe, 1)} · ${pct(p.roa, 1)}`, "", "Bình quân 5 quý gần nhất (VNDirect)"],
-      ["Biên LN ròng", pct(p.net_margin, 1)],
-      ["Nợ / Vốn chủ", isNum(p.debt_to_equity) ? `${num(p.debt_to_equity, 2)} lần` : "—"],
-    ])) + section("Sở hữu", grid([
-      ["CP lưu hành", isNum(p.shares_outstanding) ? vol(p.shares_outstanding) : "—"],
-      ["Free float", pct(p.free_float, 1)],
-      ["Nước ngoài", pct(p.foreign_ownership, 1)],
-      ["Nhà nước", pct(p.state_ownership, 1)],
-      ["Tổ chức", "—", "", "Chưa có nguồn công khai cho tỷ lệ sở hữu của tổ chức"],
+    const times = (x, digits = 2) => (isNum(x) ? `${num(x, digits)}x` : "—");
+    const value = section("Định giá", rows([
+      ["Vốn hóa", val(isNum(p.market_cap) ? `${num(p.market_cap / 1e9)} tỷ` : "—")],
+      ["P/E", val(times(p.pe))],
+      ["P/B", val(times(p.pb))],
+      ["EPS (TTM)", val(num(p.eps)), "Lợi nhuận 4 quý gần nhất trên mỗi cổ phiếu, đồng"],
+      ["Cổ tức tiền / Tỷ suất", pair(val(num(p.dividend_cash)), val(pct(p.dividend_yield, 1))),
+        "Cổ tức tiền (đồng/cổ phiếu): cộng các lần có ngày giao dịch không hưởng quyền trong 12 tháng qua. Tỷ suất do VNDirect tính"],
+      ["ROE / ROA", pair(val(pct(p.roe, 1)), val(pct(p.roa, 1))), "Bình quân 5 quý gần nhất (VNDirect)"],
+      ["Biên LN ròng", val(pct(p.net_margin, 1))],
+      ["Nợ / Vốn chủ", val(times(p.debt_to_equity))],
+    ])) + section("Sở hữu", rows([
+      ["CP lưu hành", val(shares(p.shares_outstanding))],
+      ["Free float", val(pct(p.free_float, 1))],
+      ["Nước ngoài / Nhà nước", pair(val(pct(p.foreign_ownership, 1)), val(pct(p.state_ownership, 1)))],
     ]));
-    return [trade, tech, flowsHtml(v.foreign, v.proprietary), value, src];
+    return [trade, tech, flowsHtml(v.foreign, v.proprietary, v.trading || []), value, src];
   }
 
   /* Chỉ số: không có trần sàn, khối ngoại, định giá. Tham chiếu là đóng cửa phiên trước. */
   function indexOverview() {
     const d = current();
-    const rows = [
-      ["Tham chiếu", fmt.price(d.ref, null), "flat", "Đóng cửa phiên trước"],
-      ["Mở cửa", fmt.price(d.open, null), tone(d.open, d)],
-      ["Cao nhất", fmt.price(d.high, null), tone(d.high, d)],
-      ["Thấp nhất", fmt.price(d.low, null), tone(d.low, d)],
-      ["Khối lượng", vol(d.volume)],
+    const list = [
+      ["Tham chiếu", val(fmt.price(d.ref, null), "flat"), "Đóng cửa phiên trước"],
+      ["Mở cửa", val(fmt.price(d.open, null), tone(d.open, d))],
+      ["Cao / Thấp", pair(val(fmt.price(d.high, null), tone(d.high, d)), val(fmt.price(d.low, null), tone(d.low, d)))],
+      [isNum(d.value) ? "KL / GT" : "Khối lượng", isNum(d.value) ? pair(val(vol(d.volume)), val(ty(d.value))) : val(vol(d.volume))],
     ];
-    if (isNum(d.value)) rows.push(["Giá trị", ty(d.value)]);
-    if (isNum(d.market_cap)) rows.push(["Vốn hóa", `${num(d.market_cap / 1e9)} tỷ`, "", "Tổng vốn hóa các mã của chỉ số"]);
-    if (!quote) return [section("Giao dịch", grid(rows)), note("Đang tải…"), sourceLine("")];
-    return [section("Giao dịch", grid(rows)), techHtml(d, null), sourceLine(`Nguồn kỹ thuật: ${techSource(d)}. Chỉ để tham khảo.`)];
+    if (isNum(d.market_cap)) list.push(["Vốn hóa", val(`${num(d.market_cap / 1e9)} tỷ`), "Tổng vốn hóa các mã của chỉ số"]);
+    if (!quote) return [section("Giao dịch", rows(list)), note("Đang tải…"), sourceLine("")];
+    return [section("Giao dịch", rows(list)), techHtml(d, null), sourceLine(`Nguồn kỹ thuật: ${techSource(d)}. Chỉ để tham khảo.`)];
   }
 
-  function flowsHtml(foreign, prop) {
+  /* Khối ngoại, tự doanh của phiên gần nhất, rồi đồ thị 20 phiên: mua bán ròng của khối ngoại hoặc tự doanh, hoặc giá trị khớp lệnh. */
+  function flowsHtml(foreign, prop, trading) {
     const today = todayVN();
     const f = foreign[foreign.length - 1];
     const t = prop[prop.length - 1];
     const fTitle = f ? (f.date === today ? "hôm nay" : ddmm(f.date)) : "";
-    const fRows = f
-      ? grid([
-          ["Mua", `${vol(f.buy_volume)} · ${ty(f.buy_value)}`],
-          ["Bán", `${vol(f.sell_volume)} · ${ty(f.sell_value)}`],
-          ["Ròng", ty(f.net_value, true), changeClass(f.net_value)],
-          ["Room còn lại", vol(f.room), "", "Số cổ phiếu nhà đầu tư nước ngoài còn được mua"],
-        ])
-      : note("Không có số liệu.");
-    const tRows = t
-      ? grid([
-          ["Mua", `${vol(t.buy_volume)} · ${ty(t.buy_value)}`],
-          ["Bán", `${vol(t.sell_volume)} · ${ty(t.sell_value)}`],
-          ["Ròng", ty(t.net_value, true), changeClass(t.net_value)],
-        ])
-      : note("Không có số liệu.");
-    const days = state.flow === "prop" ? prop : foreign;
-    const seg = `<div class="seg sp-seg" role="group" aria-label="Đồ thị mua bán ròng">
-        <button type="button" data-flow="foreign" aria-pressed="${state.flow === "foreign"}">Nước ngoài</button>
-        <button type="button" data-flow="prop" aria-pressed="${state.flow === "prop"}">Tự doanh</button></div>`;
+    const buySell = (r) => [
+      ["Mua / Bán", `${pair(val(bn(r.buy_value)), val(bn(r.sell_value)))} tỷ`, `KL mua ${vol(r.buy_volume)} · KL bán ${vol(r.sell_volume)}`],
+      ["Ròng", val(ty(r.net_value, true), changeClass(r.net_value))],
+    ];
+    const fRows = f ? rows([...buySell(f), ["Room còn lại", val(vol(f.room)), "Số cổ phiếu nhà đầu tư nước ngoài còn được mua"]]) : note("Không có số liệu.");
+    const tRows = t ? rows(buySell(t)) : note("Không có số liệu.");
+    const kind = FLOW_KINDS[state.flow] ? state.flow : "foreign";
+    const days = kind === "prop" ? prop : kind === "value" ? trading : foreign;
+    const seg = `<div class="seg sp-seg" role="group" aria-label="Đồ thị 20 phiên">${Object.entries(FLOW_KINDS)
+      .map(([id, k]) => `<button type="button" data-flow="${id}" aria-pressed="${kind === id}">${k.label}</button>`).join("")}</div>`;
     return (
       section("Nước ngoài", fRows, fTitle ? ` <span class="muted">· ${esc(fTitle)}</span>` : "") +
       section("Tự doanh", tRows, t ? ` <span class="muted">· ${esc(ddmm(t.date))}</span>` : "") +
-      section(`Mua bán ròng ${days.length} phiên <span class="muted">· tỷ đồng</span>`, seg + flowChart(days))
+      section(`${FLOW_KINDS[kind].title} ${days.length} phiên <span class="muted">· tỷ đồng</span>`, seg + flowChart(days, kind))
     );
   }
 
-  /* Cột mua bán ròng theo ngày: một chuỗi, màu theo dấu (mua ròng xanh, bán ròng đỏ), đường 0 làm gốc. */
-  function flowChart(days) {
+  // Ba đồ thị 20 phiên: khối ngoại, tự doanh vẽ cột mua bán ròng (người dùng chọn 24/12/2026), GTGD vẽ giá trị khớp lệnh.
+  const FLOW_KINDS = {
+    foreign: { label: "Nước ngoài", title: "Mua bán ròng" },
+    prop: { label: "Tự doanh", title: "Mua bán ròng" },
+    value: { label: "GTGD", title: "Giá trị khớp lệnh" },
+  };
+  const CHART = { W: 308, H: 150, top: 12, bottom: 20, left: 40, right: 4, ticks: 4, dateEvery: 5 };
+
+  /* Đồ thị cột 20 phiên với trục rõ: 4 khoảng giá trị (vạch ngang, số tỷ đồng), mốc ngày mỗi 5 phiên tính từ phiên cuối.
+     Ròng: cột xanh mua ròng, đỏ bán ròng, đường 0 làm gốc. GTGD: cột một màu. Rê chuột vào cột xem số của phiên đó. */
+  function flowChart(days, kind) {
     if (!days.length) return note("Không có số liệu.");
-    const W = 308;
-    const H = 132;
-    const [top, bottom, left, right] = [10, 18, 40, 2];
-    const vals = days.map((d) => (isNum(d.net_value) ? d.net_value / 1e9 : null));
+    const { W, H, top, bottom, left, right } = CHART;
+    const net = kind !== "value";
+    const vals = days.map((d) => {
+      const v = net ? d.net_value : d.match_value;
+      return isNum(v) ? v / 1e9 : null;
+    });
     const known = vals.filter(isNum);
-    const hi = Math.max(0, ...known);
-    const lo = Math.min(0, ...known);
-    const yMax = hi > 0 ? niceCeil(hi) : 0; // mỗi phía làm tròn riêng: bán ròng nhỏ thì phần dưới 0 thấp
-    const yMin = lo < 0 ? -niceCeil(-lo) : 0;
-    const range = yMax - yMin || 1;
+    if (!known.length) return note("Không có số liệu.");
+    const step = niceCeil(Math.max(...known.map(Math.abs), 1e-9) / (net && Math.min(...known) < 0 && Math.max(...known) > 0 ? CHART.ticks / 2 : CHART.ticks));
+    const yMax = Math.max(0, Math.ceil(Math.max(...known) / step) * step);
+    const yMin = Math.min(0, Math.floor(Math.min(...known) / step) * step);
+    const range = yMax - yMin || step;
     const y = (v) => top + ((yMax - v) / range) * (H - top - bottom);
     const band = (W - left - right) / days.length;
-    const barW = Math.min(24, Math.max(2, band - 2)); // khe 2px giữa hai cột liền nhau
+    const barW = Math.min(24, Math.max(2, band - 3)); // khe 3px giữa hai cột
     const base = y(0);
+    let axis = "";
+    for (let v = yMin; v <= yMax + step / 2; v += step) {
+      const at = y(v);
+      axis += `<line class="${Math.abs(v) < step / 2 ? "zero" : "grid"}" x1="${left}" x2="${W - right}" y1="${at}" y2="${at}"/>` +
+        `<text class="tick" x="${left - 4}" y="${at + 3}" text-anchor="end">${num(v, step < 1 ? 1 : 0)}</text>`;
+    }
     let bars = "";
     let hits = "";
+    let dates = "";
     days.forEach((d, i) => {
       const v = vals[i];
       const x = left + i * band + (band - barW) / 2;
-      if (isNum(v) && v !== 0) bars += `<path class="${v > 0 ? "pos" : "neg"}" d="${barPath(x, base, y(v), barW)}"/>`;
-      const tipText = `${ddmm(d.date)}: mua ${ty(d.buy_value)} · bán ${ty(d.sell_value)} · ròng ${ty(d.net_value, true)}`;
+      if (isNum(v) && v !== 0) bars += `<path class="${net ? (v > 0 ? "pos" : "neg") : "val"}" d="${barPath(x, base, y(v), barW)}"/>`;
+      const tipText = net
+        ? `${ddmm(d.date)}: mua ${ty(d.buy_value)} · bán ${ty(d.sell_value)} · ròng ${ty(d.net_value, true)}`
+        : `${ddmm(d.date)}: khớp lệnh ${ty(d.match_value)} · thỏa thuận ${ty(d.deal_value)}`;
       hits += `<rect class="hit" x="${left + i * band}" y="${top}" width="${band}" height="${H - top - bottom}" data-tip="${esc(tipText)}"/>`;
+      if ((days.length - 1 - i) % CHART.dateEvery) return;
+      const cx = left + i * band + band / 2;
+      const anchor = i === days.length - 1 ? "end" : i === 0 ? "start" : "middle"; // hai đầu không tràn khung
+      const tx = anchor === "end" ? Math.min(cx + band / 2, W - right) : anchor === "start" ? left : cx;
+      dates += `<line class="grid" x1="${cx}" x2="${cx}" y1="${H - bottom}" y2="${H - bottom + 3}"/><text class="tick" x="${tx}" y="${H - 5}" text-anchor="${anchor}">${ddmm(d.date)}</text>`;
     });
-    const ticks = [yMax, 0, yMin].filter((v, i, a) => a.indexOf(v) === i);
-    const axis = ticks
-      .map((v) => `<line class="grid" x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${left - 4}" y="${y(v) + 3}" text-anchor="end">${num(v, 1)}</text>`)
-      .join("");
-    const mid = Math.floor((days.length - 1) / 2);
-    const labels = [0, mid, days.length - 1]
-      .filter((v, i, a) => a.indexOf(v) === i)
-      .map((i, k, all) => {
-        const anchor = all.length > 1 && k === 0 ? "start" : k === all.length - 1 && all.length > 1 ? "end" : "middle"; // hai đầu không tràn khung
-        const x = anchor === "start" ? left + i * band : anchor === "end" ? left + (i + 1) * band : left + i * band + band / 2;
-        return `<text class="tick" x="${x}" y="${H - 4}" text-anchor="${anchor}">${ddmm(days[i].date)}</text>`;
-      })
-      .join("");
-    return `<svg class="sp-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Mua bán ròng theo ngày, tỷ đồng">${axis}${bars}<line class="zero" x1="${left}" x2="${W - right}" y1="${base}" y2="${base}"/>${labels}${hits}</svg>`;
+    const label = net ? "Mua bán ròng theo ngày, tỷ đồng" : "Giá trị khớp lệnh theo ngày, tỷ đồng";
+    return `<svg class="sp-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${axis}${bars}${dates}${hits}</svg>`;
   }
 
   /* Cột từ đường gốc base tới yEnd: đầu số liệu bo 4px, chân vuông. */
@@ -421,6 +426,7 @@
     return `M${x},${base}V${e}Q${x},${yEnd} ${x + r},${yEnd}H${x + w - r}Q${x + w},${yEnd} ${x + w},${e}V${base}Z`;
   }
 
+  /* Số "đẹp" nhỏ nhất ≥ v: 1, 2, 2,5, 5 nhân lũy thừa của 10. */
   function niceCeil(v) {
     const p = 10 ** Math.floor(Math.log10(v));
     for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;

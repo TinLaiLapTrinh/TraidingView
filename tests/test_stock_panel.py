@@ -103,13 +103,15 @@ def test_overview_scales_ratios_and_sums_cash_dividends():
         {"ex_date": "2025-12-01", "amount": 1000.0},  # quá 12 tháng
     ]
     foreign = [{"date": f"2026-11-{d:02d}"} for d in range(1, 26)]
-    out = stock_panel.overview(RATIOS_FPT, foreign, [], dividends, today=date(2026, 12, 24))
+    trading = [{"date": f"2026-11-{d:02d}", "match_value": d} for d in range(1, 23)]
+    out = stock_panel.overview(RATIOS_FPT, foreign, [], dividends, trading, today=date(2026, 12, 24))
     p = out["profile"]
     assert p["pe"] == 8.6793 and p["market_cap"] == 89289204132800.0
     assert p["roe"] == pytest.approx(24.294) and p["free_float"] == pytest.approx(87.7247)
     assert p["dividend_yield"] == pytest.approx(3.8127) and p["dividend_cash"] == 2000.0
     assert p["debt_to_equity"] is None and p["institutional_ownership"] is None  # thiếu: null, không phải 0
     assert len(out["foreign"]) == stock_panel.FLOW_DAYS and out["foreign"][-1]["date"] == "2026-11-25"
+    assert len(out["trading"]) == stock_panel.FLOW_DAYS and out["trading"][0]["date"] == "2026-11-03"
     assert stock_panel.dividend_cash([], date(2026, 12, 24)) is None
 
 
@@ -129,6 +131,13 @@ def test_history_client_parses_flows_and_dividends():
         if url.endswith("/proprietary_trading"):
             return {"data": [{"code": "FPT", "date": "2026-12-23", "buyingVol": 135800.0, "sellingVol": 165400.0,
                               "buyingVal": 6.410215e9, "sellingVal": 7.791295e9, "netVal": -1.38108e9}]}
+        if url.endswith("/stock_prices"):  # finfo FPT, mới -> cũ như nguồn trả
+            return {"data": [
+                {"code": "FPT", "date": "2026-12-24", "nmVolume": 7456900.0, "nmValue": 350220110000.0,
+                 "ptVolume": 2035806.0, "ptValue": 100207185000.0},
+                {"code": "FPT", "date": "2026-12-23", "nmVolume": 6073500.0, "nmValue": 286807250000.0,
+                 "ptVolume": None, "ptValue": None},
+            ]}
         if url.endswith("/events"):
             return {"data": [
                 {"type": "DIVIDEND", "effectiveDate": "2026-05-28", "dividend": 1000.0},
@@ -144,6 +153,11 @@ def test_history_client_parses_flows_and_dividends():
                        "sell_value": 12170000000, "net_value": 25730000000, "room": 428315910, "room_total": 924006547}
     assert flow[0]["sell_value"] is None
     assert h.proprietary_flow("FPT")[0]["net_value"] == -1381080000
+    values = h.trading_values("FPT")
+    assert [r["date"] for r in values] == ["2026-12-23", "2026-12-24"]
+    assert values[1] == {"date": "2026-12-24", "match_value": 350220110000, "deal_value": 100207185000,
+                         "match_volume": 7456900, "deal_volume": 2035806}
+    assert values[0]["deal_value"] is None  # thiếu: null, không phải 0
     assert h.cash_dividends("FPT") == [{"ex_date": "2026-11-27", "amount": 1000.0}, {"ex_date": "2026-05-28", "amount": 1000.0}]
     assert h.ratios_cached("FPT", ["PRICE_TO_EARNINGS"]) == {"PRICE_TO_EARNINGS": 8.68}
     n = len(calls)
@@ -283,6 +297,9 @@ class FakeHistory:
     def cash_dividends(self, code):
         return []
 
+    def trading_values(self, code, days):
+        return [{"date": "2026-12-24", "match_value": 350220110000, "deal_value": None}]
+
 
 class FakeFeed:
     def __init__(self, fail=False):
@@ -319,6 +336,7 @@ def test_panel_overview_route(app):
     body = c.get("/api/panel/overview/hose:fpt").get_json()
     assert body["ticker"] == "HOSE:FPT" and body["source"] == "VNDirect"
     assert body["profile"]["pe"] == 8.6793 and body["foreign"] == [{"date": "2026-12-24", "net_value": 1}]
+    assert body["trading"] == [{"date": "2026-12-24", "match_value": 350220110000, "deal_value": None}]
     assert c.get("/api/panel/overview/NASDAQ:AAPL").status_code == 400
     app.extensions["history"] = FakeHistory(fail=True)
     assert c.get("/api/panel/overview/HOSE:FPT").status_code == 502

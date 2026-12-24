@@ -366,7 +366,8 @@ def _panel_stock(ticker):
 
 @bp.get("/panel/overview/<ticker>")
 def panel_overview(ticker):
-    """GET /api/panel/overview/HOSE:FPT — chỉ số cơ bản, sở hữu, cổ tức tiền, khối ngoại và tự doanh 20 phiên (VNDirect)."""
+    """GET /api/panel/overview/HOSE:FPT — chỉ số cơ bản, sở hữu, cổ tức tiền; khối ngoại, tự doanh, giá trị giao dịch 20 phiên
+    (VNDirect)."""
     ticker, _, symbol = _panel_stock(ticker)
     h = history_client()
     data = stock_panel.overview(
@@ -374,6 +375,7 @@ def panel_overview(ticker):
         h.foreign_flow(symbol, stock_panel.FLOW_DAYS),
         h.proprietary_flow(symbol, stock_panel.FLOW_DAYS),
         h.cash_dividends(symbol),
+        h.trading_values(symbol, stock_panel.FLOW_DAYS),
     )
     return jsonify(ticker=ticker, source="VNDirect", **data)
 

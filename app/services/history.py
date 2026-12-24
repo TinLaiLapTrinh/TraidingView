@@ -293,6 +293,27 @@ class HistoryClient:
 
         return self._cached(("proprietary", code, days), fetch)
 
+    def trading_values(self, code, days=20):
+        """Giá trị giao dịch theo ngày (finfo stock_prices), cũ -> mới: [{date, match_value, deal_value, match_volume,
+        deal_volume}]. Giá trị theo đồng (nmValue, ptValue: FPT 24/12/2026 khớp 350.220.110.000, thỏa thuận 100.207.185.000,
+        đối chiếu "GT khớp 350,2 tỷ" của bảng giá), KL theo cổ phiếu; match_ = khớp lệnh, deal_ = thỏa thuận."""
+
+        def fetch():
+            raw = self._get_json(FINFO_URL, {"q": f"code:{code}", "sort": "date", "size": days})
+            rows = [r for r in raw.get("data") or [] if r.get("date")]
+            return [
+                {
+                    "date": r["date"],
+                    "match_value": self._int(r.get("nmValue")),
+                    "deal_value": self._int(r.get("ptValue")),
+                    "match_volume": self._int(r.get("nmVolume")),
+                    "deal_volume": self._int(r.get("ptVolume")),
+                }
+                for r in sorted(rows, key=lambda r: r["date"])
+            ]
+
+        return self._cached(("values", code, days), fetch)
+
     def cash_dividends(self, code, size=12):
         """Các lần trả cổ tức bằng tiền gần nhất, mới -> cũ: [{ex_date, amount}] (amount: đồng/cổ phiếu, ex_date: ngày GDKHQ)."""
 

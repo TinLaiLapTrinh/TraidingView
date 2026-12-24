@@ -99,12 +99,13 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 Chỉ có cho mã sàn HOSE, HNX, UPCOM, chỉ số thị trường và chỉ số nhóm ngành. Mã đổi theo ô đang chọn. Chỉ số chỉ có Tổng quan (giao dịch, kỹ thuật) và Dự phóng.
 
 - **Tổng quan:**
-  - Giao dịch hôm nay: tham chiếu, trần, sàn, mở cửa, cao, thấp, KL và GT khớp (giá realtime), KLTB 10 và 20 phiên (VNDirect, chưa tính hôm nay).
+  - Trình bày theo dòng: tên bên trái, số bên phải; hai số cùng loại chung một dòng, cách nhau "/" (Trần / Sàn, Cao / Thấp).
+  - Giao dịch hôm nay: tham chiếu, trần / sàn, mở cửa, cao / thấp, KL / GT khớp (giá realtime), KLTB 10 / 20 phiên (VNDirect, chưa tính hôm nay).
   - Kỹ thuật khung Ngày: cao, thấp 52 tuần, SMA 20, SMA 50, RSI 14, tín hiệu kỹ thuật (TradingView; chỉ số TradingView không có thì tính từ nến ngày).
   - Nước ngoài: mua, bán, ròng, room còn lại trong phiên. Tự doanh: phiên gần nhất, vì tự doanh công bố sau phiên.
-  - Đồ thị cột mua bán ròng 20 phiên (tỷ đồng), đổi qua lại giữa Nước ngoài và Tự doanh. Rê chuột vào cột để xem mua, bán từng ngày.
-  - Định giá: vốn hóa, P/E, P/B, EPS, cổ tức tiền 12 tháng và tỷ suất, ROE và ROA (bình quân 5 quý), biên lãi ròng, nợ trên vốn chủ.
-  - Sở hữu: CP lưu hành, free float, nước ngoài, nhà nước. Tỷ lệ của tổ chức chưa có nguồn công khai nên để "—".
+  - Đồ thị cột 20 phiên (tỷ đồng), có lưới ngang và mốc ngày mỗi 5 phiên. Ba thẻ: Nước ngoài, Tự doanh (mua bán ròng), GTGD (giá trị khớp lệnh từ VNDirect). Rê chuột vào cột để xem chi tiết từng ngày (mua, bán; hoặc khớp lệnh và thỏa thuận).
+  - Định giá: vốn hóa, P/E, P/B (mỗi chỉ số một dòng), EPS, cổ tức tiền 12 tháng và tỷ suất, ROE và ROA (bình quân 5 quý), biên lãi ròng, nợ trên vốn chủ.
+  - Sở hữu: CP lưu hành, free float, nước ngoài / nhà nước.
   - Nguồn của phần này là VNDirect. Dòng cuối ghi nguồn nến của biểu đồ (khi toàn màn hình, dòng dưới biểu đồ bị che).
 - **Dự phóng:** số liệu dự phóng của ô đang chọn (kịch bản, xác suất, độ tin cậy). Bật bằng nút Dự phóng 5 / 10 / 15 / 20 / 26.
 - **Sổ lệnh:**
@@ -247,7 +248,7 @@ Thêm một chỉ báo mới:
 | `GET /api/search` | `?q=vnm` |
 | `GET /api/stream` | `?symbols=HOSE:FPT,HNX:SHS[&bars=HOSE:FPT@5,HNX:SHS@D]` — Server-Sent Events, giá và nến realtime DNSE (xem bên dưới) |
 | `GET /api/realtime` | realtime có bật không, trạng thái kết nối DNSE, các mã đang theo dõi |
-| `GET /api/panel/overview/<ticker>` | `/api/panel/overview/HOSE:FPT` — chỉ số cơ bản, sở hữu, cổ tức tiền, khối ngoại và tự doanh 20 phiên (VNDirect) |
+| `GET /api/panel/overview/<ticker>` | `/api/panel/overview/HOSE:FPT` — chỉ số cơ bản, sở hữu, cổ tức tiền, khối ngoại, tự doanh và giá trị giao dịch 20 phiên (VNDirect) |
 | `GET /api/panel/book/<ticker>` | 3 bước giá mua, bán và khối ngoại trong phiên (ảnh chụp REST của VPS, giữ 3 giây; 503 khi `VPS_ENABLED=0`) |
 | `GET /api/panel/trades/<ticker>` | lệnh khớp phiên gần nhất kèm bên chủ động (REST DNSE, hỏi tối đa 3 giây một lần mỗi mã): mua bán chủ động, các mức giá, VWAP, POC, vùng 70% KL, 200 lệnh gần nhất |
 | `GET /api/rrg` | `?group=sector` hoặc `?group=stock&sector=Banks,Securities` (một hoặc nhiều ngành), `&tf=D\|W&window=14&tail=10&limit=20` — RRG so với VNINDEX (xem bên dưới) |
