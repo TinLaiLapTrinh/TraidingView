@@ -247,10 +247,24 @@ def test_history_hourly_falls_back_to_vndirect(client):
 
 
 def test_history_index_keeps_original_scale_and_skips_finfo(client):
-    data = client.get("/api/history/HOSE:VN30").get_json()
-    assert data["candles"][0]["close"] == 236.5
+    data = client.get("/api/history/HOSE:VN30").get_json()  # DNSE lỗi (client.hourly = None): lùi về VNDirect và nói rõ
+    assert data["candles"][0]["close"] == 236.5 and data["source"] == "VNDirect"
     assert data["adjusted"] is False and data["adjustable"] is False
     assert client.finfo_fetches == []
+
+
+def test_history_index_daily_comes_from_dnse(client):
+    # Nến ngày thật của VN30 (DNSE đặt 09:00 giờ VN = 02:00 UTC): 23/12/2026 và 24/12/2026.
+    client.hourly = {"t": [1797991200, 1798077600], "o": [1708.27, 1689.24], "h": [1712.2, 1689.24], "l": [1690.61, 1661.39],
+                     "c": [1700.28, 1661.39], "v": [221565760, 259290272]}
+    data = client.get("/api/history/HOSE:VN30").get_json()
+    assert data["source"] == "DNSE" and data["adjusted"] is False and data["adjustable"] is False
+    assert data["candles"][1] == {"time": 1798070400, "open": 1689.24, "high": 1689.24, "low": 1661.39, "close": 1661.39, "volume": 259290272}
+    kind, params = client.hourly_fetches[-1]
+    assert (kind, params["symbol"], params["resolution"], params["from"]) == ("index", "VN30", "1D", 946684800)
+    assert client.fetches == []  # không gọi VNDirect
+    client.get("/api/history/HOSE:VIC")  # cổ phiếu khung Ngày vẫn lấy VNDirect
+    assert client.hourly_fetches[-1][1]["symbol"] == "VN30"
 
 
 def test_history_passes_from_to(client):

@@ -55,7 +55,7 @@
       "nên SMA/RSI có thể bị méo. Khối lượng gồm khớp lệnh + thỏa thuận. Nguồn: VNDirect.",
     intraday:
       "Khung phút/giờ: giá điều chỉnh (nguồn không có bản gốc), hiển thị giờ Việt Nam.",
-    index: "Chỉ số không có cổ tức/chia tách nên không cần điều chỉnh. Nguồn: VNDirect.",
+    index: "Chỉ số không có cổ tức/chia tách nên không cần điều chỉnh.",
     seconds:
       "Khung giây: gom từ từng lệnh khớp lô chẵn của phiên gần nhất, giá gốc, giờ Việt Nam; chỉ có nến ở những " +
       "giây có khớp lệnh. Nguồn: DNSE.",
@@ -157,15 +157,15 @@
 
     /* ---------- Hiển thị ---------- */
 
-    /* Ghi chú nguồn dữ liệu dưới biểu đồ, theo loại giá server vừa trả về. */
+    /* Ghi chú nguồn dữ liệu dưới biểu đồ, theo loại giá server vừa trả về. Khung giờ và nến ngày của chỉ số lấy từ DNSE,
+     * lỗi thì server lùi về VNDirect: ghi theo nguồn server báo. */
     function note() {
       const isIntraday = !isDaily(state.res);
       const period = resLabel(state.res).toLowerCase();
       if (isSector(ticker)) return NOTES.sector + (isGrouped(state.res) ? ` Nến ${period} gộp từ nến ngày.` : "");
-      return NOTES[
-        isSeconds(state.res) ? "seconds"
-          : isIntraday ? "intraday" : !state.adjustable && !state.adjusted ? "index" : state.adjusted ? "adjusted" : "raw"
-      ] + (isIntraday && !isSeconds(state.res) ? ` Nguồn: ${state.provider}.` : "")
+      const kind = isSeconds(state.res) ? "seconds"
+        : isIntraday ? "intraday" : !state.adjustable && !state.adjusted ? "index" : state.adjusted ? "adjusted" : "raw";
+      return NOTES[kind] + (kind === "intraday" || kind === "index" ? ` Nguồn: ${state.provider}.` : "")
         + (state.res === "240" ? " Mỗi phiên hai nến 4h, sáng và chiều, gộp từ nến 1 giờ; nến cuối là buổi đang chạy."
         : isGrouped(state.res) ? ` Nến ${period} gộp từ nến ngày; nến cuối là ${period} đang chạy.` : "")
         + (live ? " Nến cuối chạy realtime theo lệnh khớp (DNSE)." : "");

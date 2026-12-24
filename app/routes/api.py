@@ -173,7 +173,8 @@ def history(ticker):
     adjust: 1 (mặc định) = giá điều chỉnh theo cổ tức/thưởng/chia tách; 0 = giá gốc.
         Chỉ có hiệu lực với khung D của cổ phiếu/ETF. Phản hồi có `adjusted` (loại giá thực
         sự trả về) và `adjustable` (có chuyển đổi được hay không).
-    Khung 60 lấy từ DNSE, lỗi hoặc không có mã thì lùi về VNDirect; `source` cho biết nguồn thực sự dùng.
+    Khung 60, và khung D của chỉ số, lấy từ DNSE; lỗi hoặc không có mã thì lùi về VNDirect. `source` cho biết nguồn
+    thực sự dùng. Chỉ số lấy DNSE vì giá cao, thấp giống AmiBroker của người dùng (chọn ngày 24/12/2026, xem dnse.py).
     Mã chỉ số ngành (NGANH:BDS_TM): xem _sector_history.
     """
     ticker = _valid_ticker(ticker)
@@ -195,7 +196,13 @@ def history(ticker):
     is_index = info.get("type") == "index"
     adjusted = _bool_arg("adjust", True)
     source = "DNSE"
-    result = _hourly_history(symbol, start, end, is_index) if resolution == "60" else None
+    chart = current_app.extensions["dnse_chart"]
+    if resolution == "60":
+        result = _dnse_history(lambda: chart.hourly(symbol, start, end, is_index=is_index), symbol, "1 giờ", is_index)
+    elif resolution == "D" and is_index:
+        result = _dnse_history(lambda: chart.daily(symbol, start, end), symbol, "ngày", is_index)
+    else:
+        result = None
     if result is None:
         source = "VNDirect"
         result = history_client().candles(symbol, resolution, start=start, end=end, is_index=is_index, adjusted=adjusted)
@@ -234,12 +241,12 @@ def _sector_history(ticker, code):
     )
 
 
-def _hourly_history(symbol, start, end, is_index):
-    """Nến 1 giờ từ DNSE, hoặc None nếu phải lùi về VNDirect."""
+def _dnse_history(fetch, symbol, frame, is_index):
+    """Nến DNSE (fetch() gọi DnseChartClient), hoặc None nếu phải lùi về VNDirect: DNSE lỗi hoặc không có mã."""
     try:
-        candles = current_app.extensions["dnse_chart"].hourly(symbol, start, end, is_index=is_index)
+        candles = fetch()
     except DnseError as exc:
-        log.warning("Nến 1 giờ %s: lùi về VNDirect (%s)", symbol, exc)
+        log.warning("Nến %s %s: lùi về VNDirect (%s)", frame, symbol, exc)
         return None
     return {"candles": candles, "adjusted": not is_index, "adjustable": False} if candles else None
 

@@ -263,7 +263,8 @@ Lỗi trả về JSON `{"error": "..."}` — 400 (tham số sai), 404 (không c�
 | Khung Ngày, cổ phiếu/ETF | theo `adjust` | `true` | VNDirect finfo |
 | Khung phút | `true` | `false` | VNDirect dchart |
 | Khung 1 giờ (và 4 giờ gộp từ đó) | `true`, chỉ số `false` | `false` | DNSE (`services.entrade.com.vn`, công khai, không chính thức); lỗi thì lùi về VNDirect. Trường `source` cho biết nguồn thực sự dùng |
-| Chỉ số (VN30, VNINDEX...) | `false` | `false` | VNDirect dchart |
+| Chỉ số (VN30, VNINDEX...), khung Ngày (Tuần, Tháng gộp từ đó) | `false` | `false` | DNSE (cùng API công khai như khung 1 giờ): giá cao, thấp giống AmiBroker; VN30 có từ 05/2020. Lỗi thì lùi về VNDirect dchart, trường `source` cho biết |
+| Chỉ số, khung phút | `false` | `false` | VNDirect dchart |
 | Khung giây (cổ phiếu/ETF) | `false` | `false` | DNSE, nhật ký lệnh khớp |
 
 ### Giá realtime DNSE (`/api/stream`)
@@ -338,7 +339,7 @@ Xem [.env.example](.env.example): `DNSE_API_KEY`, `DNSE_API_SECRET` (bật giá 
 ## Lưu ý quan trọng
 
 - Giá hiện tại lấy từ endpoint **không chính thức** của TradingView (`scanner.tradingview.com`, `symbol-search.tradingview.com`). TradingView có thể đổi hoặc chặn bất kỳ lúc nào; mọi chỗ gọi nằm trong một file nên dễ sửa. Dữ liệu **chậm khoảng 15 phút** với hầu hết các sàn (HOSE/HNX/UPCOM, NASDAQ, NYSE...). Việc dùng cho mục đích thương mại cần xem điều khoản của TradingView.
-- **Lịch sử giá** lấy từ hai API công khai của VNDirect (`api-finfo.vndirect.com.vn` cho khung Ngày, `dchart-api.vndirect.com.vn` cho khung phút và chỉ số; khung 1 giờ lấy từ DNSE), đều **không chính thức** và chưa kiểm tra điều khoản sử dụng — cân nhắc trước khi dùng thương mại. Điểm cần biết:
+- **Lịch sử giá** lấy từ hai API công khai của VNDirect (`api-finfo.vndirect.com.vn` cho khung Ngày, `dchart-api.vndirect.com.vn` cho khung phút; khung 1 giờ và nến ngày của chỉ số lấy từ DNSE), đều **không chính thức** và chưa kiểm tra điều khoản sử dụng — cân nhắc trước khi dùng thương mại. Điểm cần biết:
   - **Giá điều chỉnh và giá gốc.** Khung Ngày có nút chuyển. *Điều chỉnh* (mặc định) đã trừ các đợt thưởng/chia tách/cổ tức bằng cổ phiếu nên liền mạch qua các đợt đó, nhưng giá quá khứ thấp hơn giá giao dịch thực tế (SAM 02/01/2013: gốc 7.600, điều chỉnh 2.959). *Gốc* khớp bảng giá/sao kê nhưng có khoảng nhảy giá vào ngày không hưởng quyền, làm SMA/RSI méo. Khung phút/giờ chỉ có giá điều chỉnh.
   - **Không khớp TradingView.** TradingView dùng hệ số điều chỉnh riêng (không công bố), nên giá quá khứ của cùng một mã có thể lệch ~vài–chục % so với biểu đồ trên TradingView, và hiện tại vẫn khớp. Đây là khác biệt về phương pháp, không phải lỗi dữ liệu.
   - **Khối lượng khung Ngày** = khớp lệnh + thỏa thuận (cùng cách tính với ô "Khối lượng" ở đầu trang). Ở chế độ giá điều chỉnh, khối lượng được nhân theo hệ số `close/adClose` của ngày đó; khung phút/giờ chỉ gồm khớp lệnh và không điều chỉnh.

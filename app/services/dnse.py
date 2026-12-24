@@ -19,8 +19,8 @@ REST ``https://openapi.dnse.com.vn`` (ký kiểu HTTP Signature, HMAC-SHA256, ba
     ``/price/<mã>/trades``          nhật ký lệnh khớp (from/to unix giây, tối đa ~1 ngày, 1000 lệnh/trang,
                                     lật trang bằng nextPageToken) -> dựng nến giây (DNSE không có kênh nến giây)
 
-Nến 1 giờ trong quá khứ: ``https://services.entrade.com.vn/chart-api/v2/ohlcs`` — API công khai của trang biểu
-đồ DNSE, không cần key nhưng cũng không có cam kết chính thức. Xem ``DnseChartClient``.
+Nến 1 giờ trong quá khứ và nến ngày của chỉ số: ``https://services.entrade.com.vn/chart-api/v2/ohlcs`` — API công khai
+của trang biểu đồ DNSE, không cần key nhưng cũng không có cam kết chính thức. Xem ``DnseChartClient``.
 
 Đơn vị của DNSE (đã đối chiếu với dữ liệu thật ngày 14/12/2026, mã FPT/HOSE và SHS/HNX):
     giá                    nghìn đồng        -> x1000 (khớp đơn vị đầy đủ của TradingView/VNDirect)
@@ -405,14 +405,20 @@ class DnseRestClient:
 # ---------- Nến 1 giờ trong quá khứ ----------
 CHART_INDEXES = {"HNXINDEX": "HNX", "UPCOMINDEX": "UPCOM"}  # tên chỉ số của app -> tên của DNSE
 HOURLY_LOOKBACK_DAYS = 365 * 3  # nguồn giữ khoảng 3 năm
+DAILY_FROM = 946684800  # 01/01/2000 UTC: lấy hết nến ngày nguồn có (đo 24/12/2026: VNINDEX từ 2005, VN30 từ 05/2020)
 
 
 class DnseChartClient:
-    """Nến 1 giờ (giá điều chỉnh) cho biểu đồ khung 1 giờ, 4 giờ.
+    """Nến 1 giờ (giá điều chỉnh) cho biểu đồ khung 1 giờ, 4 giờ, và nến ngày của chỉ số (Ngày, Tuần, Tháng).
 
-    Dùng thay nến giờ của VNDirect vì VNDirect ghi sai giá mở cửa (đo 19/12/2026: 7% phiên khác giá mở cửa chính
-    thức), có phiên thiếu đợt ATC và chỉ liền mạch 6 tháng. Chỉ lấy khung 1 giờ: nến 30 phút của DNSE mất gần hết
+    Nến giờ: dùng thay nến giờ của VNDirect vì VNDirect ghi sai giá mở cửa (đo 19/12/2026: 7% phiên khác giá mở cửa
+    chính thức), có phiên thiếu đợt ATC và chỉ liền mạch 6 tháng. Chỉ lấy khung 1 giờ: nến 30 phút của DNSE mất gần hết
     buổi sáng ở phần lớn các phiên, còn nến 15 phút chỉ có khoảng 3 tháng.
+
+    Nến ngày của chỉ số: giá cao, thấp của DNSE giống AmiBroker của người dùng, VNDirect và TradingView thì không (người
+    dùng chọn ngày 24/12/2026). Đo 24/12/2026, VN30: giá đóng hai nguồn như nhau, giá thấp VNDirect thấp hơn DNSE ở phần
+    lớn phiên (24/12/2026: 1657,81 so với 1661,39); Bạch tuộc tuần tính từ nến DNSE khớp ảnh AmiBroker tới 5 chữ số.
+    Khối lượng chỉ số của DNSE gần với TradingView hơn VNDirect.
     """
 
     def __init__(self, timeout=10.0, cache_ttl=60):
@@ -433,17 +439,27 @@ class DnseChartClient:
 
     def hourly(self, symbol, start=None, end=None, *, is_index=False):
         """Nến 1 giờ cũ -> mới, cùng dạng với ``HistoryClient.candles`` (time = unix giây UTC, giá đồng hoặc điểm)."""
-        key = (symbol, start, end, is_index)
+        to_ts = end if end is not None else int(time.time())
+        from_ts = start if start is not None else to_ts - HOURLY_LOOKBACK_DAYS * DAY
+        return self._candles(symbol, "1H", from_ts, to_ts, is_index, (start, end))
+
+    def daily(self, symbol, start=None, end=None):
+        """Nến ngày của chỉ số cũ -> mới, giá theo điểm. Nguồn đặt nến lúc 09:00 giờ Việt Nam, làm tròn xuống 00:00 UTC
+        của ngày giao dịch như mọi nến ngày của app."""
+        to_ts = end if end is not None else int(time.time())
+        from_ts = start if start is not None else DAILY_FROM
+        return self._candles(symbol, "1D", from_ts, to_ts, True, (start, end), day_start=True)
+
+    def _candles(self, symbol, resolution, from_ts, to_ts, is_index, asked, day_start=False):
+        key = (symbol, resolution, *asked, is_index)  # khung nằm trong khóa: nến giờ và nến ngày không lẫn nhau
         cached = self._cache.get(key)
         if cached is not None:
             return cached
-        to_ts = end if end is not None else int(time.time())
-        from_ts = start if start is not None else to_ts - HOURLY_LOOKBACK_DAYS * DAY
         if from_ts >= to_ts:
             raise ValueError("from phải nhỏ hơn to")
 
         name = CHART_INDEXES.get(symbol, symbol) if is_index else symbol
-        raw = self._fetch("index" if is_index else "stock", {"symbol": name, "resolution": "1H", "from": from_ts, "to": to_ts})
+        raw = self._fetch("index" if is_index else "stock", {"symbol": name, "resolution": resolution, "from": from_ts, "to": to_ts})
         if not isinstance(raw, dict):
             raise DnseError("DNSE trả về nến không hợp lệ")
         scale = 1 if is_index else PRICE_UNIT
@@ -451,8 +467,9 @@ class DnseChartClient:
         for t, o, h, l, c, v in zip(*(raw.get(k) or [] for k in ("t", "o", "h", "l", "c", "v"))):
             if None in (t, o, h, l, c):
                 continue
+            t = int(t) - int(t) % DAY if day_start else int(t)
             prices = {k: round(p * scale, 2) for k, p in (("open", o), ("high", h), ("low", l), ("close", c))}
-            candles[int(t)] = {"time": int(t), **prices, "volume": int(v or 0)}
+            candles[t] = {"time": t, **prices, "volume": int(v or 0)}
         result = [candles[t] for t in sorted(candles)]
         self._cache.set(key, result)
         return result

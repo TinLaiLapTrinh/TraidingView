@@ -662,3 +662,23 @@ def test_hourly_candles_rename_indexes_cache_and_reject_bad_payloads():
     client._fetch = lambda kind, params: ["lạ"]
     with pytest.raises(DnseError):
         client.hourly("FPT")
+
+
+def test_daily_index_candles_start_at_midnight_utc_and_do_not_share_cache_with_hourly():
+    client, calls = DnseChartClient(), []
+    payload = {"t": [1798077600], "o": [1689.24], "h": [1689.24], "l": [1661.39], "c": [1661.39], "v": [259290272]}
+
+    def fetch(kind, params):
+        calls.append((kind, params["symbol"], params["resolution"]))
+        return payload
+
+    client._fetch = fetch
+    day = client.daily("VN30")
+    assert day == [{"time": 1798070400, "open": 1689.24, "high": 1689.24, "low": 1661.39, "close": 1661.39, "volume": 259290272}]
+    assert client.daily("VN30") is day and calls == [("index", "VN30", "1D")]
+    assert client.hourly("VN30", is_index=True)[0]["time"] == 1798077600  # nến giờ giữ nguyên giờ, không lấy nhầm bản nến ngày
+    assert calls[-1] == ("index", "VN30", "1H")
+    client.daily("HNXINDEX")
+    assert calls[-1] == ("index", "HNX", "1D")
+    with pytest.raises(ValueError):
+        client.daily("VN30", start=2000, end=1000)
