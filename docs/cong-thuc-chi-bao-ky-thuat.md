@@ -584,14 +584,14 @@ Màu theo AFL và mô tả của người dùng: cặp trong đỏ (màu 4), c�
 
 Chỗ chia cho 0 (giá đi ngang cả cửa sổ) để trống, đường làm mượt tính lại từ đầu sau chỗ trống. EMA đầu tiên là SMA như các chỉ báo khác của web; AmiBroker có thể khởi tạo khác, chỉ ảnh hưởng vài chục nến đầu.
 
-Đối chiếu ảnh AmiBroker VN30 tuần ngày 24/12/2026, nến đóng 1681,39:
+Đối chiếu ảnh AmiBroker VN30 tuần ngày 24/12/2026, nến đóng 1681,39 (ảnh chụp lúc 9h36: theo nến 1 phút DNSE, giá chạm 1681,39 khi đáy trong ngày nằm giữa 1679,51 và 1679,77):
 
-| Đường | Ảnh AmiBroker | Web |
-|-------|---------------|-----|
-| Cặp trong | 0,33948 và 0,0405 (cộng lại 0,38) | 0,33335 và 0,04665 (cộng lại 0,38) |
-| Cặp ngoài | ±1,33189 | ±1,48 tới ±2,97, tùy giá thấp nhất của tuần lúc chụp |
+| Đường | Ảnh AmiBroker | Web, nến DNSE (đáy tuần 1679,68) | Web, nến VNDirect |
+|-------|---------------|----------------------------------|-------------------|
+| Cặp trong | 0,33948 và 0,0405 | 0,33948 và 0,04052 | 0,33335 và 0,04665 |
+| Cặp ngoài | ±1,33189 | ±1,33189 | từ ±1,48 trở lên |
 
-Cấu trúc khớp: hai đường đỏ cộng lại 0,38, cặp ngoài đối xứng. Số lẻ lệch vì các đường này dùng giá cao, thấp: dữ liệu VNDirect thiếu phiên 24/11/2026, và giá cao, thấp của chỉ số có thể khác giữa các nguồn. PSY và UI chỉ dùng giá đóng cửa nên khớp đúng.
+Công thức khớp AmiBroker tới 5 chữ số khi dùng cùng dữ liệu (test "Đối chiếu AmiBroker" trong `tests/js/indicators.test.js`). Chỗ khác là giá cao, thấp của chỉ số: DNSE và AmiBroker của người dùng giống nhau; VNDirect và TradingView ghi giá thấp thấp hơn ở phần lớn phiên (ví dụ 24/12/2026: 1657,81 so với 1661,39 của DNSE). Từ 24/12/2026 (người dùng chọn), trang biểu đồ lấy nến ngày của chỉ số từ DNSE nên Bạch tuộc trên web khớp AmiBroker; DNSE lỗi thì lùi về VNDirect và ghi chú dưới biểu đồ ghi "Nguồn: VNDirect". PSY và UI chỉ dùng giá đóng cửa nên nguồn nào cũng khớp.
 
 ### Biểu thức
 

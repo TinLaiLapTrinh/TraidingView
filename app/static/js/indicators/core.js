@@ -34,6 +34,7 @@
  *             colorBy: tô theo dấu của chuỗi khác, âm → color2. Histogram: từng cột (Khối lượng: hướng nến); đường: từng đoạn
  *                     theo phiên cuối đoạn như split (cặp ngoài Bạch tuộc: đi xuống)
  *             dots: chỉ chấm tại các điểm có giá trị, không nối thành đường (chấm xanh Bạch tuộc)
+ *             axisLabel: false = không ghi số cuối trên trục giá (cột, chấm thưa: số cuối là của phiên cũ)
  *             split(p): đường đổi màu theo ngưỡng: đoạn có phiên cuối > split(p) tô color2, còn lại color (Ulcer Index)
  *             bare: chú thích chỉ ghi số; visible: false = mặc định ẩn
  *             note(p, ahead): câu giải thích hiện khi rê chuột vào đường, ahead = số nến kể từ nến cuối (> 0 là tương lai).

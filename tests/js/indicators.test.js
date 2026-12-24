@@ -1504,6 +1504,21 @@ test("Bạch tuộc: cột xanh khi có mẫu giảm rồi nhích lên ở vùng
   assert.deepEqual(dots, [40]);
 });
 
+test("Đối chiếu AmiBroker: VN30 tuần, nến đóng 1681,39 (ảnh người dùng gửi 24/12/2026), dữ liệu DNSE", () => {
+  // Ảnh AmiBroker: PSY 16,6667; UI 8,08549; Bạch tuộc ±1,33189, 0,33948 và khoảng 0,0405. Dữ liệu VNDirect ghi giá thấp của chỉ số
+  // khác DNSE nên cặp trong ra 0,33335 / 0,04665: AmiBroker của người dùng dùng giá cao, thấp giống DNSE.
+  const { bars } = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "fixtures", "vn30-tuan-dnse.json"), "utf8"));
+  const weeks = bars.map(([time, open, high, low, shut]) => ({ time, open, high, low, close: shut, volume: 1 }));
+  const n = weeks.length - 1;
+  close(Indicators.compute("psy", weeks, {}).psy[n], 16.6667, 1e-4);
+  close(Indicators.compute("ulcer", weeks, {}).ui[n], 8.08549, 1e-5);
+  const out = Indicators.compute("bachtuoc", weeks, {});
+  close(Math.abs(out.outer[n]), 1.33189, 1e-5);
+  close(out.outerLow[n], -out.outer[n]);
+  close(out.innerLow[n], 0.33948, 1e-5);
+  close(out.inner[n], 0.04052, 1e-5);
+});
+
 test("Bạch tuộc: giá đi ngang (chia cho 0) thì để trống, không ra 0 hay NaN; quá ngắn cũng để trống", () => {
   const out = Indicators.compute("bachtuoc", closes(new Array(60).fill(100)), {});
   for (const key of ["inner", "innerLow", "outer", "outerLow", "rising", "dot"]) assert.equal(out[key].every((v) => v === null), true, key);

@@ -1144,9 +1144,10 @@
           );
           handle.setSeriesOrder(0); // dưới nến
         } else if (type === "histogram") {
+          // plot.axisLabel === false: không ghi số cuối trên trục (cột thưa như cột xanh Bạch tuộc: số cuối là cột cũ, dễ hiểu lầm).
           handle = chart.addSeries(
             LW.HistogramSeries,
-            { priceLineVisible: false, lastValueVisible: own, priceFormat, ...scale },
+            { priceLineVisible: false, lastValueVisible: own && plot.axisLabel !== false, priceFormat, ...scale },
             paneIndex
           );
           if (over && !this.def.front) handle.setSeriesOrder(0); // cột nằm sau nến; Khối lượng (front) nằm trên nến
@@ -1158,12 +1159,12 @@
             LW.LineSeries,
             {
               priceLineVisible: false,
-              lastValueVisible: own && this.ownScale, // cả chục nhãn Ichimoku trên trục thì che hết trục
+              lastValueVisible: own && this.ownScale && plot.axisLabel !== false, // cả chục nhãn Ichimoku trên trục thì che hết trục
               crosshairMarkerVisible: false,
               priceFormat,
               ...scale,
               // plot.dots: chỉ chấm tại các điểm có giá trị, không nối (chấm xanh của Bạch tuộc).
-              ...(plot.dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: DOT_RADIUS, lastValueVisible: false } : {}),
+              ...(plot.dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: DOT_RADIUS } : {}),
             },
             paneIndex
           );

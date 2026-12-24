@@ -4,8 +4,9 @@
  * Chuyển đúng từng dòng AFL (tra ngày 24/12/2026). Không dùng "Octopus Indicator" của TradingView, đó là chỉ báo khác.
  * Đọc: các đường co về 0 là "thắt", tách xa 0 là "mở"; cặp ngoài đổi màu theo hướng (đi lên: hồng tím, đi xuống: xanh),
  * như mô tả của hungcanslim.com ("đổi từ xanh nước biển sang hồng") và bản CON BACH TUOT (IIf(bridget > Ref(bridget,-1), ...)).
- * Đối chiếu ảnh AmiBroker VN30 tuần 24/12/2026: hai đường đỏ cộng lại = 0,38 (0,33948 + 0,0405) đúng như công thức; số lẻ còn
- * lệch vì công thức dùng giá cao/thấp và dữ liệu VNDirect thiếu phiên 24/11/2026 (PSY, UI chỉ dùng giá đóng nên khớp).
+ * Đối chiếu ảnh AmiBroker VN30 tuần 24/12/2026 (nến đóng 1681,39): với nến DNSE ra đúng ±1,33189, 0,33948, 0,04052 (test "Đối chiếu
+ * AmiBroker", tests/js/fixtures/vn30-tuan-dnse.json). Nến VNDirect ghi giá thấp của chỉ số khác DNSE (thấp hơn ở phần lớn phiên)
+ * nên số lẻ lệch; PSY, UI chỉ dùng giá đóng nên nguồn nào cũng khớp.
  * Công thức: docs/cong-thuc-chi-bao-ky-thuat.md#17-bạch-tuộc
  */
 
@@ -61,7 +62,7 @@
     desc: "các đường co về 0 là \"thắt\", tách xa 0 là \"mở\"; cặp ngoài hồng tím khi đi lên, xanh khi đi xuống; cột xanh lá ±30 và chấm xanh tại 0 là hai mẫu giá của công thức gốc (AFL Earth-2).",
     keywords: "bach tuoc octopus earth-2 earth2 9trading that mo tam ly thi truong",
     pane: "own",
-    precision: 4,
+    precision: 5, // như AmiBroker (ảnh người dùng: ±1,33189; 0,33948), để so từng chữ số
     params: [
       { key: "inner", short: "trong", label: "Số phiên cặp trong (đỏ)", type: "int", default: 15, min: 2, max: 200 },
       { key: "outer", short: "ngoài", label: "Số phiên cặp ngoài", type: "int", default: 10, min: 2, max: 200 },
@@ -73,9 +74,9 @@
       { key: "outerLow", label: "Cặp ngoài (âm)", color: "#d500f9", color2: "#2962ff", names: ["đi lên", "đi xuống"], colorBy: "rising", width: 2 },
       { key: "inner", label: "Cặp trong", color: "#ef5350", width: 2 },
       { key: "innerLow", label: "Cặp trong (dưới)", color: "#ef5350", width: 2 },
-      { key: "column", label: "Cột xanh", type: "histogram", color: "#00c853" },
-      { key: "columnLow", label: "Cột xanh (âm)", type: "histogram", color: "#00c853", colorBy: "column" }, // cột âm vẫn màu xanh lá
-      { key: "dot", label: "Chấm xanh", color: "#00c853", dots: true },
+      { key: "column", label: "Cột xanh", type: "histogram", color: "#00c853", axisLabel: false },
+      { key: "columnLow", label: "Cột xanh (âm)", type: "histogram", color: "#00c853", colorBy: "column", axisLabel: false }, // cột âm vẫn màu xanh lá
+      { key: "dot", label: "Chấm xanh", color: "#00c853", dots: true, axisLabel: false },
     ],
     label: () => "Bạch tuộc",
 
