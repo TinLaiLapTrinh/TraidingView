@@ -1183,6 +1183,11 @@
         this.handles.set(plot.key, handle);
       }
 
+      // Pane mới lấy thang giá theo cài đặt chung của biểu đồ, mà thư viện ghi đè mỗi lần chart-cell.js đặt thang của pane giá
+      // (chart.priceScale("right")). Đang chọn nút Tự động (chế độ "fixed") thì pane mới sinh ra với autoScale tắt: thang không bao
+      // giờ vừa với đường, khung trống, trục không có số, phải tắt bật lại mới hiện (tái hiện 25/12/2026). Khung mới luôn ở A sáng.
+      if (pane) chart.priceScale("right", paneIndex).applyOptions({ autoScale: true });
+
       if (this.def.levels) {
         const first = [...this.handles.values()].find((h) => h.createPriceLine);
         this.priceLines = this.levelValues().map((price) =>

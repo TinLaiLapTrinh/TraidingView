@@ -140,11 +140,13 @@
     });
 
     // Chấm nhấp nháy ở giá cuối mỗi lần có lệnh khớp (như TradingView): một series đường chỉ có đúng
-    // một điểm (nến cuối) nên không vẽ đường, chỉ có hiệu ứng; không tham gia co giãn thang giá.
+    // một điểm (nến cuối), chỉ để lấy hiệu ứng; không tham gia co giãn thang giá. lineVisible: false vì thư viện vẽ
+    // một điểm thành vạch ngang ngắn: vạch xanh nằm dưới nến đỏ cuối (25/12/2026). Hiệu ứng không phụ thuộc nét đường.
     const pulse = REALTIME
       ? chart.addSeries(LW.LineSeries, {
           color: UP,
           lineWidth: 2,
+          lineVisible: false,
           lastPriceAnimation: REDUCED_MOTION ? LW.LastPriceAnimationMode.Disabled : LW.LastPriceAnimationMode.OnDataUpdate,
           priceLineVisible: false,
           lastValueVisible: false,

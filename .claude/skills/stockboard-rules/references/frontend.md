@@ -35,6 +35,7 @@ Mọi chuỗi từ API (tên công ty, mã, nhóm ngành) phải qua `esc()` tr�
 - **Múi giờ:** nến ngày hiển thị với `timeZone: "UTC"`; giờ khớp lệnh với `"Asia/Ho_Chi_Minh"`.
 - **File tĩnh luôn qua `url_for('static', ...)`:** `app/__init__.py` tự gắn `?v=<giờ sửa file>`, nên sửa JS/CSS xong trình duyệt tải bản mới, không trộn file cũ với file mới. Đừng viết tay `/static/...`.
 - **Đặt khung nhìn biểu đồ khi đã có bề rộng:** trang mở ở tab nền có `timeScale().width()` bằng 0; `showView()` của `chart-cell.js` chờ `subscribeSizeChange` rồi mới đặt, nếu không cả lịch sử bị dồn lại.
+- **`chart.priceScale("right").applyOptions(...)` ghi cả vào cài đặt chung của biểu đồ**, và pane tạo sau đó lấy theo cài đặt chung. Vì vậy nút Tự động (`autoScale: false` ở pane giá) từng làm pane chỉ báo mới trống. `attach()` trong `chart-indicators.js` bật lại `autoScale` cho pane mới. Đặt tùy chọn thang giá khác thì nhớ chỗ này.
 - **Một chỉ báo lỗi không kéo theo chỉ báo khác:** `Instance.recompute` (`chart-indicators.js`) bắt lỗi từng chỉ báo, ghi `console.error` và hiện "lỗi khi tính" ở chú thích; trước đây một chỉ báo ném lỗi làm các pane sau trống đường.
 
 ## Trợ lý AI
