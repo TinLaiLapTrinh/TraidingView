@@ -98,11 +98,18 @@ const Realtime = (() => {
     es.onerror = () => setBadge(es && es.readyState === EventSource.CLOSED ? "error" : "offline");
   }
 
+  /* Trước lệnh khớp đầu tiên của phiên mới, DNSE đã có tham chiếu, trần, sàn của ngày mới mà giá, khối lượng còn của phiên trước
+     (dnse.build_quote khi đó trả change = null). Ghép hai thứ đó là lệch phiên (đo FPT 2 giờ sáng 25/12/2026: tham chiếu 45.500 của
+     ngày 25 đứng cạnh giá −1.850 của ngày 24): khi đó giữ nguyên phiên trước, không lấy tham chiếu, trần, sàn của ngày mới. */
+  const SESSION_KEYS = ["price", "change", "change_pct", "open", "high", "low", "volume", "value"];
+  const REF_KEYS = ["ref", "ceiling", "floor"];
+  const newDayRef = (q) => q.change == null && isNum(q.price) && isNum(q.ref);
+
   function overlay(row) {
     const q = row && latest.get(row.ticker);
     if (!q) return row;
     const out = { ...row };
-    for (const k of ["price", "change", "change_pct", "open", "high", "low", "volume", "value", "ref", "ceiling", "floor"]) {
+    for (const k of newDayRef(q) ? SESSION_KEYS : [...SESSION_KEYS, ...REF_KEYS]) {
       if (isNum(q[k])) out[k] = q[k];
     }
     return out;

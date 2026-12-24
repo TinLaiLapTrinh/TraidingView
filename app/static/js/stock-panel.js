@@ -1,9 +1,11 @@
 /* Thanh thông tin bên phải trang biểu đồ (người dùng duyệt 24/12/2026): thanh dọc ở mép phải, bấm một nút thì mở bảng,
  * bấm lại thì đóng.
- *   Thông tin  Tổng quan (giao dịch hôm nay, kỹ thuật, khối ngoại, tự doanh, định giá, sở hữu) · Dự phóng · Sổ lệnh · Mức giá ·
+ *   Thông tin  Tổng quan (giao dịch hôm nay, kỹ thuật, khối ngoại, tự doanh, định giá, sở hữu) · Sổ lệnh · Mức giá ·
  *              Liên quan (chưa làm). Bảng Thông số cũ ở thanh công cụ đã gộp vào đây (người dùng yêu cầu 24/12/2026): giá và
- *              chỉ số kỹ thuật vào Tổng quan, số liệu dự phóng thành tab Dự phóng, dòng nguồn nến xuống cuối Tổng quan.
- *              Chỉ số (VN30, VNMidcap, NGANH:BDS_TM...) chỉ có Tổng quan và Dự phóng: không có sổ lệnh, khối ngoại, định giá.
+ *              chỉ số kỹ thuật vào Tổng quan, dòng nguồn nến xuống cuối Tổng quan. Tab Dự phóng bỏ ngày 25/12/2026 (người dùng yêu cầu).
+ *              Chỉ số (VN30, VNMidcap, NGANH:BDS_TM...) chỉ có Tổng quan: không có sổ lệnh, khối ngoại, định giá.
+ *              Số liệu đi theo giá realtime (người dùng yêu cầu 25/12/2026): vốn hóa, P/E, P/B, tỷ suất cổ tức tính lại theo giá đang
+ *              khớp; khối ngoại, GTGD của phiên đang chạy lấy từ VPS, DNSE (VNDirect chỉ có sau phiên); mọi số cùng một phiên.
  *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục; chỉ ghi tên mã, không tải giá (người dùng chọn 24/12/2026),
  *              mỗi mã là link mở trang biểu đồ ở tab mới
  *   Tín hiệu   chưa làm
@@ -28,8 +30,9 @@
 
   const KEY = "stockboard.sidePanel";
   const OLD_INFO_KEY = "stockboard.infoPanel"; // bảng Thông số cũ: "1" = đang mở
-  const LIVE_MS = 5000; // Sổ lệnh, Mức giá: hỏi lại mỗi 5 giây (server giữ sổ lệnh 3 giây, hỏi DNSE tối đa 3 giây một lần)
-  const OVERVIEW_MS = 60000; // Tổng quan: khối ngoại trong phiên đổi chậm
+  // Sổ lệnh, Mức giá, khối ngoại trong phiên ở Tổng quan: hỏi lại mỗi 5 giây (server giữ sổ lệnh 3 giây, hỏi DNSE tối đa 3 giây một lần)
+  const LIVE_MS = 5000;
+  const OVERVIEW_MS = 60000; // số liệu VNDirect của Tổng quan (định giá, sở hữu, 20 phiên): chỉ đổi sau phiên, hỏi lại mỗi phút
   const TAPE_SHOWN = 80; // số dòng lệnh khớp hiện trong Sổ lệnh
   const VN_TIME = { timeZone: "Asia/Ho_Chi_Minh", hour12: false };
   const SUBS = [
@@ -68,8 +71,8 @@
 
   let ticker = window.APP.ticker;
   let quote = null; // số liệu symbol.js vừa vẽ cho `ticker` (đã đè giá realtime)
-  let chart = (window.ChartPage && window.ChartPage.info) || null; // dự phóng, nguồn nến của ô đang chọn (history-chart.js)
-  const data = { overview: null, book: null, trades: null }; // mỗi mục {ticker, at, value | error}
+  let chart = (window.ChartPage && window.ChartPage.info) || null; // nguồn nến của ô đang chọn (history-chart.js)
+  const data = { overview: null, book: null, trades: null }; // mỗi mục {ticker, at, value | error}; book: Sổ lệnh và Tổng quan dùng chung
   const isVN = (t) => window.APP.historyExchanges.includes(String(t || "").split(":")[0]);
   const isSector = (t) => String(t || "").startsWith(window.APP.sectorExchange + ":");
   const indexTickers = new Set(window.APP.indexTickers || []);
@@ -99,16 +102,29 @@
   const shares = (v) => (!isNum(v) ? "—" : v >= 1e9 ? `${num(v / 1e9, 2)} tỷ` : v >= 1e6 ? `${num(v / 1e6, 1)} triệu` : num(v));
   const ddmm = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "");
   const clock = (ms) => new Date(ms).toLocaleTimeString("vi-VN", VN_TIME);
-  const todayVN = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }); // YYYY-MM-DD
+  const dayVN = (ms) => new Date(ms).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }); // YYYY-MM-DD
+  const todayVN = () => dayVN(Date.now());
   const enc = encodeURIComponent;
   /* Đơn vị giá: cổ phiếu là đồng, chỉ số là điểm (2 số lẻ) dù nguồn ghi gì. */
   const unit = () => (kindOf() === "index" ? null : VND);
 
-  /* Số liệu của mã đang xem, thêm giá tham chiếu cho chỉ số (đóng cửa phiên trước) để tô màu như bảng giá. */
+  /* Số liệu của mã đang xem. Thiếu tham chiếu (chỉ số; hoặc DNSE đã sang ngày mới mà chưa khớp lệnh nào, xem Realtime.overlay) thì
+     lấy giá trừ thay đổi, tức tham chiếu của chính phiên đang hiện. Trần, sàn khi đó lấy của sổ lệnh VPS nếu cùng phiên (cùng tham chiếu). */
   function current() {
-    const d = quote || {};
-    if (isNum(d.ref) || !isNum(d.price) || !isNum(d.change)) return d;
-    return { ...d, ref: d.price - d.change };
+    let d = quote || {};
+    if (!isNum(d.ref) && isNum(d.price) && isNum(d.change)) d = { ...d, ref: d.price - d.change };
+    const b = liveBook();
+    if (b && isNum(d.ref) && b.ref === d.ref && !isNum(d.ceiling)) d = { ...d, ceiling: b.ceiling, floor: b.floor };
+    return d;
+  }
+
+  /* Sổ lệnh VPS của mã đang xem (có cả khối ngoại trong phiên), null nếu chưa tải hoặc lỗi. */
+  const liveBook = () => (data.book && data.book.ticker === ticker && data.book.value) || null;
+
+  /* Ngày của phiên đang hiện trên giá realtime: ngày của lệnh khớp gần nhất (DNSE). null nếu không có realtime. */
+  function sessionDay() {
+    const rt = Realtime.get(ticker);
+    return rt && isNum(rt.time) ? dayVN(rt.time) : null;
   }
 
   /* Màu giá theo trần, sàn, tham chiếu như bảng giá. */
@@ -367,8 +383,11 @@
 
   /* Chỉ báo kỹ thuật khung Ngày của mã (bảng Thông số cũ). Tín hiệu chỉ có khi số liệu từ TradingView. */
   function techHtml(d, cur) {
+    // TradingView chỉ cập nhật 52 tuần theo nhịp tải lại: gộp thêm cao, thấp của phiên đang chạy cho khớp với giá realtime.
+    const hi = isNum(d.high_52w) && isNum(d.high) ? Math.max(d.high_52w, d.high) : d.high_52w;
+    const lo = isNum(d.low_52w) && isNum(d.low) ? Math.min(d.low_52w, d.low) : d.low_52w;
     const list = [
-      ["Cao / Thấp 52 tuần", pair(val(fmt.price(d.high_52w, cur), tone(d.high_52w, d)), val(fmt.price(d.low_52w, cur), tone(d.low_52w, d)))],
+      ["Cao / Thấp 52 tuần", pair(val(fmt.price(hi, cur), tone(hi, d)), val(fmt.price(lo, cur), tone(lo, d))), "Giá điều chỉnh, tính cả phiên đang chạy"],
       ["SMA 20 / 50", pair(val(fmt.price(d.sma20, cur)), val(fmt.price(d.sma50, cur))), "Trung bình giá đóng cửa 20 phiên và 50 phiên"],
       ["RSI (14)", val(fmt.num(d.rsi)), "Trên 70: mua nhiều (quá mua), dưới 30: bán nhiều (quá bán)"],
     ];
@@ -392,18 +411,25 @@
         "Khối lượng khớp lệnh trung bình 10 phiên và 20 phiên gần nhất, chưa tính hôm nay (VNDirect)"],
     ]));
     const tech = quote ? techHtml(d, VND) : "";
-    const src = sourceLine(`Nguồn: VNDirect (khối ngoại, tự doanh, giá trị giao dịch, định giá, sở hữu), ${techSource(d)} (kỹ thuật). Tự doanh công bố sau phiên. Chỉ để tham khảo.`);
+    const src = sourceLine(`Nguồn: VNDirect (định giá, sở hữu, khối ngoại và tự doanh các phiên trước), VPS (khối ngoại phiên đang chạy), DNSE (giá, giá trị khớp realtime), ${techSource(d)} (kỹ thuật). Vốn hóa, P/E, P/B, tỷ suất cổ tức tính theo giá đang khớp. Tự doanh công bố sau phiên. Chỉ để tham khảo.`);
     if (!ov) return [trade, tech, note("Đang tải số liệu VNDirect…"), "", src];
     if (ov.error) return [trade, tech, `<p class="sp-empty sp-err">${esc(ov.error)}</p>`, "", src];
     const v = ov.value;
     const times = (x, digits = 2) => (isNum(x) ? `${num(x, digits)}x` : "—");
+    // Định giá theo giá đang khớp (VNDirect tính theo giá phiên trước, mỗi chỉ số một ngày khác nhau): cùng một giá cho mọi chỉ số.
+    // Thiếu giá thì dùng số VNDirect. EPS âm thì P/E không có nghĩa.
+    const price = isNum(d.price) && d.price > 0 ? d.price : null;
+    const cap = price && isNum(p.shares_outstanding) ? price * p.shares_outstanding : p.market_cap;
+    const pe = isNum(p.eps) && p.eps <= 0 ? null : price && isNum(p.eps) ? price / p.eps : p.pe;
+    const pb = price && isNum(p.bvps) && p.bvps > 0 ? price / p.bvps : p.pb;
+    const yieldPct = price && isNum(p.dividend_cash) ? (p.dividend_cash / price) * 100 : p.dividend_yield;
     const value = section("Định giá", rows([
-      ["Vốn hóa", val(isNum(p.market_cap) ? `${num(p.market_cap / 1e9)} tỷ` : "—")],
-      ["P/E", val(times(p.pe))],
-      ["P/B", val(times(p.pb))],
+      ["Vốn hóa", val(isNum(cap) ? `${num(cap / 1e9)} tỷ` : "—"), "Số cổ phiếu lưu hành × giá đang khớp"],
+      ["P/E", val(times(pe)), "Giá đang khớp chia EPS 4 quý gần nhất"],
+      ["P/B", val(times(pb)), "Giá đang khớp chia giá trị sổ sách mỗi cổ phiếu"],
       ["EPS (TTM)", val(num(p.eps)), "Lợi nhuận 4 quý gần nhất trên mỗi cổ phiếu, đồng"],
-      ["Cổ tức tiền / Tỷ suất", pair(val(num(p.dividend_cash)), val(pct(p.dividend_yield, 1))),
-        "Cổ tức tiền (đồng/cổ phiếu): cộng các lần có ngày giao dịch không hưởng quyền trong 12 tháng qua. Tỷ suất do VNDirect tính"],
+      ["Cổ tức tiền / Tỷ suất", pair(val(num(p.dividend_cash)), val(pct(yieldPct, 1))),
+        "Cổ tức tiền (đồng/cổ phiếu): cộng các lần có ngày giao dịch không hưởng quyền trong 12 tháng qua. Tỷ suất = cổ tức tiền chia giá đang khớp"],
       ["ROE / ROA", pair(val(pct(p.roe, 1)), val(pct(p.roa, 1))), "Bình quân 5 quý gần nhất (VNDirect)"],
       ["Biên LN ròng", val(pct(p.net_margin, 1))],
       ["Nợ / Vốn chủ", val(times(p.debt_to_equity))],
@@ -412,7 +438,25 @@
       ["Free float", val(pct(p.free_float, 1))],
       ["Nước ngoài / Nhà nước", pair(val(pct(p.foreign_ownership, 1)), val(pct(p.state_ownership, 1)))],
     ]));
-    return [trade, tech, flowsHtml(v.foreign, v.proprietary, v.trading || []), value, src];
+    const live = withLive(v.foreign, v.trading || []);
+    return [trade, tech, flowsHtml(live.foreign, v.proprietary, live.trading), value, src];
+  }
+
+  /* Thêm phiên đang chạy vào khối ngoại, GTGD (VNDirect chỉ có sau phiên): khối ngoại từ sổ lệnh VPS, giá trị khớp từ DNSE. Chỉ thêm
+     khi phiên của giá realtime mới hơn phiên cuối của VNDirect, để không ghép số của hai phiên khác nhau. */
+  function withLive(foreign, trading) {
+    const day = sessionDay();
+    if (!day) return { foreign, trading };
+    const add = (list, row) => (row && day > (list.length ? list[list.length - 1].date : "") ? [...list, row].slice(-FLOW_DAYS) : list);
+    const b = liveBook();
+    const f = b && b.foreign;
+    const fRow = f && isNum(f.buy_value) && isNum(f.sell_value)
+      ? { date: day, live: true, buy_value: f.buy_value, sell_value: f.sell_value, buy_volume: f.buy_volume, sell_volume: f.sell_volume,
+          net_value: f.buy_value - f.sell_value, room: f.room }
+      : null;
+    const rt = Realtime.get(ticker);
+    const tRow = rt && isNum(rt.value) ? { date: day, live: true, match_value: rt.value, match_volume: rt.volume, deal_value: null } : null;
+    return { foreign: add(foreign, fRow), trading: add(trading, tRow) };
   }
 
   /* Chỉ số: không có trần sàn, khối ngoại, định giá. Tham chiếu là đóng cửa phiên trước. */
@@ -434,7 +478,7 @@
     const today = todayVN();
     const f = foreign[foreign.length - 1];
     const t = prop[prop.length - 1];
-    const fTitle = f ? (f.date === today ? "hôm nay" : ddmm(f.date)) : "";
+    const fTitle = f ? `${f.date === today ? "hôm nay" : ddmm(f.date)}${f.live ? " · trong phiên" : ""}` : "";
     const buySell = (r) => [
       ["Mua / Bán", `${pair(val(bn(r.buy_value)), val(bn(r.sell_value)))} tỷ`, `KL mua ${vol(r.buy_volume)} · KL bán ${vol(r.sell_volume)}`],
       ["Ròng", val(ty(r.net_value, true), changeClass(r.net_value))],
@@ -459,6 +503,7 @@
     value: { label: "GTGD", title: "Giá trị khớp lệnh" },
   };
   const CHART = { W: 308, H: 150, top: 12, bottom: 20, left: 40, right: 4, ticks: 4, dateEvery: 5 };
+  const FLOW_DAYS = 20; // số phiên của đồ thị, khớp FLOW_DAYS của stock_panel.py
 
   /* Đồ thị cột 20 phiên với trục rõ: 4 khoảng giá trị (vạch ngang, số tỷ đồng), mốc ngày mỗi 5 phiên tính từ phiên cuối.
      Ròng: cột xanh mua ròng, đỏ bán ròng, đường 0 làm gốc. GTGD: cột một màu. Rê chuột vào cột xem số của phiên đó. */
@@ -493,9 +538,10 @@
       const v = vals[i];
       const x = left + i * band + (band - barW) / 2;
       if (isNum(v) && v !== 0) bars += `<path class="${net ? (v > 0 ? "pos" : "neg") : "val"}" d="${barPath(x, base, y(v), barW)}"/>`;
+      const day = `${ddmm(d.date)}${d.live ? " (trong phiên)" : ""}`;
       const tipText = net
-        ? `${ddmm(d.date)}: mua ${ty(d.buy_value)} · bán ${ty(d.sell_value)} · ròng ${ty(d.net_value, true)}`
-        : `${ddmm(d.date)}: khớp lệnh ${ty(d.match_value)} · thỏa thuận ${ty(d.deal_value)}`;
+        ? `${day}: mua ${ty(d.buy_value)} · bán ${ty(d.sell_value)} · ròng ${ty(d.net_value, true)}`
+        : `${day}: khớp lệnh ${ty(d.match_value)}${d.live ? "" : ` · thỏa thuận ${ty(d.deal_value)}`}`;
       hits += `<rect class="hit" x="${left + i * band}" y="${top}" width="${band}" height="${H - top - bottom}" data-tip="${esc(tipText)}"/>`;
       if ((days.length - 1 - i) % CHART.dateEvery) return;
       const cx = left + i * band + band / 2;
@@ -786,8 +832,7 @@
   function interval() {
     if (state.open !== "info" || kindOf() !== "stock") return 0;
     const sub = currentSub();
-    if (sub === "overview") return OVERVIEW_MS;
-    return sub === "book" || sub === "levels" ? LIVE_MS : 0;
+    return sub === "overview" || sub === "book" || sub === "levels" ? LIVE_MS : 0;
   }
 
   async function settle(promise) {
@@ -799,8 +844,12 @@
     const at = Date.now();
     const sub = currentSub();
     if (sub === "overview") {
-      const res = await settle(api(`panel/overview/${enc(t)}`));
-      data.overview = { ticker: t, at, ...res };
+      // Sổ lệnh VPS (khối ngoại trong phiên, trần sàn) mỗi lượt; số liệu VNDirect chỉ khi đã cũ hơn OVERVIEW_MS hoặc của mã khác.
+      const ov = data.overview;
+      const due = !ov || ov.ticker !== t || at - ov.at >= OVERVIEW_MS;
+      const [res, book] = await Promise.all([due ? settle(api(`panel/overview/${enc(t)}`)) : null, settle(api(`panel/book/${enc(t)}`))]);
+      if (res) data.overview = { ticker: t, at, ...res };
+      data.book = { ticker: t, at, error: book.error, value: book.value && book.value.book };
     } else if (sub === "book") {
       const [book, trades] = await Promise.all([settle(api(`panel/book/${enc(t)}`)), settle(api(`panel/trades/${enc(t)}`))]);
       data.book = { ticker: t, at, error: book.error, value: book.value && book.value.book };
