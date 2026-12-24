@@ -138,6 +138,12 @@
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></svg>
         <span>Tín hiệu</span>
       </button>
+      {# Hàng hóa liên quan tới doanh nghiệp (cao su: giá hợp đồng tương lai...): mới có nút, nội dung chưa làm (người dùng yêu cầu 25/12/2026) #}
+      <button type="button" data-side="goods" aria-pressed="false" title="Hàng hóa liên quan tới doanh nghiệp (đang phát triển)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>
+        <span>Hàng hóa</span>
+      </button>
       {# Trợ lý AI (js/assistant.js): khung chat mở trong bảng bên phải, chỉ có khi .env có khóa NVIDIA hoặc Gemini.
          Ba cây nến là hình của trợ lý; đang phân tích thì nến nhảy, có bản xong chưa xem thì hiện số đỏ #}
       {% if assistant.enabled %}
@@ -256,7 +262,7 @@
 {% if chart_mode == "history" %}
 <script src="{{ url_for('static', filename='js/stock-panel.js') }}"></script>
 {% endif %}
-{# Trợ lý AI (js/assistant.js), chỉ có khi .env có khóa NVIDIA hoặc Gemini: mục thứ 4 của thanh bên phải; trang không có thanh đó
+{# Trợ lý AI (js/assistant.js), chỉ có khi .env có khóa NVIDIA hoặc Gemini: mục cuối của thanh bên phải; trang không có thanh đó
    (mã nước ngoài vẽ bằng widget TradingView) thì vẫn là nút tròn góc trái dưới #}
 {% if assistant.enabled %}
 <script>window.ASSISTANT = {{ assistant | tojson }};</script>

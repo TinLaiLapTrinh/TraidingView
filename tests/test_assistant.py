@@ -276,9 +276,9 @@ def test_symbol_page_includes_assistant_when_enabled(app):
     html = app.test_client().get("/symbol/HOSE:FPT").get_data(as_text=True)
     assert "assistant.js" in html and "gemini-3.5-flash-lite" in html
     assert "nemotron" not in html  # không có khóa NVIDIA: không hiện model NVIDIA
-    # Trợ lý là mục thứ 4 của thanh bên phải, sau Thông tin, Theo dõi, Tín hiệu
+    # Trợ lý là mục cuối của thanh bên phải, sau Thông tin, Theo dõi, Tín hiệu, Hàng hóa
     sides = re.findall(r'data-side="(\w+)"', html)
-    assert sides == ["info", "watch", "signal", "ai"]
+    assert sides == ["info", "watch", "signal", "goods", "ai"]
 
 
 def test_new_chat_runs_in_background_and_saves_history(app):

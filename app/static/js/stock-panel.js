@@ -9,6 +9,7 @@
  *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục; chỉ ghi tên mã, không tải giá (người dùng chọn 24/12/2026),
  *              mỗi mã là link mở trang biểu đồ ở tab mới
  *   Tín hiệu   chưa làm
+ *   Hàng hóa   giá hàng hóa liên quan tới doanh nghiệp (cao su: hai hợp đồng tương lai...): mới có nút, nội dung chưa làm (25/12/2026)
  *   Trợ lý AI  (khi .env có khóa mô hình) khung chat của js/assistant.js, chuyển từ nút tròn góc trái dưới vào đây ngày 24/12/2026.
  *              Khung đó do assistant.js dựng và giữ (chat đang chạy không mất khi đổi mục), file này chỉ ẩn .sp-body và báo
  *              sự kiện "sidepanel"; assistant.js mở, đóng mục này qua window.SidePanel.
@@ -53,7 +54,7 @@
   const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
   const state = {
     // Trợ lý AI không mở lại khi tải trang: mở mục đó là tự gửi bản phân tích, tốn một lượt gọi mô hình
-    open: ["info", "watch", "signal"].includes(saved.open) ? saved.open : null,
+    open: ["info", "watch", "signal", "goods"].includes(saved.open) ? saved.open : null,
     sub: SUBS.some(([id]) => id === saved.sub) ? saved.sub : "overview",
     flow: ["prop", "value"].includes(saved.flow) ? saved.flow : "foreign", // đồ thị 20 phiên ở Tổng quan: khối ngoại, tự doanh, GTGD
     large: !!saved.large, // Sổ lệnh: chỉ hiện lệnh lớn
@@ -303,6 +304,8 @@
     else if (state.open === "watch") renderWatch();
     else if (state.open === "signal") {
       body.innerHTML = `<div class="sp-pad"><h2 class="sp-h">Tín hiệu</h2>${note("Phần tín hiệu đang được phát triển.")}</div>`;
+    } else if (state.open === "goods") {
+      body.innerHTML = `<div class="sp-pad"><h2 class="sp-h">Hàng hóa</h2>${note("Giá hàng hóa liên quan tới doanh nghiệp (ví dụ cao su: giá hai hợp đồng tương lai) đang được phát triển.")}</div>`;
     }
   }
 

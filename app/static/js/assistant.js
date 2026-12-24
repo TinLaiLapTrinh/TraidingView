@@ -1,6 +1,6 @@
 /* Trợ lý AI trên trang biểu đồ: khung chat, thông báo khi phân tích xong.
  *
- * Chỗ đặt: trang có thanh bên phải (stock-panel.js) thì trợ lý là mục thứ 4 "Trợ lý AI" của thanh dọc, khung chat nằm trong bảng
+ * Chỗ đặt: trang có thanh bên phải (stock-panel.js) thì trợ lý là mục cuối "Trợ lý AI" của thanh dọc, khung chat nằm trong bảng
  * bên phải (người dùng yêu cầu 24/12/2026, trước đó là nút tròn góc trái dưới). Mở, đóng đi qua window.SidePanel và sự kiện
  * "sidepanel" của stock-panel.js; khung do file này dựng một lần và giữ nguyên khi đổi sang mục khác, nên chữ đang chạy không mất.
  * Trang không có thanh đó (mã nước ngoài vẽ bằng widget TradingView) vẫn dùng nút tròn góc trái dưới.
