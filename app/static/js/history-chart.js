@@ -279,6 +279,7 @@
     layout.draw(inSlot.map((c) => c && c.el), names);
     card.classList.toggle("split", layout.split);
     for (const cell of inSlot) if (cell) cell.indicators.setFull(isFull() || layout.split);
+    inSlot.forEach((cell, i) => cell && cell.setExtra(layout.split && i > 0)); // ô thêm luôn ở chế độ Cố định, xem chart-cell.js
     for (const [cell, tab] of opening) cell.open(tab);
     activate(cellOf(tabs.current.id));
     tabs.mark(ids.filter(Boolean));

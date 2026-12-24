@@ -83,7 +83,7 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - Chỉ báo tự tính lại khi đổi khung thời gian hoặc loại giá.
 - **Khung 4h:** mỗi phiên hai nến, sáng (từ 9:00) và chiều (từ 13:00), gộp từ nến 1 giờ của DNSE ngay trên trình duyệt vì nguồn không có sẵn. Có khoảng 3 năm.
 - **Khung Tuần, Tháng** gộp từ nến ngày ngay trên trình duyệt (nguồn không có sẵn), nên dùng được cả giá điều chỉnh lẫn giá gốc. Nến cuối là tuần / tháng đang chạy, cập nhật theo nến ngày realtime.
-- **Thang giá:** **Cố định** (mặc định) giữ biểu đồ đứng yên theo chiều dọc, thang giá tự vừa với vùng đang xem. **Tự động** cho kéo biểu đồ tự do theo cả chiều ngang lẫn chiều dọc, thang giá giữ nguyên trong lúc kéo. Kéo trục giá để co giãn tay cũng chuyển sang Tự động; nhấp đúp trục giá để về Cố định. Mỗi khung chỉ báo riêng (RSI, MACD…) có nút **A** ở góc dưới bên phải: A sáng là khung đó tự vừa và đứng yên, tắt A thì kéo, co giãn tay được. **⟲** đưa về các phiên gần nhất và vừa thang giá. Lựa chọn được nhớ (khóa `stockboard.priceScale`).
+- **Thang giá:** **Cố định** (mặc định) giữ biểu đồ đứng yên theo chiều dọc, thang giá tự vừa với vùng đang xem. **Tự động** cho kéo biểu đồ tự do theo cả chiều ngang lẫn chiều dọc, thang giá giữ nguyên trong lúc kéo. Kéo trục giá để co giãn tay cũng chuyển sang Tự động; nhấp đúp trục giá để về Cố định. Mỗi khung chỉ báo riêng (RSI, MACD…) có nút **A** ở góc dưới bên phải: A sáng là khung đó tự vừa và đứng yên, tắt A thì kéo, co giãn tay được. **⟲** đưa về các phiên gần nhất và vừa thang giá. Lựa chọn được nhớ (khóa `stockboard.priceScale`) cho ô đầu; khi chia màn hình, các ô thêm (ví dụ ô W, M) luôn mở ở Cố định.
 
 ### Dự phóng trên biểu đồ
 

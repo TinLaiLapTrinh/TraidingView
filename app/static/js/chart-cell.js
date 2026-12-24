@@ -358,16 +358,30 @@
     // giữ nguyên, kéo biểu đồ tự do theo cả chiều ngang lẫn chiều dọc. Tên nút ngược tên chế độ vì người dùng đọc theo biểu đồ có
     // di chuyển hay không (chọn ngày 24/12/2026). Kéo trục giá để co giãn tay cũng sang "fixed" (thư viện tự tắt autoScale);
     // nhấp đúp trục giá để về "auto".
+    // Ô thêm khi chia màn hình (mọi ô trừ ô đầu, ví dụ ô W, M) luôn mở ở "auto" và không ghi nhớ (người dùng yêu cầu 24/12/2026):
+    // chỉ ô đầu theo lựa chọn đã lưu. Bấm nút ở ô thêm vẫn đổi được, tới lúc ô đó mở biểu đồ khác thì về "auto".
     const priceScale = () => chart.priceScale("right");
-    let scaleMode = "auto";
-    try {
-      if (localStorage.getItem(SCALE_KEY) === "fixed") scaleMode = "fixed";
-    } catch (_) { /* không có localStorage */ }
+    const remembered = () => {
+      try {
+        return localStorage.getItem(SCALE_KEY) === "fixed" ? "fixed" : "auto";
+      } catch (_) {
+        return "auto"; // không có localStorage
+      }
+    };
+    let extra = false; // đang là ô thêm khi chia màn hình
+    let scaleMode = remembered();
 
     function rememberScaleMode(mode) {
       scaleMode = mode;
-      try { localStorage.setItem(SCALE_KEY, mode); } catch (_) { /* bỏ qua */ }
+      if (!extra) try { localStorage.setItem(SCALE_KEY, mode); } catch (_) { /* bỏ qua */ }
       changed();
+    }
+
+    /* Ô này thành ô thêm (on) hay ô đầu: ô thêm về "auto", ô đầu lấy lại chế độ đã lưu. */
+    function setExtra(on) {
+      if (on === extra) return;
+      extra = on;
+      setScaleMode(on ? "auto" : remembered());
     }
 
     function setScaleMode(mode) {
@@ -710,6 +724,7 @@
         }
         if (tab.ticker !== ticker) setTicker(tab.ticker);
         if (tab.id !== tabId && pinned !== null) pin(null); // đường khóa là của tab đang xem
+        if (extra && tab.id !== tabId) setScaleMode("auto"); // ô thêm mở biểu đồ khác: về chế độ Cố định
         tabId = tab.id;
         drawings.open(tabId, ticker);
         indicators.open(tabId);
@@ -747,6 +762,7 @@
         load(state.res);
       },
       setScaleMode,
+      setExtra,
       resetView,
       keepView,
     };
