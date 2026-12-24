@@ -1662,7 +1662,8 @@
     collapseBtn.type = "button";
     collapseBtn.className = "lg-collapse";
     legendBox.appendChild(collapseBtn);
-    let collapsed = false;
+    // Chú thích chỉ báo trên khung giá mặc định thu gọn, mỗi lần mở biểu đồ đều vậy (người dùng yêu cầu 24/12/2026); bấm vẫn mở ra xem được.
+    let collapsed = true;
     collapseBtn.addEventListener("click", () => {
       collapsed = !collapsed;
       syncCollapse();
@@ -2613,6 +2614,7 @@
           inst.paneBox.remove();
         }
         tab = next;
+        collapsed = true;
         if (tab) addSaved();
       },
       openPicker,
