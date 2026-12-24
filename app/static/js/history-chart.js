@@ -5,7 +5,8 @@
  *   chart-cell.js    một ô: biểu đồ thật của một đồ thị
  *   chart-groups.js  hàng nút khối lượng, 6 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
  * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
- * Số liệu dự phóng và nguồn nến của ô đang chọn đi sang thanh Thông tin bên phải (stock-panel.js) qua sự kiện "chartinfo".
+ * Nguồn nến của ô đang chọn đi sang thanh Thông tin bên phải (stock-panel.js) qua sự kiện "chartinfo" (sự kiện còn kèm số liệu
+ * dự phóng, thanh đó thôi hiện từ 25/12/2026).
  * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
  * Riêng khi bật nút gạt "Liên kết mã" (nhớ trong trình duyệt): mọi đồ thị ở mọi tab cùng sang mã đó (tabs.retick).
  * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), chỉ có nến và khối lượng.

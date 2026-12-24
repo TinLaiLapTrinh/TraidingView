@@ -12,7 +12,7 @@
  *              sự kiện "sidepanel"; assistant.js mở, đóng mục này qua window.SidePanel.
  * Số liệu: /api/panel/overview (VNDirect), /api/panel/book (VPS), /api/panel/trades (DNSE).
  * Giá, trần sàn, khối lượng, kỹ thuật của mã đang xem lấy từ symbol.js (sự kiện "symboldata"), mã đổi theo sự kiện "symbolchange";
- * số liệu dự phóng và nguồn nến của ô đang chọn từ history-chart.js (sự kiện "chartinfo").
+ * nguồn nến của ô đang chọn từ history-chart.js (sự kiện "chartinfo").
  * Chỉ hỏi server cho phần đang mở, khi trang đang hiện.
  *
  * Chạy mượt: giá realtime tới nhiều lần mỗi giây nên mọi lần vẽ gom vào một khung hình (requestAnimationFrame), và nội dung chia
@@ -34,12 +34,11 @@
   const VN_TIME = { timeZone: "Asia/Ho_Chi_Minh", hour12: false };
   const SUBS = [
     ["overview", "Tổng quan"],
-    ["forecast", "Dự phóng"],
     ["book", "Sổ lệnh"],
     ["levels", "Mức giá"],
     ["related", "Liên quan"],
   ];
-  const INDEX_SUBS = new Set(["overview", "forecast"]); // chỉ số: không có sổ lệnh, lệnh khớp, tin của doanh nghiệp
+  const INDEX_SUBS = new Set(["overview"]); // chỉ số: không có sổ lệnh, lệnh khớp, tin của doanh nghiệp
   // Độ rộng bảng, kéo ở mép trái (người dùng yêu cầu 25/12/2026). Hẹp hơn mức đủ chỗ thì nội dung co lại: tên dòng, tên tab cắt
   // bằng "…", số giữ đủ; tới min thì không hẹp thêm. Trợ lý AI nhớ độ rộng riêng vì bảng markdown trong chat cần rộng hơn.
   // min 280: hẹp hơn thì bảng Mức giá (4 cột số) phải cuộn ngang (đo 25/12/2026).
@@ -353,7 +352,6 @@
     const view = `${ticker}|${sub}|${kind}`;
     if (kind === "other") paint(view, [note("Thanh thông tin chỉ có cho mã sàn HOSE, HNX, UPCOM.")]);
     else if (sub === "overview") paint(view, kind === "index" ? indexOverview() : stockOverview());
-    else if (sub === "forecast") paint(view, [forecastHtml()]);
     else if (sub === "book") paint(view, bookParts());
     else if (sub === "levels") paint(view, [levelsHtml()]);
     else paint(view, [`<div class="sp-pad">${note("Thông tin liên quan (tin tức, sự kiện) đang được phát triển.")}</div>`]);
@@ -523,20 +521,6 @@
     const p = 10 ** Math.floor(Math.log10(v));
     for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
     return 10 * p;
-  }
-
-  /* ---------- Dự phóng (bảng Thông số cũ): số liệu Ichimoku dự phóng của ô biểu đồ đang chọn ---------- */
-
-  function forecastHtml() {
-    const c = chart && chart.ticker === ticker ? chart : null;
-    const head = c ? ` <span class="muted">· khung ${esc(c.frame)}${c.ahead ? ` · ${c.ahead} nến tới` : ""}</span>` : "";
-    let inner;
-    if (!c) inner = note("Đang chờ biểu đồ…");
-    else if (!c.rows) inner = note("Đang tắt. Bấm số phiên ở mục Dự phóng (5, 10, 15, 20, 26) trên thanh công cụ để bật.");
-    else if (!c.rows.length) inner = note("Chưa có số liệu.");
-    else inner = `<dl class="sp-list">${c.rows.map(({ label, text }) => `<dt>${esc(label)}</dt><dd>${esc(text)}</dd>`).join("")}</dl>`;
-    return section(`Dự phóng${head}`, inner) +
-      `<p class="sp-src muted">Xác suất là khả năng giá chạm vùng đó trước, đếm từ tối đa 200 kịch bản dựng trên biến động của chính mã này; không phải xác suất tăng giá. Chỉ để tham khảo, không phải khuyến nghị mua bán.</p>`;
   }
 
   /* ---------- Sổ lệnh ---------- */
@@ -858,8 +842,7 @@
 
   document.addEventListener("chartinfo", (e) => {
     chart = e.detail;
-    const sub = currentSub();
-    if (state.open === "info" && (sub === "forecast" || sub === "overview")) schedule(false, true); // Tổng quan có dòng nguồn nến
+    if (state.open === "info" && currentSub() === "overview") schedule(false, true); // Tổng quan có dòng nguồn nến
   });
 
   /* ---------- Chú thích khi rê chuột (cột, dòng mức giá, đường delta) ---------- */
