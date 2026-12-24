@@ -82,7 +82,7 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Biến trong `config.py` | `.env.example` |
 | `MODELS`, `SYSTEM_PROMPT`, `build_context` trong `assistant.py` | `tests/test_assistant.py`; model mới phải đo thử với ngữ cảnh thật (Nemotron cần tắt suy nghĩ, xem `llm.py`) |
 | Trường `view` gửi trợ lý (`assistant-core.js`) | `clean_view` trong `assistant.py`, `tests/js/assistant.test.js` |
-| `get candles()` của `chart-cell.js`, `window.ChartPage` của `history-chart.js` | `assistant.js` đọc hai chỗ này để dựng ngữ cảnh; `stock-panel.js` gọi `ChartPage.open` |
+| `get candles()` của `chart-cell.js`, `window.ChartPage` của `history-chart.js` | `assistant.js` đọc hai chỗ này để dựng ngữ cảnh |
 | Trường trả về của `/api/panel/*`, `stock_panel.py` | `stock-panel.js`, `tests/test_stock_panel.py` |
 | Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
 

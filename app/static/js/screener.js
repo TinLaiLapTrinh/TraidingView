@@ -14,6 +14,7 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  const symbolUrl = (t) => "/symbol/" + encodeURIComponent(t);
   const marketEl = $("market");
   const filterEl = $("filter");
   const rowsEl = $("rows");
@@ -53,7 +54,7 @@
         const cls = live ? Realtime.colorClass(r) : changeClass(r.change_pct);
         return `<tr data-ticker="${esc(r.ticker)}">
           <td class="star-col">${Watchlist.star(r.ticker)}</td>
-          <td><div class="sym">${esc(r.symbol)}</div><div class="desc">${esc(r.description)}</div></td>
+          <td><a class="sym sym-link" href="${symbolUrl(r.ticker)}" target="_blank" rel="noopener" title="Mở biểu đồ ${esc(r.symbol)} ở tab mới">${esc(r.symbol)}</a><div class="desc">${esc(r.description)}</div></td>
           <td class="num ${live ? cls : ""}" data-f="price" data-price="${isNum(r.price) ? r.price : ""}">${fmt.price(r.price, r.currency)}</td>
           <td class="num ${cls}" data-f="pct">${fmt.pct(r.change_pct)}</td>
           <td class="num ${cls}" data-f="chg">${fmt.signed(r.change, r.currency)}</td>
@@ -162,9 +163,9 @@
 
   Watchlist.bind(rowsEl); // nút sao đầu dòng: thêm, bỏ mã ở danh mục theo dõi đang chọn
   rowsEl.addEventListener("click", (e) => {
-    if (e.target.closest("[data-star]")) return; // bấm sao không mở biểu đồ
+    if (e.target.closest("[data-star], a")) return; // bấm sao không mở biểu đồ; bấm tên mã thì link tự mở tab mới
     const tr = e.target.closest("tr[data-ticker]");
-    if (tr) location.href = "/symbol/" + encodeURIComponent(tr.dataset.ticker);
+    if (tr) window.open(symbolUrl(tr.dataset.ticker), "_blank", "noopener"); // bảng giá giữ nguyên ở tab này
   });
 
   // Tự làm mới khi tab đang hiển thị

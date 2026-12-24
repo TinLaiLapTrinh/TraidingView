@@ -2,7 +2,7 @@
 
 Ứng dụng Flask lấy dữ liệu cổ phiếu từ TradingView và hiển thị ngay trong giao diện Flask (Jinja + JS thuần, không cần build).
 
-- **Bảng giá**: chọn thị trường, lọc theo mã, sắp xếp, phân trang, tự làm mới.
+- **Bảng giá**: chọn thị trường, lọc theo mã, sắp xếp, phân trang, tự làm mới. Bấm tên mã hoặc dòng của mã để mở trang biểu đồ ở tab mới.
 - **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
 - **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
@@ -116,8 +116,9 @@ Chỉ có cho mã sàn HOSE, HNX, UPCOM. Mã đổi theo ô đang chọn.
 - **Thông tin liên quan** và mục **Tín hiệu:** chưa làm.
 - **Theo dõi:**
   - Danh sách mã đánh dấu sao. Nút sao nằm cạnh tên mã ở đầu trang biểu đồ, trong thanh thông tin và ở đầu mỗi dòng bảng giá.
-  - Có thể tạo nhiều danh mục, đổi tên, xóa; nút sao thêm hoặc bỏ mã ở danh mục đang chọn. Thêm mã bằng ô "Thêm mã", bấm một dòng để mở biểu đồ mã đó.
-  - Giá lấy từ TradingView mỗi 15 giây. Danh mục lưu trong trình duyệt (`stockboard.watchlists`), mỗi máy một bộ riêng.
+  - Có thể tạo nhiều danh mục, đổi tên, xóa; nút sao thêm hoặc bỏ mã ở danh mục đang chọn. Thêm mã bằng ô "Thêm mã".
+  - Danh mục chỉ ghi tên mã, không tải giá. Mỗi mã là link: bấm thì mở trang biểu đồ của mã đó ở tab mới, lúc đó mới tải dữ liệu.
+  - Danh mục lưu trong trình duyệt (`stockboard.watchlists`), mỗi máy một bộ riêng.
 - Sổ lệnh cần nguồn VPS (`VPS_ENABLED=1`); lệnh khớp và mức giá cần khóa DNSE. Thiếu thì phần đó báo lỗi, phần khác vẫn chạy.
 
 ### Dự phóng trên biểu đồ

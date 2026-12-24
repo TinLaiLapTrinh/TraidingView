@@ -1615,7 +1615,7 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 
 /* Sổ lệnh */
 .sp-depth, .sp-tape, .sp-levels, .wl-table { width: 100%; border-collapse: collapse; }
-.sp-depth th, .sp-tape th, .sp-levels th, .wl-table th { padding: 4px 4px; font-size: 11px; font-weight: 500; color: var(--muted); text-align: right; }
+.sp-depth th, .sp-tape th, .sp-levels th { padding: 4px 4px; font-size: 11px; font-weight: 500; color: var(--muted); text-align: right; }
 .sp-depth td, .sp-tape td, .sp-levels td, .wl-table td { padding: 3px 4px; text-align: right; white-space: nowrap; }
 .sp-depth th:nth-child(-n+2), .sp-depth td:nth-child(-n+2) { text-align: left; }
 .sp-depth th:nth-child(2), .sp-depth td:nth-child(2) { text-align: right; }
@@ -1682,9 +1682,11 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .wl-form { display: flex; gap: 4px; margin-bottom: 8px; }
 .wl-form input { flex: 1; min-width: 0; padding: 5px 8px; }
 .wl-form button { padding: 4px 10px; }
-.wl-table th:nth-child(2), .wl-table td:nth-child(2) { text-align: left; }
+.wl-table td:nth-child(2) { text-align: left; padding: 0; }
 .wl-table td:first-child { width: 28px; padding: 0; }
-.wl-table tbody tr { cursor: pointer; }
+.wl-link { display: block; padding: 5px 4px; } /* cả ô là link: bấm chỗ nào trên dòng (trừ sao) cũng mở tab mới */
+.wl-link b { color: var(--accent); }
+.wl-link:hover b { text-decoration: underline; }
 .wl-table tbody tr:hover td { background: var(--panel-2); }
 .wl-table tr.current td { background: rgba(41, 98, 255, .1); }
 .sp-pad .sp-empty, .sp-pad .sp-err, .sp-pad .sp-src { margin-left: 0; margin-right: 0; }

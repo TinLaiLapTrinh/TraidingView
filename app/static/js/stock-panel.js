@@ -1,9 +1,10 @@
 /* Thanh thông tin bên phải trang biểu đồ (người dùng duyệt 24/12/2026): thanh dọc ba nút ở mép phải, bấm một nút thì mở bảng,
  * bấm lại thì đóng. Đứng riêng, không thay bảng Thông số.
  *   Thông tin  Tổng quan (giao dịch hôm nay, khối ngoại, tự doanh, định giá, sở hữu) · Sổ lệnh · Mức giá · Thông tin liên quan (chưa làm)
- *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục
+ *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục; chỉ ghi tên mã, không tải giá (người dùng chọn 24/12/2026),
+ *              mỗi mã là link mở trang biểu đồ ở tab mới
  *   Tín hiệu   chưa làm
- * Số liệu: /api/panel/overview (VNDirect), /api/panel/book (VPS), /api/panel/trades (DNSE), /api/quotes cho danh mục.
+ * Số liệu: /api/panel/overview (VNDirect), /api/panel/book (VPS), /api/panel/trades (DNSE).
  * Giá, trần sàn, khối lượng của mã đang xem lấy từ symbol.js (sự kiện "symboldata"), mã đổi theo sự kiện "symbolchange".
  * Chỉ hỏi server cho phần đang mở, khi trang đang hiện.
  */
@@ -17,8 +18,6 @@
   const KEY = "stockboard.sidePanel";
   const LIVE_MS = 5000; // Sổ lệnh, Mức giá: hỏi lại mỗi 5 giây (server giữ sổ lệnh 3 giây, hỏi DNSE tối đa 3 giây một lần)
   const OVERVIEW_MS = 60000; // Tổng quan: khối ngoại trong phiên đổi chậm
-  const WATCH_MS = 15000; // giá trong danh mục theo dõi (TradingView)
-  const MAX_QUOTES = 50; // /api/quotes nhận tối đa 50 mã mỗi lần
   const TAPE_SHOWN = 80; // số dòng lệnh khớp hiện trong Sổ lệnh
   const VN_TIME = { timeZone: "Asia/Ho_Chi_Minh", hour12: false };
   const SUBS = [
@@ -39,7 +38,7 @@
 
   let ticker = window.APP.ticker;
   let quote = null; // số liệu symbol.js vừa vẽ cho `ticker` (đã đè giá realtime)
-  const data = { overview: null, book: null, trades: null, quotes: new Map() }; // mỗi mục {ticker, at, value | error}
+  const data = { overview: null, book: null, trades: null }; // mỗi mục {ticker, at, value | error}
   const isVN = (t) => window.APP.historyExchanges.includes(String(t || "").split(":")[0]);
 
   /* ---------- Định dạng ---------- */
@@ -465,7 +464,7 @@
       <form class="wl-form" id="wl-add"><input name="q" placeholder="Thêm mã, ví dụ FPT" autocomplete="off" aria-label="Thêm mã vào danh mục"><button type="submit">Thêm</button></form>
       <p class="sp-err" id="wl-err" hidden></p>
       <div id="wl-rows"></div>
-      <p class="sp-src muted">Bấm ngôi sao ở đầu trang biểu đồ, ở thanh này hoặc ở bảng giá để thêm, bỏ mã của danh mục đang chọn. Danh mục lưu trên trình duyệt này.</p>
+      <p class="sp-src muted">Bấm ngôi sao ở đầu trang biểu đồ, ở thanh này hoặc ở bảng giá để thêm, bỏ mã của danh mục đang chọn. Bấm tên mã để mở biểu đồ ở tab mới. Danh mục chỉ ghi tên mã, lưu trên trình duyệt này.</p>
     </div>`;
     renderWatchRows();
     const nameBox = body.querySelector("#wl-name input");
@@ -480,17 +479,13 @@
       box.innerHTML = note("Danh mục trống.");
       return;
     }
-    box.innerHTML = `<table class="wl-table"><thead><tr><th></th><th>Mã</th><th class="num">Giá</th><th class="num">%</th></tr></thead><tbody>${tickers
+    // Chỉ tên mã: dữ liệu của mã chỉ tải khi mở trang biểu đồ của nó (tab mới, trang đang xem giữ nguyên).
+    box.innerHTML = `<table class="wl-table"><tbody>${tickers
       .map((t) => {
-        const row = data.quotes.get(t);
-        const r = row ? Realtime.overlay({ ...row, ticker: t }) : null;
-        const cls = r ? (Realtime.get(t) ? Realtime.colorClass(r) : changeClass(r.change_pct)) : "";
         const [ex, sym] = t.split(":");
-        return `<tr data-open="${esc(t)}"${t === ticker ? ` class="current"` : ""} title="Mở biểu đồ ${esc(t)}">
+        return `<tr${t === ticker ? ` class="current"` : ""}>
           <td>${Watchlist.star(t)}</td>
-          <td><b>${esc(sym)}</b> <span class="muted">${esc(ex)}</span></td>
-          <td class="num ${cls}">${r ? fmt.price(r.price, r.currency) : "—"}</td>
-          <td class="num ${cls}">${r ? fmt.pct(r.change_pct) : "—"}</td></tr>`;
+          <td><a class="wl-link" href="/symbol/${enc(t)}" target="_blank" rel="noopener" title="Mở biểu đồ ${esc(t)} ở tab mới"><b>${esc(sym)}</b> <span class="muted">${esc(ex)}</span></a></td></tr>`;
       })
       .join("")}</tbody></table>`;
   }
@@ -512,11 +507,7 @@
         naming = what === "cancel" ? null : what;
         renderWatch();
       }
-      return;
     }
-    if (e.target.closest("[data-star]")) return; // nút sao: Watchlist.bind lo
-    const row = e.target.closest("[data-open]");
-    if (row && window.ChartPage) window.ChartPage.open(row.dataset.open);
   });
 
   body.addEventListener("submit", async (e) => {
@@ -537,7 +528,6 @@
         const found = await resolve(typed);
         if (Watchlist.has(found)) throw new Error(`${found} đã có trong danh mục.`);
         Watchlist.add(found);
-        refresh();
       }
     } catch (ex) {
       fail(ex.message);
@@ -555,7 +545,7 @@
   }
 
   addEventListener(Watchlist.CHANGE, () => {
-    if (state.open === "watch") { renderWatch(); refresh(); }
+    if (state.open === "watch") renderWatch();
   });
   Watchlist.bind(body); // mọi nút sao trong thanh (đầu bảng Thông tin, bảng Theo dõi): bấm thì thêm, bỏ; tô lại khi danh mục đổi
 
@@ -565,7 +555,6 @@
   let seq = 0;
 
   function interval() {
-    if (state.open === "watch") return WATCH_MS;
     if (state.open !== "info" || !isVN(ticker)) return 0;
     if (state.sub === "overview") return OVERVIEW_MS;
     return state.sub === "book" || state.sub === "levels" ? LIVE_MS : 0;
@@ -578,14 +567,6 @@
   async function load(mine) {
     const t = ticker;
     const at = Date.now();
-    if (state.open === "watch") {
-      const tickers = Watchlist.active.tickers.slice(0, MAX_QUOTES);
-      if (!tickers.length) return;
-      const res = await settle(api("quotes", { symbols: tickers.join(",") }));
-      if (res.value) for (const row of res.value.items || []) data.quotes.set(row.ticker, row);
-      if (mine === seq && state.open === "watch") renderWatchRows();
-      return;
-    }
     if (state.sub === "overview") {
       const res = await settle(api(`panel/overview/${enc(t)}`));
       data.overview = { ticker: t, at, ...res };
