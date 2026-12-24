@@ -92,7 +92,7 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - **Đầu trang:** mã, tên công ty và giá một dòng; các chỉ số (mở cửa, cao, thấp, khối lượng, vốn hóa, P/E…) gom thành một dải ô nhỏ. Trang rộng tối đa 1720 px như trang RRG.
 - **Hàng 1 (thanh công cụ), xếp theo việc:** khung thời gian (khi không chia ô), **ƒx Chỉ báo**, **Vẽ**, **Loại giá** (Điều chỉnh / Gốc), **Thang giá** (Tự động / Cố định / ⟲); bên phải là **Mở trên TradingView**, **Toàn màn hình**. Bảng Thông số cũ đã gộp vào mục Thông tin của thanh bên phải (24/12/2026).
 - **Hàng 2:** Khối lượng và 6 nhóm chỉ báo bên trái; mọi nút dự phóng bên phải (tầm dự phóng, Giá, Ichimoku, Dự phóng cũ). Màn hình hẹp thì phần dự phóng xuống dòng chứ không cuộn ngang.
-- **Thanh dọc bên trái:** công cụ vẽ (rộng 56 px). **Thanh dọc bên phải:** các nút Thông tin, Theo dõi, Tín hiệu và Trợ lý AI (khi có khóa mô hình); bấm một nút thì mở bảng rộng 340 px (Trợ lý AI 400 px), bấm lại thì đóng. Trình duyệt nhớ bảng nào đang mở, trừ Trợ lý AI: mở mục đó là tự gửi bản phân tích nên không tự mở lại khi tải trang.
+- **Thanh dọc bên trái:** công cụ vẽ (rộng 56 px). **Thanh dọc bên phải:** các nút Thông tin, Theo dõi, Tín hiệu và Trợ lý AI (khi có khóa mô hình); bấm một nút thì mở bảng rộng 340 px (Trợ lý AI 400 px), bấm lại thì đóng. Kéo mép trái của bảng (hoặc chọn mép rồi bấm phím mũi tên) để đổi độ rộng, từ 280 px (Trợ lý AI 320 px) tới 720 px và không quá 60% cửa sổ; trình duyệt nhớ độ rộng, Trợ lý AI nhớ riêng. Bảng hẹp thì tên dòng, tên tab cắt bằng "…", số giữ đủ. Trình duyệt nhớ bảng nào đang mở, trừ Trợ lý AI: mở mục đó là tự gửi bản phân tích nên không tự mở lại khi tải trang.
 
 ### Thanh thông tin bên phải
 

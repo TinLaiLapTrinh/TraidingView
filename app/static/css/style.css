@@ -1557,10 +1557,18 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .side-panel { position: relative; flex: none; width: 340px; border-left: 1px solid var(--border); contain: content; }
 .side-panel[hidden] { display: none; }
 .sp-body[hidden] { display: none; }
+/* Mép kéo đổi độ rộng bảng (stock-panel.js đặt width, nhớ riêng cho Trợ lý AI): dải mỏng ở mép trái, rê vào hiện vạch xanh */
+.sp-grip { position: absolute; z-index: 3; top: 0; bottom: 0; left: 0; width: 6px; cursor: col-resize; touch-action: none; }
+.sp-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--accent); opacity: 0; transition: opacity .15s; }
+.sp-grip:hover::after, .sp-grip:focus-visible::after, .sp-resizing .sp-grip::after { opacity: 1; }
+.sp-grip:focus-visible { outline: none; }
+/* Đang kéo: con trỏ kéo ở mọi chỗ, không bôi đen chữ, biểu đồ và khung TradingView không nuốt sự kiện chuột */
+.sp-resizing, .sp-resizing * { cursor: col-resize !important; user-select: none; }
+.sp-resizing iframe, .sp-resizing canvas { pointer-events: none; }
 
-/* Mục Trợ lý AI (js/assistant.js): khung chat lấp đầy bảng, rộng 400px như khung nổi cũ để bảng markdown đủ chỗ.
-   Hình ba cây nến đứng yên như các nút khác, đang phân tích thì nhảy như cột âm lượng; số đỏ: bản phân tích xong chưa xem. */
-.side-panel[data-open="ai"] { width: 400px; }
+/* Mục Trợ lý AI (js/assistant.js): khung chat lấp đầy bảng, mặc định rộng 400px như khung nổi cũ để bảng markdown đủ chỗ
+   (WIDTH trong stock-panel.js). Hình ba cây nến đứng yên như các nút khác, đang phân tích thì nhảy như cột âm lượng; số đỏ: bản
+   phân tích xong chưa xem. */
 .ai-panel.docked { position: absolute; inset: 0; z-index: auto; width: auto; height: auto; border: 0; border-radius: 0;
   box-shadow: none; backdrop-filter: none; opacity: 1; transform: none; transition: none; }
 .side-rail .ai-candles { width: 20px; height: 20px; }
@@ -1586,21 +1594,23 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .sp-name { margin-top: 2px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-price { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
 .sp-last { font-size: 22px; font-weight: 600; }
+.sp-last, .sp-price .chg { white-space: nowrap; }
 .sp-price .chg { font-size: 13px; }
-.sp-live { margin-left: auto; font-size: 11px; white-space: nowrap; }
+.sp-live { min-width: 0; margin-left: auto; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 0; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--panel); }
-.sp-tabs button { flex: 1 1 auto; padding: 8px 1px; font-size: 12.5px; white-space: nowrap; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+.sp-tabs button { flex: 1 1 auto; min-width: 0; padding: 8px 1px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
 .sp-tabs button:hover { color: var(--text); }
 .sp-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 
 .sp-sec { padding: 10px 16px 4px; border-bottom: 1px solid var(--border); }
 .sp-sec h3 { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .sp-sec h3 .muted { font-weight: 400; letter-spacing: 0; text-transform: none; }
-/* Danh sách kiểu FireAnt: mỗi dòng tên bên trái (nhạt), số bên phải (đậm), thẳng cột theo mép phải */
+/* Danh sách kiểu FireAnt: mỗi dòng tên bên trái (nhạt), số bên phải (đậm), thẳng cột theo mép phải.
+   Bảng kéo hẹp thì tên dòng cắt bằng "…", số giữ đủ (người dùng chọn 25/12/2026). */
 .sp-rows { margin: 0 0 6px; }
 .sp-rows div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 3px 0; }
-.sp-rows dt { flex: none; font-size: 12px; color: var(--muted); }
-.sp-rows dd { min-width: 0; margin: 0; font-weight: 600; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-rows dt { min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-rows dd { flex: none; margin: 0; font-weight: 600; text-align: right; white-space: nowrap; }
 .sp-seg { margin-bottom: 6px; }
 /* Mục Dự phóng: tên dòng nhỏ ở trên, câu số liệu đủ dòng ở dưới */
 .sp-list { margin: 0 0 8px; }
@@ -1678,6 +1688,8 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .sp-levels { margin: 0 12px; width: calc(100% - 24px); }
 .sp-levels th:first-child, .sp-levels td:first-child { text-align: left; }
 .sp-levels th:nth-child(2) { text-align: left; }
+/* Bảng hẹp: tiêu đề cột thanh cắt bằng "…" thay vì xuống 3, 4 dòng; max-width 0 để độ rộng cột theo .lv-cell chứ không theo chữ */
+.sp-levels th:nth-child(2) { max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-levels tr.in-va td { background: rgba(41, 98, 255, .07); }
 .sp-levels tr.poc td { font-weight: 600; }
 .sp-levels em { margin-left: 4px; padding: 0 4px; font-size: 10px; font-style: normal; font-weight: 600; color: var(--text); border: 1px solid var(--border); border-radius: 3px; }

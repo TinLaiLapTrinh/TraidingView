@@ -40,6 +40,13 @@
     ["related", "Liên quan"],
   ];
   const INDEX_SUBS = new Set(["overview", "forecast"]); // chỉ số: không có sổ lệnh, lệnh khớp, tin của doanh nghiệp
+  // Độ rộng bảng, kéo ở mép trái (người dùng yêu cầu 25/12/2026). Hẹp hơn mức đủ chỗ thì nội dung co lại: tên dòng, tên tab cắt
+  // bằng "…", số giữ đủ; tới min thì không hẹp thêm. Trợ lý AI nhớ độ rộng riêng vì bảng markdown trong chat cần rộng hơn.
+  // min 280: hẹp hơn thì bảng Mức giá (4 cột số) phải cuộn ngang (đo 25/12/2026).
+  const WIDTH = { panel: { def: 340, min: 280 }, ai: { def: 400, min: 320 } }; // px
+  const WIDTH_MAX = 720; // px
+  const WIDTH_SHARE = 0.6; // không rộng quá 60% cửa sổ, để biểu đồ còn chỗ
+  const WIDTH_STEP = 16; // px mỗi lần bấm phím mũi tên khi đang chọn mép kéo
 
   const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
   const state = {
@@ -48,6 +55,10 @@
     sub: SUBS.some(([id]) => id === saved.sub) ? saved.sub : "overview",
     flow: ["prop", "value"].includes(saved.flow) ? saved.flow : "foreign", // đồ thị 20 phiên ở Tổng quan: khối ngoại, tự doanh, GTGD
     large: !!saved.large, // Sổ lệnh: chỉ hiện lệnh lớn
+    width: Object.fromEntries(Object.keys(WIDTH).map((k) => {
+      const w = saved.width && saved.width[k];
+      return [k, isNum(w) && w > 0 ? Math.round(w) : null]; // null: chưa kéo, dùng def
+    })),
   };
   // Ai đang để bảng Thông số cũ mở mà chưa từng dùng thanh này: lần đầu mở sẵn mục Thông tin, nơi bảng đó đã gộp vào.
   try {
@@ -171,6 +182,7 @@
     persist();
     panel.hidden = !which;
     panel.dataset.open = which || "";
+    applyWidth();
     body.hidden = which === "ai"; // khung trợ lý nằm cạnh .sp-body, assistant.js tự hiện
     for (const b of rail.querySelectorAll("[data-side]")) {
       const on = b.dataset.side === which;
@@ -189,6 +201,86 @@
     const b = e.target.closest("[data-side]");
     if (b) setOpen(state.open === b.dataset.side ? null : b.dataset.side);
   });
+
+  /* ---------- Độ rộng bảng: kéo mép trái hoặc phím mũi tên ---------- */
+
+  const grip = document.createElement("div");
+  grip.className = "sp-grip";
+  grip.tabIndex = 0;
+  grip.title = "Kéo để đổi độ rộng bảng";
+  grip.setAttribute("role", "separator");
+  grip.setAttribute("aria-orientation", "vertical");
+  grip.setAttribute("aria-label", "Độ rộng bảng: kéo, hoặc phím mũi tên trái, phải");
+  panel.append(grip);
+
+  const sizeKind = () => (state.open === "ai" ? "ai" : "panel");
+  function limits(kind) {
+    const { min } = WIDTH[kind];
+    return { min, max: Math.max(min, Math.min(WIDTH_MAX, Math.round(innerWidth * WIDTH_SHARE))) };
+  }
+
+  /* Áp độ rộng đã lưu của mục đang mở. Cửa sổ hẹp lại thì co theo mà không đổi số đã lưu. */
+  function applyWidth() {
+    const kind = sizeKind();
+    const { min, max } = limits(kind);
+    const width = Math.min(max, Math.max(min, state.width[kind] || WIDTH[kind].def));
+    panel.style.width = `${width}px`;
+    grip.setAttribute("aria-valuemin", min);
+    grip.setAttribute("aria-valuemax", max);
+    grip.setAttribute("aria-valuenow", width);
+  }
+
+  function resizeTo(width) {
+    const kind = sizeKind();
+    const { min, max } = limits(kind);
+    state.width[kind] = Math.round(Math.min(max, Math.max(min, width)));
+    applyWidth();
+  }
+
+  function resized() {
+    persist();
+    document.dispatchEvent(new CustomEvent("sidepanel", { detail: { open: state.open } })); // assistant.js đặt lại thông báo nổi
+  }
+
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const right = panel.getBoundingClientRect().right; // mép phải đứng yên (thanh dọc), chỉ mép trái chạy theo chuột
+    grip.setPointerCapture(e.pointerId);
+    document.body.classList.add("sp-resizing");
+    // Mỗi lần đổi độ rộng là các biểu đồ bên cạnh vẽ lại: gom theo khung hình.
+    let want = null;
+    let raf = 0;
+    const move = (ev) => {
+      want = right - ev.clientX;
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; resizeTo(want); });
+    };
+    const end = () => {
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", end);
+      grip.removeEventListener("pointercancel", end);
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        resizeTo(want);
+      }
+      document.body.classList.remove("sp-resizing");
+      resized();
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
+  });
+
+  grip.addEventListener("keydown", (e) => {
+    const dir = e.key === "ArrowLeft" ? 1 : e.key === "ArrowRight" ? -1 : 0; // mép trái: sang trái là rộng ra
+    if (!dir) return;
+    e.preventDefault();
+    resizeTo(panel.getBoundingClientRect().width + dir * WIDTH_STEP);
+    resized();
+  });
+
+  addEventListener("resize", () => { if (state.open) applyWidth(); });
 
   function render() {
     hideTip();
