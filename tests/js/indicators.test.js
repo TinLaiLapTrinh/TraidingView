@@ -1476,6 +1476,12 @@ test("Bạch tuộc: cặp trong = EMA(tỷ lệ 15 phiên, 2) × 38 và (−EMA
   assert.deepEqual(Indicators.defaults(Indicators.get("bachtuoc")), { inner: 15, outer: 10, trend: 27 });
 });
 
+test("Bạch tuộc: hiện số nguyên ở mọi chỗ nhưng giá trị tính ra giữ nguyên phần lẻ", () => {
+  assert.equal(Indicators.get("bachtuoc").precision, 0);
+  const out = Indicators.compute("bachtuoc", steady(60), {});
+  assert.ok(!Number.isInteger(out.inner[15])); // (38 × 14) / 13 = 40,92…: chỉ làm tròn lúc hiện
+});
+
 test("Bạch tuộc: hai đường đỏ cộng lại 0,38, cặp ngoài đối xứng, cột chỉ ±30 (không có thì trống), chấm nằm ở 0", () => {
   const candles = Array.from({ length: 200 }, (_, i) => {
     const v = 100 + 15 * Math.sin(i / 9) + 4 * Math.sin(i / 2.3);

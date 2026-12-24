@@ -62,7 +62,9 @@
     desc: "các đường co về 0 là \"thắt\", tách xa 0 là \"mở\"; cặp ngoài hồng tím khi đi lên, xanh khi đi xuống; cột xanh lá ±30 và chấm xanh tại 0 là hai mẫu giá của công thức gốc (AFL Earth-2).",
     keywords: "bach tuoc octopus earth-2 earth2 9trading that mo tam ly thi truong",
     pane: "own",
-    precision: 5, // như AmiBroker (ảnh người dùng: ±1,33189; 0,33948), để so từng chữ số
+    // Số nguyên ở mọi chỗ: trục, chú thích, ô giải thích (người dùng yêu cầu 25/12/2026, trước đó 5 số lẻ như AmiBroker để so từng
+    // chữ số). Chỉ làm tròn lúc hiện, đường vẫn vẽ đúng giá trị tính ra.
+    precision: 0,
     // Bảy con số (cặp ngoài, cặp trong, cột, chấm) chiếm cả hai dòng trên khung, che mất đường: chú thích chỉ ghi tên (người dùng yêu cầu
     // 25/12/2026). Rê chuột vào đường vẫn xem được số ở ô giải thích.
     hideValues: true,
