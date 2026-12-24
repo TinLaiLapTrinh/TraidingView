@@ -593,7 +593,7 @@ def js_items(text):
 
 
 def test_web_chart_has_the_same_indicator_groups():
-    """Hàng nút khối lượng và 5 nhóm có ở cả trang này và biểu đồ của web: tên, thứ tự, chỉ báo, tham số, màu phải khớp."""
+    """Hàng nút khối lượng và 6 nhóm có ở cả trang này và biểu đồ của web: tên, thứ tự, chỉ báo, tham số, màu phải khớp."""
     web = (PATH.parent.parent / "app" / "static" / "js" / "indicators" / "groups.js").read_text(encoding="utf-8")
     groups = lambda text: re.findall(r'\{ id: "(\w+)", name: "([^"]+)",(.*?) items: \[([^\]]+)\]', text)  # noqa: E731
     here = [(gid, name, "ichimoku: true" in flags, re.findall(r"\w+", items)) for gid, name, flags, items in groups(mp.TEMPLATE)]
@@ -601,7 +601,7 @@ def test_web_chart_has_the_same_indicator_groups():
     for gid, name, _, items in groups(web):
         keys = re.findall(r"\w+", items)
         there.append((gid, name, "ichimoku" in keys, [k for k in keys if k != "ichimoku"]))
-    assert len(here) == 6
+    assert len(here) == 7
     assert there == here
 
     mine, live = js_items(mp.TEMPLATE), js_items(web)

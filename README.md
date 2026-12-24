@@ -6,7 +6,7 @@
 - **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
 - **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
-- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 14 chỉ báo kỹ thuật và Ichimoku dự phóng (Khối lượng bật sẵn; Ichimoku dự phóng bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 3) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Cố định / Tự động, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
+- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 16 chỉ báo kỹ thuật (Bạch tuộc đang chờ công thức gốc) và Ichimoku dự phóng (Khối lượng bật sẵn; Ichimoku dự phóng bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 4) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Cố định / Tự động, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
 - **Biểu đồ TradingView nhúng** cho các sàn còn lại (Mỹ, v.v.).
 - **Tìm kiếm mã** toàn cục trên thanh trên cùng.
 
@@ -44,7 +44,7 @@ app/
   routes/pages.py          trang HTML (/, /filter, /rrg, /symbol/<ticker>)
   templates/               base.html, index.html, filter.html, rrg.html, symbol.html
   static/css/style.css
-  static/js/               common, realtime (SSE giá DNSE), screener, symbol, history-chart (nối các phần của trang biểu đồ), chart-cell (một ô biểu đồ), chart-tabs (các tab), chart-layout (chia màn hình, kéo thả tab), chart-indicators, chart-groups (hàng nút khối lượng và 5 nhóm chỉ báo), chart-drawings (thanh công cụ vẽ), stock-panel (thanh thông tin bên phải), watchlist (danh mục theo dõi, nút sao), filter, rrg (biểu đồ RRG SVG)
+  static/js/               common, realtime (SSE giá DNSE), screener, symbol, history-chart (nối các phần của trang biểu đồ), chart-cell (một ô biểu đồ), chart-tabs (các tab), chart-layout (chia màn hình, kéo thả tab), chart-indicators, chart-groups (hàng nút khối lượng và 6 nhóm chỉ báo), chart-drawings (thanh công cụ vẽ), stock-panel (thanh thông tin bên phải), watchlist (danh mục theo dõi, nút sao), filter, rrg (biểu đồ RRG SVG)
   static/js/indicators/    core.js (hàm tính dùng chung + sổ đăng ký), mỗi chỉ báo một file, groups.js (nhóm nào gồm chỉ báo nào)
   static/vendor/           lightweight-charts (TradingView, Apache-2.0)
 tests/                     test API + lịch sử (không gọi mạng); tests/js: test chỉ báo
@@ -57,15 +57,16 @@ run.py                     entrypoint
 Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thuat.md). Có Khối lượng (Volume) và đủ 12 chỉ báo của tài liệu: Ichimoku Trịnh Phát, Moving Average (SMA/EMA/WMA/RMA), RSI, MACD, Aroon, DMI, RVGI, SuperTrend, Bollinger Bands, VPVR, Correlation Coefficient, Fibonacci. Thêm MFI và Vortex Indicator.
 
 - **Thêm chỉ báo:** nút **ƒx Chỉ báo** mở hộp tìm. Gõ để lọc (không cần dấu: "trung binh", "fibo"), bấm hoặc Enter để thêm. Thêm được nhiều lần cùng một chỉ báo (ví dụ hai đường MA); lần sau tự đổi màu cho dễ phân biệt.
-- **Bật cả nhóm chỉ báo một lần:** hàng nút dưới thanh công cụ có Khối lượng và 5 nhóm, giống trang backtest. Nút xanh là đang bật. Áp dụng cho biểu đồ đang chọn, mỗi biểu đồ nhớ riêng.
+- **Bật cả nhóm chỉ báo một lần:** hàng nút dưới thanh công cụ có Khối lượng và 6 nhóm, giống trang backtest. Nút xanh là đang bật. Áp dụng cho biểu đồ đang chọn, mỗi biểu đồ nhớ riêng.
 
   | Nút | Bật lên |
   |---|---|
   | Nhóm 1: Trade | Ichimoku dự phóng, RSI và MFI chung một khung, MACD (cột thấp thì nhạt), Bollinger 20, VPVR 50 hàng |
   | Nhóm 2: Cường độ | Ichimoku dự phóng, DMI, Aroon, Bollinger Bands, VPVR |
-  | Nhóm 3: Tương quan | Ichimoku dự phóng, Correlation, Bollinger Bands, VPVR |
-  | Nhóm 4: Phương tây | MA 200, 100, 50, Bollinger 20, RSI và MFI, MACD, VPVR |
-  | Nhóm 5: Thị trường | VPVR, Bollinger 22, SuperTrend 12 – 2, RVGI 10, Vortex 12 |
+  | Nhóm 3: Tâm lý thị trường | Psychological Line 12 (nét đứt 75, 25), Ulcer Index 10 (đỏ khi vượt ngưỡng 5), Bạch tuộc (chờ công thức gốc, khung trống) |
+  | Nhóm 4: Tương quan | Ichimoku dự phóng, Correlation, Bollinger Bands, VPVR |
+  | Nhóm 5: Phương tây | MA 200, 100, 50, Bollinger 20, RSI và MFI, MACD, VPVR |
+  | Nhóm 6: Thị trường | VPVR, Bollinger 22, SuperTrend 12 – 2, RVGI 10, Vortex 12 |
 
   - Chỉ báo có ở hai nhóm đang bật thì chỉ vẽ một lần. Bạn đã tự thêm sẵn (ví dụ MA 200) thì nhóm dùng luôn. Tắt nhóm thì biểu đồ về như trước khi bật.
   - Nút **⚙** mở bảng tham số, màu và độ đậm nét của nhóm, nổi trên biểu đồ; sửa ô nào thấy ngay ô đó. Tắt nhóm rồi bật lại vẫn còn cài đặt. **Về mặc định** trả lại số, màu và độ đậm gốc. Vị trí và ẩn từng đường thì chỉnh ở popup của từng chỉ báo.
@@ -90,7 +91,7 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 
 - **Đầu trang:** mã, tên công ty và giá một dòng; các chỉ số (mở cửa, cao, thấp, khối lượng, vốn hóa, P/E…) gom thành một dải ô nhỏ. Trang rộng tối đa 1720 px như trang RRG.
 - **Hàng 1 (thanh công cụ), xếp theo việc:** khung thời gian (khi không chia ô), **ƒx Chỉ báo**, **Vẽ**, **Loại giá** (Điều chỉnh / Gốc), **Thang giá** (Tự động / Cố định / ⟲); bên phải là **Mở trên TradingView**, **Thông số**, **Toàn màn hình**.
-- **Hàng 2:** Khối lượng và 5 nhóm chỉ báo bên trái; mọi nút dự phóng bên phải (tầm dự phóng, Giá, Ichimoku, Dự phóng cũ). Màn hình hẹp thì phần dự phóng xuống dòng chứ không cuộn ngang.
+- **Hàng 2:** Khối lượng và 6 nhóm chỉ báo bên trái; mọi nút dự phóng bên phải (tầm dự phóng, Giá, Ichimoku, Dự phóng cũ). Màn hình hẹp thì phần dự phóng xuống dòng chứ không cuộn ngang.
 - **Thanh dọc bên trái:** công cụ vẽ (rộng 56 px). **Thanh dọc bên phải:** ba nút Thông tin, Theo dõi, Tín hiệu; bấm một nút thì mở bảng rộng 340 px, bấm lại thì đóng. Bảng này đứng riêng, không thay bảng Thông số. Trình duyệt nhớ bảng nào đang mở.
 
 ### Thanh thông tin bên phải
@@ -124,7 +125,7 @@ Chỉ có cho mã sàn HOSE, HNX, UPCOM. Mã đổi theo ô đang chọn.
 ### Dự phóng trên biểu đồ
 
 - Nút **Dự phóng 5 / 10 / 15 / 20 / 26 / Tắt** (bên phải hàng nút nhóm chỉ báo, cùng chỗ với các nút Giá, Ichimoku, Dự phóng cũ) áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn trên 10 thì 10 nến đầu vẽ mũi tên đậm, phần sau nhạt hơn.
-- **Dự phóng chạy nền:** bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku (ví dụ chỉ dùng Nhóm 4, 5) thì Ichimoku vẫn được tính nhưng không vẽ; chỉ hiện mũi tên giá, xác suất và số liệu ở bảng Thông số, chú thích ghi "Dự phóng giá … · Ichimoku chạy nền". Bật một nhóm có Ichimoku (Nhóm 1, 2, 3) thì hiện đủ đường; tắt nhóm đó thì dự phóng vẫn chạy nền. Dự phóng chỉ dựng từ Ichimoku như trang backtest đã kiểm, không dựng từ các chỉ báo khác đang bật.
+- **Dự phóng chạy nền:** bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku (ví dụ chỉ dùng Nhóm 5, 6) thì Ichimoku vẫn được tính nhưng không vẽ; chỉ hiện mũi tên giá, xác suất và số liệu ở bảng Thông số, chú thích ghi "Dự phóng giá … · Ichimoku chạy nền". Bật một nhóm có Ichimoku (Nhóm 1, 2, 4) thì hiện đủ đường; tắt nhóm đó thì dự phóng vẫn chạy nền. Dự phóng chỉ dựng từ Ichimoku như trang backtest đã kiểm, không dựng từ các chỉ báo khác đang bật.
 - Mũi tên trắng là đường giá dự phóng, kèm xác suất làm tròn 5% (`≈65%`). Mũi tên lớn là kịch bản dễ xảy ra nhất; kịch bản khác chỉ vẽ khi từ 25% trở lên.
 - **Xác suất là khả năng giá chạm vùng đó trước, không phải xác suất tăng giá.** Số này nhạy: giá nhích một bước giá có thể đổi vài điểm, có hôm hơn 20 điểm. Khung Tháng ít dữ liệu, chỉ để tham khảo.
 - Nút **Giá** (cạnh nút tầm dự phóng) ẩn hoặc hiện mũi tên giá, các đường Ichimoku vẫn còn.

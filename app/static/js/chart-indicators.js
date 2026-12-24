@@ -6,7 +6,7 @@
  *   - chú thích ở góc trái mỗi pane: chỉ có tên; rê chuột vào mới hiện giá trị và nút ẩn/hiện, cài đặt, xóa;
  *   - nhãn chữ trên đường, vùng giá, mức giá: ẩn, rê chuột vào hình nào thì hiện nhãn của hình đó;
  *   - ô giải thích khi rê chuột vào một đường: tên, giá trị, cách tính (note của plot);
- *   - khối lượng và 5 nhóm chỉ báo bật một lần cả nhóm (khai báo ở indicators/groups.js, hàng nút ở chart-groups.js);
+ *   - khối lượng và 6 nhóm chỉ báo bật một lần cả nhóm (khai báo ở indicators/groups.js, hàng nút ở chart-groups.js);
  *   - popup cài đặt riêng cho từng chỉ báo: chọn pane ở đầu popup, tab Đầu vào (tham số) và Hiển thị (đường, độ đậm, màu),
  *     Áp dụng / OK mới vẽ lại, Hủy trả về như lúc mở;
  * và lo phần vẽ: series cho đường / histogram / mây, primitive cho hồ sơ khối lượng, các mức giá và hình vẽ tự do,
@@ -134,6 +134,20 @@
       }
     }
     return out;
+  }
+
+  /* Đường đổi màu theo ngưỡng (plot.split, Ulcer Index): điểm có giá trị > ngưỡng tô color2, còn lại color. Thư viện tô đoạn nối
+   * theo màu điểm trước, nên đoạn đi lên vượt ngưỡng vẫn mang màu dưới ngưỡng tới điểm đầu tiên vượt. Điểm trong suốt (chỗ hở) giữ nguyên. */
+  function splitColors(data, threshold, st, alpha = 1) {
+    const paint = (c) => (alpha < 1 ? withAlpha(c, alpha) : ink(c));
+    const [low, high] = [paint(st.color), paint(st.color2 || st.color)];
+    const above = new Set(); // thời điểm của các điểm trên ngưỡng
+    for (const d of data) {
+      if (d.value === undefined || d.color === "transparent") continue;
+      d.color = d.value > threshold ? high : low;
+      if (d.value > threshold) above.add(d.time);
+    }
+    return above;
   }
 
   /* Cột tô màu theo dấu của chính giá trị, hoặc của chuỗi `signs` nếu có (khối lượng: hướng nến). */
@@ -919,7 +933,7 @@
       this.legendRoom = null; // phần trên của khung riêng đang chừa cho chú thích
       this.priceLines = [];
       this.values = new Map(); // plot.key → Map(time → giá trị)
-      this.downs = new Map(); // plot.key của histogram → Set(time của các cột tô color2)
+      this.downs = new Map(); // plot.key → Set(time của các điểm tô color2: cột âm của histogram, điểm trên ngưỡng của plot.split)
       this.statics = []; // giá trị cố định cho chú thích (POC, A/B/C...)
       this.status = ""; // ví dụ "đang tải HOSE:VNINDEX…"
       this.row = document.createElement("div");
@@ -1073,13 +1087,15 @@
       // Chồng lên nến: thang giá ẩn của riêng chỉ báo (RSI 0–100 không kéo méo thang giá cổ phiếu).
       const scale = over ? { priceScaleId: this.uid } : {};
       // Khung nhỏ của nhóm chỉ báo: mức tham chiếu (70/30, 0) luôn nằm trong khung dù đường chưa tới đó; tương quan luôn từ −1 tới 1.
-      const marks = this.look && this.ownScale ? (this.type === "correlation" ? [-1, 1] : this.def.levels) : null;
+      // Đọc lại mỗi lần đo: ngưỡng theo tham số (PSY, Ulcer Index) đổi được ở ⚙ mà không dựng lại series.
+      const marks = this.look && this.ownScale ? () => (this.type === "correlation" ? [-1, 1] : this.levelValues()) : null;
       if (marks) {
         scale.autoscaleInfoProvider = (measure) => {
           const info = measure();
-          if (!info || !info.priceRange) return info;
+          const at = marks();
+          if (!info || !info.priceRange || !at.length) return info;
           const { minValue, maxValue } = info.priceRange;
-          return { ...info, priceRange: { minValue: Math.min(minValue, ...marks), maxValue: Math.max(maxValue, ...marks) } };
+          return { ...info, priceRange: { minValue: Math.min(minValue, ...at), maxValue: Math.max(maxValue, ...at) } };
         };
       }
 
@@ -1133,7 +1149,7 @@
 
       if (this.def.levels) {
         const first = [...this.handles.values()].find((h) => h.createPriceLine);
-        this.priceLines = this.def.levels.map((price) =>
+        this.priceLines = this.levelValues().map((price) =>
           first.createPriceLine({ price, color: "#787b86", lineWidth: 1, lineStyle: LW.LineStyle.Dashed, axisLabelVisible: false })
         );
       }
@@ -1195,7 +1211,14 @@
           });
         }
       }
-      for (const line of this.priceLines) line.applyOptions({ lineVisible: !this.hidden });
+      const levels = this.levelValues();
+      this.priceLines.forEach((line, k) => line.applyOptions({ lineVisible: !this.hidden, ...(k < levels.length ? { price: levels[k] } : {}) }));
+    }
+
+    /* Mức tham chiếu nét đứt: mảng cố định (RSI 70/30) hoặc hàm của tham số (PSY 75/25, ngưỡng Ulcer Index). */
+    levelValues() {
+      const { levels } = this.def;
+      return (typeof levels === "function" ? levels(this.params) : levels) || [];
     }
 
     /* Tính lại từ nến hiện có. Đường đang ẩn nhận dữ liệu rỗng để không kéo dài trục thời gian. */
@@ -1253,11 +1276,13 @@
             type === "histogram"
               ? placeHistogram(out[plot.key], offset, axis, up, down, plot.colorBy ? out[plot.colorBy] : null)
               : placeLine(out[plot.key], offset, axis, plot.gaps);
+          const above = plot.split ? splitColors(data, plot.split(this.params), st, WEIGHTS[st.weight].alpha) : null;
           if (type === "histogram" && this.tone) {
             this.toned = { key: plot.key, values: out[plot.key] || [], data, peak: null };
             this.paintTone();
           } else handle.setData(data);
           if (type === "histogram") this.downs.set(plot.key, new Set(data.filter((d) => d.color === down).map((d) => d.time)));
+          if (above) this.downs.set(plot.key, above); // số trên chú thích cùng màu với đoạn đường
           this.values.set(plot.key, new Map(data.filter((d) => d.value !== undefined).map((d) => [d.time, d.value])));
         }
       }
@@ -2684,6 +2709,6 @@
     };
   }
 
-  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, ink, WEIGHTS };
+  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, ink, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);

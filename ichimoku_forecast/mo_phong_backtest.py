@@ -43,7 +43,7 @@ Kèm những thứ KHÔNG dùng để vẽ đường dự phóng, chỉ hiện r
     khe mây     giá vừa vượt mây, mây phía trước xoắn ở chỗ mỏng: hướng từ giá tới khe đó (cloud_gap)
     xu hướng    2 đỉnh và 2 đáy gần nhất cao dần / thấp dần (trend)
     cảnh báo BB dải Bollinger của khung nhỏ hơn vừa mở hoặc vừa đóng (band_events)
-    chỉ báo     khối lượng và 5 nhóm chỉ báo, bảng tương quan với mã, ngành, chỉ số khác; công thức lấy từ chỉ báo của web (PAGE_JS)
+    chỉ báo     khối lượng và 6 nhóm chỉ báo, bảng tương quan với mã, ngành, chỉ số khác; công thức lấy từ chỉ báo của web (PAGE_JS)
 
 Trang chia được thành nhiều khung theo 6 kiểu của web (chart-layout.js): khung chính như trên, khung phụ là biểu đồ gọn của cùng mã ở
 khung Tuần, Tháng (kiểu 4 ô có thêm một khung tự chọn), chỉ để xem: nến, Ichimoku, dải Bollinger, khối lượng.
@@ -109,12 +109,13 @@ from app.services.tradingview import TradingViewClient  # noqa: E402
 OUT_DIR = Path(__file__).resolve().parent / "ket_qua"
 CHART_LIB = ROOT / "app" / "static" / "vendor" / "lightweight-charts.standalone.production.js"
 # Nhúng vào trang, đúng thứ tự phải nạp: bốn file đầu cùng công thức với file này, để tính lại khi có trendline vẽ tay; kế đó là
-# các chỉ báo của 5 nhóm, chỉ để xem; cuối cùng là bộ công cụ vẽ (chart-drawings.js), các kiểu chia khung (chart-layout.js) của web
+# các chỉ báo của 6 nhóm, chỉ để xem; cuối cùng là bộ công cụ vẽ (chart-drawings.js), các kiểu chia khung (chart-layout.js) của web
 # và những file chúng cần.
 PAGE_JS = [ROOT / "app" / "static" / "js" / f"{name}.js" for name in (
     *(f"indicators/{name}" for name in (
         "core", "ichimoku", "bollinger", "ichimoku-forecast",
-        "volume", "ma", "rsi", "mfi", "macd", "dmi", "aroon", "rvgi", "vortex", "supertrend", "vpvr", "correlation")),
+        "volume", "ma", "rsi", "mfi", "macd", "dmi", "aroon", "rvgi", "vortex", "supertrend", "vpvr", "correlation",
+        "psy", "ulcer", "bachtuoc")),
     "common", "chart-tabs", "chart-indicators", "chart-drawings", "chart-layout")]
 # Thanh công cụ vẽ và kiểu dáng của nó: lấy nguyên từ web để hai nơi luôn giống nhau. (file, chữ bắt đầu, chữ ngay sau đoạn cần lấy)
 DRAW_BAR = (ROOT / "app" / "templates" / "symbol.html", '<div class="draw-bar"', '<div class="hist-grid"')
@@ -1931,7 +1932,7 @@ __DRAW_CSS__
     <p class="how muted">Nút “Bố cục” chọn 1 trong 6 cách chia khung. Khung phụ trên là Tuần, khung phụ dưới là Tháng; kiểu 4 ô có thêm một khung tự chọn. Kéo vạch ngăn để đổi cỡ, bấm đúp vạch để về cỡ ban đầu; trình duyệt này nhớ lại. Khung phụ chạy theo mã và mốc dự báo của khung chính: nến tới mốc đó vẽ đậm, nến sau mốc vẽ mờ. Nến tuần, tháng đang chạy ghép từ các nến ngày đã đóng; Tenkan, Kijun, mây, dao găm chỉ tính tới nến đã đóng. Màu, tham số dải Bollinger và khối lượng dùng chung với khung chính; ẩn bằng con mắt thì khung phụ cũng ẩn.</p>
     <p class="how muted">Chú thích ở góc trên khung giá: số đứng trước là giá trị thật, số sau dấu → là dự phóng. Bấm con mắt để ẩn hoặc hiện từng chỉ báo, con mắt đầu tiên ẩn cả danh sách. Thanh bên trái là công cụ vẽ: “Đường xu hướng” là trendline, vẽ xong thì dự phóng được tính lại theo nó; các hình khác chỉ để xem. Hình vẽ được nhớ theo từng mã trên trình duyệt này.</p>
     <p class="how muted">Nét đứt có mũi tên: dự phóng tính tại mốc dự báo, đậm trong 10 nến đầu, nhạt từ nến 11 tới 26. Giá có từ 1 tới 3 đường (lên, xuống, đi ngang), đường dày nhất có xác suất cao nhất; khả năng dưới 25% thì không vẽ. Đầu mũi tên giá là đích: mức giá nào, ở nến thứ mấy. Số % là khả năng giá tới đích ấy trước trong 26 nến (đường ngang: không tới đích nào); giá không nhất thiết đi thẳng như mũi tên. Nét liền mờ và nến mờ bên phải vạch: những gì đã thực sự xảy ra sau đó. Mây trong 26 nến đầu sau vạch đã biết sẵn từ giá cũ nên luôn khớp, không phải dự báo; phần dự báo của mây là 26 nến tiếp theo (nến 27 tới 52). Dải xanh lá: chỗ mây mỏng của từng khung, vẽ ngang theo mức giá. Rê chuột vào một đường để xem tên, số liệu và giải thích. Cuộn để phóng to, kéo để xem vùng khác. “Khóa tự động”: thang giá tự vừa các nến đang xem. “Kéo tự do”: kéo được cả lên xuống, thang giá đứng yên; đổi mã hoặc khung thì vừa lại một lần.</p>
-    <p class="how muted">Khối lượng và 5 nhóm chỉ báo chỉ để xem, không đổi đường dự phóng và xác suất. Bấm ⚙ để đổi tham số và màu. Một chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt, ở mọi nhóm và mọi khung; trình duyệt này nhớ lại cho lần sau. Cột MACD: cao nhất trong vùng đang xem thì đậm nhất, càng thấp càng nhạt; ⚙ của nhóm 1 hoặc 4 chọn được kiểu nhạt dần (trong suốt hoặc đổi gam màu). Ichimoku nằm trong nhóm 1, 2 và 3: bấm ⚙ của nhóm để ẩn hoặc hiện từng phần (Tenkan, Kijun, mây, dao găm, mây mỏng đa khung, khe mây); số nến của từng đường cố định vì mọi dự phóng đã tính sẵn theo chúng. VPVR tính trên các nến đang hiện tới mốc dự báo, nên đổi khi bạn cuộn hoặc phóng to.</p>
+    <p class="how muted">Khối lượng và 6 nhóm chỉ báo chỉ để xem, không đổi đường dự phóng và xác suất. Bấm ⚙ để đổi tham số và màu. Một chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt, ở mọi nhóm và mọi khung; trình duyệt này nhớ lại cho lần sau. Cột MACD: cao nhất trong vùng đang xem thì đậm nhất, càng thấp càng nhạt; ⚙ của nhóm 1 hoặc 4 chọn được kiểu nhạt dần (trong suốt hoặc đổi gam màu). Ichimoku nằm trong nhóm 1, 2 và 3: bấm ⚙ của nhóm để ẩn hoặc hiện từng phần (Tenkan, Kijun, mây, dao găm, mây mỏng đa khung, khe mây); số nến của từng đường cố định vì mọi dự phóng đã tính sẵn theo chúng. VPVR tính trên các nến đang hiện tới mốc dự báo, nên đổi khi bạn cuộn hoặc phóng to.</p>
     <p class="how muted" id="tf-note"></p>
   </section>
 
@@ -2031,7 +2032,7 @@ __FRAMES__
   const shiftOf = (key) => (key === "spanA" || key === "spanB" ? SHIFT : 0);
   const fade = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, "0");
 
-  /* Các phần của chỉ báo Ichimoku, nằm trong nhóm 1, 2, 3 (xem GROUPS); ẩn hiện từng phần ở cài đặt của nhóm. */
+  /* Các phần của chỉ báo Ichimoku, nằm trong nhóm 1, 2, 4 (xem GROUPS); ẩn hiện từng phần ở cài đặt của nhóm. */
   const PARTS = [
     { id: "tenkan", label: NAME.tenkan, keys: ["tenkan"] },
     { id: "kijun", label: NAME.kijun, keys: ["kijun"] },
@@ -2729,10 +2730,10 @@ __FRAMES__
   });
   chart.subscribeCrosshairMove((p) => S && readout(p.logical === undefined || p.point === undefined ? undefined : Math.round(p.logical)));
 
-  /* ---------- Khối lượng và 5 nhóm chỉ báo ----------
+  /* ---------- Khối lượng và 6 nhóm chỉ báo ----------
    * Chỉ để xem: không tham gia đường dự phóng và xác suất. Công thức dùng chung với trang web (static/js/indicators/).
    * Biểu đồ của web có cùng hàng nút này (static/js/indicators/groups.js): sửa ITEMS, GROUPS thì sửa cả hai, test sẽ báo nếu lệch.
-   * Mỗi chỉ báo có một bộ tham số và màu, dùng chung cho mọi nhóm và mọi khung; bb22 của nhóm 5 tách khỏi bb vì khác số nến.
+   * Mỗi chỉ báo có một bộ tham số và màu, dùng chung cho mọi nhóm và mọi khung; bb22 của nhóm 6 tách khỏi bb vì khác số nến.
    * ichimoku: nhóm có Ichimoku (các đường, mây và phần dự phóng của chúng, vẽ ở drawChart); không nhóm nào như vậy đang bật thì không vẽ. */
   const [PURPLE, GREEN, RED] = ["#ab47bc", "#4caf50", "#ef5350"];
   const average = (period, ma) => ({ def: "ma", params: { period }, colors: { ma } });
@@ -2759,14 +2760,18 @@ __FRAMES__
     supertrend: { def: "supertrend", params: { period: 12, factor: 2 }, colors: { up: "#1fd66b", down: "#b0563a" }, width: 3 }, // khác hẳn màu nến tăng, giảm
     rvgi: { def: "rvgi", params: { period: 10 } },
     vortex: { def: "vortex", params: { period: 12 } },
+    psy: { def: "psy" },
+    ulcer: { def: "ulcer" },
+    bachtuoc: { def: "bachtuoc" }, // chờ công thức gốc (AFL): khung trống
   };
   const GROUPS = [
     { id: "volume", name: "Khối lượng", on: true, items: ["volume"] },
     { id: "trade", name: "Nhóm 1: Trade", on: true, ichimoku: true, items: ["rsi", "mfi", "macd", "bb", "vpvr"] },
     { id: "strength", name: "Nhóm 2: Cường độ", ichimoku: true, items: ["dmi", "aroon", "bb", "vpvr"] },
-    { id: "relation", name: "Nhóm 3: Tương quan", ichimoku: true, items: ["correlation", "bb", "vpvr"] },
-    { id: "west", name: "Nhóm 4: Phương tây", items: ["ma200", "ma100", "ma50", "bb", "rsi", "mfi", "macd", "vpvr"] },
-    { id: "market", name: "Nhóm 5: Thị trường", items: ["vpvr", "bb22", "supertrend", "rvgi", "vortex"] },
+    { id: "mood", name: "Nhóm 3: Tâm lý thị trường", items: ["psy", "ulcer", "bachtuoc"] }, // chèn vào 24/12/2026, các nhóm sau lùi một số
+    { id: "relation", name: "Nhóm 4: Tương quan", ichimoku: true, items: ["correlation", "bb", "vpvr"] },
+    { id: "west", name: "Nhóm 5: Phương tây", items: ["ma200", "ma100", "ma50", "bb", "rsi", "mfi", "macd", "vpvr"] },
+    { id: "market", name: "Nhóm 6: Thị trường", items: ["vpvr", "bb22", "supertrend", "rvgi", "vortex"] },
   ];
   const ALL_PARTS = PARTS.map((p) => p.id);
   const SAVED = "stockboard.mophong.nhom.v2", SAVED_OLD = "stockboard.mophong.nhom.v1";
@@ -2846,6 +2851,8 @@ __FRAMES__
   const titleOf = ({ def, params }) => (def.id === "correlation" ? `Tương quan ${pairName(mine.corr.show)} ${params.period}` : def.label(params));
   const labelOf = (plot, params) => (typeof plot.label === "function" ? plot.label(params) : plot.label);
   const isLine = (plot) => !plot.type || plot.type === "line" || plot.type === "histogram";
+  /* Mức tham chiếu nét chấm: mảng cố định (RSI 70/30) hoặc hàm của tham số (PSY 75/25, ngưỡng Ulcer Index). */
+  const levelsOf = (def, params) => (typeof def.levels === "function" ? def.levels(params) : def.levels) || [];
 
   /* Dựng lại các đường theo nhóm đang bật. Chỉ báo có ở nhiều nhóm thì chỉ vẽ một lần. */
   function buildStudies() {
@@ -2867,14 +2874,14 @@ __FRAMES__
           priceFormat: { type: "custom", minMove: own === undefined ? 1 : 10 ** -own, formatter: textOf(def) },
           // Mức tham chiếu (70/30, 0, ±1) luôn nằm trong khung, dù đường chưa tới đó.
           autoscaleInfoProvider: (base) => {
-            const info = base(), marks = def.id === "correlation" ? [-1, 1] : def.levels;
-            if (!info || !info.priceRange || !marks) return info;
+            const info = base(), marks = def.id === "correlation" ? [-1, 1] : levelsOf(def, params);
+            if (!info || !info.priceRange || !marks.length) return info;
             return { ...info, priceRange: { minValue: Math.min(info.priceRange.minValue, ...marks), maxValue: Math.max(info.priceRange.maxValue, ...marks) } };
           },
         }, pane);
       }
       const [first] = Object.values(study.series), [tint] = Object.values(colors);
-      for (const price of def.levels || []) first.createPriceLine({ price, color: fade(tint, 0.6), lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
+      for (const price of levelsOf(def, params)) first.createPriceLine({ price, color: fade(tint, 0.6), lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
       if (pane && !studies.some((s) => s.pane === pane)) first.attachPrimitive(layer("top", (scope) => drawPaneTop(pane, scope)));
       studies.push(study);
     }
@@ -3231,7 +3238,9 @@ __FRAMES__
     const bars = plot.type === "histogram", values = out[plot.key], sign = plot.colorBy ? out[plot.colorBy] : values, data = [];
     for (let i = 0; i <= end; i++) {
       if (!isNum(values[i])) continue;
-      const name = bars && sign[i] < 0 ? plot.key + "2" : plot.key, dim = i > cut ? 0.5 : 1;
+      // plot.split (Ulcer Index): điểm trên ngưỡng mang màu thứ hai, như cột âm của histogram.
+      const second = bars ? sign[i] < 0 : plot.split ? values[i] > plot.split(s.params) : false;
+      const name = second ? plot.key + "2" : plot.key, dim = i > cut ? 0.5 : 1;
       // Thư viện luôn nối hai điểm liền nhau, và tô đoạn nối theo màu điểm trước: muốn hở (SuperTrend đổi chiều) thì điểm trước chỗ hở để trong suốt.
       const hole = plot.gaps && i < end && !isNum(values[i + 1]);
       const color = peak ? toneOf(s, name, Math.abs(values[i]) / peak, dim) : fade(s.colors[name], hole ? 0 : ((bars && s.item.alpha) || plot.alpha || 1) * dim);
@@ -3436,7 +3445,7 @@ __FRAMES__
     studiesChanged();
   });
 
-  /* ---------- Bảng tương quan (nhóm 3) ---------- */
+  /* ---------- Bảng tương quan (nhóm 4) ---------- */
   const nameOf = (id) => (id === "@" ? state.sym : (id[0] === "s" ? "ngành " : "") + id.slice(2));
   const pairName = (pair) => { const [a, b] = pair.split("|"); return (a === "@" ? "" : nameOf(a) + " ") + "với " + nameOf(b); };
 
@@ -3499,7 +3508,7 @@ __FRAMES__
 
   /* Vì sao cặp a, b không so được; "" = được. */
   const badPair = (a, b) => (a === b || (a === "@" && sameAs(b)) ? "Hai vế là cùng một mã." : "");
-  /* Ô "So với mã" trong cài đặt nhóm 3: vẽ ngay hệ số của mã đang xem với mã vừa gõ, và thêm cặp đó vào bảng nếu chưa có. */
+  /* Ô "So với mã" trong cài đặt nhóm 4: vẽ ngay hệ số của mã đang xem với mã vừa gõ, và thêm cặp đó vào bảng nếu chưa có. */
   function compareWith(input) {
     const b = findId(input.value), wrong = b ? badPair("@", b) : noSuch(input.value);
     input.setAttribute("aria-invalid", String(Boolean(wrong)));

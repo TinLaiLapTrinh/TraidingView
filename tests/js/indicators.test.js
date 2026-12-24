@@ -5,9 +5,9 @@ const assert = require("node:assert/strict");
 
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
-const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex"];
+const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex", "psy", "ulcer", "bachtuoc"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
-const { makeTimeAxis, placeLine, placeCloud, placeHistogram, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, ink, withAlpha, WEIGHTS } = require(JS + "chart-indicators.js");
+const { makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, ink, withAlpha, WEIGHTS } = require(JS + "chart-indicators.js");
 const IndicatorGroups = require(JS + "indicators/groups.js");
 const { ITEMS, GROUPS, PARTS, PAIRS, TONES, itemsOf, fits } = IndicatorGroups;
 const { TA, Indicators } = globalThis;
@@ -1420,6 +1420,58 @@ test("Vortex: VI± = tổng lực lên, xuống ÷ tổng True Range", () => {
   const rise = Indicators.compute("vortex", Array.from({ length: 20 }, (_, i) => bar(10 + i, 8 + i, 9 + i)), { period: 12 });
   close(rise.viPlus[19], 1.5); // lên đều 1: lực lên 3, lực xuống 1, TR 2
   close(rise.viMinus[19], 0.5);
+});
+
+/* ---------- Nhóm 3: Tâm lý thị trường (yêu cầu 24/12/2026, mục 7 "Kiểm tra bắt buộc") ---------- */
+
+const closes = (values) => values.map((v) => ({ open: v, high: v, low: v, close: v, volume: 1 }));
+/* 13 giá đóng (N + 1 với N = 12) có đúng `ups` phiên tăng; phiên không tăng thì giảm 1. */
+const withUps = (ups) => closes([100, ...Array.from({ length: 12 }, (_, k) => (k < ups ? 1 : -1))].reduce((a, step, k) => (k ? [...a, a[k - 1] + step] : [step]), []));
+
+test("PSY: 100 × số phiên tăng trong N phiên ÷ N; giá trị đầu cần N + 1 giá đóng", () => {
+  close(Indicators.compute("psy", withUps(9), {}).psy[12], 75);
+  close(Indicators.compute("psy", withUps(2), {}).psy[12], 16.6667, 1e-4);
+  const out = Indicators.compute("psy", withUps(9), {}).psy;
+  assert.deepEqual(out.slice(0, 12), new Array(12).fill(null)); // 12 giá đóng chưa đủ
+  const flat = Indicators.compute("psy", closes(new Array(20).fill(100)), {}).psy;
+  assert.equal(flat[19], 0); // đứng giá không tính là tăng
+  assert.deepEqual(Indicators.compute("psy", closes([1, 2, 3]), { period: 12 }).psy, [null, null, null]); // quá ngắn: để trống, không ra 0
+  assert.deepEqual(Indicators.get("psy").levels({ upper: 80, lower: 20 }), [80, 20]);
+});
+
+test("Ulcer Index: √(tổng r² của N phiên ÷ N), r so với đỉnh N phiên tính cả phiên hiện tại", () => {
+  const out = Indicators.compute("ulcer", closes([100, 100, 100, 100, 100, 98, 96, 96, 98]), { period: 5 }).ui;
+  assert.deepEqual(out.slice(0, 8), new Array(8).fill(null)); // giá trị đầu cần 2N − 1 = 9 giá đóng
+  close(out[8], 2.8284, 1e-4); // r = 0, −2, −4, −4, −2: √(40 ÷ 5)
+  close(out[8], Math.sqrt(8));
+  assert.equal(Indicators.compute("ulcer", closes(new Array(30).fill(100)), {}).ui[29], 0);
+  assert.equal(Indicators.compute("ulcer", closes([100, 99]), {}).ui.every((v) => v === null), true);
+  assert.deepEqual(Indicators.get("ulcer").levels({ threshold: 7 }), [7]);
+  assert.deepEqual(Indicators.defaults(Indicators.get("ulcer")), { period: 10, threshold: 5 });
+});
+
+test("PSY, Ulcer Index: thêm nến mới không đổi giá trị của các nến đã có", () => {
+  const prices = Array.from({ length: 80 }, (_, i) => 100 + 10 * Math.sin(i / 4) + (i % 3));
+  for (const id of ["psy", "ulcer"]) {
+    const key = id === "psy" ? "psy" : "ui";
+    const before = Indicators.compute(id, closes(prices.slice(0, 60)), {})[key];
+    const after = Indicators.compute(id, closes(prices), {})[key];
+    assert.deepEqual(after.slice(0, 60), before, id);
+  }
+});
+
+test("Bạch tuộc: chưa có công thức gốc thì chỉ giữ khung trống, không có giá trị nào", () => {
+  const def = Indicators.get("bachtuoc");
+  assert.equal(def.compute(closes([1, 2, 3])).wait.every((v) => v === null), true);
+  assert.equal(def.label({}), "Bạch tuộc · chờ công thức gốc");
+  assert.deepEqual(def.params, []);
+});
+
+test("Đường đổi màu theo ngưỡng: điểm trên ngưỡng tô màu thứ hai, chỗ hở giữ trong suốt", () => {
+  const data = [{ time: 1, value: 4 }, { time: 2, value: 5 }, { time: 3, value: 6, color: "transparent" }, { time: 4 }, { time: 5, value: 7 }];
+  const above = splitColors(data, 5, { color: "#1565c0", color2: "#ef5350" });
+  assert.deepEqual(data.map((d) => d.color), ["#1565c0", "#1565c0", "transparent", undefined, "#ef5350"]); // = ngưỡng vẫn là dưới
+  assert.deepEqual([...above], [5]);
 });
 
 test("SuperTrend: đảo chiều khi đóng cửa vượt dải; đường ở dải dưới khi tăng, dải trên khi giảm", () => {

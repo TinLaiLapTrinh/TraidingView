@@ -3,7 +3,7 @@
  *   chart-tabs.js    các tab, mỗi tab một hay nhiều đồ thị; đồ thị là một bộ ghi nhớ (mã, khung, chỉ báo, hình vẽ)
  *   chart-layout.js  đồ thị nào của tab nằm ở ô nào, kéo thả, vạch ngăn
  *   chart-cell.js    một ô: biểu đồ thật của một đồ thị
- *   chart-groups.js  hàng nút khối lượng, 5 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
+ *   chart-groups.js  hàng nút khối lượng, 6 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
  * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
  * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
  * Riêng khi bật nút gạt "Liên kết mã" (nhớ trong trình duyệt): mọi đồ thị ở mọi tab cùng sang mã đó (tabs.retick).
@@ -26,7 +26,7 @@
   const SECTOR_HINT = "Chỉ số ngành chỉ có khung Ngày, Tuần, Tháng";
 
   // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt. Ichimoku dự phóng thôi bật sẵn (người dùng yêu cầu
-  // 23/12/2026): bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 3. FORECAST_OFF: đã tắt nó ở các tab lưu từ trước chưa.
+  // 23/12/2026): bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 4 (Trade, Cường độ, Tương quan). FORECAST_OFF: đã tắt nó ở các tab lưu từ trước chưa.
   const FORECAST = "ichimoku-forecast";
   const DEFAULTS = [
     { type: "volume" }, // chỉ báo mặc định (builtin): luôn có, ẩn được nhưng không xóa

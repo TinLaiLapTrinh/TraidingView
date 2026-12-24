@@ -32,6 +32,9 @@ Ngoài 12 chỉ báo của tài liệu gốc, app có thêm:
 |---|---------|------------------|---------|
 | 13 | [MFI](#13-mfi) | 14 | Dòng tiền vào so với dòng tiền ra |
 | 14 | [Vortex Indicator](#14-vortex-indicator) (VI+, VI−) | 14 | Lực đi lên so với lực đi xuống |
+| 15 | [Psychological Line](#15-psychological-line-psy) (PSY) | 12; ngưỡng 75, 25 | Tâm lý hưng phấn hay bi quan |
+| 16 | [Ulcer Index](#16-ulcer-index-ui) (UI) | 10; ngưỡng 5 | Mức sụt giảm so với đỉnh gần nhất |
+| 17 | [Bạch tuộc](#17-bạch-tuộc) | Chờ công thức gốc | Chưa có |
 | | [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng) | 9 – 17 – 26 – 26 – 26; 65 – 129 | Các đường và giá có thể đi tới đâu |
 
 ---
@@ -497,6 +500,68 @@ VM-  = abs(L[t] - H[t-1])
 VI+  = SUM(VM+, 14) / SUM(TR, 14)
 VI-  = SUM(VM-, 14) / SUM(TR, 14)
 ```
+
+---
+
+## 15. Psychological Line (PSY)
+
+> Không có trong tài liệu gốc. Công thức người dùng đưa ngày 24/12/2026 (nhóm 3: Tâm lý thị trường).
+
+- **Dùng để:** đo tâm lý qua tỷ lệ phiên tăng; từ 75 trở lên là hưng phấn, từ 25 trở xuống là bi quan.
+- **Tham số mặc định:** N = 12 phiên, ngưỡng trên 75, ngưỡng dưới 25 (đều chỉnh được).
+
+### Công thức
+
+| Bước | Công thức |
+|------|-----------|
+| Phiên tăng | Giá đóng cửa hôm nay > giá đóng cửa phiên trước. Đứng giá không tính là tăng |
+| PSY | 100 × số phiên tăng trong N phiên gần nhất ÷ N |
+
+Giá trị đầu tiên cần N + 1 giá đóng cửa (phiên đầu chưa có phiên trước để so). Giá đi ngang thì PSY = 0. Hiển thị: đường xanh đậm, hai đường nét đứt tại ngưỡng trên và dưới.
+
+### Biểu thức
+
+```text
+UP[t] = 1 nếu C[t] > C[t-1], ngược lại 0
+PSY   = 100 * SUM(UP, N) / N
+```
+
+---
+
+## 16. Ulcer Index (UI)
+
+> Không có trong tài liệu gốc. Công thức người dùng đưa ngày 24/12/2026 (nhóm 3: Tâm lý thị trường).
+
+- **Dùng để:** đo mức sụt giảm bình quân so với đỉnh gần nhất; trên ngưỡng là căng thẳng.
+- **Tham số mặc định:** N = 10 phiên (đổi sang 14 thì gõ 14), ngưỡng 5.
+
+### Công thức
+
+| Bước | Công thức |
+|------|-----------|
+| Đỉnh | Giá đóng cửa cao nhất N phiên gần nhất, tính cả phiên hiện tại |
+| Mức sụt | r = 100 × (Giá đóng cửa − Đỉnh) ÷ Đỉnh, tính riêng tại từng phiên |
+| UI | Căn bậc hai của (tổng r² trong N phiên gần nhất ÷ N) |
+
+Giá trị đầu tiên cần 2N − 1 giá đóng cửa. Giá đi ngang thì UI = 0. Hiển thị: đỏ khi UI > ngưỡng, xanh đậm khi UI ≤ ngưỡng, nét đứt tại ngưỡng. Ví dụ N = 5, giá đóng 100, 100, 100, 100, 100, 98, 96, 96, 98: r của 5 phiên cuối là 0, −2, −4, −4, −2, UI = √(40 ÷ 5) = 2,8284.
+
+### Biểu thức
+
+```text
+PEAK[t] = HHV(C, N)
+R[t]    = 100 * (C[t] - PEAK[t]) / PEAK[t]
+UI      = SQRT(SUM(R^2, N) / N)
+```
+
+---
+
+## 17. Bạch tuộc
+
+> Chờ công thức gốc (code AFL của AmiBroker). Chưa có code thì không đoán công thức, và không dùng "Octopus Indicator" của TradingView vì đó là chỉ báo khác.
+
+Trên biểu đồ, nhóm 3 có sẵn một khung trống ghi "Chờ công thức gốc". Khi có code AFL: chuyển đổi đúng từng dòng, giữ nguyên thông số, màu và điều kiện, chú ý cách khởi tạo của EMA, Wilders, RSI, StDev giữa AFL và JavaScript.
+
+Hình dạng để đối chiếu, không phải công thức: các đường đối xứng qua 0, thang khoảng −100 tới 100; cặp ngoài màu xanh hoặc hồng tím, cặp trong màu đỏ; các đường co về 0 khi "thắt", tách xa 0 khi "mở"; có lúc hiện cột xanh lá sau khi thắt.
 
 ---
 

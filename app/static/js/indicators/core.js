@@ -32,11 +32,12 @@
  *                     Plot "line" lấy theo weight nếu có, không thì theo width (1 px = mức 2)
  *             gaps: ngắt đường ở chỗ không có giá trị (SuperTrend)
  *             colorBy: tô histogram theo dấu của chuỗi khác (Khối lượng: hướng nến)
+ *             split(p): đường đổi màu theo ngưỡng: điểm > split(p) tô color2, còn lại color (Ulcer Index)
  *             bare: chú thích chỉ ghi số; visible: false = mặc định ẩn
  *             note(p, ahead): câu giải thích hiện khi rê chuột vào đường, ahead = số nến kể từ nến cuối (> 0 là tương lai).
  *                     Không khai báo thì hiện `desc` của chỉ báo. Đường trong hình "draw" tự mang name, note
  *             reach(p): số phiên tương lai mà hình "draw" chiếm (để chừa chỗ bên phải biểu đồ)
- *   levels    [số] – đường ngang tham chiếu cho chỉ báo pane riêng (ví dụ RSI 70/30)
+ *   levels    [số] hoặc (p) → [số] – đường ngang tham chiếu nét đứt cho chỉ báo pane riêng (RSI 70/30; PSY theo tham số)
  *   scope     "visible" = chỉ tính trên các nến đang hiện (VPVR), tính lại khi kéo biểu đồ
  *   needs(p)  [mã] – dữ liệu mã khác cần tải (Correlation); lấy qua ctx.closes(mã)
  *   frames    true – cần nến khung khác của chính mã đang xem; lấy qua ctx.source("60" hoặc "D"), chưa có thì null

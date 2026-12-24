@@ -1,4 +1,4 @@
-/* Hàng nút khối lượng và 5 nhóm chỉ báo dưới thanh công cụ của biểu đồ, cùng bảng cài đặt ⚙ của từng nhóm.
+/* Hàng nút khối lượng và 6 nhóm chỉ báo dưới thanh công cụ của biểu đồ, cùng bảng cài đặt ⚙ của từng nhóm.
  *
  * Nhóm có gì: js/indicators/groups.js. Bật, tắt, lưu: phần "Khối lượng và các nhóm chỉ báo" của js/chart-indicators.js.
  * Như thanh công cụ, mọi nút ở đây chỉ tác động đồ thị của ô đang chọn, và mỗi đồ thị nhớ riêng. Riêng thêm, bỏ chỉ báo của nhóm
@@ -137,7 +137,7 @@
       );
     }
 
-    /* Bảng tương quan của nhóm 3: mỗi dòng một mã đem so với mã đang xem. */
+    /* Bảng tương quan của nhóm 4 (Tương quan): mỗi dòng một mã đem so với mã đang xem. */
     function tableRows() {
       const { groups } = engine();
       const { symbol, period } = groups.look("correlation").params;
@@ -300,7 +300,7 @@
           b.disabled = !shown || background;
           b.title = !shown
             ? "Dự phóng đang tắt: bấm số phiên ở mục Dự phóng để bật"
-            : background ? "Ichimoku đang chạy nền, chỉ hiện mũi tên giá: bật một nhóm có Ichimoku (Nhóm 1, 2, 3) để hiện các đường" : chip.title;
+            : background ? "Ichimoku đang chạy nền, chỉ hiện mũi tên giá: bật một nhóm có Ichimoku (Nhóm 1, 2, 4) để hiện các đường" : chip.title;
         }
       }
       drawPanel();

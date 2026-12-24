@@ -1,4 +1,4 @@
-/* Khối lượng và 5 nhóm chỉ báo: hàng nút dưới thanh công cụ của biểu đồ, bấm một cái là bật cả nhóm.
+/* Khối lượng và 6 nhóm chỉ báo: hàng nút dưới thanh công cụ của biểu đồ, bấm một cái là bật cả nhóm.
  *
  * Khai báo nhóm gốc, danh sách nhóm người dùng đã sửa (lưu ở trình duyệt, xem phần cuối), không đụng DOM.
  * Bật, tắt, lưu chỉ báo của từng biểu đồ: js/chart-indicators.js. Nút và bảng ⚙: js/chart-groups.js.
@@ -44,15 +44,20 @@
     supertrend: { def: "supertrend", params: { period: 12, factor: 2 }, colors: { up: "#1fd66b", down: "#b0563a" }, weight: 4 }, // khác hẳn màu nến tăng, giảm
     rvgi: { def: "rvgi", params: { period: 10 }, weight: 3 },
     vortex: { def: "vortex", params: { period: 12 }, weight: 3 },
+    psy: { def: "psy", weight: 3 },
+    ulcer: { def: "ulcer", weight: 3 },
+    bachtuoc: { def: "bachtuoc" }, // chờ công thức gốc (AFL): khung trống
   };
 
   const GROUPS = [
     { id: "volume", name: "Khối lượng", items: ["volume"] },
     { id: "trade", name: "Nhóm 1: Trade", items: ["ichimoku", "rsi", "mfi", "macd", "bb", "vpvr"] },
     { id: "strength", name: "Nhóm 2: Cường độ", items: ["ichimoku", "dmi", "aroon", "bb", "vpvr"] },
-    { id: "relation", name: "Nhóm 3: Tương quan", items: ["ichimoku", "correlation", "bb", "vpvr"] }, // BB thêm vào nhóm 2, 3 ngày 23/12/2026
-    { id: "west", name: "Nhóm 4: Phương tây", items: ["ma200", "ma100", "ma50", "bb", "rsi", "mfi", "macd", "vpvr"] },
-    { id: "market", name: "Nhóm 5: Thị trường", items: ["vpvr", "bb22", "supertrend", "rvgi", "vortex"] },
+    // Nhóm 3 chèn vào ngày 24/12/2026, các nhóm sau lùi một số. id giữ nguyên nên phần người dùng đã sửa và các biểu đồ đã lưu không mất.
+    { id: "mood", name: "Nhóm 3: Tâm lý thị trường", items: ["psy", "ulcer", "bachtuoc"] },
+    { id: "relation", name: "Nhóm 4: Tương quan", items: ["ichimoku", "correlation", "bb", "vpvr"] }, // BB thêm vào nhóm Cường độ, Tương quan ngày 23/12/2026
+    { id: "west", name: "Nhóm 5: Phương tây", items: ["ma200", "ma100", "ma50", "bb", "rsi", "mfi", "macd", "vpvr"] },
+    { id: "market", name: "Nhóm 6: Thị trường", items: ["vpvr", "bb22", "supertrend", "rvgi", "vortex"] },
   ];
 
   const PARTS = [
@@ -66,7 +71,7 @@
     { label: () => "Khe mây", keys: ["gap"] },
   ];
 
-  const PAIRS = ["HOSE:VNINDEX", "HOSE:VN30"]; // các mã so tương quan có sẵn trong bảng của nhóm 3
+  const PAIRS = ["HOSE:VNINDEX", "HOSE:VN30"]; // các mã so tương quan có sẵn trong bảng của nhóm 4 (Tương quan)
 
   /* ---------- Nhóm người dùng đã sửa ----------
    * Người dùng yêu cầu 24/12/2026: thêm, bỏ chỉ báo trong từng nhóm; sửa một lần là mọi biểu đồ (mọi tab, mọi mã) theo. Tham số, màu,
