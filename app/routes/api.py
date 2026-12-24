@@ -560,6 +560,33 @@ def _assistant_info(ticker):
     return info, None if info else "TradingView không có thông tin mã này"
 
 
+def _assistant_market(ticker, view):
+    """Nến ngày VNINDEX cho phần thị trường chung, sức mạnh tương đối (Wyckoff): (nến, lời ghi chú nếu không có).
+
+    Chỉ ở khung Ngày (nến tuần, tháng của mã không khớp được với nến ngày của chỉ số). Nguồn lỗi thì ghi vào ngữ cảnh,
+    không im lặng bỏ qua.
+    """
+    from ..services import wyckoff
+    from ..services.history import HistoryError
+
+    exchange, _, symbol = ticker.partition(":")
+    if exchange not in current_app.config["HISTORY_EXCHANGES"] and exchange != sector_index.EXCHANGE:
+        return None, "mã nước ngoài: không so với VNINDEX"
+    if symbol == "VNINDEX":
+        return None, None
+    if view.get("res") != "D":
+        return None, "chỉ so với VNINDEX ở khung Ngày"
+    end = int(time.time())
+    first = view["candles"][0][0] if view.get("candles") else end
+    try:
+        rows = history_client().candles("VNINDEX", "D", start=min(first, end - wyckoff.MARKET_DAYS * 86400), end=end,
+                                        is_index=True)["candles"]
+    except HistoryError as exc:
+        return None, f"không lấy được VNINDEX từ VNDirect ({exc})"
+    candles = [[c["time"], c["open"], c["high"], c["low"], c["close"], c.get("volume")] for c in rows]
+    return (candles, None) if candles else (None, "VNDirect không trả nến VNINDEX")
+
+
 @bp.get("/assistant/chats")
 def assistant_chats():
     """GET /api/assistant/chats?ticker=HOSE:FPT&q=kháng cự&limit=30 — lịch sử chat, mới nhất trước.
@@ -591,7 +618,9 @@ def assistant_new_chat():
     svc = assistant()
     svc.pick_model(model)  # báo thiếu khóa, model sai trước khi hỏi TradingView
     info, note = _assistant_info(ticker)
-    return jsonify(svc.start_chat(ticker, view, info=info, info_note=note, model_id=model)), 201
+    market, market_note = _assistant_market(ticker, view)
+    return jsonify(svc.start_chat(ticker, view, info=info, info_note=note, model_id=model,
+                                  market=market, market_note=market_note)), 201
 
 
 @bp.get("/assistant/chats/<int:chat_id>")

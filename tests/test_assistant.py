@@ -11,6 +11,7 @@ from app.models import AssistantChat, AssistantMessage, Fundamental, Symbol
 from app.services import assistant as svc_mod
 from app.services.assistant import AssistantService, build_context, build_messages, clean_view, num
 from app.services.llm import GeminiClient, LlmError, NvidiaClient, ThinkFilter
+from app.services.history import HistoryError
 from app.services.tradingview import TradingViewError
 
 DAY = 86400
@@ -207,6 +208,21 @@ class FakeTV:
         return {"ticker": ticker, "symbol": ticker.split(":")[1], "type": "stock", "price": 98500, "change_pct": 1.2}
 
 
+class FakeHistory:
+    """Nến ngày VNINDEX cho phần thị trường chung: 30 phiên cùng ngày với candles(30), điểm, không nhân 1000."""
+
+    def __init__(self, error=None):
+        self.error, self.calls = error, []
+
+    def candles(self, symbol, resolution="D", start=None, end=None, *, is_index=False, adjusted=True):
+        self.calls.append((symbol, resolution, is_index))
+        if self.error:
+            raise HistoryError(self.error)
+        rows = [{"time": T0 + i * DAY, "open": 1500.0 + i, "high": 1505.0 + i, "low": 1495.0 + i, "close": 1500.0 + i,
+                 "volume": 1e8} for i in range(30)]
+        return {"candles": rows, "adjusted": False, "adjustable": False}
+
+
 @pytest.fixture
 def app(tmp_path):
     cfg = type("TestConfig", (Config,), {
@@ -216,6 +232,7 @@ def app(tmp_path):
     app = create_app(cfg)
     app.config["TESTING"] = True
     app.extensions["tradingview"] = FakeTV()
+    app.extensions["history"] = FakeHistory()  # test không gọi VNDirect thật
     with app.app_context():
         db.create_all()
         db.session.add(Symbol(ticker="HOSE:FPT", symbol="FPT", exchange="HOSE", name="CTCP FPT", group_name="Công nghệ"))
@@ -379,3 +396,30 @@ def test_message_left_running_by_restart_becomes_error(app):
         mid = msg.id
     data = app.test_client().get(f"/api/assistant/messages/{mid}").get_json()
     assert data["status"] == "error" and "khởi động lại" in data["error"]
+
+
+def test_new_chat_adds_vnindex_for_daily_frame_only(app):
+    use(app, nvidia=FakeLlm())
+    c = app.test_client()
+    ctx = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW}).get_json()["context"]
+    assert "### Thị trường chung (VNINDEX" in ctx and "VNINDEX phiên 20/01/2026: 1.529,00 điểm" in ctx
+    assert "So với VNINDEX (chỉ tính 30 phiên có ở cả hai" in ctx and "20 phiên mã" in ctx
+    assert app.extensions["history"].calls == [("VNINDEX", "D", True)]
+
+    weekly = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": {**VIEW, "res": "W"}}).get_json()["context"]
+    assert "chỉ so với VNINDEX ở khung Ngày" in weekly and len(app.extensions["history"].calls) == 1
+
+    app.extensions["history"] = FakeHistory(error="HTTP 503")
+    broken = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW}).get_json()["context"]
+    assert "không lấy được VNINDEX từ VNDirect (HTTP 503)" in broken  # nguồn lỗi: ghi vào ngữ cảnh, không im lặng
+
+
+def test_system_prompt_carries_wyckoff_rules(app):
+    llm = FakeLlm()
+    use(app, nvidia=llm)
+    c = app.test_client()
+    reply = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW}).get_json()["messages"][1]
+    wait_done(c, reply["id"])
+    system = llm.calls[0]["system"]
+    assert "PHƯƠNG PHÁP WYCKOFF" in system and "Cấu trúc Wyckoff" in system and "chưa xác định" in system
+    assert "không phải lệnh" in system and "không ra lệnh mua hay bán" in system

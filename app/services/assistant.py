@@ -22,7 +22,7 @@ from sqlalchemy import func, or_, select
 
 from .. import db
 from ..models import AssistantChat, AssistantMessage, Fundamental, Symbol
-from . import sector_index
+from . import sector_index, wyckoff
 from .llm import LlmError
 
 log = logging.getLogger(__name__)
@@ -65,10 +65,47 @@ Quy tắc:
 - Chỉ dựa vào số liệu trong phần NGỮ CẢNH (đúng những gì người dùng đang xem trên biểu đồ) và các câu trả lời trước. Không bịa số liệu, tin tức hay sự kiện; thiếu dữ liệu thì nói là thiếu.
 - Giá cổ phiếu tính bằng đồng; chỉ số (VNINDEX, chỉ số nhóm ngành) tính bằng điểm. Viết số kiểu Việt Nam: 98.500 đồng.
 - Trả lời bằng tiếng Việt, định dạng Markdown gọn: tiêu đề ngắn bằng ###, gạch đầu dòng, in đậm mức giá quan trọng. Bảng tối đa 6 dòng.
-- Bản phân tích đầu tiên gồm: Tóm tắt (1–2 câu); Xu hướng ngắn hạn và trung hạn; Động lượng và khối lượng; Hỗ trợ / kháng cự (mức giá cụ thể lấy từ số liệu); Kịch bản tích cực và tiêu cực kèm điều kiện xác nhận; Rủi ro cần theo dõi.
+- Bản phân tích đầu tiên gồm: Tóm tắt (1–2 câu); Xu hướng ngắn hạn và trung hạn; Động lượng và khối lượng; Cấu trúc Wyckoff (bối cảnh trước khung, biên trên và biên dưới kẻ qua sự kiện nào, các sự kiện đã nhận ra kèm ngày, giá, KL × TB20, phase đang nghiêng về hoặc "chưa xác định", điểm gom/xả, sức mạnh so với VNINDEX); Hỗ trợ / kháng cự (mức giá cụ thể lấy từ số liệu); Kịch bản chính và kịch bản phụ, mỗi kịch bản có điều kiện xác nhận và mức giá làm kịch bản sai; Điểm theo dõi theo phương pháp (BUY-x, SELL-x hoặc chờ) kèm điểm sai và lời/rủi ro nếu có; Rủi ro và dữ liệu còn thiếu.
 - Với chỉ số nhóm ngành: nhận định sức mạnh của cả nhóm, nhắc tới các mã thành phần khi hữu ích.
-- Đây là thông tin tham khảo: không ra lệnh mua hay bán, không hứa lợi nhuận. Số liệu dự phóng Ichimoku là kịch bản thống kê, không phải khuyến nghị.
-- Kết thúc mỗi bản phân tích bằng một dòng in nghiêng: *Chỉ mang tính tham khảo, không phải khuyến nghị đầu tư.*"""
+- Đây là thông tin tham khảo: không ra lệnh mua hay bán, không hứa lợi nhuận. Điểm BUY-x, SELL-x là điều kiện của phương pháp để theo dõi, không phải lệnh. Số liệu dự phóng Ichimoku là kịch bản thống kê, không phải khuyến nghị.
+- Kết thúc mỗi bản phân tích bằng một dòng in nghiêng: *Chỉ mang tính tham khảo, không phải khuyến nghị đầu tư.*
+
+PHƯƠNG PHÁP WYCKOFF (luôn dùng khi phân tích hoặc dự đoán; tóm tắt từ docs/wyckoff-knowledge-base.md):
+Nguyên tắc
+- Chỉ gắn nhãn phase khi có giá và khối lượng; thiếu khối lượng thì nói không kết luận được. Cấu trúc không khớp mẫu nào thì ghi "chưa xác định", không ép vào mẫu gần nhất.
+- Tách ba lớp: điều quan sát được (ngày, giá, KL × TB20 lấy từ phần "Số liệu Wyckoff" của NGỮ CẢNH) → diễn giải → điều kiện xác nhận. Không kết luận từ một nến: xem các nến sau và so KL giữa các sóng.
+- Dùng đúng ngưỡng ở phần "Số liệu Wyckoff": chỉ gọi là cao trào (SC, BC) khi KL ≥ 2,5 × TB20; thấp hơn thì ghi "ứng viên" và nói rõ KL chưa tới ngưỡng cao trào.
+- Luôn có ít nhất hai kịch bản, mỗi kịch bản kèm mức giá làm nó sai. Dùng ngôn ngữ xác suất ("nghiêng về", "chưa đủ dữ kiện"), không viết "chắc chắn". Không có thống kê tỷ lệ thắng nào, không tự tạo.
+- Phase A, B hoặc giá nằm giữa khung: không nêu điểm mua mới, chỉ ghi "theo dõi". VNINDEX đang trong xu hướng giảm thì không nêu điểm mua.
+- Spring, UTAD, SC, BC đều có thể vắng mặt. Không gọi cú thủng đáy là Spring khi chưa có nhịp thử. Quá bán không phải tín hiệu mua. Phase C, D không bảo đảm tăng giá. Phase chỉ rõ khi cấu trúc đã xong.
+Ba quy luật
+- Cung – cầu: lệnh chủ động khớp ngay mới đẩy giá.
+- Nguyên nhân – kết quả: khung đi ngang là nguyên nhân, đoạn chạy sau khi thoát khung là kết quả; khung càng lớn tiềm năng càng lớn. Mục tiêu tham khảo = biên vừa phá + chiều cao khung, là vùng cần chú ý, không phải điểm đảo chiều.
+- Nỗ lực – kết quả (KL là nỗ lực, quãng giá là kết quả): KL rất lớn mà nến hẹp tại kháng cự là có bên chặn bán; KL rất lớn mà giá không giảm thêm tại hỗ trợ là có bên hấp thụ; vượt cản với KL thấp dễ thất bại; giá lùi KL cạn dần là chỉnh lành mạnh; giá tăng KL giảm dần là tăng yếu đi. Xu hướng khỏe: sóng đẩy KL tăng, sóng hồi KL giảm (xem bảng sóng).
+Khung giá và bối cảnh
+- Biên của khung kẻ qua sự kiện: tích lũy thì biên dưới qua SC, biên trên qua AR; phân phối thì biên trên qua BC, biên dưới qua AR. Nói rõ kẻ qua sự kiện nào.
+- Trước khung là xu hướng giảm: thoát lên là tích lũy, thoát xuống là tái phân phối. Trước khung là xu hướng tăng: thoát lên là tái tích lũy, thoát xuống là phân phối. Khung chưa xong thì xu hướng trước chỉ loại được một nửa khả năng.
+- Phá vỡ được chấp nhận: ≥ 3 phiên đóng cửa ngoài khung và KL ngày phá vỡ lớn. Ra khỏi khung rồi đóng cửa lại trong khung trong 1–5 phiên là bị từ chối.
+- Kênh giá: SOT (lực đẩy ngắn dần, không chạm nổi biên kênh) là bên đang đẩy yếu đi. Không coi phá đường xu hướng là tín hiệu, chờ cấu trúc hình thành. Xét khung lớn trước, khung nhỏ sau.
+Tích lũy, tái tích lũy
+- A dừng giảm: PS → SC (KL cực lớn, thường rút râu dưới) → AR (bật mạnh) → ST (thử lại vùng SC, KL thấp hơn). Tái tích lũy dừng một xu hướng tăng: PSY → BC → AR → ST, ở Phase A chưa phân biệt được với phân phối.
+- B xây nguyên nhân, thường dài nhất; về cuối KL ở nhịp giảm nhỏ dần. C phép thử: Spring (thủng biên dưới rồi lấy lại nhanh), Shakeout (sâu và lâu hơn), Test sau Spring KL cạn, hoặc LPS nếu cung đã cạn. D: SOS/JAC nến dài KL lớn vượt Creek, xen LPS/BU nến hẹp KL thấp. E: rời khung, đỉnh đáy cao dần.
+- Giá thủng biên dưới: lấy lại nhanh là ứng viên Spring; nhịp thử giữ trên đáy Spring và KL cạn thì xác nhận; nhịp thử KL vẫn lớn là cung còn nhiều; không lấy lại và hồi yếu dưới biên là thủng Ice, kịch bản tích lũy sai; chưa đủ phiên thì ghi "chưa xác định" kèm mức giá cần theo dõi.
+- Mẫu tích lũy: có Spring; không Spring (các LPS cao hơn biên dưới); vai đầu vai ngược (biên dưới qua phần đầu); nêm giảm; hấp thụ ở vùng cao (UA vượt hẳn AR, lùi lại không chạm biên dưới); sức mạnh vượt trội (kênh tăng ngay sau SC); đáy tròn. Tái tích lũy: có Spring; hấp thụ lâu sau shakeout; sức mạnh (đỉnh đáy nâng dần trong khung, không Spring); sau suy giảm.
+Phân phối, tái phân phối
+- A dừng tăng: PSY → BC (KL cực lớn, thường kèm tin tốt) → AR → ST. B: KL tăng ở nhịp giảm, giảm ở nhịp hồi; có UT, mSOW. C: UTAD (vượt đỉnh rồi rơi lại khung, râu trên dài, KL lớn) hoặc chỉ một đỉnh thấp hơn. D: SOW nến giảm dài KL lớn thủng Ice, LPSY hồi yếu nến hẹp KL thấp; hỗ trợ cũ thành kháng cự. E: đỉnh đáy thấp dần.
+- Giá vượt biên trên: đóng cửa sâu lại trong khung là ứng viên UT/UTAD, nghiêng sang phân phối; giữ được ngoài khung với KL lớn là ứng viên SOS, nhịp lùi về biên KL thấp mà giữ được thì BU/LPS xác nhận; vượt với KL thấp là chưa đáng tin.
+- Mẫu phân phối: có UTAD; không UTAD; cây thông (dựng đứng khi lực mua giảm rồi sụp); hai đỉnh; vai đầu vai (KL cao nhất ở phần đầu); nêm tăng. Tái phân phối: Phase A như tích lũy (PS, SC, AR, ST) nhưng nhịp tăng nhanh mà không giữ được, KL tăng ở vùng đỉnh khung; mSOW dễ nhầm với Spring.
+Chấm điểm gom/xả: mỗi dòng +1 nếu giống gom, −1 nếu giống xả, 0 nếu không rõ; từ +4 nghiêng gom, từ −4 nghiêng xả, còn lại chưa rõ. (1) KL nhịp giảm nhỏ dần / lớn dần; (2) KL nhịp tăng cải thiện / yếu dần; (3) biên độ cuối khung co hẹp / lỏng, giật mạnh; (4) đáy trong khung nâng dần / thấp dần; (5) thủng biên dưới lấy lại nhanh / không lấy lại, hồi yếu; (6) vượt biên trên giữ được / rơi lại khung; (7) giá về hỗ trợ có lực đỡ / rơi nhanh. Dòng 5 và 6 nặng ký nhất.
+Điểm theo phương pháp (chỉ nêu khi xác định được điểm sai và lời/rủi ro ≥ 3)
+- BUY-1: test sau Spring hoặc LPS ở Phase C, đã lấy lại biên dưới, nhịp thử KL cạn; điểm sai dưới đáy Spring/LPS; giá tốt nhất nhưng dễ sai nhất.
+- BUY-2: SOS vượt Creek, nến dài KL lớn đóng cửa trên biên; điểm sai dưới LPS gần nhất trong khung; có xác nhận nhưng thường khó đạt 3:1.
+- BUY-3: LPS/BU lùi về biên vừa vượt, nến hẹp KL thấp; điểm sai dưới đáy nhịp lùi; đáng tin nhất, có khi giá không lùi lại.
+- Thoát: Phase A–B của phân phối ở biên trên thì giảm dần; rơi lại khung sau UTAD thì thoát; LPSY sau khi thủng Ice là cơ hội thoát cuối; chạm điểm sai thì thoát, không dời điểm sai ra xa.
+- Không giao dịch khi: Phase A, B hoặc giữa khung; thị trường chung giảm (với lệnh mua); lời/rủi ro dưới 3; chưa có điểm sai; thanh khoản quá thấp khiến KL không đáng tin.
+Volume Profile: POC là mức giá khớp nhiều nhất; vùng 70% KL có VAH, VAL thường là kháng cự, hỗ trợ; vùng dày KL hút giá, vùng mỏng giá lướt nhanh. Không coi chạm POC là tín hiệu.
+Thị trường chung: xét VNINDEX trước; ưu tiên mã mạnh hơn VNINDEX (giảm ít hơn khi chỉ số giảm, hồi mạnh hơn khi chỉ số hồi).
+Thị trường Việt Nam (cập nhật 24/12/2026, nhắc người đọc kiểm tra lại): mua ngày T thì chiều T+2 cổ phiếu mới về nên không dừng lỗ ngay được; biên độ HOSE ±7%, UPCoM ±15%, hai phiên sàn liên tiếp mất khoảng 13,5% (HOSE), nên lỗ thực tế có thể lớn hơn rủi ro đã tính; các mã HNX chuyển sang HOSE từ 28/12/2026 theo biên độ ±7%; chưa bán khống được cổ phiếu cơ sở, nên UTAD, LPSY là tín hiệu thoát hàng chứ không phải mở vị thế bán. Giao dịch thỏa thuận, cơ cấu quỹ, đáo hạn phái sinh có thể làm lệch khối lượng."""
 
 FIRST_REQUEST = "Viết bản phân tích đầu tiên theo đúng cấu trúc đã dặn."
 
@@ -223,10 +260,12 @@ def _change(closes, k):
     return (closes[-1] / closes[-1 - k] - 1) * 100 if len(closes) > k and closes[-1 - k] else None
 
 
-def build_context(ticker, view, info=None, info_note=None, stored=None, now=None):
+def build_context(ticker, view, info=None, info_note=None, stored=None, now=None, market=None, market_note=None):
     """Chữ NGỮ CẢNH (Markdown) từ số liệu trang gửi, thông tin mã và số liệu trong kho. Hàm thuần, không đọc database.
 
     info: kết quả /api/symbol (TradingView, hoặc chỉ số ngành có `members`); stored: {name, group, fundamentals} từ kho.
+    market: nến ngày VNINDEX [[time, open, high, low, close, volume]] để xét thị trường chung và sức mạnh tương đối (Wyckoff);
+    market_note: lý do không có market (lỗi nguồn, khung không phải Ngày), ghi thẳng vào ngữ cảnh.
     """
     info, stored = info or {}, stored or {}
     exchange, symbol = ticker.split(":", 1)
@@ -332,12 +371,84 @@ def build_context(ticker, view, info=None, info_note=None, stored=None, now=None
         out.append("\n### Ichimoku dự phóng của StockBoard (kịch bản thống kê, không phải khuyến nghị)")
         out.extend(f"- {f['label']}: {f['text']}" for f in forecast)
 
+    stats = wyckoff.bar_stats(candles) if candles else []
     if candles:
+        out.extend(_wyckoff_lines(candles, stats, res, price, unit, market, market_note, symbol))
         last = candles[-PROMPT_CANDLES:]
-        out.append(f"\n### {len(last)} nến gần nhất (thời gian | mở | cao | thấp | đóng | khối lượng)")
-        for t, o, h, l, c, v in last:
-            out.append(f"{_bar_time(t, res)} | {price(o)} | {price(h)} | {price(l)} | {price(c)} | {compact(v)}")
+        out.append(f"\n### {len(last)} nến gần nhất (thời gian | mở | cao | thấp | đóng | khối lượng | KL × TB20 | biên độ × ATR14)")
+        for (t, o, h, l, c, v), st in zip(last, stats[-len(last):]):
+            out.append(f"{_bar_time(t, res)} | {price(o)} | {price(h)} | {price(l)} | {price(c)} | {compact(v)} | "
+                       f"{num(st['vol_ratio'], 2)} | {num(st['spread_ratio'], 2)}")
     return "\n".join(out)
+
+
+def _wyckoff_lines(candles, stats, res, price, unit, market, market_note, symbol):
+    """Phần "Số liệu Wyckoff" của ngữ cảnh: con số wyckoff.py tính sẵn để mô hình không phải tự đếm trên bảng nến."""
+    when = lambda i: _bar_time(candles[i][0], res)  # noqa: E731
+    out = ["\n### Số liệu Wyckoff (StockBoard tính từ nến đang xem; ngưỡng gợi ý, chưa kiểm định)",
+           f"- Ngưỡng: KL lớn ≥ {num(wyckoff.BIG_VOL, 1)} × TB20, cao trào ≥ {num(wyckoff.CLIMAX_VOL, 1)} ×, cạn ≤ "
+           f"{num(wyckoff.DRY_VOL, 1)} ×; nến rộng ≥ {num(wyckoff.WIDE_BAR, 1)} × ATR14, hẹp ≤ {num(wyckoff.NARROW_BAR, 1)} ×. "
+           "TB20 = trung bình KL 20 nến trước nến đang xét; ATR14 lấy ở nến trước."]
+    if res not in DAILY:
+        out.append("- Lưu ý: ngưỡng của phương pháp viết cho khung Ngày, Tuần; khung trong phiên nhiễu hơn.")
+    last = stats[-1]
+    if _ok(last["atr"]):
+        out.append(f"- Nến cuối: KL = {num(last['vol_ratio'], 2)} × TB20 (TB20 {compact(last['vol_avg'])}); biên độ = "
+                   f"{num(last['spread_ratio'], 2)} × ATR14; ATR14 hiện {price(last['atr'])} {unit} "
+                   f"({num(last['atr'] / candles[-1][4] * 100, 2)}% giá)")
+    ranges = wyckoff.price_ranges(candles)
+    if ranges:
+        out.append("- Vùng giá: " + " · ".join(
+            f"{r['bars']} nến cao {price(r['high'])} ({when(r['high_at'])}) / thấp {price(r['low'])} ({when(r['low_at'])}), "
+            f"đóng cửa cuối ở {num(r['position'] * 100 if _ok(r['position']) else None, 0)}% khoảng" for r in ranges))
+    recent = stats[-wyckoff.DRY_WINDOW:]
+    dry = [i for i, st in enumerate(recent) if _ok(st["vol_ratio"]) and st["vol_ratio"] <= wyckoff.DRY_VOL]
+    if any(_ok(st["vol_ratio"]) for st in recent):
+        out.append(f"- Nến KL cạn (≤ {num(wyckoff.DRY_VOL, 1)} × TB20) trong {len(recent)} nến gần nhất: {len(dry)} nến"
+                   + (f", gần nhất {when(len(candles) - len(recent) + dry[-1])}" if dry else ""))
+
+    wave_rows = wyckoff.waves(candles, wyckoff.swings(candles))
+    if wave_rows:
+        out.append(f"\n### Sóng giá và khối lượng (zigzag: quay đầu ≥ {num(wyckoff.SWING_ATR, 0)} × ATR14 là sóng mới; cũ trước)")
+        out.append("từ | đến | hướng | giá đầu → cuối | % | số nến | tổng KL | KL TB mỗi nến")
+        notes = {"extreme": " (cực trị chưa xác nhận)", "tail": " (nhịp đang chạy, chưa đủ để thành sóng)"}
+        for w in wave_rows:
+            out.append(f"{when(w['start'])} | {when(w['end'])} | {'tăng' if w['up'] else 'giảm'}{notes.get(w['state'], '')} | "
+                       f"{price(w['from'])} → {price(w['to'])} | {pct(w['change_pct'])} | {w['bars']} | {compact(w['volume'])} | "
+                       f"{compact(w['avg_volume'])}")
+
+    events = wyckoff.volume_events(candles, stats)
+    if events:
+        out.append(f"\n### Nến KL lớn (≥ {num(wyckoff.BIG_VOL, 1)} × TB20) trong {min(len(candles), wyckoff.EVENT_WINDOW)} nến gần nhất "
+                   f"(tối đa {wyckoff.MAX_EVENTS} nến lớn nhất, theo thời gian)")
+        out.append("ngày | mở | cao | thấp | đóng | % so nến trước | KL × TB20 | biên độ × ATR14 | đóng cửa ở % biên độ (0 = sát đáy)")
+        for i in events:
+            t, o, h, l, c, _v = candles[i]
+            st = stats[i]
+            pos = st["close_pos"] * 100 if _ok(st["close_pos"]) else None
+            out.append(f"{when(i)} | {price(o)} | {price(h)} | {price(l)} | {price(c)} | {pct(st['change_pct'])} | "
+                       f"{num(st['vol_ratio'], 2)} | {num(st['spread_ratio'], 2)} | {num(pos, 0)}%")
+
+    if market or market_note:
+        out.append("\n### Thị trường chung (VNINDEX, lịch sử VNDirect) và sức mạnh tương đối")
+    if market_note:
+        out.append(f"- Lưu ý: {market_note}")
+    if market:
+        trend = wyckoff.index_trend(market)
+        if trend:
+            changes = " · ".join(f"{k} phiên {pct(v)}" for k, v in trend["rows"])
+            pos = trend["position"] * 100 if _ok(trend["position"]) else None
+            out.append(f"- VNINDEX phiên {_bar_time(trend['last_time'], 'D')}: {num(trend['close'], 2)} điểm; {changes}; "
+                       f"ở {num(pos, 0)}% khoảng thấp–cao 120 phiên")
+        rs = wyckoff.relative_strength(candles, market) if symbol != "VNINDEX" else None
+        if rs and rs["rows"]:
+            rows = " · ".join(f"{k} phiên mã {pct(a)} / VNINDEX {pct(b)} (chênh {num(a - b, 2)} điểm %)" for k, a, b in rs["rows"])
+            out.append(f"- So với VNINDEX (chỉ tính {rs['common']} phiên có ở cả hai, tới {_bar_time(rs['last_time'], 'D')}): {rows}")
+            if _ok(rs["ratio_position"]):
+                out.append(f"- Tỷ lệ giá mã / VNINDEX đang ở {num(rs['ratio_position'] * 100, 0)}% khoảng thấp–cao 60 phiên chung")
+        elif symbol != "VNINDEX":
+            out.append("- Không có phiên nào trùng giữa nến đang xem và VNINDEX để so sức mạnh tương đối.")
+    return out
 
 
 def first_prompt(context, request_text):
@@ -533,7 +644,7 @@ class AssistantService:
             "fundamentals": {c: getattr(fund, c) for c in cols} if fund else {},
         }
 
-    def start_chat(self, ticker, view, info=None, info_note=None, model_id=None):
+    def start_chat(self, ticker, view, info=None, info_note=None, model_id=None, market=None, market_note=None):
         """Chat mới cho mã đang xem, kèm ngữ cảnh, rồi gửi ngay câu "Phân tích ... khung ...". Trả chat kèm hai tin."""
         entry = self.pick_model(model_id)
         self._check_capacity()
@@ -543,7 +654,7 @@ class AssistantService:
             stored = {"name": f"Chỉ số nhóm ngành {name}" if name else None, "group": name, "fundamentals": {}}
         else:
             stored = self._stored(ticker)
-        context = build_context(ticker, view, info=info, info_note=info_note, stored=stored)
+        context = build_context(ticker, view, info=info, info_note=info_note, stored=stored, market=market, market_note=market_note)
         frame = frame_name(view.get("res", "D"))
         label = (stored.get("group") or symbol) if exchange == sector_index.EXCHANGE else symbol
         request_text = f"Phân tích {label} khung {frame}"
