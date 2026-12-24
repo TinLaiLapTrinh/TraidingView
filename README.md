@@ -143,7 +143,7 @@ Nút ở góc phải dải tab mở bảng 6 kiểu chia: một ô; 2 cột, tr�
 
 ### Giao diện sáng / tối
 
-Nút gạt ở góc phải thanh trên cùng (mặt trăng – mặt trời): gạt sang phải là nền sáng. Áp dụng cho mọi trang, nhớ trong trình duyệt (`stockboard.theme`). Biểu đồ toàn màn hình mang nút gạt lên cuối dải tab. Đường, chữ màu trắng tự đổi sang màu chữ khi nền sáng; màu khác giữ nguyên. Khung trợ lý AI giữ nền tối. Biểu đồ nhúng của TradingView (mã nước ngoài) đổi theo sau khi tải lại trang.
+Nút gạt ở góc phải thanh trên cùng (mặt trăng – mặt trời): gạt sang phải là nền sáng. Áp dụng cho mọi trang, nhớ trong trình duyệt (`stockboard.theme`). Biểu đồ toàn màn hình mang nút gạt lên cuối dải tab. Khi nền sáng, đường và chữ màu trắng của chỉ báo tự đổi sang màu chữ; màu quá sáng (vàng MA 100, dao găm, VPVR, xanh lá nhạt…) tự đậm lên cho rõ trên nền trắng, vẫn giữ sắc màu; màu đã đủ rõ giữ nguyên. Màu bạn chọn ở cài đặt không bị sửa, chỉ hiển thị đậm hơn khi nền sáng. Khung trợ lý AI giữ nền tối. Biểu đồ nhúng của TradingView (mã nước ngoài) đổi theo sau khi tải lại trang.
 
 ### Thanh công cụ vẽ
 

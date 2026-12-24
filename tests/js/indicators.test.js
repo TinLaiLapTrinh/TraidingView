@@ -1758,17 +1758,31 @@ test("Các dự phóng cũ: khung khác chỉ lấy nến đã đóng cửa; câ
   assert.ok(out.past.lines.every((l) => l.straight === (l.ref !== "pricePath")));
 });
 
-test("Giao diện sáng: đường trắng, xám nhạt đổi sang màu chữ; màu có sắc và giao diện tối giữ nguyên", () => {
+test("Giao diện sáng: đường trắng, xám nhạt đổi sang màu chữ; màu quá sáng tối đi đủ nổi trên nền trắng, giữ sắc; giao diện tối giữ nguyên", () => {
+  const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+  const lum = (hex) => {
+    const c = rgb(hex).map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const contrast = (hex) => 1.05 / (lum(hex) + 0.05); // so với nền trắng
   assert.equal(ink("#ffffff"), "#ffffff"); // không có Theme (Node, trang backtest): nền tối
   globalThis.Theme = { light: true };
   try {
     assert.equal(ink("#ffffff"), "#131722");
     assert.equal(ink("#d1d4dc"), "#131722");
-    assert.equal(ink("#fff59d"), "#fff59d"); // vàng nhạt của cột MACD: có sắc, giữ nguyên
-    assert.equal(ink("#2962ff"), "#2962ff");
+    assert.equal(ink("#2962ff"), "#2962ff"); // đã đủ đậm: giữ nguyên
+    assert.equal(ink("#ef5350"), "#ef5350");
+    // Vàng MA 100, vàng DG65, vàng VPVR, xanh lá SuperTrend, vàng nhạt cột MACD: tối đi tới khi đủ 3:1, sắc giữ nguyên (thứ tự các kênh không đổi).
+    for (const hex of ["#ffeb3b", "#ffd600", "#fdd835", "#1fd66b", "#fff59d", "#00c853"]) {
+      const out = ink(hex);
+      assert.ok(contrast(hex) < 3 && contrast(out) >= 3 && contrast(out) < 3.6, `${hex} → ${out}`);
+      const [a, b] = [rgb(hex), rgb(out)];
+      assert.ok([0, 1, 2].every((i) => [0, 1, 2].every((k) => a[i] <= a[k] || b[i] >= b[k])), `${hex} → ${out} đổi sắc`);
+    }
     assert.equal(withAlpha("#ffffff", 0.5), "rgba(19, 23, 34, 0.5)");
     globalThis.Theme.light = false;
     assert.equal(ink("#ffffff"), "#ffffff");
+    assert.equal(ink("#ffeb3b"), "#ffeb3b");
   } finally {
     delete globalThis.Theme;
   }

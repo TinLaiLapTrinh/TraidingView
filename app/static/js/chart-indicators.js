@@ -166,12 +166,28 @@
    * Trong Node (test) không có Theme: luôn là nền tối. */
   const isLight = () => typeof Theme !== "undefined" && Theme.light; // Theme khai báo bằng const nên không nằm trên window
   const INK = "#131722"; // = --text của giao diện sáng
+  // Giao diện sáng (người dùng yêu cầu 24/12/2026): màu chọn cho nền tối mà quá sáng (vàng MA 100, DG65, xanh lá nhạt, vàng VPVR...)
+  // gần như mất trên nền trắng. Đường, cột, chữ phải nổi trên nền trắng ít nhất MIN_CONTRAST lần (WCAG 2.1, phần không phải chữ là 3:1):
+  // thiếu thì tối dần từng bước DARKEN, giữ nguyên sắc màu. Màu xám sáng (trắng của MA 200, mũi tên giá) đổi hẳn sang màu chữ.
+  const MIN_CONTRAST = 3;
+  const DARKEN = 0.92;
+  const inked = new Map(); // màu gốc → màu cho nền sáng; cột MACD tô từng cột nên phải nhớ
+  const channel = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
   function ink(hex) {
     if (!isLight() || !HEX.test(hex)) return hex;
-    const n = parseInt(hex.slice(1), 16);
-    const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-    const grey = Math.max(r, g, b) - Math.min(r, g, b) < 40;
-    return grey && 0.3 * r + 0.59 * g + 0.11 * b > 180 ? INK : hex;
+    const key = hex.toLowerCase();
+    if (inked.has(key)) return inked.get(key);
+    const n = parseInt(key.slice(1), 16);
+    let rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    const [r, g, b] = rgb;
+    let out = INK;
+    if (Math.max(r, g, b) - Math.min(r, g, b) >= 40 || 0.3 * r + 0.59 * g + 0.11 * b <= 180) {
+      while (1.05 / (luminance(rgb) + 0.05) < MIN_CONTRAST) rgb = rgb.map((v) => Math.floor(v * DARKEN));
+      out = `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+    }
+    inked.set(key, out);
+    return out;
   }
 
   function withAlpha(hex, alpha) {
@@ -393,7 +409,7 @@
       ctx.stroke();
       if (!prim.hover) continue;
       ctx.font = font;
-      ctx.fillStyle = color;
+      ctx.fillStyle = ink(color);
       ctx.textBaseline = "bottom";
       const text = `${level.label} (${fmt.num(level.price, 2)})`;
       // Gần mép phải (ví dụ C nằm ở mấy phiên cuối) thì lùi nhãn vào trong cho khỏi bị cắt.
@@ -405,7 +421,7 @@
       const x = ts.timeToCoordinate(p.time);
       const y = prim.series.priceToCoordinate(p.price);
       if (x === null || y === null) continue;
-      ctx.fillStyle = color;
+      ctx.fillStyle = ink(color);
       ctx.beginPath();
       ctx.arc(x, y, 3, 0, Math.PI * 2);
       ctx.fill();

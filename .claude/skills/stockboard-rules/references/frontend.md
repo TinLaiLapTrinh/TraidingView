@@ -50,7 +50,7 @@ Nút tròn góc trái dưới của trang biểu đồ (`assistant.js`, phần t
 Một file `style.css`, chia phần bằng chú thích `/* ---------- Tên ---------- */`. Có hai giao diện: tối (`:root`) và sáng (`[data-theme="light"]`), đổi bằng nút gạt trên thanh trên cùng (từ 24/12/2026).
 
 - Dùng biến màu ở `:root` (`--bg`, `--panel`, `--border`, `--text`, `--muted`, `--accent`, `--up`, `--down`, `--flat`, `--ceil`, `--floor`, `--shadow`, `--overlay`, `--pressed`...), không viết mã màu mới nếu đã có biến tương ứng. Thêm biến mới thì khai báo ở cả hai khối, và nếu nằm trong phần CSS trang backtest chép (thanh vẽ, bảng chia khung) thì thêm vào `:root` của `mo_phong_backtest.py` (có test kiểm tra).
-- Màu vẽ bằng canvas, JavaScript: nền biểu đồ lấy từ `Theme.chart` (`common.js`), màu trắng đi qua `ink()` (`chart-indicators.js`) để đổi sang màu chữ khi nền sáng. `Theme` khai báo bằng `const` nên không có trên `window`: đọc bằng `typeof Theme !== "undefined" && Theme.light`. Đổi giao diện bắn sự kiện `themechange` trên `window`.
+- Màu vẽ bằng canvas, JavaScript: nền biểu đồ lấy từ `Theme.chart` (`common.js`), màu của chỉ báo đi qua `ink()` (`chart-indicators.js`): khi nền sáng, trắng và xám nhạt đổi sang màu chữ, màu quá sáng (vàng, xanh lá nhạt) tối dần tới khi nổi trên nền trắng 3:1, giữ sắc. Màu mặc định của chỉ báo vẫn chọn cho nền tối. `Theme` khai báo bằng `const` nên không có trên `window`: đọc bằng `typeof Theme !== "undefined" && Theme.light`. Đổi giao diện bắn sự kiện `themechange` trên `window`.
 - Quy ước bảng giá Việt Nam: tăng xanh, giảm đỏ, đứng giá vàng, trần tím, sàn xanh lơ.
 - Không chỉ dùng màu để truyền thông tin, luôn kèm chữ hoặc dấu.
 - Cột số dùng lớp `num` (căn phải, chữ số đều nhau).
