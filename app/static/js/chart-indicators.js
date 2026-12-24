@@ -1373,17 +1373,18 @@
     }
 
     renderRow() {
-      const lines = this.def.plots.filter((p) => hasValues(p) && this.isShown(p));
+      const nameOnly = Boolean(this.def.hideValues); // chú thích chỉ ghi tên
+      const lines = nameOnly ? [] : this.def.plots.filter((p) => hasValues(p) && this.isShown(p));
       const named = this.def.plots.filter(hasValues).length > 1;
       const values = lines.map(
         (plot) =>
           `<span class="lg-val">${named && !plot.bare ? `<span class="muted">${esc(this.plotLabel(plot))}</span> ` : ""}` +
           `<b data-plot="${esc(plot.key)}" style="color:${ink(this.styles[plot.key].color)}">—</b></span>`
       );
-      if (this.ref && !this.hidden) {
+      if (this.ref && !this.hidden && !nameOnly) {
         values.unshift(`<span class="lg-val"><span class="muted">Giá</span> <b data-plot="${REF}" style="color:${REF_COLOR}">—</b></span>`);
       }
-      const statics = this.statics.map(
+      const statics = (nameOnly ? [] : this.statics).map(
         (s) => `<span class="lg-val"><span class="muted">${esc(s.label)}</span> <b>${esc(this.staticText(s))}</b></span>`
       );
       const button = (act, title, icon) =>

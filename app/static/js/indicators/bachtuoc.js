@@ -63,6 +63,9 @@
     keywords: "bach tuoc octopus earth-2 earth2 9trading that mo tam ly thi truong",
     pane: "own",
     precision: 5, // như AmiBroker (ảnh người dùng: ±1,33189; 0,33948), để so từng chữ số
+    // Bảy con số (cặp ngoài, cặp trong, cột, chấm) chiếm cả hai dòng trên khung, che mất đường: chú thích chỉ ghi tên (người dùng yêu cầu
+    // 25/12/2026). Rê chuột vào đường vẫn xem được số ở ô giải thích.
+    hideValues: true,
     params: [
       { key: "inner", short: "trong", label: "Số phiên cặp trong (đỏ)", type: "int", default: 15, min: 2, max: 200 },
       { key: "outer", short: "ngoài", label: "Số phiên cặp ngoài", type: "int", default: 10, min: 2, max: 200 },

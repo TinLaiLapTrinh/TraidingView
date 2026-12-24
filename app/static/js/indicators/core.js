@@ -18,6 +18,7 @@
  *   paneHeight chiều cao pane riêng (px); pinBottom: pane riêng luôn nằm dưới cùng (Khối lượng)
  *   builtin   chỉ báo mặc định: luôn có trên biểu đồ, chỉ một bản, ẩn được nhưng không xóa
  *   pinValues giá trị luôn hiện trên chú thích; không khai báo thì chỉ hiện khi rê chuột, cho đỡ rối
+ *   hideValues chú thích chỉ ghi tên, không ghi số kể cả khi rê chuột (Bạch tuộc: bảy con số che hết khung); số vẫn có ở ô giải thích
  *   collapseHidden  ẩn = tắt hẳn: gỡ pane riêng thay vì để trống
  *   params    [{ key, short, label, type: "int" | "number" | "select" | "symbol", default, min, max, step, options }]
  *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX)
