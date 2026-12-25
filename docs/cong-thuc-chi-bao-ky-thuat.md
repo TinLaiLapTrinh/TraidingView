@@ -659,7 +659,7 @@ Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dư
 
 Kịch bản chạm vùng chỉ ghi ở chú thích (dòng "Chạm vùng trước"), không vẽ. Mã có dưới 30 đoạn giá cũ (83 nến khi H = 10) thì không có kịch bản.
 
-**Mũi tên giá** (đường trắng, từ 25/12/2026; trước đó là mũi tên tới đích của kịch bản chạm vùng). Chỉ có ở bản web, `mo_phong_backtest.py` chưa có.
+**Mũi tên giá** (đường trắng, từ 25/12/2026; trước đó là mũi tên tới đích của kịch bản chạm vùng). `mo_phong_backtest.py` có cùng công thức (`destinations`, `arrows_of`, test đối chiếu số với web); trang kết quả chấm mũi tên trên giá đóng cửa thật ở nến 26.
 
 | Bước | Cách tính | Ghi chú |
 |---|---|---|

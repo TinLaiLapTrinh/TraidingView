@@ -162,17 +162,47 @@ def test_wide_line_is_the_expected_midpoint_when_price_swings_both_ways(walk):
             assert ways["N"][li][h - 1] == pytest.approx(c + (mean_max(up, size) - mean_max(down, size)) / 2 + drift, abs=atr * 1e-4)
 
 
-def plan(up, down, still, at=4):
-    """Kịch bản tối giản: hai vùng cách giá 2 và 3 ATR, mốc đứng yên."""
+def plan(up, down, still, at=4, dest=()):
+    """Kịch bản tối giản: hai vùng cách giá 2 và 3 ATR, mốc đứng yên. dest: mũi tên giá [(ATR quanh giá, %)]."""
     aims = [{"way": way, "away": away, "fixed": away, "own": False, "chance": chance, "at": at, "arrive": at, "goal": way * away}
             for way, away, chance in ((1, 2.0, up), (-1, 3.0, down))]
-    return {"aims": aims, "still": still, "range": [-1.0, 1.0]}
+    return {"aims": aims, "still": still, "range": [-1.0, 1.0], "dest": [{"off": off, "chance": chance} for off, chance in dest]}
 
 
-def test_main_path_goes_straight_to_the_likelier_zone_then_stays():
-    assert mp.path_of(plan(0.5, 0.3, 0.2)) == pytest.approx([0.5, 1.0, 1.5] + [2.0] * 23)
-    assert mp.path_of(plan(0.3, 0.5, 0.2)) == pytest.approx([-0.75, -1.5, -2.25] + [-3.0] * 23)
-    assert mp.path_of(plan(0.3, 0.3, 0.4)) == [0.0] * mp.H  # dễ xảy ra nhất là không chạm vùng nào
+def test_main_path_goes_straight_to_the_main_price_arrow_at_the_last_bar():
+    # Kịch bản chạm vùng trên dễ hơn nhưng đường giá đi theo mũi tên giá chính, như web
+    assert mp.path_of(plan(0.5, 0.3, 0.2, dest=[(-2.6, 0.2), (1.3, 0.15)])) == pytest.approx([-0.1 * h for h in range(1, 27)])
+    assert mp.path_of(plan(0.5, 0.3, 0.2)) == [0.0] * mp.H  # không có mũi tên giá: đứng yên
+
+
+def test_price_arrows_point_where_the_close_lands_most_often_without_overlapping():
+    # Giá 100, ATR 10: năm đoạn kết thúc quanh 110, ba đoạn quanh 90, hai đoạn ở 130
+    close = [1.0, 1.02, 0.98, 1.01, 0.99, -1.0, -1.01, -0.99, 3.0, 3.0]
+    found = mp.destinations(close, [1.0] * 10, 100.0, 10.0, (80.0, 135.0))
+    assert [d["chance"] for d in found] == pytest.approx([0.5, 0.3, 0.2])
+    assert all(abs(found[0]["price"] - c) <= 0.03 * c for c in (110, 110.2, 109.8, 110.1, 109.9))
+    windows = sorted((d["price"] / 1.03, d["price"] / 0.97) for d in found)
+    assert all(a[1] < b[0] for a, b in zip(windows, windows[1:]))  # khoảng trúng không chồng nhau
+    assert mp.destinations(close, [0.0] * 10, 100.0, 10.0, (80.0, 135.0)) == []
+
+
+def test_main_arrow_is_calibrated_and_backup_arrows_never_show_more():
+    found = [{"price": 110.0, "chance": 0.30}, {"price": 90.0, "chance": 0.28}, {"price": 130.0, "chance": 0.05}]
+    out = mp.arrows_of("D", found, 100.0, 10.0)
+    main = 0.0449 + 0.6184 * 0.30  # H = 26 dùng hệ số đo ở 20 phiên, như web
+    assert [d["chance"] for d in out] == pytest.approx([main, main])  # 28% bị chặn ở % mũi tên chính; 5% dưới LEAST bị bỏ
+    assert [d["raw"] for d in out] == [0.30, 0.28] and [d["off"] for d in out] == pytest.approx([1.0, -1.0])
+    assert [d["chance"] for d in mp.arrows_of("W", found, 100.0, 10.0)] == [0.30, 0.28]  # khung khác giữ số thô
+
+
+def test_price_arrow_score_checks_the_close_after_26_bars():
+    quiet = (105, 95, 100)
+    p = plan(0.5, 0.3, 0.2)
+    p["dest"] = [{"price": 110.0, "chance": 0.3}, {"price": 95.0, "chance": 0.2}]
+    s = flat_series([quiet] * 25 + [(112, 105, 108)])  # nến 26 đóng cửa 108: cách 110 không quá 3% của 108
+    total = [0, 0, 0, 0, 0.0, 0, 0, 0.0]
+    mp.score_dest(total, s, {0: ([], [], "", None, {"plan": p}), 1: ([], [], "", None, {"plan": p})}, 0)  # mốc 1 chưa đủ 26 nến sau
+    assert total == pytest.approx([1, 1, 0, 1, 0.3, 1, 0, 0.2])
 
 
 def test_everything_is_about_the_next_26_bars(walk):
@@ -311,9 +341,26 @@ def test_same_numbers_as_the_web_version():
          (1438.4476, 0.34212, 12, 15, 1438.4476, "vùng phân phối giá", ""),
          (1265.173, 0.412716, 9, 15, 1265.173, "Kijun 1 giờ + Kijun 4 giờ + vùng phân phối giá", "")),
     )
+    arrows = {  # mũi tên giá [giá, % hiện ra, % mô phỏng] và vùng vận động [thấp, cao] ở nến 1, 10, 26
+        160: ([[1291.3654, 0.232876, 0.303972], [1203.0733, 0.232876, 0.25582], [1508.5228, 0.128858, 0.128858]],
+              [[1232.0306, 1249.941], [1173.0284, 1359.5736], [1152.4191, 1513.4731]]),
+        219: ([[1139.4103, 0.169656, 0.20174], [1245.8286, 0.169656, 0.193523], [977.4203, 0.109073, 0.109073]],
+              [[1181.1373, 1201.5987], [1080.067, 1291.393], [952.8737, 1401.2371]]),
+        230: ([[1126.823, 0.210077, 0.267105], [1227.5365, 0.20584, 0.20584], [1028.1267, 0.132672, 0.132672]],
+              [[1170.5342, 1188.3046], [1076.6988, 1244.8715], [957.7634, 1272.4256]]),
+        275: ([[1317.4822, 0.155433, 0.17874], [1129.1286, 0.152986, 0.152986], [1455.8519, 0.141941, 0.141941]],
+              [[1207.1917, 1234.0504], [1092.4603, 1359.6084], [962.294, 1498.5743]]),
+        299: ([[1418.5126, 0.208451, 0.264475], [1518.2792, 0.208451, 0.226311], [1247.6991, 0.172142, 0.172142]],
+              [[1315.4631, 1337.358], [1240.619, 1443.5717], [1190.0807, 1555.6638]]),
+    }
     for i, tenkan, kijun, odds, still, span, *aims in scenes:
         s, (ways, _, cloud, scene) = at(i)
         c, atr, found = s.close[i], s.atr[i], scene["plan"]
+        dest, band = arrows[i]
+        assert [d["price"] for d in found["dest"]] == pytest.approx([d[0] for d in dest], abs=1e-3)
+        assert [v for d in found["dest"] for v in (d["chance"], d["raw"])] == pytest.approx([v for d in dest for v in d[1:]], abs=1e-5)
+        assert [max(0.0, c + atr * v) for h in (1, 10, 26) for v in found["band"][h - 1]] == pytest.approx(sum(band, []), abs=1e-3)
+        assert mp.path_of(found)[-1] * atr + c == pytest.approx(dest[0][0], abs=1e-3)
         for line, want in zip(ways["M"], (tenkan, kijun)):
             assert [line[h - 1] for h in (1, 10, 26)] == pytest.approx(want, abs=1e-3)
         assert scene["pass"] == pytest.approx(odds, abs=1e-5)
@@ -556,6 +603,15 @@ def test_page_borrows_the_layout_picker_and_split_bars_from_the_web_app():
     for kind, rows in kinds.items():
         cells = [name.strip(' "') for name in places[kind].split(",")]
         assert len(cells) == sum(map(int, rows.split(","))) == len(set(cells)) and "main" in cells
+
+
+def test_page_embeds_every_file_a_web_script_needs_before_it():
+    """Trang không có require: file nào một file nhúng cần lúc nạp thì phải được nhúng trước nó."""
+    seen = set()
+    for path in mp.PAGE_JS:
+        for need in re.findall(r'require\("\./([\w/-]+\.js)"\)', path.read_text(encoding="utf-8")):
+            assert (path.parent / need).resolve() in seen, f"{path.name} cần {need}"
+        seen.add(path.resolve())
 
 
 def test_template_has_one_slot_for_each_part_the_script_fills_in():

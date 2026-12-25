@@ -33,6 +33,10 @@ Thêm tín hiệu mới thì thêm test theo mẫu `test_forecast_does_not_see_t
 
 `static/js/indicators/ichimoku-forecast.js` là bản chạy trên trình duyệt, không có cách C (hồi quy Ridge). Sửa công thức chung (`PHI`, `SLOPE_N`, `NEAR`, `SWING`, cách dự phóng) thì sửa cả hai. Các bảng `TRUST`, `PRICE_RANGE` và `METHOD` trong bản JavaScript là số đo từ backtest: đổi công thức thì phải đo lại, không chỉnh tay.
 
+Mũi tên giá (`destinations`, `arrows_of`, `TOL`, `ARROWS`, `LEAST`, `CALIB`) giống hệt bản web; `test_same_numbers_as_the_web_version` và test JS "cùng số với bản Python" giữ hai bản chung số. `CALIB` là số đo: đổi công thức thì đo lại.
+
+Trang kết quả nhúng nguyên các file JS của web (`PAGE_JS`) và không có `require`: file web cần thêm file nào lúc nạp thì thêm file đó vào `PAGE_JS`, đứng trước (có test `test_page_embeds_every_file_a_web_script_needs_before_it`).
+
 Chỉ đưa cách dự phóng mới lên web khi nó hơn bản cũ và hơn mốc giá đứng yên trên dữ liệu không dùng để chỉnh ngưỡng.
 
 ## Gộp khung
