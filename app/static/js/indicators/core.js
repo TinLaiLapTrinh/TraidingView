@@ -50,6 +50,9 @@
  *   label(p)  nhãn ngắn kèm tham số, ví dụ "RSI 14"
  *   legend(out, p) → [{ label, value, to, text }] – giá trị cố định cho chú thích (ví dụ POC của VPVR);
  *             có `to` thì ghi khoảng value–to, có `text` thì ghi thêm chữ phía sau
+ *   card(out, p) → { tone, title, lines, foot, rows } | null – ô nhỏ nổi ở góc trên bên phải pane (Tổng hợp của Ichimoku dự phóng);
+ *             tone 1 / −1 / 0 tô màu tiêu đề; rows không hiện, để nơi khác đọc qua find(type).card
+ *   cardPlot  key của plot giữ việc ẩn hiện ô nhỏ (plot "draw" không vẽ gì); không khai báo thì ô hiện khi chỉ báo hiện
  *   compute(candles, p, ctx) → { [plot.key]: number[] | dữ liệu vẽ }
  *             giá trị đặt tại chính phiên tính, CHƯA dịch
  */

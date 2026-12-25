@@ -1,6 +1,9 @@
-/* Tổng hợp hướng giá
- * Dùng để: gom các phương pháp người dùng đang dùng thành một hướng nghiêng, kèm vùng vận động của giá trong N phiên tới
+/* Tổng hợp hướng giá: phần gộp phương pháp của Ichimoku dự phóng (không phải chỉ báo riêng, không có trong hộp ƒx)
+ * Dùng để: gom các phương pháp người dùng đang dùng thành một hướng nghiêng, kèm đường giá ước tính giữa vùng vận động
  *          và một ô nhỏ ghi vài ý chính. Để tham khảo, không phải tín hiệu mua bán.
+ * Người dùng yêu cầu 25/12/2026: bỏ chỉ báo "Tổng hợp" khỏi ƒx, gộp vào Dự phóng giá. Ichimoku dự phóng (ichimoku-forecast.js) gọi
+ *   TongHop.outlook ở cuối compute khi đang vẽ trên biểu đồ (có ctx.closes), dùng luôn kịch bản và vùng 80% nó vừa tính.
+ *   Dự phóng cũ, test, backtest không có ctx.closes nên bỏ qua phần này.
  *
  * Cách gộp (người dùng chọn 25/12/2026): mọi phương pháp ngang hàng, riêng Ichimoku được tin hơn nên tính gấp đôi.
  *   Mỗi phương pháp một phiếu +1 (tăng), −1 (giảm) hoặc 0:
@@ -12,7 +15,7 @@
  *   - Dòng tiền: CMF 20 phiên và tỉ lệ KL phiên tăng / phiên giảm.
  *   Tổng = 2 × Ichimoku + 5 phiếu còn lại (−7 tới +7); tổng 0 thì theo Ichimoku.
  *
- * Vùng vận động: khoảng chứa 8/10 kịch bản của Ichimoku dự phóng ở từng nến (cùng dải "Khoảng giá dự phóng" của nó).
+ * Vùng vận động: khoảng chứa 8/10 kịch bản của Ichimoku dự phóng ở từng nến (plot priceRange của nó).
  * Đường giá ước tính: giữa vùng vận động ở từng nến. Mũi tên: từ giá hiện tại tới vùng đích Ichimoku phía hướng gộp.
  *
  * Đo trên 120 mã thanh khoản, khung Ngày, mỗi phiên một mẫu từ 01/2020 tới 12/2026 (193 nghìn mẫu, script nghiên cứu ngoài repo):
@@ -557,21 +560,16 @@
 
   /* ---------- Tính ---------- */
 
-  function compute(candles, p, ctx) {
+  /* Phần Tổng hợp của dự phóng. candles: nến đang vẽ; fc: out.info của Ichimoku dự phóng (cần ahead.scene, ahead.range);
+   * p.ahead: tầm dự phóng; ctx.closes(VNINDEX): giá VNINDEX ghép theo phiên, chưa có thì null.
+   * → { path, lean, info } (path, lean: dữ liệu vẽ "draw"); null nếu thiếu nến hoặc dự phóng chưa có kịch bản. */
+  function outlook(candles, fc, p, ctx) {
+    if (candles.length < MIN_BARS || !fc || !fc.ahead || !fc.ahead.scene || !fc.ahead.range) return null;
     const last = candles.length - 1;
-    const res = (ctx && ctx.res) || "D";
-    if (candles.length < MIN_BARS) return { info: { res, p, short: `chưa đủ nến (cần ${MIN_BARS})` } };
+    const res = fc.res || "";
     const vni = ctx && ctx.closes ? ctx.closes(MARKET) : null;
-
-    // Ichimoku dự phóng với cùng tầm, như khi bật chỉ báo đó (vùng thời gian, đa khung, trendline vẽ tay).
-    const fdef = I.get("ichimoku-forecast");
-    const fout = fdef.compute(candles, I.defaults(fdef, { ahead: p.ahead }), {
-      res, source: ctx && ctx.source, timing: true, drawn: (ctx && ctx.drawn) || [],
-    });
-    const info = fout.info;
-    if (!info || !info.ahead || !info.ahead.scene || !info.ahead.range) return { info: { res, p, short: "chưa đủ nến để mô phỏng" } };
-    const { price, atr, level } = info;
-    const { aims } = info.ahead.scene;
+    const { price, level } = fc;
+    const { aims } = fc.ahead.scene;
     const main = [...aims].sort((a, b) => b.chance - a.chance)[0];
 
     const from = Math.max(0, candles.length - VOTE_BARS);
@@ -585,7 +583,7 @@
     const f = { w: wy.w, spring: wy.spring, upthrust: wy.upthrust, fibDir: wy.fibDir, fibR: wy.fibR, ...pa, g: gr.g, cmf: fl.cmf, updown: fl.updown };
     const v = combo(f, main ? main.way : 0);
 
-    const range = info.ahead.range;
+    const range = fc.ahead.range;
     const end = range[range.length - 1];
     const mid = (r) => (r.from + r.to) / 2;
     const aim = v.dir ? aims.find((x) => x.way === v.dir) : null;
@@ -594,18 +592,7 @@
     const measured = res === "D" ? MEASURED[p.ahead] : null;
     const digits = candles.slice(-20).every((x) => Number.isInteger(x.close)) ? 0 : 2;
 
-    const out = {};
-    out.zone = {
-      bands: [
-        {
-          points: [{ from: price, to: price }, ...range].map((r, h) => ({ i: last + h, ...r })),
-          fit: { from: end.from, to: end.to },
-          name: "Vùng vận động",
-          note: `8 trên 10 kịch bản của Ichimoku dự phóng có giá nằm giữa hai mép vùng này.${measured ? ` Đo 2020–2026 trên 120 mã: chứa giá thật ${measured.band}/100 lần.` : " Khung / tầm này chưa đo trên quá khứ."}`,
-        },
-      ],
-    };
-    out.path = {
+    const path = {
       lines: [
         {
           points: [{ from: price, to: price }, ...range].map((r, h) => ({ i: last + h, price: mid(r) })),
@@ -616,42 +603,63 @@
         },
       ],
     };
-    out.lean = target === null
+    const lean = target === null
       ? null
       : {
           lines: [
             {
               points: Array.from({ length: reach + 1 }, (_, h) => ({ i: last + h, price: price + ((target - price) * h) / reach })),
               alt: v.dir < 0,
-              tag: `Tổng hợp ${arrow(v.dir)}`, // phân biệt với mũi tên trắng của Ichimoku dự phóng
-              label: `Hướng gộp ${arrow(v.dir)}`,
-              name: "Hướng gộp",
-              note: `Tổng ${score(v.total)} trên thang −7 tới +7 (Ichimoku tính 2 phiếu). Đầu mũi tên là vùng đích Ichimoku phía ${v.dir > 0 ? "tăng" : "giảm"}. Đo 2020–2026: đúng chiều khoảng 50/100 lần, chỉ là hướng nghiêng.`,
+              tag: `Tổng hợp ${arrow(v.dir)}`, // phân biệt với mũi tên trắng của kịch bản Ichimoku
+              label: `Tổng hợp ${arrow(v.dir)}`,
+              name: "Mũi tên Tổng hợp",
+              note: `Hướng gộp: tổng ${score(v.total)} trên thang −7 tới +7 (Ichimoku tính 2 phiếu). Đầu mũi tên là vùng đích Ichimoku phía ${v.dir > 0 ? "tăng" : "giảm"}. Đo 2020–2026: đúng chiều khoảng 50/100 lần, chỉ là hướng nghiêng.`,
               arrow: true,
               fit: true,
             },
           ],
         };
-    out.info = {
-      res, p, price, atr, votes: v, f, market: gr.market,
-      range: { from: end.from, to: end.to, mid: mid(end) },
-      target, measured, digits,
+    return {
+      path,
+      lean,
+      info: { res, votes: v, f, market: gr.market, range: { from: end.from, to: end.to, mid: mid(end) }, target, measured, digits },
     };
+  }
+
+  /* Dòng gửi trợ lý AI (phần "Hướng gộp StockBoard"). o: outlook(...).info. */
+  function rows(o, p) {
+    const { votes: v, f, range, target, measured, digits } = o;
+    const price = (x) => money(x, digits);
+    const word = (x) => (x > 0 ? "tăng" : x < 0 ? "giảm" : "0");
+    const out = [
+      { label: `Hướng gộp ${p.ahead} phiên`, text: `${leanText(v.dir)}, tổng ${score(v.total)} trên thang −7 tới +7${v.total === 0 && v.dir ? " (hòa nên theo Ichimoku)" : ""}` },
+      {
+        label: "Phiếu",
+        text: `Ichimoku dự phóng ${word(v.ichimoku)} (×2), Wyckoff ${word(v.wyckoff)} (tổng 7 dấu hiệu ${score(v.wsum)}), Price Action ${word(v.pa)}, Fibonacci ${word(v.fib)}, 6 nhóm chỉ báo ${word(v.indicators)}, dòng tiền ${word(v.flow)}`,
+      },
+      { label: "Vùng vận động (80% kịch bản)", text: `${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}` },
+    ];
+    if (target !== null) out.push({ label: `Vùng đích Ichimoku phía ${v.dir > 0 ? "tăng" : "giảm"}`, text: price(target) });
+    if (v.dir) out.push({ label: "Nhận định sai khi", text: `đóng cửa ${v.dir > 0 ? `dưới ${price(range.from)}` : `trên ${price(range.to)}`}` });
+    out.push({ label: "Ý chính", text: [paNote(f), wyckoffNote(f, v), marketNote(o.market)].filter(Boolean).join("; ") });
+    out.push({
+      label: "Đo trên quá khứ",
+      text: measured
+        ? `120 mã, khung Ngày, 2020–2026: đúng chiều khoảng 50/100; vùng vận động chứa giá thật ${measured.band}/100; giữa vùng trong ±3% giá thật ${measured.mid}/100`
+        : "khung / tầm này chưa đo; khung Ngày 5–20 phiên đúng chiều khoảng 50/100",
+    });
     return out;
   }
 
-  /* Ô nhỏ trên biểu đồ: { tone, title, lines, foot } hoặc null. */
-  function card(out, p) {
-    const info = out && out.info;
-    if (!info) return null;
-    if (info.short) return { tone: 0, title: `Tổng hợp ${p.ahead} phiên`, lines: [info.short], foot: "" };
-    const { votes: v, f, range, target, measured, res, digits } = info;
+  /* Ô nhỏ trên biểu đồ: { tone, title, lines, foot, rows }; rows là dòng gửi trợ lý AI, ô không hiện. o: outlook(...).info. */
+  function card(o, p) {
+    const { votes: v, f, range, target, measured, res, digits } = o;
     const price = (x) => money(x, digits);
     const chips = [
       `Ichimoku ${arrow(v.ichimoku)}×2`, `Wyckoff ${arrow(v.wyckoff)}`, `PA ${arrow(v.pa)}`,
       `Fib ${arrow(v.fib)}`, `Chỉ báo ${arrow(v.indicators)}`, `Dòng tiền ${arrow(v.flow)}`,
     ].join(" · ");
-    const notes = [paNote(f), wyckoffNote(f, v) || marketNote(info.market)].filter(Boolean);
+    const notes = [paNote(f), wyckoffNote(f, v) || marketNote(o.market)].filter(Boolean);
     const watch =
       v.dir > 0
         ? `Theo dõi: hướng về ${price(target)}; đóng cửa dưới ${price(range.from)} thì sai`
@@ -666,59 +674,10 @@
       title: `${arrow(v.dir)} Tổng hợp ${p.ahead} phiên: ${leanText(v.dir)} ${v.total === 0 && v.dir ? "(hòa, theo Ichimoku)" : score(v.total)}`,
       lines: [`Vùng vận động: ${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}`, chips, ...notes, watch],
       foot,
+      rows: rows(o, p),
     };
   }
 
-  /* Dòng cố định của chú thích; cũng là phần "Hướng gộp StockBoard" gửi trợ lý AI. */
-  function legend(out, p) {
-    const info = out && out.info;
-    if (!info) return [];
-    if (info.short) return [{ label: "Hướng gộp", text: info.short }];
-    const { votes: v, f, range, target, measured, digits } = info;
-    const price = (x) => money(x, digits);
-    const word = (x) => (x > 0 ? "tăng" : x < 0 ? "giảm" : "0");
-    const rows = [
-      { label: `Hướng gộp ${p.ahead} phiên`, text: `${leanText(v.dir)}, tổng ${score(v.total)} trên thang −7 tới +7${v.total === 0 && v.dir ? " (hòa nên theo Ichimoku)" : ""}` },
-      {
-        label: "Phiếu",
-        text: `Ichimoku dự phóng ${word(v.ichimoku)} (×2), Wyckoff ${word(v.wyckoff)} (tổng 7 dấu hiệu ${score(v.wsum)}), Price Action ${word(v.pa)}, Fibonacci ${word(v.fib)}, 6 nhóm chỉ báo ${word(v.indicators)}, dòng tiền ${word(v.flow)}`,
-      },
-      { label: "Vùng vận động (80% kịch bản)", text: `${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}` },
-    ];
-    if (target !== null) rows.push({ label: `Vùng đích Ichimoku phía ${v.dir > 0 ? "tăng" : "giảm"}`, text: price(target) });
-    if (v.dir) rows.push({ label: "Nhận định sai khi", text: `đóng cửa ${v.dir > 0 ? `dưới ${price(range.from)}` : `trên ${price(range.to)}`}` });
-    rows.push({ label: "Ý chính", text: [paNote(f), wyckoffNote(f, v), marketNote(info.market)].filter(Boolean).join("; ") });
-    rows.push({
-      label: "Đo trên quá khứ",
-      text: measured
-        ? `120 mã, khung Ngày, 2020–2026: đúng chiều khoảng 50/100; vùng vận động chứa giá thật ${measured.band}/100; giữa vùng trong ±3% giá thật ${measured.mid}/100`
-        : "khung / tầm này chưa đo; khung Ngày 5–20 phiên đúng chiều khoảng 50/100",
-    });
-    return rows;
-  }
-
-  I.register({
-    id: "tong-hop",
-    name: "Tổng hợp hướng giá",
-    short: "Tổng hợp",
-    desc:
-      "gom Ichimoku dự phóng (tính gấp đôi), Wyckoff, Price Action, Fibonacci, 6 nhóm chỉ báo và dòng tiền thành một hướng nghiêng, kèm vùng vận động 80% và đường giá ước tính N phiên tới. " +
-      "Đo 2020–2026 trên 120 mã chỉ đúng chiều khoảng 50%. Để tham khảo, không phải tín hiệu mua bán.",
-    keywords: "tong hop huong gia du bao du doan wyckoff price action pa thanh khoan fibonacci dong tien vung van dong mui ten o thoai",
-    pane: "price",
-    frames: true, // Ichimoku dự phóng bên trong xét đa khung
-    needs: () => [MARKET],
-    params: [{ key: "ahead", short: "Tầm", label: "Số phiên tới", type: "int", default: 10, min: 5, max: 26 }],
-    plots: [
-      { key: "zone", label: "Vùng vận động (80% kịch bản)", type: "draw", color: "#90a4ae", reach: (p) => p.ahead },
-      { key: "path", label: "Đường giá ước tính (giữa vùng vận động)", type: "draw", weight: 3, color: "#ffd54f", reach: (p) => p.ahead },
-      { key: "lean", label: "Mũi tên hướng gộp", type: "draw", weight: 4, color: "#26a69a", color2: "#ef5350", reach: (p) => p.ahead },
-    ],
-    label: (p) => `Tổng hợp ${p.ahead} phiên`,
-    legend,
-    card,
-    compute,
-  });
-
-  if (typeof module !== "undefined" && module.exports) module.exports = { combo, pivots, zigzag, marketTrend, paRows, wyckoffRows, prepare };
+  globalThis.TongHop = { MIN_BARS, MARKET, outlook, card, rows, combo, pivots, zigzag, marketTrend, paRows, wyckoffRows, prepare };
+  if (typeof module !== "undefined" && module.exports) module.exports = globalThis.TongHop;
 })(globalThis.Indicators);

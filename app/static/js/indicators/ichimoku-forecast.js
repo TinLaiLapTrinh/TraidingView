@@ -1107,8 +1107,8 @@
           {
             points: [{ from: price, to: price }, ...ahead.range].map((r, h) => ({ i: last + h, ...r })),
             fit: { from: price - FIT * atr, to: price + FIT * atr },
-            name: "Khoảng giá dự phóng",
-            note: "8 trên 10 kịch bản có giá nằm giữa hai mép của khoảng này. Đo trên quá khứ cũng khoảng 8 trên 10 lần.",
+            name: "Vùng vận động",
+            note: "8 trên 10 kịch bản có giá nằm giữa hai mép của vùng này. Đo trên quá khứ cũng khoảng 8 trên 10 lần.",
           },
         ],
       };
@@ -1194,6 +1194,14 @@
     const now = { dg1: out.dg1[last], dg2: out.dg2[last] };
     out.past = ctx && ctx.past ? { lines: pastOf(candles, p, ctx, out) } : null;
     out.info = { res, p, price, atr, now, ahead, turns, level, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p) };
+
+    // Tổng hợp hướng giá (tong-hop.js, người dùng yêu cầu 25/12/2026 gộp vào Dự phóng giá): đường giữa vùng vận động, mũi tên hướng gộp,
+    // ô nhỏ. Chỉ tính khi đang vẽ trên biểu đồ (có ctx.closes để lấy VNINDEX); dự phóng cũ, test, backtest bỏ qua cho nhẹ.
+    const extra = globalThis.TongHop && ctx && typeof ctx.closes === "function" ? globalThis.TongHop.outlook(candles, out.info, p, ctx) : null;
+    out.priceMid = extra ? extra.path : null;
+    out.lean = extra ? extra.lean : null;
+    out.outlook = null; // plot chỉ để bật tắt ô nhỏ, không vẽ gì
+    out.info.outlook = extra ? extra.info : null;
     return out;
   }
 
@@ -1316,7 +1324,11 @@
     frames: true,
     // Dự phóng chạy nền (người dùng yêu cầu 24/12/2026): bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku thì vẫn tính đủ,
     // nhưng chỉ vẽ các phần này; các đường Ichimoku ẩn đi. Xem priceOnly, quiet trong chart-indicators.js.
-    priceOnly: ["pricePath", "priceRange", "past", "drawnAhead"],
+    priceOnly: ["pricePath", "priceRange", "priceMid", "lean", "outlook", "past", "drawnAhead"],
+    needs: () => ["HOSE:VNINDEX"], // phiếu VNINDEX và tương quan của phần Tổng hợp
+    // Ô nhỏ Tổng hợp ở góc khung giá; ẩn hiện theo plot "outlook" (nút Giá, tab Hiển thị).
+    card: (out, p) => (out.info && out.info.outlook && globalThis.TongHop ? globalThis.TongHop.card(out.info.outlook, p) : null),
+    cardPlot: "outlook",
     params: [
       ...base.params,
       { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 10, min: 1, max: 26 },
@@ -1326,8 +1338,11 @@
     ],
     plots: [
       ...base.plots.map((x) => (COLORS[x.key] ? { ...x, color: COLORS[x.key] } : x)),
-      { key: "priceRange", label: "Khoảng giá dự phóng (80% số lần)", type: "draw", color: "#ffffff", visible: false, reach: (p) => p.ahead },
+      { key: "priceRange", label: "Vùng vận động (80% kịch bản)", type: "draw", color: "#ffffff", reach: (p) => p.ahead },
       { key: "pricePath", label: "Kịch bản giá", type: "draw", weight: 4, color: "#ffffff", reach: (p) => p.ahead },
+      { key: "priceMid", label: "Đường giá ước tính (giữa vùng vận động)", type: "draw", weight: 3, color: "#ffd54f", reach: (p) => p.ahead },
+      { key: "lean", label: "Mũi tên Tổng hợp (hướng gộp)", type: "draw", weight: 4, color: "#26a69a", color2: "#ef5350", reach: (p) => p.ahead },
+      { key: "outlook", label: "Ô Tổng hợp", type: "draw" },
       { key: "forecast", label: "Đường Ichimoku dự phóng", type: "draw", weight: 3, reach: (p) => p.ahead },
       {
         key: "cloudAhead",

@@ -49,7 +49,7 @@ MAX_VIEW_CANDLES = 250  # nến nhận từ trang: đủ tính biến động m�
 PROMPT_CANDLES = 30  # nến gần nhất in thành bảng trong ngữ cảnh
 MAX_INDICATORS = 40
 MAX_FORECAST_ROWS = 20
-MAX_OUTLOOK_ROWS = 10  # chỉ báo Tổng hợp hướng giá ghi 7 dòng
+MAX_OUTLOOK_ROWS = 10  # phần Tổng hợp của Ichimoku dự phóng ghi 7 dòng
 MAX_MEMBERS = 30  # mã thành phần của chỉ số ngành in ra
 MAX_TEXT = 160  # ký tự một nhãn/chữ do trang gửi
 VN_OFFSET = 7 * 3600  # giây: nến phút/giờ lưu UTC, in giờ Việt Nam
@@ -232,7 +232,7 @@ def clean_view(raw):
 
     {res, adjusted, candles: [[time, open, high, low, close, volume], ...], indicators: [{name, value, prev}],
      forecast: [{label, text}], outlook: [{label, text}], quote: {price, change, change_pct, volume, ref, ceiling, floor, time (ms)}}
-    forecast: chú thích Ichimoku dự phóng; outlook: chú thích chỉ báo Tổng hợp hướng giá (tong-hop.js), chỉ có khi đang bật.
+    forecast: chú thích Ichimoku dự phóng; outlook: phần Tổng hợp của Ichimoku dự phóng (tong-hop.js), chỉ có khi dự phóng đang bật.
     """
     if raw is None:
         raw = {}
@@ -397,7 +397,7 @@ def build_context(ticker, view, info=None, info_note=None, stored=None, now=None
 
     outlook = view.get("outlook") or []
     if outlook:
-        out.append("\n### Hướng gộp StockBoard (chỉ báo Tổng hợp trên biểu đồ; đo 2020–2026 chỉ đúng chiều khoảng 50%, không phải khuyến nghị)")
+        out.append("\n### Hướng gộp StockBoard (phần Tổng hợp của Dự phóng giá trên biểu đồ; đo 2020–2026 chỉ đúng chiều khoảng 50%, không phải khuyến nghị)")
         out.extend(f"- {f['label']}: {f['text']}" for f in outlook)
 
     stats = wyckoff.bar_stats(candles) if candles else []

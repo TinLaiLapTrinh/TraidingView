@@ -1,34 +1,40 @@
-/* Test chỉ báo Tổng hợp hướng giá (indicators/tong-hop.js) và ô nhỏ trên biểu đồ (cardHtml). Chạy: node --test "tests/js/*.test.js" */
+/* Test phần Tổng hợp của Ichimoku dự phóng (indicators/tong-hop.js) và ô nhỏ trên biểu đồ (cardHtml). Chạy: node --test "tests/js/*.test.js" */
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
+const TongHop = require(JS + "indicators/tong-hop.js");
 for (const name of ["ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "correlation", "mfi", "vortex", "psy", "ulcer", "bachtuoc"]) {
   require(JS + `indicators/${name}.js`);
 }
-const TongHop = require(JS + "indicators/tong-hop.js");
 globalThis.esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const { cardHtml } = require(JS + "chart-indicators.js");
 const { Indicators } = globalThis;
-const def = Indicators.get("tong-hop");
+const def = Indicators.get("ichimoku-forecast");
 
 /* Nến giả lập giá đồng chẵn, cố định theo seed. */
-function fakeCandles(n, seed = 11, drift = 0) {
+function fakeCandles(n, seed = 11) {
   let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const out = [];
   let price = 30000;
   for (let i = 0; i < n; i++) {
     const open = price;
-    price = Math.max(1000, Math.round(price * (1 + (rnd() - 0.5) * 0.05 + drift)));
+    price = Math.max(1000, Math.round(price * (1 + (rnd() - 0.5) * 0.05)));
     const high = Math.max(open, price) + Math.round(rnd() * 400);
     const low = Math.min(open, price) - Math.round(rnd() * 400);
     out.push({ time: 1500000000 + i * 86400, open, high, low, close: price, volume: Math.round(1e6 * (0.5 + rnd())) });
   }
   return out;
 }
+
+/* Dự phóng như trên biểu đồ: có ctx.closes (VNINDEX) thì mới tính phần Tổng hợp. */
+const onChart = (candles, params = {}, res = "D", vni = null) => {
+  const p = Indicators.defaults(def, params);
+  return { p, out: def.compute(candles, p, { res, timing: true, closes: () => vni }) };
+};
 
 const blankVotes = { w: [0, 0, 0, 0, 0, 0, 0], fibDir: 0, fibR: null, struct: 0, lq1: 0, lq2: 0, lq3: 0, lq5: 0, g: [0, 0, 0, 0, 0, 0], cmf: 0, updown: 1 };
 
@@ -60,50 +66,57 @@ test("xu hướng VNINDEX bỏ qua phiên thiếu số thay vì coi là 0", () =
   assert.deepEqual(TongHop.marketTrend(null, 3), [0, 0, 0]);
 });
 
-test("Tổng hợp: vùng vận động, đường giữa vùng, mũi tên tới vùng đích phía hướng gộp", () => {
+test("Dự phóng giá: đường giữa vùng vận động, mũi tên Tổng hợp tới vùng đích phía hướng gộp", () => {
   const candles = fakeCandles(420);
-  const vni = fakeCandles(420, 5).map((c) => c.close / 30);
-  const p = Indicators.defaults(def, {});
-  const out = def.compute(candles, p, { res: "D", closes: () => vni });
+  const { p, out } = onChart(candles, {}, "D", fakeCandles(420, 5).map((c) => c.close / 30));
   const last = candles.length - 1;
-  const band = out.zone.bands[0].points;
+  const band = out.priceRange.bands[0].points;
   assert.equal(band.length, p.ahead + 1);
-  assert.deepEqual([band[0].i, band.at(-1).i], [last, last + p.ahead]);
-  const path = out.path.lines[0].points;
+  const path = out.priceMid.lines[0].points;
+  assert.deepEqual([path[0].i, path.at(-1).i], [last, last + p.ahead]);
   path.forEach((pt, h) => assert.ok(Math.abs(pt.price - (band[h].from + band[h].to) / 2) < 1e-6));
-  const { votes, target, range } = out.info;
+  const { votes, target, range } = out.info.outlook;
   assert.ok(votes.dir !== 0 && out.lean);
   const tip = out.lean.lines[0].points.at(-1);
   assert.equal(tip.price, target);
   assert.ok(tip.i <= last + p.ahead);
   assert.equal(out.lean.lines[0].alt, votes.dir < 0); // mũi tên giảm dùng màu thứ hai
+  assert.match(out.lean.lines[0].tag, /^Tổng hợp [▲▼]$/); // khác mũi tên trắng của kịch bản Ichimoku
   assert.ok(range.from <= range.mid && range.mid <= range.to);
+  assert.equal(votes.ichimoku, [...out.info.ahead.scene.aims].sort((a, b) => b.chance - a.chance)[0].way); // phiếu Ichimoku = kịch bản chính
 });
 
-test("ô nhỏ: ngắn, ghi điều kiện theo dõi chứ không ra lệnh mua bán, có số đo trên quá khứ", () => {
-  const candles = fakeCandles(420, 23);
+test("ngoài biểu đồ (dự phóng cũ, test, backtest không có ctx.closes) thì không tính phần Tổng hợp", () => {
   const p = Indicators.defaults(def, {});
-  const out = def.compute(candles, p, { res: "D", closes: () => null });
+  const out = def.compute(fakeCandles(420), p, { res: "D", timing: true });
+  assert.deepEqual([out.priceMid, out.lean, out.info.outlook, def.card(out, p)], [null, null, null, null]);
+  assert.ok(out.priceRange); // vùng vận động vẫn là của dự phóng
+});
+
+test("ô nhỏ: ngắn, ghi điều kiện theo dõi chứ không ra lệnh mua bán, có số đo trên quá khứ và dòng gửi trợ lý", () => {
+  const { p, out } = onChart(fakeCandles(420, 23));
   const card = def.card(out, p);
   assert.match(card.title, /^[▲▼–] Tổng hợp 10 phiên: (nghiêng tăng|nghiêng giảm|chưa nghiêng bên nào)/);
   assert.ok(card.lines.length <= 6);
   assert.match(card.lines[0], /^Vùng vận động: [\d.]+ – [\d.]+, giữa [\d.]+$/); // giá đồng: số nguyên, dấu chấm ngăn nghìn
   assert.match(card.lines.at(-1), /^Theo dõi: /);
-  if (out.info.votes.dir) assert.match(card.lines.at(-1), /thì sai$/);
+  if (out.info.outlook.votes.dir) assert.match(card.lines.at(-1), /thì sai$/);
   assert.match(card.foot, /đúng chiều ~50\/100.*Chỉ tham khảo/);
   const all = [card.title, ...card.lines, card.foot].join(" ").toLowerCase();
   assert.ok(!/\b(mua|bán|khuyến nghị)\b/.test(all), all);
-  // Chú thích (cũng là phần gửi trợ lý AI) có hướng, phiếu, vùng vận động, mức sai và số đo.
-  const labels = def.legend(out, p).map((r) => r.label);
+  const labels = card.rows.map((r) => r.label);
   for (const want of ["Hướng gộp 10 phiên", "Phiếu", "Vùng vận động (80% kịch bản)", "Ý chính", "Đo trên quá khứ"]) assert.ok(labels.includes(want), want);
 });
 
-test("ô nhỏ: thiếu nến thì báo, khung khác Ngày thì ghi chưa đo", () => {
-  const p = Indicators.defaults(def, {});
-  const short = def.compute(fakeCandles(200), p, { res: "D" });
-  assert.match(def.card(short, p).lines[0], /chưa đủ nến/);
-  const hourly = def.compute(fakeCandles(420, 31), p, { res: "60", closes: () => null });
-  assert.match(def.card(hourly, p).foot, /^Khung này chưa đo/);
+test("ô nhỏ: theo tầm dự phóng; thiếu nến thì không có; khung khác Ngày hoặc tầm 26 thì ghi chưa đo", () => {
+  const p20 = onChart(fakeCandles(420, 7), { ahead: 20 });
+  assert.match(def.card(p20.out, p20.p).title, /Tổng hợp 20 phiên/);
+  const short = onChart(fakeCandles(TongHop.MIN_BARS - 1, 7));
+  assert.equal(def.card(short.out, short.p), null);
+  const hourly = onChart(fakeCandles(420, 31), {}, "60");
+  assert.match(def.card(hourly.out, hourly.p).foot, /^Khung này chưa đo/);
+  const far = onChart(fakeCandles(420, 31), { ahead: 26 });
+  assert.match(def.card(far.out, far.p).foot, /^Tầm 26 phiên chưa đo/);
 });
 
 test("cardHtml: thoát HTML, thu gọn thì chỉ còn tiêu đề", () => {

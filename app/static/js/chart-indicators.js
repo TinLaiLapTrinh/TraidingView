@@ -1507,7 +1507,7 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 11;
+  const VERSION = 12;
 
   // Bản 9: hai Ichimoku chỉ dùng một bộ số, một bộ màu và độ đậm (xem ichimoku.js).
   const ICHIMOKU_PERIODS = ["tenkan", "kijun", "senkouB", "shift", "chikou", "dg1", "dg2"];
@@ -1531,12 +1531,14 @@
    * Trước bản 10 (22/12/2026, người dùng yêu cầu): hai màu của VPVR là ngoài / trong vùng chính, nay là mua / bán (xanh biển,
    * vàng) nên màu cũ bỏ đi; đường POC đỏ cũ trùng màu nến giảm về đỏ tươi mới, màu tự chọn khác thì giữ.
    * Trước bản 11 (24/12/2026, người dùng yêu cầu): Ichimoku dự phóng của người dùng (bật bằng nút Dự phóng, không thuộc nhóm) luôn vẽ đủ
-   * các đường Ichimoku. Nay nó là dự phóng chạy nền: không nhóm nào đang bật có Ichimoku thì chỉ hiện mũi tên giá. */
+   * các đường Ichimoku. Nay nó là dự phóng chạy nền: không nhóm nào đang bật có Ichimoku thì chỉ hiện mũi tên giá.
+   * Trước bản 12 (25/12/2026, người dùng yêu cầu): có chỉ báo "Tổng hợp" (tong-hop) riêng trong hộp ƒx; nay gộp vào Ichimoku dự phóng nên
+   * bỏ khỏi bản lưu. Vùng vận động (khoảng giá 80%) của dự phóng mặc định hiện lại, bản lưu cũ cũng hiện theo một lần, tắt đi thì giữ. */
   function readList(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
     const version = list && (value.version || 0);
     if (!list || version >= VERSION) return list;
-    return list.map((spec) => {
+    return list.filter((spec) => !(version < 12 && spec && spec.type === "tong-hop")).map((spec) => {
       const def = spec && Indicators.get(spec.type);
       if (!def) return spec;
       const out = { ...spec };
@@ -1558,6 +1560,7 @@
         if (version < 5 && spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
         if (version < 7 && out.styles && out.styles.trendlines) out.styles = { ...out.styles, trendlines: { ...out.styles.trendlines, visible: undefined } };
         if (out.params && version < 9) out.params = unset(out.params, ICHIMOKU_PERIODS, () => undefined);
+        if (version < 12 && out.styles && out.styles.priceRange) out.styles = { ...out.styles, priceRange: { ...out.styles.priceRange, visible: undefined } };
       }
       if ((def.id === "ichimoku-forecast" || def.id === "ichimoku") && out.styles && version < 9) {
         out.styles = unset(out.styles, ICHIMOKU_LINES, (st) => st && { ...st, color: undefined, weight: undefined });
@@ -1880,7 +1883,8 @@
       const taken = new Map(); // pane → chiều cao các ô đã đặt
       for (const inst of instances) {
         if (!inst.def.card) continue;
-        const info = inst.attached && !inst.hidden ? inst.cardInfo : null;
+        const plot = inst.def.cardPlot && inst.def.plots.find((x) => x.key === inst.def.cardPlot); // plot giữ việc ẩn hiện ô
+        const info = inst.attached && !inst.hidden && (!plot || inst.isShown(plot)) ? inst.cardInfo : null;
         if (!inst.card) {
           inst.card = document.createElement("div");
           inst.card.className = "ind-card";
@@ -2845,12 +2849,12 @@
       show,
       redraw,
       groups,
-      /* { params, styles, quiet, rows: [{ label, text }] } của chỉ báo loại này, rows là các dòng cố định của chú thích, quiet: đang chạy nền
-       * (chỉ vẽ mũi tên giá); null = không có hoặc đang ẩn. */
+      /* { params, styles, quiet, rows: [{ label, text }], card } của chỉ báo loại này, rows là các dòng cố định của chú thích, quiet: đang chạy nền
+       * (chỉ vẽ mũi tên giá), card: nội dung ô nhỏ (def.card) hoặc null; null = không có hoặc đang ẩn. */
       find(type) {
         const inst = firstOf(type);
         return inst && !inst.hidden
-          ? { params: inst.params, styles: inst.styles, quiet: inst.quiet, rows: inst.statics.map((s) => ({ label: s.label, text: inst.staticText(s) })) }
+          ? { params: inst.params, styles: inst.styles, quiet: inst.quiet, rows: inst.statics.map((s) => ({ label: s.label, text: inst.staticText(s) })), card: inst.cardInfo }
           : null;
       },
       futureBars,

@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
-const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex", "psy", "ulcer", "bachtuoc", "tong-hop"];
+const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex", "psy", "ulcer", "bachtuoc"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
 const { makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, pickerState, ink, withAlpha, WEIGHTS } = require(JS + "chart-indicators.js");
 const IndicatorGroups = require(JS + "indicators/groups.js");
@@ -260,18 +260,26 @@ test("Bản lưu trước bản 9: Ichimoku dự phóng về đúng 9 – 17 –
   for (const id of ["ichimoku", "ichimoku-forecast"]) assert.deepEqual(open(9, {}, id).slice(0, 7), [9, 17, 26, 26, 26, 65, 129]);
 });
 
-test("Khoảng giá dự phóng 80% mặc định ẩn, bản lưu cũ cũng ẩn theo một lần; bật lại thì giữ, kiểu các đường khác không đổi", () => {
+test("Vùng vận động (khoảng giá 80%) mặc định hiện, bản lưu trước bản 12 hiện theo một lần; tắt sau đó thì giữ, kiểu các đường khác không đổi", () => {
   const def = Indicators.get("ichimoku-forecast");
-  const saved = { priceRange: { visible: true }, kijun: { visible: false } };
-  const open = (version) => {
+  const open = (version, visible) => {
+    const saved = { priceRange: { visible }, kijun: { visible: false } };
     const [spec] = readList({ version, list: [{ type: def.id, params: { tenkan: 9, kijun: 17, senkouB: 26 }, styles: saved }] });
     const styles = mergeStyles(def, {}, spec.styles);
     return [styles.priceRange.visible, styles.kijun.visible, Indicators.defaults(def, spec.params).kijun];
   };
-  assert.deepEqual(open(3), [false, false, 17]);
-  assert.deepEqual(open(4), [false, false, 17]);
-  assert.deepEqual(open(5), [true, false, 17]);
-  assert.equal(mergeStyles(def, {}, {}).priceRange.visible, false);
+  assert.deepEqual(open(4, true), [true, false, 17]);
+  assert.deepEqual(open(11, false), [true, false, 17]); // từng mặc định ẩn (bản 5 tới 11): hiện lại một lần
+  assert.deepEqual(open(12, false), [false, false, 17]);
+  assert.equal(mergeStyles(def, {}, {}).priceRange.visible, true);
+});
+
+test("Bản lưu trước bản 12 bỏ chỉ báo Tổng hợp riêng (đã gộp vào Ichimoku dự phóng), chỉ báo khác giữ nguyên", () => {
+  assert.equal(Indicators.get("tong-hop"), undefined); // không còn trong hộp ƒx
+  assert.deepEqual(readList({ version: 11, list: [{ type: "tong-hop" }, { type: "rsi" }] }).map((x) => x.type), ["rsi"]);
+  const def = Indicators.get("ichimoku-forecast");
+  for (const key of ["priceRange", "priceMid", "lean", "outlook"]) assert.ok(def.priceOnly.includes(key), key); // dự phóng chạy nền vẫn hiện
+  assert.equal(def.cardPlot, "outlook");
 });
 
 test("Bản lưu có dự phóng 26 nến (mặc định cũ) chuyển sang 10 nến một lần; số người dùng tự đặt thì giữ", () => {
