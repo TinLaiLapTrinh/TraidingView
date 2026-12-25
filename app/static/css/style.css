@@ -667,6 +667,19 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 .ind-card-body { margin: 3px 0 0; padding: 0 0 0 14px; }
 .ind-card-body li { margin: 1px 0; }
 .ind-card-foot { margin-top: 3px; font-size: 10.5px; color: var(--muted); }
+/* Nút "Hỏi AI": mở trợ lý phân tích dự phóng đang xem */
+.ind-card-ask {
+  margin-top: 5px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ind-card-ask:hover, .ind-card-ask:focus-visible { border-color: var(--accent, var(--text)); }
 
 /* ---------- Thanh công cụ vẽ (chart-drawings.js) ---------- */
 .draw-bar {

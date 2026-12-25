@@ -49,7 +49,7 @@ MAX_VIEW_CANDLES = 250  # nến nhận từ trang: đủ tính biến động m�
 PROMPT_CANDLES = 30  # nến gần nhất in thành bảng trong ngữ cảnh
 MAX_INDICATORS = 40
 MAX_FORECAST_ROWS = 20
-MAX_OUTLOOK_ROWS = 10  # phần Tổng hợp của Ichimoku dự phóng ghi 7 dòng
+MAX_OUTLOOK_ROWS = 10  # phần Tổng hợp của Ichimoku dự phóng ghi 7 dòng, thêm dòng Học máy là 8
 MAX_MEMBERS = 30  # mã thành phần của chỉ số ngành in ra
 MAX_TEXT = 160  # ký tự một nhãn/chữ do trang gửi
 VN_OFFSET = 7 * 3600  # giây: nến phút/giờ lưu UTC, in giờ Việt Nam
@@ -125,7 +125,8 @@ PHƯƠNG PHÁP PRICE ACTION, TRỌNG TÂM THANH KHOẢN (luôn dùng cùng Wycko
 TỔNG HỢP HƯỚNG GIÁ (cách gộp người dùng chọn):
 - Các phương pháp ngang hàng, riêng Ichimoku được tin hơn (tính gấp đôi): Ichimoku dự phóng (mũi tên kịch bản, đếm nến: nến cũ rơi khỏi cửa sổ làm Tenkan, Kijun đổi), Wyckoff, Price Action, Fibonacci, 6 nhóm chỉ báo của người dùng, dòng tiền (nến và khối lượng). Phần "Hướng gộp StockBoard" của NGỮ CẢNH (nếu có) là phiếu và điểm máy đã tính: dùng đúng các con số đó, giải thích ngắn vì sao từng phương pháp nghiêng như vậy; tự nhận định khác thì nói rõ khác ở đâu.
 - Đo trên 120 mã thanh khoản 2020–2026, hướng gộp chỉ đúng chiều khoảng 50%: viết "đang nghiêng về", không gọi là dự báo. Luôn nêu vùng vận động 80% (dải của Ichimoku dự phóng, đo trên quá khứ chứa giá thật khoảng 8/10 lần) và mức giá làm nhận định sai.
-- Hành động ngắn hạn chỉ viết dạng điều kiện theo dõi của phương pháp ("chờ giá lùi về X mà giữ được", "đóng cửa dưới Y thì kịch bản sai"), không ra lệnh mua hay bán."""
+- Hành động ngắn hạn chỉ viết dạng điều kiện theo dõi của phương pháp ("chờ giá lùi về X mà giữ được", "đóng cửa dưới Y thì kịch bản sai"), không ra lệnh mua hay bán.
+- Dòng "Học máy" (nếu có) là mô hình học từ quá khứ, trả lời 10 phiên tới giá chạm +1 ATR hay −1 ATR trước. Chỉ khi dòng ghi "tin cao" mới dùng làm luận điểm, và nêu đúng tỷ lệ đúng đo ngoài mẫu ghi trong dòng (khoảng 6/10, nghĩa là 4/10 lần vẫn sai); "chưa đủ tự tin" thì nói mô hình không nghiêng, không suy diễn thêm. Học máy cùng chiều hướng gộp là thêm một bằng chứng; ngược chiều thì nói rõ hai bên đang lệch nhau."""
 
 FIRST_REQUEST = "Viết bản phân tích đầu tiên theo đúng cấu trúc đã dặn."
 
@@ -397,7 +398,8 @@ def build_context(ticker, view, info=None, info_note=None, stored=None, now=None
 
     outlook = view.get("outlook") or []
     if outlook:
-        out.append("\n### Hướng gộp StockBoard (phần Tổng hợp của Dự phóng giá trên biểu đồ; đo 2020–2026 chỉ đúng chiều khoảng 50%, không phải khuyến nghị)")
+        out.append("\n### Hướng gộp StockBoard (phần Tổng hợp của Dự phóng giá trên biểu đồ; hướng gộp đo 2020–2026 chỉ đúng chiều khoảng 50%, "
+                   "dòng Học máy ghi số đo riêng; không phải khuyến nghị)")
         out.extend(f"- {f['label']}: {f['text']}" for f in outlook)
 
     stats = wyckoff.bar_stats(candles) if candles else []

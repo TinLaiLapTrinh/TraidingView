@@ -23,6 +23,10 @@
  *   Vùng vận động chứa giá thật 79–80% số lần, là con số duy nhất khớp với lời hứa của nó.
  *   Giữa vùng vận động cách giá thật trong ±3%: 49, 36, 29, 25 lần trên 100 sau 5, 10, 15, 20 phiên (bằng đoán "giá đứng yên").
  * Vì vậy chữ trên biểu đồ chỉ nói "nghiêng", hành động chỉ ghi dạng điều kiện theo dõi.
+ *
+ * Dòng "Học máy" (hoc-may.js, người dùng yêu cầu 25/12/2026): mô hình học từ quá khứ trả lời "10 phiên tới chạm +1 ATR hay −1 ATR
+ *   trước". Chỉ nghiêng khi mô hình ở nhóm tin cao (5% phiên tự tin nhất, đo ngoài mẫu đúng khoảng 60/100); còn lại ghi chưa đủ tự
+ *   tin. Chỉ tính ở khung Ngày cho cổ phiếu Việt Nam đủ thanh khoản như lúc học. Số đo lấy từ hoc-may-model.js.
  */
 
 (function (I) {
@@ -60,6 +64,9 @@
   const UPDOWN_EDGE = 1.2;
   const MARKET_MA = 50; // VNINDEX trên MA50 và MA50 cao hơn 10 phiên trước: thị trường tăng
   const MARKET_SLOPE = 10;
+  const ML_MIN_VALUE = 5e9; // đồng/phiên, trung bình 20 phiên: học máy chỉ học các phiên từ mức này (hoc_may/dac_trung.js)
+  const VN_OFFSET = 7 * 3600; // giờ Việt Nam so với UTC
+  const SESSION_END = 15 * 3600; // sau 15:00 nến ngày coi như đã đóng (ATC 14:45)
 
   // Số đo 2020–2026 (xem đầu file), theo tầm dự phóng. band: vùng chứa giá thật; mid: giữa vùng trong ±3% giá thật (lần trên 100).
   const MEASURED = { 5: { band: 80, mid: 49 }, 10: { band: 79, mid: 36 }, 15: { band: 79, mid: 29 }, 20: { band: 79, mid: 25 } };
@@ -563,6 +570,62 @@
   /* Phần Tổng hợp của dự phóng. candles: nến đang vẽ; fc: out.info của Ichimoku dự phóng (cần ahead.scene, ahead.range);
    * p.ahead: tầm dự phóng; ctx.closes(VNINDEX): giá VNINDEX ghép theo phiên, chưa có thì null.
    * → { path, lean, info } (path, lean: dữ liệu vẽ "draw"); null nếu thiếu nến hoặc dự phóng chưa có kịch bản. */
+  /* Học máy ở nến cuối: null khi chưa nạp mô hình; { skip } khi mô hình chưa học loại dữ liệu này; còn lại HocMay.predictLast,
+   * thêm live = true khi nến cuối là phiên hôm nay chưa đóng cửa (mô hình học và đo trên nến đã đóng, nên số còn đổi theo giá).
+   * now: unix mili giây, để test đặt giờ. */
+  function learned(candles, vni, res, digits, now = Date.now()) {
+    const HM = globalThis.HocMay;
+    const model = globalThis.HocMayModel;
+    if (!HM || !model) return null;
+    if (res !== "D") return { skip: "chỉ tính ở khung Ngày" };
+    // Giá đồng chẵn: cổ phiếu Việt Nam (chỉ số, mã nước ngoài có số lẻ). VNINDEX chưa tải được thì nói đúng lý do đó.
+    if (digits !== 0) return { skip: "chỉ tính cho cổ phiếu Việt Nam" };
+    if (!vni || !vni.some(ok)) return { skip: "chưa có dữ liệu VNINDEX (mô hình cần xu hướng thị trường chung)" };
+    const last20 = candles.slice(-20);
+    const value = last20.reduce((a, x) => a + x.close * (x.volume || 0), 0) / last20.length;
+    if (value < ML_MIN_VALUE) return { skip: "giao dịch dưới 5 tỷ đồng/phiên, mô hình chưa học loại mã này" };
+    const r = HM.predictLast(candles, vni, model);
+    if (!r) return { skip: "chưa đủ dữ liệu" };
+    const vnNow = now / 1000 + VN_OFFSET;
+    const today = Math.floor(vnNow / 86400) * 86400; // nến ngày đặt lúc 00:00 UTC của ngày giao dịch
+    r.live = Math.floor(candles[candles.length - 1].time / 86400) * 86400 === today && vnNow - today < SESSION_END;
+    return r;
+  }
+
+  // Khoảng tỷ lệ đúng đo ngoài mẫu của nhóm tin cao, ví dụ "58–61/100".
+  function strongSpan(m) {
+    const a = Math.round(m.strong.dev.pct);
+    const b = Math.round(m.strong.check.pct);
+    return a === b ? `${a}/100` : `${Math.min(a, b)}–${Math.max(a, b)}/100`;
+  }
+
+  /* Dòng "Học máy" trên ô nhỏ. */
+  function learnedLine(ml, digits) {
+    if (!ml) return null;
+    if (ml.skip) return `Học máy: ${ml.skip}`;
+    const m = ml.model.measured;
+    if (!ml.strong) return `Học máy ${ml.model.h} phiên: chưa đủ tự tin, không nghiêng bên nào (phiên kiểu này chỉ đúng ~${Math.round(m.all.dev.pct)}/100)`;
+    const [first, then] = ml.side > 0 ? [ml.up, ml.down] : [ml.down, ml.up];
+    const live = ml.live ? "; nến hôm nay chưa đóng cửa nên còn đổi" : "";
+    return `${arrow(ml.side)} Học máy ${ml.model.h} phiên, tin cao: nghiêng chạm ${money(first, digits)} trước ${money(then, digits)} (đo được đúng ${strongSpan(m)}${live})`;
+  }
+
+  /* Dòng "Học máy" gửi trợ lý AI: đủ số để trợ lý nói đúng mức tin cậy. */
+  function learnedRow(ml, digits) {
+    if (!ml) return null;
+    const label = "Học máy (chạm ±1 ATR trước, 10 phiên)";
+    if (ml.skip) return { label, text: `không tính: ${ml.skip}` };
+    const m = ml.model.measured;
+    const price = (x) => money(x, digits);
+    const [first, then] = ml.side > 0 ? [`${price(ml.up)} (+1 ATR)`, `${price(ml.down)} (−1 ATR)`] : [`${price(ml.down)} (−1 ATR)`, `${price(ml.up)} (+1 ATR)`];
+    const chance = Math.round(100 * Math.max(ml.p, 1 - ml.p));
+    const live = ml.live ? "tính trên nến hôm nay chưa đóng cửa (số đo dưới đây là của nến đã đóng); " : "";
+    const tested = `${live}nhóm tin cao đo ngoài mẫu đúng ${m.strong.dev.pct}/100 (${m.devYears}) và ${m.strong.check.pct}/100 (${m.checkYears}); mọi phiên chỉ ${m.all.dev.pct}/100; mô hình học tới ${ml.model.trainedTo}`;
+    return ml.strong
+      ? { label, text: `tin cao: nghiêng chạm ${first} trước ${then}, xác suất mô hình ${chance}%; ${tested}` }
+      : { label, text: `chưa đủ tự tin (${chance}% nghiêng chạm ${first} trước), không dùng; ${tested}` };
+  }
+
   function outlook(candles, fc, p, ctx) {
     if (candles.length < MIN_BARS || !fc || !fc.ahead || !fc.ahead.scene || !fc.ahead.range) return null;
     const last = candles.length - 1;
@@ -591,6 +654,7 @@
     const reach = aim ? Math.max(1, Math.min(p.ahead, aim.arrive ?? aim.at ?? p.ahead)) : p.ahead;
     const measured = res === "D" ? MEASURED[p.ahead] : null;
     const digits = candles.slice(-20).every((x) => Number.isInteger(x.close)) ? 0 : 2;
+    const ml = learned(candles, vni, res, digits);
 
     const path = {
       lines: [
@@ -622,7 +686,7 @@
     return {
       path,
       lean,
-      info: { res, votes: v, f, market: gr.market, range: { from: end.from, to: end.to, mid: mid(end) }, target, measured, digits },
+      info: { res, votes: v, f, market: gr.market, range: { from: end.from, to: end.to, mid: mid(end) }, target, measured, digits, ml },
     };
   }
 
@@ -642,6 +706,8 @@
     if (target !== null) out.push({ label: `Vùng đích Ichimoku phía ${v.dir > 0 ? "tăng" : "giảm"}`, text: price(target) });
     if (v.dir) out.push({ label: "Nhận định sai khi", text: `đóng cửa ${v.dir > 0 ? `dưới ${price(range.from)}` : `trên ${price(range.to)}`}` });
     out.push({ label: "Ý chính", text: [paNote(f), wyckoffNote(f, v), marketNote(o.market)].filter(Boolean).join("; ") });
+    const mlRow = learnedRow(o.ml, digits);
+    if (mlRow) out.push(mlRow);
     out.push({
       label: "Đo trên quá khứ",
       text: measured
@@ -669,15 +735,19 @@
     const foot = measured
       ? `Đo 2020–2026: đúng chiều ~50/100, vùng chứa giá ${measured.band}/100. Chỉ tham khảo.`
       : `${res === "D" ? `Tầm ${p.ahead} phiên` : "Khung này"} chưa đo; khung Ngày đúng chiều ~50/100. Chỉ tham khảo.`;
+    const mlText = learnedLine(o.ml, digits);
+    const zone = `Vùng vận động: ${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}`;
+    const strong = o.ml && o.ml.strong; // học máy tin cao là số đáng tin nhất trên ô: đặt lên đầu
     return {
       tone: v.dir,
       title: `${arrow(v.dir)} Tổng hợp ${p.ahead} phiên: ${leanText(v.dir)} ${v.total === 0 && v.dir ? "(hòa, theo Ichimoku)" : score(v.total)}`,
-      lines: [`Vùng vận động: ${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}`, chips, ...notes, watch],
+      lines: [...(strong ? [mlText] : []), zone, chips, ...notes, watch, ...(mlText && !strong ? [mlText] : [])],
       foot,
+      ask: "Hỏi AI", // nút mở trợ lý AI phân tích dự phóng này (host chỉ hiện khi trợ lý đang bật)
       rows: rows(o, p),
     };
   }
 
-  globalThis.TongHop = { MIN_BARS, MARKET, outlook, card, rows, combo, pivots, zigzag, marketTrend, paRows, wyckoffRows, prepare };
+  globalThis.TongHop = { MIN_BARS, MARKET, outlook, card, rows, combo, pivots, zigzag, marketTrend, paRows, wyckoffRows, groupRows, flowRows, prepare, learned };
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.TongHop;
 })(globalThis.Indicators);

@@ -158,6 +158,15 @@ def test_outlook_rows_reach_the_context():
     assert "### Hướng gộp StockBoard" not in build_context("HOSE:FPT", clean_view({"candles": candles(60)}), now=T0 + 59 * DAY)
 
 
+def test_learned_row_and_its_rule_reach_the_model():
+    row = {"label": "Học máy (chạm ±1 ATR trước, 10 phiên)",
+           "text": "tin cao: nghiêng chạm 27.300 (+1 ATR) trước 25.100 (−1 ATR), xác suất mô hình 66%; nhóm tin cao đo ngoài mẫu đúng 58.1/100"}
+    text = build_context("HOSE:FPT", clean_view({"res": "D", "candles": candles(60), "outlook": [row]}), now=T0 + 59 * DAY)
+    assert "- Học máy (chạm ±1 ATR trước, 10 phiên): tin cao: nghiêng chạm 27.300" in text
+    assert "dòng Học máy ghi số đo riêng" in text
+    assert "Dòng \"Học máy\"" in svc_mod.SYSTEM_PROMPT and "4/10 lần vẫn sai" in svc_mod.SYSTEM_PROMPT
+
+
 def test_build_context_stock_in_dong_with_utc_dates():
     view = clean_view({"res": "D", "candles": candles(60), "indicators": [{"name": "SMA 20", "value": 98123.4, "prev": 98000},
                                                                           {"name": "RSI", "value": 61.237}],

@@ -772,9 +772,9 @@
 
   const DRAWERS = { profile: drawProfile, levels: drawLevels, draw: drawShapes }; // các kiểu vẽ bằng primitive
 
-  /* Ô nhỏ nổi trên biểu đồ của chỉ báo có def.card (Tổng hợp): { tone, title, lines, foot }. tone: 1 tăng, −1 giảm, 0 chưa rõ (màu tiêu đề).
-   * folded: chỉ còn dòng tiêu đề. */
-  function cardHtml(info, folded) {
+  /* Ô nhỏ nổi trên biểu đồ của chỉ báo có def.card (Tổng hợp): { tone, title, lines, foot, ask }. tone: 1 tăng, −1 giảm, 0 chưa rõ
+   * (màu tiêu đề). folded: chỉ còn dòng tiêu đề. ask: chữ của nút mở trợ lý AI, chỉ hiện khi askable (trợ lý đang bật trên trang). */
+  function cardHtml(info, folded, askable) {
     const tone = info.tone > 0 ? "up" : info.tone < 0 ? "down" : "flat";
     const fold = folded ? "Mở ô" : "Thu gọn ô";
     return (
@@ -783,7 +783,8 @@
       (folded
         ? ""
         : `<ul class="ind-card-body">${(info.lines || []).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` +
-          (info.foot ? `<div class="ind-card-foot">${esc(info.foot)}</div>` : ""))
+          (info.foot ? `<div class="ind-card-foot">${esc(info.foot)}</div>` : "") +
+          (info.ask && askable ? `<button type="button" class="ind-card-ask" data-act="ask">${esc(info.ask)}</button>` : ""))
     );
   }
 
@@ -1896,7 +1897,7 @@
         const idx = info ? inst.paneIndex() : -1;
         inst.card.hidden = idx < 0;
         if (idx < 0) continue;
-        const html = cardHtml(info, inst.folded);
+        const html = cardHtml(info, inst.folded, !!(root.ASSISTANT && root.ASSISTANT.enabled));
         if (html !== inst.cardShown) {
           inst.card.innerHTML = html;
           inst.cardShown = html;
@@ -2116,6 +2117,11 @@
     }
 
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => positionPaneLegends()).observe(wrap);
+
+    // Nút "Hỏi AI" của ô nhỏ: assistant.js mở khung trợ lý và phân tích mã đang xem (ngữ cảnh có dòng của ô).
+    wrap.addEventListener("click", (e) => {
+      if (e.target.closest(".ind-card [data-act='ask']")) document.dispatchEvent(new CustomEvent("assistant-ask"));
+    });
 
     wrap.addEventListener("click", (e) => {
       const fold = e.target.closest(".ind-card [data-act='fold']");
