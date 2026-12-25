@@ -384,6 +384,8 @@
   for (const b of aheadButtons) {
     b.addEventListener("click", () => active.indicators.turn(FORECAST, Number(b.dataset.ahead) ? { ahead: Number(b.dataset.ahead) } : null));
   }
+  // ⚙ cuối thanh: bảng cài đặt chia mục của dự phóng (ô đang chọn); đang tắt thì bật dự phóng 10 phiên trước
+  $("forecast-gear").addEventListener("click", () => active.indicators.settings(FORECAST, { ahead: 10 }));
 
   /* ---------- Khối lượng, các nhóm chỉ báo ---------- */
 

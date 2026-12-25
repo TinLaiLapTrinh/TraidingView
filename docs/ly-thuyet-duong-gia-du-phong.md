@@ -1,6 +1,6 @@
 # Kịch bản giá: đang dựa vào những yếu tố nào
 
-> Nói về hai **đường trắng "Kịch bản giá"** của Ichimoku dự phóng, theo code ngày 22/12/2026. Web và trang backtest dùng cùng một công thức.
+> Nói về hai **đường trắng "Kịch bản giá"** của Ichimoku dự phóng, theo code ngày 22/12/2026. Web và trang backtest dùng cùng một công thức. Từ 25/12/2026 kịch bản này không vẽ nữa mà ghi ở dòng "Chạm vùng trước" của chú thích; đường trắng là mũi tên giá (xem cuối mục 5).
 > Công thức các đường khác và toàn bộ số đo: [phụ lục Ichimoku dự phóng](cong-thuc-chi-bao-ky-thuat.md#phụ-lục-ichimoku-dự-phóng).
 
 ## 1. Tóm tắt
@@ -179,6 +179,8 @@ Tỉ lệ số lần giá trị thật nằm trong ±2% của giá trị dự ph
 | Coi như giá đứng yên | 50% | 41% | 29% |
 
 **Đừng đọc đường trắng như giá của từng phiên.** Nó là mũi tên chỉ đích, nên lệch xa hơn cả cách coi như giá đứng yên: trung bình 1,46 so với 1,24 ATR trong 10 nến. Đổi lại, nó nói rõ giá dễ tới đâu trước và khả năng bao nhiêu, điều mà một đường trung bình không nói được.
+
+Từ 25/12/2026 đường trắng trên biểu đồ là **mũi tên giá**: mức mà nến thứ H dễ đóng cửa trong ±3% nhất, luôn nằm trong vùng vận động; kịch bản chạm vùng trước chỉ còn ghi ở chú thích. Đo 120 mã khung Ngày 2020–2026: mũi tên chính trúng ±3% ở 35% sau 10 phiên, ngang coi như giá đứng yên (36%); ít nhất một trong các mũi tên trúng 65%. Cách tính: [phụ lục](cong-thuc-chi-bao-ky-thuat.md#phụ-lục-ichimoku-dự-phóng).
 
 ## 6. Muốn chỉnh thì sửa ở đâu
 

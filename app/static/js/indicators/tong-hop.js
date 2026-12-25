@@ -569,7 +569,7 @@
 
   /* Phần Tổng hợp của dự phóng. candles: nến đang vẽ; fc: out.info của Ichimoku dự phóng (cần ahead.scene, ahead.range);
    * p.ahead: tầm dự phóng; ctx.closes(VNINDEX): giá VNINDEX ghép theo phiên, chưa có thì null.
-   * → { path, lean, info } (path, lean: dữ liệu vẽ "draw"); null nếu thiếu nến hoặc dự phóng chưa có kịch bản. */
+   * → { info } (phiếu, vùng vận động, mũi tên giá chính fc.dest[0], học máy); null nếu thiếu nến hoặc dự phóng chưa có kịch bản. */
   /* Học máy ở nến cuối: null khi chưa nạp mô hình; { skip } khi mô hình chưa học loại dữ liệu này; còn lại HocMay.predictLast,
    * thêm live = true khi nến cuối là phiên hôm nay chưa đóng cửa (mô hình học và đo trên nến đã đóng, nên số còn đổi theo giá).
    * now: unix mili giây, để test đặt giờ. */
@@ -637,10 +637,9 @@
 
   function outlook(candles, fc, p, ctx) {
     if (candles.length < MIN_BARS || !fc || !fc.ahead || !fc.ahead.scene || !fc.ahead.range) return null;
-    const last = candles.length - 1;
     const res = fc.res || "";
     const vni = ctx && ctx.closes ? ctx.closes(MARKET) : null;
-    const { price, level } = fc;
+    const { price } = fc;
     const { aims } = fc.ahead.scene;
     const main = [...aims].sort((a, b) => b.chance - a.chance)[0];
 
@@ -658,50 +657,22 @@
     const range = fc.ahead.range;
     const end = range[range.length - 1];
     const mid = (r) => (r.from + r.to) / 2;
-    const aim = v.dir ? aims.find((x) => x.way === v.dir) : null;
-    const target = aim ? level(aim) : v.dir > 0 ? end.to : v.dir < 0 ? end.from : null;
-    const reach = aim ? Math.max(1, Math.min(p.ahead, aim.arrive ?? aim.at ?? p.ahead)) : p.ahead;
+    // Mũi tên giá chính của dự phóng (giá nến thứ N, ±sai số): mũi tên và đường giữa vùng của Tổng hợp gộp vào đó ngày 25/12/2026.
+    const dest = (fc.dest || [])[0] || null;
     const measured = res === "D" ? MEASURED[p.ahead] : null;
     const digits = candles.slice(-20).every((x) => Number.isInteger(x.close)) ? 0 : 2;
     const ml = learned(candles, vni, res, digits);
-
-    const path = {
-      lines: [
-        {
-          points: [{ from: price, to: price }, ...range].map((r, h) => ({ i: last + h, price: mid(r) })),
-          name: "Đường giá ước tính",
-          note: `Giữa vùng vận động ở từng nến tới.${measured ? ` Đo 2020–2026: sau ${p.ahead} phiên, giá thật cách đường này trong ±3% ${measured.mid}/100 lần, bằng đoán giá đứng yên.` : ""} Không phải đường giá sẽ đi.`,
-          dash: true,
-          fit: true,
-        },
-      ],
-    };
-    const lean = target === null
-      ? null
-      : {
-          lines: [
-            {
-              points: Array.from({ length: reach + 1 }, (_, h) => ({ i: last + h, price: price + ((target - price) * h) / reach })),
-              alt: v.dir < 0,
-              tag: `Tổng hợp ${arrow(v.dir)}`, // phân biệt với mũi tên trắng của kịch bản Ichimoku
-              label: `Tổng hợp ${arrow(v.dir)}`,
-              name: "Mũi tên Tổng hợp",
-              note: `Hướng gộp: tổng ${score(v.total)} trên thang −7 tới +7 (Ichimoku tính 2 phiếu). Đầu mũi tên là vùng đích Ichimoku phía ${v.dir > 0 ? "tăng" : "giảm"}. Đo 2020–2026: đúng chiều khoảng 50/100 lần, chỉ là hướng nghiêng.`,
-              arrow: true,
-              fit: true,
-            },
-          ],
-        };
     return {
-      path,
-      lean,
-      info: { res, votes: v, f, market: gr.market, range: { from: end.from, to: end.to, mid: mid(end) }, target, measured, digits, ml },
+      info: { res, votes: v, f, market: gr.market, price, range: { from: end.from, to: end.to, mid: mid(end) }, dest, hit: fc.hit || null, measured, digits, ml },
     };
   }
 
   /* Dòng gửi trợ lý AI (phần "Hướng gộp StockBoard"). o: outlook(...).info. */
+  // Mũi tên giá chính: trúng khi giá đóng cửa nến thứ N trong [X/(1+sai số), X/(1−sai số)] (ichimoku-forecast.js, destinations).
+  const hitBand = (x, p) => [x / (1 + (p.tol ?? 3) / 100), x / (1 - (p.tol ?? 3) / 100)];
+
   function rows(o, p) {
-    const { votes: v, f, range, target, measured, digits } = o;
+    const { votes: v, f, range, dest, hit, measured, digits } = o;
     const price = (x) => money(x, digits);
     const word = (x) => (x > 0 ? "tăng" : x < 0 ? "giảm" : "0");
     const out = [
@@ -710,9 +681,16 @@
         label: "Phiếu",
         text: `Ichimoku dự phóng ${word(v.ichimoku)} (×2), Wyckoff ${word(v.wyckoff)} (tổng 7 dấu hiệu ${score(v.wsum)}), Price Action ${word(v.pa)}, Fibonacci ${word(v.fib)}, 6 nhóm chỉ báo ${word(v.indicators)}, dòng tiền ${word(v.flow)}`,
       },
-      { label: "Vùng vận động (80% kịch bản)", text: `${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}` },
+      { label: `Vùng vận động (${p.cover ?? 80}% kịch bản)`, text: `${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}` },
     ];
-    if (target !== null) out.push({ label: `Vùng đích Ichimoku phía ${v.dir > 0 ? "tăng" : "giảm"}`, text: price(target) });
+    if (dest) {
+      const [lo, hi] = hitBand(dest.price, p);
+      const was = hit ? `; đo trên quá khứ mũi tên chính trúng ${hit[0]}/100 lần, đoán giá đứng yên ${hit[1]}/100` : "";
+      out.push({
+        label: `Mũi tên giá chính (giá phiên ${p.ahead}, ±${p.tol ?? 3}%)`,
+        text: `${price(dest.price)}, khả năng trúng khoảng ${Math.round(dest.chance * 20) * 5}% (trúng khi đóng cửa trong ${price(lo)} – ${price(hi)})${was}`,
+      });
+    }
     if (v.dir) out.push({ label: "Nhận định sai khi", text: `đóng cửa ${v.dir > 0 ? `dưới ${price(range.from)}` : `trên ${price(range.to)}`}` });
     out.push({ label: "Ý chính", text: [paNote(f), wyckoffNote(f, v), marketNote(o.market)].filter(Boolean).join("; ") });
     const mlRow = learnedRow(o.ml, digits);
@@ -720,7 +698,7 @@
     out.push({
       label: "Đo trên quá khứ",
       text: measured
-        ? `120 mã, khung Ngày, 2020–2026: đúng chiều khoảng 50/100; vùng vận động chứa giá thật ${measured.band}/100; giữa vùng trong ±3% giá thật ${measured.mid}/100`
+        ? `120 mã, khung Ngày, 2020–2026: hướng gộp đúng chiều khoảng 50/100; vùng vận động 80% chứa giá thật ${measured.band}/100`
         : "khung / tầm này chưa đo; khung Ngày 5–20 phiên đúng chiều khoảng 50/100",
     });
     return out;
@@ -728,19 +706,18 @@
 
   /* Ô nhỏ trên biểu đồ: { tone, title, lines, foot, rows }; rows là dòng gửi trợ lý AI, ô không hiện. o: outlook(...).info. */
   function card(o, p) {
-    const { votes: v, f, range, target, measured, res, digits } = o;
+    const { votes: v, f, range, dest, measured, res, digits } = o;
     const price = (x) => money(x, digits);
     const chips = [
       `Ichimoku ${arrow(v.ichimoku)}×2`, `Wyckoff ${arrow(v.wyckoff)}`, `PA ${arrow(v.pa)}`,
       `Fib ${arrow(v.fib)}`, `Chỉ báo ${arrow(v.indicators)}`, `Dòng tiền ${arrow(v.flow)}`,
     ].join(" · ");
     const notes = [paNote(f), wyckoffNote(f, v) || marketNote(o.market)].filter(Boolean);
-    const watch =
-      v.dir > 0
-        ? `Theo dõi: hướng về ${price(target)}; đóng cửa dưới ${price(range.from)} thì sai`
-        : v.dir < 0
-          ? `Theo dõi: hướng về ${price(target)}; đóng cửa trên ${price(range.to)} thì sai`
-          : `Theo dõi: giá trong ${price(range.from)} – ${price(range.to)}; ra khỏi vùng mới rõ hướng`;
+    const band = dest ? hitBand(dest.price, p) : null;
+    const aim = dest ? `Mũi tên giá: phiên ${p.ahead} quanh ${price(dest.price)}, khả năng trúng ±${p.tol ?? 3}% ≈${Math.round(dest.chance * 20) * 5}%` : null;
+    const watch = band
+      ? `Theo dõi: phiên ${p.ahead} đóng cửa trong ${price(band[0])} – ${price(band[1])} là trúng; ngoài ${price(range.from)} – ${price(range.to)} là ra khỏi vùng vận động`
+      : `Theo dõi: giá trong ${price(range.from)} – ${price(range.to)}; ra khỏi vùng mới rõ hướng`;
     const foot = measured
       ? `Đo 2020–2026: đúng chiều ~50/100, vùng chứa giá ${measured.band}/100. Chỉ tham khảo.`
       : `${res === "D" ? `Tầm ${p.ahead} phiên` : "Khung này"} chưa đo; khung Ngày đúng chiều ~50/100. Chỉ tham khảo.`;
@@ -750,7 +727,7 @@
     return {
       tone: v.dir,
       title: `${arrow(v.dir)} Tổng hợp ${p.ahead} phiên: ${leanText(v.dir)} ${v.total === 0 && v.dir ? "(hòa, theo Ichimoku)" : score(v.total)}`,
-      lines: [...(strong ? [mlText] : []), zone, chips, ...notes, watch, ...(mlText && !strong ? [mlText] : [])],
+      lines: [...(strong ? [mlText] : []), ...(aim ? [aim] : []), zone, chips, ...notes, watch, ...(mlText && !strong ? [mlText] : [])],
       foot,
       ask: "Hỏi AI", // nút mở trợ lý AI phân tích dự phóng này (host chỉ hiện khi trợ lý đang bật)
       rows: rows(o, p),

@@ -20,8 +20,11 @@
  *   pinValues giá trị luôn hiện trên chú thích; không khai báo thì chỉ hiện khi rê chuột, cho đỡ rối
  *   hideValues chú thích chỉ ghi tên, không ghi số kể cả khi rê chuột (Bạch tuộc: bảy con số che hết khung); số vẫn có ở ô giải thích
  *   collapseHidden  ẩn = tắt hẳn: gỡ pane riêng thay vì để trống
- *   params    [{ key, short, label, type: "int" | "number" | "select" | "symbol", default, min, max, step, options }]
- *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX)
+ *   params    [{ key, short, label, type: "int" | "number" | "select" | "symbol", default, min, max, step, options, hint }]
+ *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX); hint: câu giải thích ở bảng cài đặt chia mục
+ *   sections  [{ title, note, params: [key], plots: [key], table() }] – cài đặt chia tab thành bảng (Ichimoku dự phóng):
+ *             mỗi tab một bảng tham số (khoảng, mặc định, hint) rồi phần Hiển thị; table() → { head, rows, notes } là bảng chỉ đọc.
+ *             Tham số, plot không nằm trong tab nào thì vào tab đầu
  *   plots     [{ key, label, type, color, color2, names, alpha, width, weight, offset(p), gaps, upper, lower,
  *                colorBy, split(p), dots, bare, visible, reach(p) }]
  *             names: [tên màu chính, tên màu thứ hai] hiện ở hộp chỉnh màu (VPVR: mua, bán)

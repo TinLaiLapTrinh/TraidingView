@@ -578,9 +578,10 @@
 
   /* Hình vẽ tự do. Vị trí ngang là chỉ số nến i (i ≥ số nến = nến tương lai), không phải thời gian.
    * name, note (chuỗi hoặc hàm của số nến kể từ nến cuối): tên và câu giải thích khi rê chuột, dùng được cho cả ba loại.
-   *   lines: [{ points: [{ i, price }], ref, alt, dash, dot, bold, thin, arrow, straight, steps, label, tag, fit }]
+   *   lines: [{ points: [{ i, price }], ref, alt, dash, dot, bold, thin, fade, arrow, straight, steps, label, tag, fit }]
    *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ); alt: dùng màu thứ hai;
    *          dot: chấm tròn ở đầu đường, chỗ bắt đầu dự phóng; bold: số nến đầu vẽ đậm, phần sau (kể cả đầu mũi tên) vẽ nhạt; thin: cả đường mảnh và dịu hơn đường chính;
+   *          fade: nhân độ đậm (0–1), mũi tên xếp sau nhạt dần;
    *          arrow: mũi tên ở cuối; straight: gộp thành vài đoạn thẳng, ngang hoặc chéo (straighten); steps: chỉ số điểm mà đường
    *          bẻ chéo, còn lại đi ngang (stepLine, thay cho straight); label: nhãn cuối đường,
    *          tự kèm giá, chỉ hiện khi rê chuột vào;
@@ -645,7 +646,10 @@
       const bold = line.bold === undefined ? pts.length - 1 : Math.min(line.bold, pts.length - 1);
       const path = line.steps ? stepLine(pts, line.steps, [bold]) : line.straight ? straighten(pts, [bold]) : pts; // các đỉnh sẽ nối thẳng với nhau
       const split = line.steps || line.straight ? path.findIndex((p) => p.k === bold) : bold;
-      const { draw, alpha, tail } = line.thin ? { draw: weight.draw * 0.6, alpha: weight.alpha * 0.75, tail: weight.tail * 0.75 } : weight;
+      const look = line.thin ? { draw: weight.draw * 0.6, alpha: weight.alpha * 0.75, tail: weight.tail * 0.75 } : weight;
+      const fade = line.fade ?? 1; // mũi tên giá xếp sau nhạt dần theo thứ hạng (ichimoku-forecast.js, FADES)
+      const { draw } = look;
+      const [alpha, tail] = [look.alpha * fade, look.tail * fade];
       const stroke = (from, to, width, alpha) => {
         if (to <= from) return;
         ctx.lineWidth = width;
@@ -2561,7 +2565,7 @@
     document.body.appendChild(dlg);
     let editing = null; // { inst, snapshot, tab }
 
-    function paramRow(p, value) {
+    function paramControl(p, value) {
       const data = `data-param="${esc(p.key)}"`;
       let control;
       if (p.type === "select") {
@@ -2580,7 +2584,52 @@
         ].join(" ");
         control = `<input type="number" inputmode="decimal" ${data} value="${esc(value)}" ${attrs}>`;
       }
-      return `<label class="is-row"><span>${esc(p.label)}</span>${control}</label>`;
+      return control;
+    }
+
+    const paramRow = (p, value) => `<label class="is-row"><span>${esc(p.label)}</span>${paramControl(p, value)}</label>`;
+
+    /* Bảng cài đặt chia mục (def.sections, hiện chỉ Ichimoku dự phóng): mỗi mục một tab. Mục thường: lời giải thích, bảng tham số
+     * (tên + ý nghĩa, ô nhập, khoảng cho phép và mặc định), rồi các phần vẽ. Mục có table: bảng số chỉ để đọc. Tham số, phần vẽ
+     * không thuộc mục nào thì hiện ở mục đầu, để không bao giờ bị giấu. */
+    function sectionsOf(def) {
+      const used = new Set(def.sections.flatMap((x) => [...(x.params || []), ...(x.plots || [])]));
+      return def.sections.map((x, k) => ({
+        ...x,
+        params: [...(x.params || []), ...(k ? [] : def.params.map((q) => q.key).filter((key) => !used.has(key)))],
+        plots: [...(x.plots || []), ...(k ? [] : def.plots.map((q) => q.key).filter((key) => !used.has(key)))],
+      }));
+    }
+
+    function sectionHtml(inst, section, params, styles) {
+      const def = inst.def;
+      const note = section.note ? `<p class="is-note">${esc(section.note)}</p>` : "";
+      if (section.table) {
+        const { head, rows, notes = [] } = section.table();
+        return (
+          note +
+          `<table class="is-table"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>` +
+          `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>` +
+          (notes.length ? `<ul class="is-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "")
+        );
+      }
+      const list = section.params.map((key) => def.params.find((q) => q.key === key)).filter(Boolean);
+      const range = (q) => (q.min !== undefined && q.max !== undefined ? `${q.min} – ${q.max}` : "");
+      const table = list.length
+        ? `<table class="is-table"><thead><tr><th>Tham số</th><th>Giá trị</th><th>Khoảng · mặc định</th></tr></thead><tbody>` +
+          list
+            .map(
+              (q) =>
+                `<tr><td><label for="is-${esc(q.key)}">${esc(q.label)}</label>${q.hint ? `<small>${esc(q.hint)}</small>` : ""}</td>` +
+                `<td>${paramControl(q, params[q.key]).replace("<input ", `<input id="is-${esc(q.key)}" `).replace("<select ", `<select id="is-${esc(q.key)}" `)}</td>` +
+                `<td class="muted">${esc([range(q), `mặc định ${q.default}`].filter(Boolean).join(" · "))}</td></tr>`
+            )
+            .join("") +
+          `</tbody></table>`
+        : "";
+      const plots = section.plots.map((key) => def.plots.find((q) => q.key === key)).filter(Boolean);
+      const shown = plots.length ? `<h4 class="is-sub">Hiển thị</h4>${plots.map((plot) => styleRow(inst, plot, styles[plot.key], params)).join("")}` : "";
+      return note + table + shown;
     }
 
     function styleRow(inst, plot, st, params) {
@@ -2615,6 +2664,26 @@
     function renderSettings(params, styles, place) {
       const { inst, tab } = editing;
       const def = inst.def;
+      dlg.classList.toggle("is-wide", Boolean(def.sections));
+      if (def.sections) {
+        const sections = sectionsOf(def);
+        dlg.innerHTML =
+          `<form method="dialog" novalidate>` +
+          `<div class="is-head"><h3>Cài đặt ${esc(def.name)}</h3>` +
+          `<button type="button" class="icon-btn" data-act="cancel" aria-label="Đóng">${ICONS.close}</button></div>` +
+          placeRowHtml(inst, place) +
+          `<div class="is-tabs" role="tablist">` +
+          sections.map((x, k) => `<button type="button" role="tab" data-tab="s${k}" aria-selected="${tab === `s${k}`}">${esc(x.title)}</button>`).join("") +
+          `</div>` +
+          sections.map((x, k) => `<div class="is-panel" data-panel="s${k}"${tab === `s${k}` ? "" : " hidden"}>${sectionHtml(inst, x, params, styles)}</div>`).join("") +
+          `<div class="is-foot"><button type="button" data-act="defaults">Mặc định</button>` +
+          `<span class="is-status" aria-live="polite"></span>` +
+          `<button type="button" data-act="cancel">Hủy</button>` +
+          `<button type="button" data-act="apply">Áp dụng</button>` +
+          `<button type="submit" class="primary">OK</button></div></form>`;
+        validateSettings();
+        return;
+      }
       dlg.innerHTML =
         `<form method="dialog" novalidate>` +
         `<div class="is-head"><h3>${esc(def.name)}</h3>` +
@@ -2701,7 +2770,7 @@
     const settingsOf = (inst) => ({ params: inst.params, styles: inst.styles, place: inst.place });
 
     function openSettings(inst) {
-      editing = { inst, snapshot: JSON.parse(JSON.stringify(settingsOf(inst))), tab: "inputs" };
+      editing = { inst, snapshot: JSON.parse(JSON.stringify(settingsOf(inst))), tab: inst.def.sections ? "s0" : "inputs" };
       renderSettings(inst.params, inst.styles, inst.place);
       dlg.showModal();
       const first = dlg.querySelector("[data-param]");
@@ -2852,6 +2921,13 @@
       },
       openPicker,
       turn,
+      /* Mở bảng cài đặt của chỉ báo loại này (nút ⚙ cuối thanh Dự phóng). Chưa có hoặc đang ẩn thì bật trước với params. */
+      settings(type, params) {
+        const inst = firstOf(type);
+        if (!inst || inst.hidden) turn(type, params);
+        const on = firstOf(type);
+        if (on) openSettings(on);
+      },
       show,
       redraw,
       groups,

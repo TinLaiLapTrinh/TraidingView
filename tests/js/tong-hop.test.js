@@ -66,22 +66,16 @@ test("xu hướng VNINDEX bỏ qua phiên thiếu số thay vì coi là 0", () =
   assert.deepEqual(TongHop.marketTrend(null, 3), [0, 0, 0]);
 });
 
-test("Dự phóng giá: đường giữa vùng vận động, mũi tên Tổng hợp tới vùng đích phía hướng gộp", () => {
+test("Dự phóng giá: mũi tên Tổng hợp và đường giữa vùng đã gộp vào mũi tên giá trắng; ô Tổng hợp theo mũi tên chính", () => {
   const candles = fakeCandles(420);
   const { p, out } = onChart(candles, {}, "D", fakeCandles(420, 5).map((c) => c.close / 30));
-  const last = candles.length - 1;
   const band = out.priceRange.bands[0].points;
   assert.equal(band.length, p.ahead + 1);
-  const path = out.priceMid.lines[0].points;
-  assert.deepEqual([path[0].i, path.at(-1).i], [last, last + p.ahead]);
-  path.forEach((pt, h) => assert.ok(Math.abs(pt.price - (band[h].from + band[h].to) / 2) < 1e-6));
-  const { votes, target, range } = out.info.outlook;
-  assert.ok(votes.dir !== 0 && out.lean);
-  const tip = out.lean.lines[0].points.at(-1);
-  assert.equal(tip.price, target);
-  assert.ok(tip.i <= last + p.ahead);
-  assert.equal(out.lean.lines[0].alt, votes.dir < 0); // mũi tên giảm dùng màu thứ hai
-  assert.match(out.lean.lines[0].tag, /^Tổng hợp [▲▼]$/); // khác mũi tên trắng của kịch bản Ichimoku
+  assert.deepEqual([out.priceMid, out.lean], [undefined, undefined]); // không còn phần vẽ riêng
+  const { votes, range, dest } = out.info.outlook;
+  assert.equal(dest, out.info.dest[0]);
+  assert.equal(out.pricePath.lines[0].points.at(-1).price, dest.price);
+  assert.ok(range.from <= dest.price && dest.price <= range.to); // mũi tên chính không ra khỏi vùng vận động
   assert.ok(range.from <= range.mid && range.mid <= range.to);
   assert.equal(votes.ichimoku, [...out.info.ahead.scene.aims].sort((a, b) => b.chance - a.chance)[0].way); // phiếu Ichimoku = kịch bản chính
 });
@@ -89,8 +83,8 @@ test("Dự phóng giá: đường giữa vùng vận động, mũi tên Tổng h
 test("ngoài biểu đồ (dự phóng cũ, test, backtest không có ctx.closes) thì không tính phần Tổng hợp", () => {
   const p = Indicators.defaults(def, {});
   const out = def.compute(fakeCandles(420), p, { res: "D", timing: true });
-  assert.deepEqual([out.priceMid, out.lean, out.info.outlook, def.card(out, p)], [null, null, null, null]);
-  assert.ok(out.priceRange); // vùng vận động vẫn là của dự phóng
+  assert.deepEqual([out.info.outlook, def.card(out, p)], [null, null]);
+  assert.ok(out.priceRange && out.pricePath); // vùng vận động và mũi tên giá vẫn là của dự phóng
 });
 
 test("ô nhỏ: ngắn, ghi điều kiện theo dõi chứ không ra lệnh mua bán, có số đo trên quá khứ và dòng gửi trợ lý", () => {
@@ -98,14 +92,16 @@ test("ô nhỏ: ngắn, ghi điều kiện theo dõi chứ không ra lệnh mua 
   const card = def.card(out, p);
   assert.match(card.title, /^[▲▼–] Tổng hợp 10 phiên: (nghiêng tăng|nghiêng giảm|chưa nghiêng bên nào)/);
   assert.ok(card.lines.length <= 6);
-  assert.match(card.lines[0], /^Vùng vận động: [\d.]+ – [\d.]+, giữa [\d.]+$/); // giá đồng: số nguyên, dấu chấm ngăn nghìn
-  assert.match(card.lines.at(-1), /^Theo dõi: /);
-  if (out.info.outlook.votes.dir) assert.match(card.lines.at(-1), /thì sai$/);
+  assert.match(card.lines[0], /^Mũi tên giá: phiên 10 quanh [\d.]+, khả năng trúng ±3% ≈\d+%$/); // giá đồng: số nguyên, dấu chấm ngăn nghìn
+  assert.match(card.lines[1], /^Vùng vận động: [\d.]+ – [\d.]+, giữa [\d.]+$/);
+  assert.match(card.lines.at(-1), /^Theo dõi: phiên 10 đóng cửa trong [\d.]+ – [\d.]+ là trúng; ngoài [\d.]+ – [\d.]+ là ra khỏi vùng vận động$/);
   assert.match(card.foot, /đúng chiều ~50\/100.*Chỉ tham khảo/);
   const all = [card.title, ...card.lines, card.foot].join(" ").toLowerCase();
   assert.ok(!/\b(mua|bán|khuyến nghị)\b/.test(all), all);
   const labels = card.rows.map((r) => r.label);
-  for (const want of ["Hướng gộp 10 phiên", "Phiếu", "Vùng vận động (80% kịch bản)", "Ý chính", "Đo trên quá khứ"]) assert.ok(labels.includes(want), want);
+  for (const want of ["Hướng gộp 10 phiên", "Phiếu", "Vùng vận động (80% kịch bản)", "Mũi tên giá chính (giá phiên 10, ±3%)", "Ý chính", "Đo trên quá khứ"]) assert.ok(labels.includes(want), want);
+  const aim = card.rows.find((r) => r.label.startsWith("Mũi tên giá chính"));
+  assert.match(aim.text, /^[\d.]+, khả năng trúng khoảng \d+% \(trúng khi đóng cửa trong [\d.]+ – [\d.]+\)/);
 });
 
 test("ô nhỏ: theo tầm dự phóng; thiếu nến thì không có; khung khác Ngày hoặc tầm 26 thì ghi chưa đo", () => {
