@@ -1230,6 +1230,9 @@ test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từn
     }, 0) / total;
     const lines = out.pricePath.lines;
     assert.ok(lines.length >= 1 && lines.length <= 3);
+    // Chỉ mũi tên giá trắng có đầu mũi tên; đường Ichimoku dự phóng, đường tới khe mây là nét đứt không đầu mũi tên.
+    assert.ok(out.forecast.lines.length && out.forecast.lines.every((l) => l.dash && !l.arrow));
+    assert.ok(!out.gap || out.gap.lines.every((l) => l.dash && !l.arrow));
     const tips = lines.map((line) => line.points[line.points.length - 1].price);
     lines.forEach((line, k) => {
       const [from, end] = [line.points[0], line.points[line.points.length - 1]];

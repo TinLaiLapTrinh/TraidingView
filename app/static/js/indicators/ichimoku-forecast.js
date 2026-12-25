@@ -18,8 +18,9 @@
  *     đỉnh/đáy cũ rơi dần khỏi cửa sổ n nến, và giá dao động nên lập đỉnh, đáy mới ở cả hai phía,
  *     cách giá một đoạn nửa chuẩn bề rộng 0,4·ATR·√h sau h nến. MID(n) = trung điểm hai mức kỳ vọng đó.
  *     Senkou B và dao găm cộng thêm một nửa phần do đà: giá đi tiếp theo độ dốc 20 nến, mỗi nến yếu đi còn 90%.
- *   Mọi mũi tên dự phóng đậm 10 nến đầu, từ nến 11 mảnh và nhạt hơn (người dùng chọn). Đoạn đáng tin theo backtest của từng
- *     đường thì ghi ở câu giải thích khi rê chuột.
+ *   Mọi đường dự phóng nét đứt, đậm 10 nến đầu, từ nến 11 mảnh và nhạt hơn (người dùng chọn). Chỉ mũi tên giá màu trắng có đầu
+ *     mũi tên (người dùng yêu cầu 25/12/2026): đường Ichimoku, đường tới khe mây là mức giá của đường đó, không phải hướng giá,
+ *     nên vẽ nét đứt không đầu mũi tên. Đoạn đáng tin theo backtest của từng đường thì ghi ở câu giải thích khi rê chuột.
  *   Nét vẽ đường Ichimoku dự phóng đi ngang, chỉ bẻ chéo ở nến mà đỉnh hay đáy cũ rơi khỏi cửa sổ n nến (stepsOf), như đường trong
  *     lịch sử. Số dự phóng là trung vị nên đổi từ từ, nối từng nến thì thành đường cong. Chỉ đổi nét vẽ, con số giữ nguyên.
  *   Kịch bản giá (scenarioOf): không đoán một đường, mà đếm trong các kịch bản của cách M xem giá chạm vùng nào TRƯỚC.
@@ -1138,8 +1139,7 @@
         name: `${label[key]} dự phóng`,
         note: (at) => `${guessOf(key, ahead.cloud, p)} ${trustNote(at - (i0 - last), sure, atr, price)}`,
         bold: Math.min(BOLD, values.length),
-        dash: true,
-        arrow: true,
+        dash: true, // không đầu mũi tên: chỉ mũi tên giá trắng có (xem đầu file)
         straight: true, // vẽ thành vài đoạn ngang / chéo thẳng như đường trong lịch sử (người dùng chọn ngày 22/12/2026)
         steps, // ...và chỉ bẻ chéo ở nến mà công thức đổi (24/12/2026), xem stepsOf
         fit: true,
@@ -1205,7 +1205,6 @@
               name: "Đường tới khe mây",
               note: `Giá vừa vượt mây, mây phía trước mỏng và đổi màu sau ${gap.k} nến. Đo trên quá khứ, giá đi về khe không nhiều hơn đi hướng ngược lại.`,
               dash: true,
-              arrow: true,
               fit: true,
             },
           ],
