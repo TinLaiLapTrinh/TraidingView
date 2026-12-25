@@ -7,12 +7,16 @@
  *   nên mô hình đọc đúng thứ nó đã học. Mô hình (cây tăng cường + hồi quy logistic, lấy trung bình hai xác suất) nằm ở
  *   hoc-may-model.js do hoc_may/huan_luyen.js sinh ra; file đó cũng ghi ngưỡng "tin cao" và số đo ngoài mẫu.
  *
- * Kết quả nghiên cứu (120 mã thanh khoản, khung Ngày, 25/12/2026; chọn cấu hình trên 2018–2024, kiểm MỘT lần trên 2025–2026):
- *   - Tính chung mọi phiên: đúng 50–52/100, không hơn tung đồng xu. Vì vậy chỉ nói khi mô hình "tin cao".
- *   - 5% số phiên mô hình tự tin nhất: đúng 58/100 (2018–2024) và 61/100 (2025–2026, dữ liệu mô hình chưa thấy). Không đạt
- *     65–70 như người dùng đặt ra ban đầu; đây là mức cao nhất đo được thật. Nhóm 5–10% kế tiếp chỉ còn 53/100 nên không dùng.
- *   - Đã thử và bỏ: đoán lên/xuống 5–20 phiên (49–51/100), đoán mạnh/yếu hơn VNINDEX (trượt ở 2025–2026), vùng giá do học máy
- *     ước (không hẹp hơn vùng theo ATR ở cùng độ phủ 80%).
+ * Kết quả (120 mã thanh khoản, khung Ngày, 25/12/2026; chọn cấu hình trên 2018–2024; 2025–2026 đã dùng kiểm hai lần):
+ *   - Tính chung mọi phiên: đúng 51–53/100, không hơn tung đồng xu. Vì vậy chỉ nói khi mô hình "tin cao".
+ *   - Bản đầu (55 cột, học lại mỗi năm, 5% phiên tự tin nhất): đúng 58/100 (2018–2024), 61/100 (2025–2026).
+ *   - Kaizen 25/12/2026 (người dùng yêu cầu ≥ 65/100, chậm mà chính xác, đa khung, dòng tiền từ nến + khối lượng, các phương pháp
+ *     ngang hàng): thêm 16 cột dòng tiền (nhóm 2% tự tin nhất 57,9 → 59,9); khung lớn làm bộ lọc chứ không làm cột (blocked:
+ *     không báo ngược xu hướng VNINDEX, ngược mây Ichimoku khung Tuần); học lại mỗi quý. Nhóm tin cao = 2% số phiên tự tin nhất
+ *     sau bộ lọc: đúng 67,8/100 (2018–2024, năm thấp nhất 60) và 66,3/100 (2025–2026, 1.467 lần), khoảng 500 lần báo mỗi năm.
+ *   - Đã thử và bỏ: cột khung Tuần / Tháng / sức mạnh so với VNINDEX đưa thẳng vào mô hình (kém đi 2–4 điểm), biến động của
+ *     VNINDEX (cao nhưng dồn vào một năm), ghép 3 bộ cây (gần như không thêm), biến động riêng mã; đoán lên/xuống 5–20 phiên
+ *     (49–51/100), đoán mạnh/yếu hơn VNINDEX, vùng giá do học máy ước.
  * Con số trên ô lấy từ hoc-may-model.js nên tự đổi theo mỗi lần huấn luyện lại. Không phải khuyến nghị mua bán.
  */
 
@@ -29,6 +33,7 @@
   const ROUND = 4; // làm tròn đặc trưng 4 số lẻ, như bảng huấn luyện
   const KIJUN_SPAN = 17; // đếm nến: Kijun / Tenkan sau 10 và 5 nến nếu giá đứng yên (như bảng nghiên cứu)
   const TENKAN_SPAN = 9;
+  const BIG_VOL = 1.5; // phiên KL lớn: ≥ 1,5 lần KL TB 20 phiên trước đó (như tong-hop.js)
 
   // Thứ tự cột của bảng đặc trưng. Mô hình lưu danh sách tên riêng; tên phải khớp, không khớp thì không dự đoán.
   const FEATURES = [
@@ -38,9 +43,81 @@
     "g0", "g1", "g2", "g3", "g4", "g5", "vt", "cmf", "udvr",
     "r1", "r5", "r10", "r20", "r60", "r120", "m20", "m50", "m200", "atrp", "rsi", "vr", "pos250", "d20h", "d20l", "cpos", "body",
     "vr5", "vr20", "vm50",
+    // Dòng tiền đọc từ nến + khối lượng (thêm 25/12/2026, vòng Kaizen: nhóm 2% tự tin nhất 57,9 → 59,9/100 trên 2018–2024)
+    "cmf5", "cmf60", "obv20", "ud5", "ud60", "vtr", "effort5", "hv20", "vw20", "vw60", "climax5", "wickU", "wickL", "body3", "nr7", "inside",
   ];
 
   const round = (v) => (ok(v) ? Math.round(v * 10 ** ROUND) / 10 ** ROUND : null);
+  const sign = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
+
+  /* ---------- Cửa sổ hữu hạn trên dãy nến { o, h, l, c, v } (ngày hoặc tuần) ---------- */
+
+  const mean = (b, i, n, f) => {
+    if (i - n + 1 < 0) return null;
+    let s = 0;
+    for (let k = i - n + 1; k <= i; k++) s += f(b[k]);
+    return s / n;
+  };
+  const highest = (b, i, n) => {
+    let v = -Infinity;
+    for (let k = Math.max(0, i - n + 1); k <= i; k++) v = Math.max(v, b[k].h);
+    return v;
+  };
+  const lowest = (b, i, n) => {
+    let v = Infinity;
+    for (let k = Math.max(0, i - n + 1); k <= i; k++) v = Math.min(v, b[k].l);
+    return v;
+  };
+  /* Chaikin money flow n kỳ: vị trí giá đóng cửa trong biên độ × khối lượng. */
+  function cmfOf(b, i, n) {
+    if (i - n + 1 < 0) return null;
+    let mf = 0;
+    let vs = 0;
+    for (let k = i - n + 1; k <= i; k++) {
+      const r = b[k].h - b[k].l;
+      if (r > 0) mf += ((b[k].c - b[k].l - (b[k].h - b[k].c)) / r) * b[k].v;
+      vs += b[k].v;
+    }
+    return vs ? mf / vs : 0;
+  }
+  /* log(KL phiên tăng / KL phiên giảm) n kỳ, kẹp 0,05–20. */
+  function upDownOf(b, i, n) {
+    if (i - n < 0) return null;
+    let u = 0;
+    let d = 0;
+    for (let k = i - n + 1; k <= i; k++) {
+      if (b[k].c > b[k - 1].c) u += b[k].v;
+      else if (b[k].c < b[k - 1].c) d += b[k].v;
+    }
+    return Math.log(Math.max(0.05, Math.min(20, d > 0 ? u / d : u > 0 ? 20 : 1)));
+  }
+
+  /* Nến tuần ĐÃ ĐÓNG từ nến ngày (tuần bắt đầu thứ Hai); lastWeek[t]: chỉ số tuần đã đóng gần nhất trước tuần của phiên t. */
+  const weekKey = (time) => Math.floor((time / 86400 + 3) / 7);
+  function weeks(c) {
+    const bars = [];
+    const lastWeek = new Int32Array(c.length).fill(-1);
+    for (let i = 0; i < c.length; i++) {
+      const k = weekKey(c[i].time);
+      const b = bars[bars.length - 1];
+      if (b && b.k === k) {
+        b.h = Math.max(b.h, c[i].high);
+        b.l = Math.min(b.l, c[i].low);
+        b.c = c[i].close;
+      } else bars.push({ k, h: c[i].high, l: c[i].low, c: c[i].close });
+      lastWeek[i] = bars.length - 2;
+    }
+    return { bars, lastWeek };
+  }
+  /* Giá đóng cửa tuần đã đóng so với mây Ichimoku khung Tuần (9 – 26 – 52, mây dịch 26 tuần): 1 trên, −1 dưới, 0 trong, null thiếu. */
+  function weeklyCloud(W, w) {
+    const s = w - 26;
+    if (s < 52) return null;
+    const mid = (i, n) => (highest(W, i, n) + lowest(W, i, n)) / 2;
+    const a = (mid(s, 9) + mid(s, 26)) / 2;
+    const b = mid(s, 52);
+    return W[w].c > Math.max(a, b) ? 1 : W[w].c < Math.min(a, b) ? -1 : 0;
+  }
 
   /* Giữa đỉnh và đáy n nến sau h nến nữa nếu giá đứng yên ở giá đóng cửa hiện tại (nến cũ rơi khỏi cửa sổ). */
   function projectedMid(c, t, n, h) {
@@ -80,6 +157,13 @@
     const pre = globalThis.TongHop.prepare(c, vni);
     pre.ma20 = TA.sma(c.map((x) => x.close), 20);
     pre.mk = marketSeries(vni, c.length);
+    pre.day = c.map((x) => ({ o: x.open, h: x.high, l: x.low, c: x.close, v: x.volume || 0 }));
+    pre.obv = new Float64Array(c.length);
+    for (let i = 1; i < c.length; i++) {
+      const d = c[i].close - c[i - 1].close;
+      pre.obv[i] = pre.obv[i - 1] + (d > 0 ? pre.day[i].v : d < 0 ? -pre.day[i].v : 0);
+    }
+    pre.week = weeks(c);
     return pre;
   }
 
@@ -190,7 +274,85 @@
     };
     wy.w.forEach((v, k) => (x[`w${k}`] = v));
     gr.g.forEach((v, k) => (x[`g${k}`] = v));
+    Object.assign(x, flowFeatures(c, pre, t, atr));
     return FEATURES.map((k) => round(x[k]));
+  }
+
+  /* Dòng tiền từ nến + khối lượng ở phiên t (mọi cửa sổ hữu hạn, ≤ 60 phiên). */
+  function flowFeatures(c, pre, t, atr) {
+    const d = pre.day;
+    const P = c[t].close;
+    const x = {
+      cmf5: cmfOf(d, t, 5),
+      cmf60: cmfOf(d, t, 60),
+      ud5: upDownOf(d, t, 5),
+      ud60: upDownOf(d, t, 60),
+    };
+    let v20 = 0;
+    for (let k = t - 19; k <= t; k++) v20 += d[k].v;
+    x.obv20 = v20 ? (pre.obv[t] - pre.obv[t - 20]) / v20 : 0; // OBV 20 phiên so với tổng KL: tiền vào ròng
+    const v5 = mean(d, t, 5, (b) => b.v);
+    const v20a = mean(d, t, 20, (b) => b.v);
+    x.vtr = v20a ? Math.log(Math.max(1, v5) / v20a) : null; // KL 5 phiên so với 20 phiên
+    // 5 phiên gần nhất: nỗ lực (KL so với TB) trừ kết quả (biên độ so với ATR) — Wyckoff "effort vs result";
+    // phiên KL lớn nhất 5 phiên kèm chiều nến; 20 phiên: số phiên KL lớn tăng trừ số phiên KL lớn giảm.
+    let effort = 0;
+    let result = 0;
+    let net = 0;
+    let climax = 0;
+    let climaxRel = 0;
+    for (let k = t - 19; k <= t; k++) {
+      const avg = pre.vavg[k];
+      if (!avg) continue;
+      const rel = d[k].v / avg;
+      if (k > t - 5) {
+        effort += rel / 5;
+        result += (d[k].h - d[k].l) / atr / 5;
+        if (rel > climaxRel) {
+          climaxRel = rel;
+          climax = rel * sign(d[k].c - d[k].o);
+        }
+      }
+      if (rel >= BIG_VOL) net += sign(d[k].c - d[k].o);
+    }
+    x.effort5 = effort - result;
+    x.hv20 = net;
+    x.climax5 = climax;
+    const vwap = (n) => {
+      let pv = 0;
+      let vs = 0;
+      for (let k = t - n + 1; k <= t; k++) {
+        pv += ((d[k].h + d[k].l + d[k].c) / 3) * d[k].v;
+        vs += d[k].v;
+      }
+      return vs ? pv / vs : null;
+    };
+    const w20 = vwap(20);
+    const w60 = vwap(60);
+    x.vw20 = w20 ? (P - w20) / atr : null;
+    x.vw60 = w60 ? (P - w60) / atr : null;
+    x.wickU = (d[t].h - Math.max(d[t].o, d[t].c)) / atr; // râu trên: bị bán xuống
+    x.wickL = (Math.min(d[t].o, d[t].c) - d[t].l) / atr; // râu dưới: được đỡ lên
+    x.body3 = (d[t].c - d[t - 2].o) / atr;
+    const range = (k) => d[k].h - d[k].l;
+    let narrowest = 1;
+    for (let k = t - 6; k < t; k++) if (range(k) <= range(t)) narrowest = 0;
+    x.nr7 = narrowest; // biên độ hẹp nhất 7 phiên: nén
+    x.inside = d[t].h <= d[t - 1].h && d[t].l >= d[t - 1].l ? 1 : 0;
+    return x;
+  }
+
+  /* Bộ lọc đa khung ở phiên t: xu hướng VNINDEX (1 tăng, −1 giảm, 0) và mây Ichimoku khung Tuần (tuần đã đóng). */
+  function frames(c, pre, t) {
+    return { market: pre.market[t], weekCloud: weeklyCloud(pre.week.bars, pre.week.lastWeek[t]) };
+  }
+
+  /* Báo theo phía side (1 lên, −1 xuống) có ngược khung lớn không. Trả null khi được báo, còn lại là lý do bị chặn. */
+  function blocked(side, f) {
+    if (side > 0 && f.market === -1) return "VNINDEX đang giảm";
+    if (side < 0 && f.market === 1) return "VNINDEX đang tăng";
+    if (f.weekCloud === -side) return side > 0 ? "giá dưới mây Ichimoku khung Tuần" : "giá trên mây Ichimoku khung Tuần";
+    return null;
   }
 
   /* ---------- Mô hình ---------- */
@@ -238,9 +400,17 @@
   function probability(model, x) {
     if (!model || !x || !Array.isArray(model.features) || model.features.join() !== FEATURES.join()) return null;
     const parts = [];
-    if (model.gbm) parts.push(gbmProb(model.gbm, x));
+    // gbm: một mô hình hoặc nhiều mô hình học với hạt giống khác nhau (lấy trung bình trước, rồi mới gộp với logistic)
+    if (Array.isArray(model.gbm)) parts.push(model.gbm.reduce((a, g) => a + gbmProb(g, x), 0) / model.gbm.length);
+    else if (model.gbm) parts.push(gbmProb(model.gbm, x));
     if (model.logit) parts.push(logitProb(model.logit, x));
     return parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : null;
+  }
+
+  /* Nến tuần đã đóng và chỉ số tuần đã đóng gần nhất trước tuần của nến cuối. */
+  function weekAt(candles) {
+    const { bars, lastWeek } = weeks(candles);
+    return [bars, lastWeek[candles.length - 1]];
   }
 
   /* Dự đoán ở nến cuối. candles: nến ngày (cả chuỗi đang có); vni: VNINDEX ghép theo phiên (ctx.closes). Trả null khi không đủ
@@ -256,10 +426,16 @@
     if (p === null) return null;
     const atr = pre.atr[t];
     const price = recent[t].close;
+    const side = p >= 0.5 ? 1 : -1;
+    // Khung lớn: tuần lấy từ cả chuỗi (mây tuần cần ~80 tuần), thị trường từ phần chuẩn bị
+    const f = { market: pre.market[t], weekCloud: weeklyCloud(...weekAt(candles)) };
+    const gate = model.gate ? blocked(side, f) : null;
     return {
       p,
-      side: p >= 0.5 ? 1 : -1,
-      strong: Math.abs(p - 0.5) >= model.tier.edge,
+      side,
+      confident: Math.abs(p - 0.5) >= model.tier.edge,
+      blocked: gate,
+      strong: !gate && Math.abs(p - 0.5) >= model.tier.edge,
       price,
       atr,
       up: price + atr,
@@ -268,6 +444,6 @@
     };
   }
 
-  globalThis.HocMay = { H, WINDOW, MIN_BARS, FEATURES, prepare, forecastAt, features, probability, predictLast, binOf, leaf };
+  globalThis.HocMay = { H, WINDOW, MIN_BARS, FEATURES, prepare, forecastAt, features, frames, blocked, probability, predictLast, binOf, leaf };
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.HocMay;
 })(globalThis.Indicators);

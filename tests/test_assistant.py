@@ -164,7 +164,8 @@ def test_learned_row_and_its_rule_reach_the_model():
     text = build_context("HOSE:FPT", clean_view({"res": "D", "candles": candles(60), "outlook": [row]}), now=T0 + 59 * DAY)
     assert "- Học máy (chạm ±1 ATR trước, 10 phiên): tin cao: nghiêng chạm 27.300" in text
     assert "dòng Học máy ghi số đo riêng" in text
-    assert "Dòng \"Học máy\"" in svc_mod.SYSTEM_PROMPT and "4/10 lần vẫn sai" in svc_mod.SYSTEM_PROMPT
+    assert "Dòng \"Học máy\"" in svc_mod.SYSTEM_PROMPT and "1 lần sai" in svc_mod.SYSTEM_PROMPT
+    assert "bộ lọc khung lớn chặn" in svc_mod.SYSTEM_PROMPT
 
 
 def test_build_context_stock_in_dong_with_utc_dates():

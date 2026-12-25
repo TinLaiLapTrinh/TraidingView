@@ -2,7 +2,8 @@
  *
  * Chạy từ thư mục gốc dự án, sau khi xuất nến mới và dựng lại bảng (bước 1, 2):  node hoc_may/kiem_tra.js [thư mục bảng]
  *
- * Phiên chỉ được tính khi đã có đủ 10 phiên sau đó để biết đúng sai. Nhóm tin cao tụt dưới WARN_PCT/100 (từ MIN_STRONG lần báo)
+ * Phiên chỉ được tính khi đã có đủ 10 phiên sau đó để biết đúng sai. "Tin cao" tính như trên biểu đồ: qua ngưỡng và không bị bộ lọc
+ * khung lớn chặn (HocMay.blocked). Nhóm tin cao tụt dưới WARN_PCT/100 (từ MIN_STRONG lần báo)
  * hoặc mô hình cũ quá STALE_DAYS ngày thì in lời nhắc huấn luyện lại (bước 3). Lệnh không tự sửa mô hình.
  */
 "use strict";
@@ -11,7 +12,7 @@ const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
 const MODEL = path.join(ROOT, "app", "static", "js", "indicators", "hoc-may-model.js");
-const WARN_PCT = 55; // dưới mức này nhóm tin cao gần như hết lợi thế (hòa vốn sau phí khoảng 56–57 với ATR ~3%)
+const WARN_PCT = 60; // mục tiêu 65/100; tụt dưới 60 thì đã xa mức đo lúc huấn luyện (hòa vốn sau phí khoảng 56–57 với ATR ~3%)
 const MIN_STRONG = 100; // ít lần báo hơn thì con số còn dao động mạnh, chưa kết luận
 const STALE_DAYS = 45; // khoảng hai tháng giao dịch
 
@@ -25,6 +26,7 @@ function main() {
   const X = new Float64Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
   const F = meta.features.length;
   if (meta.features.join() !== model.features.join()) throw new Error("Bảng đặc trưng khác cột với mô hình: huấn luyện lại (bước 3)");
+  if (model.gate && (!meta.market || !meta.weekCloud)) throw new Error("Bảng chưa có cột bộ lọc khung lớn: chạy lại hoc_may/dac_trung.js");
   const after = Date.parse(model.trainedTo) / 1000;
   let n = 0;
   let ok = 0;
@@ -39,7 +41,8 @@ function main() {
     const hit = meta.first[i] === (p >= 0.5 ? 1 : -1);
     n++;
     if (hit) ok++;
-    if (Math.abs(p - 0.5) >= model.tier.edge) {
+    const gate = model.gate ? HM.blocked(p >= 0.5 ? 1 : -1, { market: meta.market[i], weekCloud: meta.weekCloud[i] }) : null;
+    if (!gate && Math.abs(p - 0.5) >= model.tier.edge) {
       sn++;
       if (hit) sok++;
     }

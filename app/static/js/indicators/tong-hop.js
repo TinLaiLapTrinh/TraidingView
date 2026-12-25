@@ -599,11 +599,19 @@
     return a === b ? `${a}/100` : `${Math.min(a, b)}–${Math.max(a, b)}/100`;
   }
 
+  // Câu khi mô hình tự tin nhưng ngược khung lớn, kèm tỷ lệ đúng đo được của loại lần báo này (nếu mô hình có số đo).
+  function blockedText(ml) {
+    const b = ml.model.measured.blocked;
+    const was = b && b.dev.pct !== null ? ` (lần báo ngược khung lớn chỉ đúng ~${Math.round(b.dev.pct)}/100)` : "";
+    return `nghiêng ${ml.side > 0 ? "lên" : "xuống"} nhưng ${ml.blocked} nên không báo${was}`;
+  }
+
   /* Dòng "Học máy" trên ô nhỏ. */
   function learnedLine(ml, digits) {
     if (!ml) return null;
     if (ml.skip) return `Học máy: ${ml.skip}`;
     const m = ml.model.measured;
+    if (!ml.strong && ml.confident && ml.blocked) return `Học máy ${ml.model.h} phiên: ${blockedText(ml)}`;
     if (!ml.strong) return `Học máy ${ml.model.h} phiên: chưa đủ tự tin, không nghiêng bên nào (phiên kiểu này chỉ đúng ~${Math.round(m.all.dev.pct)}/100)`;
     const [first, then] = ml.side > 0 ? [ml.up, ml.down] : [ml.down, ml.up];
     const live = ml.live ? "; nến hôm nay chưa đóng cửa nên còn đổi" : "";
@@ -620,10 +628,11 @@
     const [first, then] = ml.side > 0 ? [`${price(ml.up)} (+1 ATR)`, `${price(ml.down)} (−1 ATR)`] : [`${price(ml.down)} (−1 ATR)`, `${price(ml.up)} (+1 ATR)`];
     const chance = Math.round(100 * Math.max(ml.p, 1 - ml.p));
     const live = ml.live ? "tính trên nến hôm nay chưa đóng cửa (số đo dưới đây là của nến đã đóng); " : "";
-    const tested = `${live}nhóm tin cao đo ngoài mẫu đúng ${m.strong.dev.pct}/100 (${m.devYears}) và ${m.strong.check.pct}/100 (${m.checkYears}); mọi phiên chỉ ${m.all.dev.pct}/100; mô hình học tới ${ml.model.trainedTo}`;
-    return ml.strong
-      ? { label, text: `tin cao: nghiêng chạm ${first} trước ${then}, xác suất mô hình ${chance}%; ${tested}` }
-      : { label, text: `chưa đủ tự tin (${chance}% nghiêng chạm ${first} trước), không dùng; ${tested}` };
+    const gate = ml.model.gate ? " (chỉ khi thuận VNINDEX và mây Ichimoku khung Tuần)" : "";
+    const tested = `${live}nhóm tin cao${gate} đo ngoài mẫu đúng ${m.strong.dev.pct}/100 (${m.devYears}, ${m.strong.dev.n} lần) và ${m.strong.check.pct}/100 (${m.checkYears}, ${m.strong.check.n} lần); mọi phiên chỉ ${m.all.dev.pct}/100; mô hình học tới ${ml.model.trainedTo}`;
+    if (ml.strong) return { label, text: `tin cao: nghiêng chạm ${first} trước ${then}, xác suất mô hình ${chance}%; ${tested}` };
+    if (ml.confident && ml.blocked) return { label, text: `${blockedText(ml)}, không dùng (mô hình ${chance}% nghiêng chạm ${first} trước); ${tested}` };
+    return { label, text: `chưa đủ tự tin (${chance}% nghiêng chạm ${first} trước), không dùng; ${tested}` };
   }
 
   function outlook(candles, fc, p, ctx) {

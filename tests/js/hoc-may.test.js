@@ -37,8 +37,22 @@ const fakeVni = (n) => Array.from({ length: n }, (_, i) => 1000 + 50 * Math.sin(
 const F = HocMay.FEATURES.length;
 const measured = {
   devYears: "2018–2024", checkYears: "2025–2026",
-  all: { dev: { pct: 52.1 }, check: { pct: 50.9 } }, strong: { dev: { pct: 58.1 }, check: { pct: 60.6 } },
+  all: { dev: { pct: 52.1 }, check: { pct: 50.9 } }, strong: { dev: { pct: 66.9, n: 1700 }, check: { pct: 65.2, n: 420 } },
+  blocked: { dev: { pct: 55.3, n: 2100 }, check: { pct: 54.8, n: 600 } },
 };
+/* Nến tăng đều 0,3%/phiên (mây khung Tuần chắc chắn ở dưới giá), giá đồng chẵn, thanh khoản đủ. */
+function trendCandles(n, drift = 0.003) {
+  return Array.from({ length: n }, (_, i) => {
+    const close = Math.round(20000 * Math.exp(drift * i));
+    return { time: 1500000000 + i * 86400, open: close, high: close + 200, low: close - 200, close, volume: 1e6 };
+  });
+}
+/* Mô hình hằng: một lá, leaf > 0 nghiêng lên, < 0 nghiêng xuống; gate bật bộ lọc khung lớn. */
+function constModel(leaf, gate) {
+  return { h: 10, features: HocMay.FEATURES, trainedTo: "2026-12-10", gate, tier: { edge: 0.1, share: 0.01 }, measured, gbm: { base: 0, lr: 1, cuts: HocMay.FEATURES.map(() => []), trees: [leaf] } };
+}
+const vniDown = (n) => Array.from({ length: n }, (_, i) => 2000 - i * 1.5);
+const vniUp = (n) => Array.from({ length: n }, (_, i) => 1000 + i);
 /* Mô hình nhỏ: một cây theo cột rsi (≤ ô 1 → giảm mạnh, còn lại tăng mạnh), không có logistic. */
 function tinyModel(edge = 0.1) {
   const rsi = HocMay.FEATURES.indexOf("rsi");
@@ -122,9 +136,9 @@ test("ô Tổng hợp: học máy tin cao lên dòng đầu, có số đo; chưa
   };
   try {
     const strong = run(tinyModel(0.1));
-    assert.match(strong.card.lines[0], /Học máy 10 phiên, tin cao: nghiêng chạm .+ trước .+ \(đo được đúng 58–61\/100\)/);
+    assert.match(strong.card.lines[0], /Học máy 10 phiên, tin cao: nghiêng chạm .+ trước .+ \(đo được đúng 65–67\/100\)/);
     const row = strong.card.rows.find((r) => r.label.startsWith("Học máy"));
-    assert.match(row.text, /tin cao: .*xác suất mô hình \d+%; nhóm tin cao đo ngoài mẫu đúng 58.1\/100 \(2018–2024\) và 60.6\/100 \(2025–2026\)/);
+    assert.match(row.text, /tin cao: .*xác suất mô hình \d+%; nhóm tin cao đo ngoài mẫu đúng 66.9\/100 \(2018–2024, 1700 lần\) và 65.2\/100 \(2025–2026, 420 lần\)/);
     assert.equal(strong.card.ask, "Hỏi AI");
     const weak = run(tinyModel(0.49));
     assert.ok(!weak.card.lines[0].startsWith("Học máy"));
@@ -157,6 +171,79 @@ test("học máy bỏ qua mã kém thanh khoản, chỉ số / mã nước ngoà
     assert.equal(TongHop.learned(c, vni, "D", 0, (day + 3 * 3600) * 1000).live, true); // 10:00 giờ Việt Nam
     assert.equal(TongHop.learned(c, vni, "D", 0, (day + 9 * 3600) * 1000).live, false); // 16:00
     assert.equal(TongHop.learned(c, vni, "D", 0, (day + 86400 + 3 * 3600) * 1000).live, false); // hôm sau
+  } finally {
+    delete globalThis.HocMayModel;
+  }
+});
+
+test("bộ lọc khung lớn: không báo lên khi VNINDEX giảm, không báo xuống khi VNINDEX tăng, không báo ngược mây Tuần", () => {
+  assert.equal(HocMay.blocked(1, { market: -1, weekCloud: 1 }), "VNINDEX đang giảm");
+  assert.equal(HocMay.blocked(-1, { market: 1, weekCloud: -1 }), "VNINDEX đang tăng");
+  assert.equal(HocMay.blocked(1, { market: 0, weekCloud: -1 }), "giá dưới mây Ichimoku khung Tuần");
+  assert.equal(HocMay.blocked(-1, { market: 0, weekCloud: 1 }), "giá trên mây Ichimoku khung Tuần");
+  assert.equal(HocMay.blocked(1, { market: 1, weekCloud: 1 }), null);
+  assert.equal(HocMay.blocked(-1, { market: -1, weekCloud: 0 }), null); // trong mây: không chặn
+  assert.equal(HocMay.blocked(1, { market: null, weekCloud: null }), null); // thiếu số: không chặn
+});
+
+test("mây khung Tuần chỉ dùng tuần đã đóng: nến của tuần đang chạy không đổi kết quả", () => {
+  const c = trendCandles(700);
+  const vni = vniUp(700);
+  assert.equal(HocMay.frames(c, HocMay.prepare(c, vni), 699).weekCloud, 1);
+  assert.equal(HocMay.frames(c, HocMay.prepare(c, vni), 699).market, 1);
+  const crash = c.map((x, i) => (i === 699 ? { ...x, open: 1000, high: 1000, low: 900, close: 900 } : x));
+  assert.equal(HocMay.frames(crash, HocMay.prepare(crash, vni), 699).weekCloud, 1);
+  assert.equal(HocMay.frames(c.slice(0, 200), HocMay.prepare(c.slice(0, 200), vni.slice(0, 200)), 199).weekCloud, null); // chưa đủ tuần
+});
+
+test("dự đoán nến cuối có bộ lọc: tự tin nhưng ngược khung lớn thì không tính là tin cao, ghi lý do", () => {
+  const c = trendCandles(700);
+  const up = HocMay.predictLast(c, vniDown(700), constModel(2, true));
+  assert.equal(up.side, 1);
+  assert.ok(up.confident && !up.strong);
+  assert.equal(up.blocked, "VNINDEX đang giảm");
+  assert.equal(HocMay.predictLast(c, vniDown(700), constModel(2, false)).strong, true); // mô hình không bật bộ lọc
+  assert.equal(HocMay.predictLast(c, vniUp(700), constModel(2, true)).strong, true); // thuận cả hai khung
+  assert.equal(HocMay.predictLast(c, vniUp(700), constModel(-2, true)).blocked, "VNINDEX đang tăng");
+  const flat = new Array(700).fill(1000);
+  assert.equal(HocMay.predictLast(c, flat, constModel(-2, true)).blocked, "giá trên mây Ichimoku khung Tuần");
+});
+
+test("nhiều bộ cây: lấy trung bình các bộ cây trước rồi mới gộp với logistic", () => {
+  let s = 3;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const N = 2000;
+  const X = new Float64Array(N * F);
+  const Y = [];
+  for (let i = 0; i < N; i++) {
+    for (let f = 0; f < F; f++) X[i * F + f] = Math.round((rnd() * 4 - 2) * 1e4) / 1e4;
+    Y.push(X[i * F + 5] + 0.5 * (rnd() - 0.5) > 0 ? 1 : 0);
+  }
+  const M = { X, N, F };
+  const idx = Array.from({ length: N }, (_, i) => i);
+  const g1 = lib.fitGbm(M, Y, idx, { rounds: 10, minH: 20, seed: 1 });
+  const g2 = lib.fitGbm(M, Y, idx, { rounds: 10, minH: 20, seed: 1 + 7919 });
+  const l = lib.fitLogit(M, Y, idx, 1);
+  const model = { features: HocMay.FEATURES, gbm: [g1.model, g2.model], logit: l.model };
+  for (let i = 0; i < 100; i++) {
+    const x = Array.from(X.subarray(i * F, (i + 1) * F));
+    assert.ok(Math.abs(HocMay.probability(model, x) - ((g1.predict(i) + g2.predict(i)) / 2 + l.predict(i)) / 2) < 1e-12, `dòng ${i}`);
+  }
+});
+
+test("ô Tổng hợp: học máy tự tin nhưng bị bộ lọc chặn thì nói rõ lý do và tỷ lệ đúng của loại lần báo đó", () => {
+  const c = trendCandles(700);
+  const vni = vniDown(700);
+  globalThis.HocMayModel = constModel(2, true);
+  try {
+    const p = Indicators.defaults(def, {});
+    const out = def.compute(c, p, { res: "D", timing: true, closes: () => vni });
+    const card = def.card(out, p);
+    assert.ok(!card.lines[0].startsWith("Học máy"));
+    assert.match(card.lines.at(-1), /^Học máy 10 phiên: nghiêng lên nhưng VNINDEX đang giảm nên không báo \(lần báo ngược khung lớn chỉ đúng ~55\/100\)$/);
+    const row = card.rows.find((r) => r.label.startsWith("Học máy"));
+    assert.match(row.text, /^nghiêng lên nhưng VNINDEX đang giảm nên không báo .*, không dùng \(mô hình 88% nghiêng chạm .+ trước\); nhóm tin cao \(chỉ khi thuận VNINDEX và mây Ichimoku khung Tuần\) đo ngoài mẫu/);
+    assert.ok(!/\b(mua|bán|khuyến nghị)\b/.test([...card.lines, row.text].join(" ")));
   } finally {
     delete globalThis.HocMayModel;
   }

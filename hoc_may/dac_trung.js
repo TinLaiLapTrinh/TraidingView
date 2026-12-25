@@ -7,6 +7,7 @@
  * Mẫu: mỗi phiên từ FROM của mỗi mã, đủ MIN_BARS nến trước đó, giá trị giao dịch trung bình 20 phiên ≥ MIN_VALUE.
  * Nhãn (first): trong H phiên sau, giá chạm +1 ATR trước (1), chạm −1 ATR trước (−1), không chạm (0), cùng một nến chạm cả hai (2),
  *   chưa đủ H phiên (null). ATR là Wilder 14 của phiên đó, mốc là giá đóng cửa phiên đó.
+ * Bộ lọc khung lớn (market, weekCloud): HocMay.frames của phiên đó, bộ huấn luyện và kiem_tra.js dùng như trình duyệt.
  */
 "use strict";
 const { Worker, isMainThread, parentPort, workerData } = require("node:worker_threads");
@@ -56,7 +57,8 @@ function runSymbol(HM, file, market) {
     if (t < HM.MIN_BARS || c[t].time < FROM || value / 20 < MIN_VALUE) continue;
     const x = HM.features(c, pre, t, HM.forecastAt(c, t));
     if (!x) continue;
-    rows.push({ time: c[t].time, close: c[t].close, atr: pre.atr[t], first: labelOf(c, t, pre.atr[t], HM.H), x });
+    const f = HM.frames(c, pre, t);
+    rows.push({ time: c[t].time, close: c[t].close, atr: pre.atr[t], first: labelOf(c, t, pre.atr[t], HM.H), market: f.market, weekCloud: f.weekCloud, x });
   }
   return rows;
 }
@@ -74,7 +76,7 @@ if (isMainThread) {
   const t0 = Date.now();
   console.log(`${files.length} mã, ${threads} luồng`);
   const finish = () => {
-    const meta = { features: HM.FEATURES, h: HM.H, symbols: [], time: [], close: [], atr: [], first: [], sym: [] };
+    const meta = { features: HM.FEATURES, h: HM.H, symbols: [], time: [], close: [], atr: [], first: [], sym: [], market: [], weekCloud: [] };
     const blocks = [];
     files.forEach((f, k) => {
       const rows = parts.get(f) || [];
@@ -85,6 +87,8 @@ if (isMainThread) {
         meta.atr.push(+r.atr.toPrecision(8));
         meta.first.push(r.first);
         meta.sym.push(k);
+        meta.market.push(r.market ?? null);
+        meta.weekCloud.push(r.weekCloud ?? null);
         blocks.push(r.x);
       }
     });
