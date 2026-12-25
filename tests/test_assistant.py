@@ -427,4 +427,6 @@ def test_system_prompt_carries_wyckoff_rules(app):
     wait_done(c, reply["id"])
     system = llm.calls[0]["system"]
     assert "PHƯƠNG PHÁP WYCKOFF" in system and "Cấu trúc Wyckoff" in system and "chưa xác định" in system
+    assert "PHƯƠNG PHÁP PRICE ACTION" in system and "không có thiết lập" in system and "KHÔNG tự nó là tín hiệu đảo chiều" in system
+    assert "TỔNG HỢP HƯỚNG GIÁ" in system and "đúng chiều khoảng 50%" in system
     assert "không phải lệnh" in system and "không ra lệnh mua hay bán" in system

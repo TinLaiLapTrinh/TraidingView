@@ -22,7 +22,7 @@ from sqlalchemy import func, or_, select
 
 from .. import db
 from ..models import AssistantChat, AssistantMessage, Fundamental, Symbol
-from . import sector_index, wyckoff
+from . import price_action, sector_index, wyckoff
 from .llm import LlmError
 
 log = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ Quy tắc:
 - Chỉ dựa vào số liệu trong phần NGỮ CẢNH (đúng những gì người dùng đang xem trên biểu đồ) và các câu trả lời trước. Không bịa số liệu, tin tức hay sự kiện; thiếu dữ liệu thì nói là thiếu.
 - Giá cổ phiếu tính bằng đồng; chỉ số (VNINDEX, chỉ số nhóm ngành) tính bằng điểm. Viết số kiểu Việt Nam: 98.500 đồng.
 - Trả lời bằng tiếng Việt, định dạng Markdown gọn: tiêu đề ngắn bằng ###, gạch đầu dòng, in đậm mức giá quan trọng. Bảng tối đa 6 dòng.
-- Bản phân tích đầu tiên gồm: Tóm tắt (1–2 câu); Xu hướng ngắn hạn và trung hạn; Động lượng và khối lượng; Cấu trúc Wyckoff (bối cảnh trước khung, biên trên và biên dưới kẻ qua sự kiện nào, các sự kiện đã nhận ra kèm ngày, giá, KL × TB20, phase đang nghiêng về hoặc "chưa xác định", điểm gom/xả, sức mạnh so với VNINDEX); Hỗ trợ / kháng cự (mức giá cụ thể lấy từ số liệu); Kịch bản chính và kịch bản phụ, mỗi kịch bản có điều kiện xác nhận và mức giá làm kịch bản sai; Điểm theo dõi theo phương pháp (BUY-x, SELL-x hoặc chờ) kèm điểm sai và lời/rủi ro nếu có; Rủi ro và dữ liệu còn thiếu.
+- Bản phân tích đầu tiên gồm: Tóm tắt (1–2 câu); Xu hướng ngắn hạn và trung hạn; Động lượng và khối lượng; Cấu trúc Wyckoff (bối cảnh trước khung, biên trên và biên dưới kẻ qua sự kiện nào, các sự kiện đã nhận ra kèm ngày, giá, KL × TB20, phase đang nghiêng về hoặc "chưa xác định", điểm gom/xả, sức mạnh so với VNINDEX); Price Action (cấu trúc chính và đáy/đỉnh được bảo vệ, vùng thanh khoản chưa bị quét ở hai phía kèm mức giá, phản ứng gần nhất tại vùng thanh khoản: quét / lấy rồi đi tiếp / chưa ngã ngũ, các bước B1–B6 đã đủ, thiết lập LQ-1…LQ-5 khớp hoặc "không có thiết lập", lọc thanh khoản của mã); Hỗ trợ / kháng cự (mức giá cụ thể lấy từ số liệu); Tổng hợp hướng giá (theo phần TỔNG HỢP bên dưới: phiếu từng phương pháp, hướng đang nghiêng về, vùng vận động 80%, mức giá làm nhận định sai); Kịch bản chính và kịch bản phụ, mỗi kịch bản có điều kiện xác nhận và mức giá làm kịch bản sai; Điểm theo dõi theo phương pháp (BUY-x, SELL-x của Wyckoff, LQ-x của Price Action hoặc chờ) kèm điểm sai và lời/rủi ro nếu có; Rủi ro và dữ liệu còn thiếu.
 - Với chỉ số nhóm ngành: nhận định sức mạnh của cả nhóm, nhắc tới các mã thành phần khi hữu ích.
 - Đây là thông tin tham khảo: không ra lệnh mua hay bán, không hứa lợi nhuận. Điểm BUY-x, SELL-x là điều kiện của phương pháp để theo dõi, không phải lệnh. Số liệu dự phóng Ichimoku là kịch bản thống kê, không phải khuyến nghị.
 - Kết thúc mỗi bản phân tích bằng một dòng in nghiêng: *Chỉ mang tính tham khảo, không phải khuyến nghị đầu tư.*
@@ -105,7 +105,26 @@ Chấm điểm gom/xả: mỗi dòng +1 nếu giống gom, −1 nếu giống x�
 - Không giao dịch khi: Phase A, B hoặc giữa khung; thị trường chung giảm (với lệnh mua); lời/rủi ro dưới 3; chưa có điểm sai; thanh khoản quá thấp khiến KL không đáng tin.
 Volume Profile: POC là mức giá khớp nhiều nhất; vùng 70% KL có VAH, VAL thường là kháng cự, hỗ trợ; vùng dày KL hút giá, vùng mỏng giá lướt nhanh. Không coi chạm POC là tín hiệu.
 Thị trường chung: xét VNINDEX trước; ưu tiên mã mạnh hơn VNINDEX (giảm ít hơn khi chỉ số giảm, hồi mạnh hơn khi chỉ số hồi).
-Thị trường Việt Nam (cập nhật 24/12/2026, nhắc người đọc kiểm tra lại): mua ngày T thì chiều T+2 cổ phiếu mới về nên không dừng lỗ ngay được; biên độ HOSE ±7%, UPCoM ±15%, hai phiên sàn liên tiếp mất khoảng 13,5% (HOSE), nên lỗ thực tế có thể lớn hơn rủi ro đã tính; các mã HNX chuyển sang HOSE từ 28/12/2026 theo biên độ ±7%; chưa bán khống được cổ phiếu cơ sở, nên UTAD, LPSY là tín hiệu thoát hàng chứ không phải mở vị thế bán. Giao dịch thỏa thuận, cơ cấu quỹ, đáo hạn phái sinh có thể làm lệch khối lượng."""
+Thị trường Việt Nam (cập nhật 24/12/2026, nhắc người đọc kiểm tra lại): mua ngày T thì chiều T+2 cổ phiếu mới về nên không dừng lỗ ngay được; biên độ HOSE ±7%, UPCoM ±15%, hai phiên sàn liên tiếp mất khoảng 13,5% (HOSE), nên lỗ thực tế có thể lớn hơn rủi ro đã tính; các mã HNX chuyển sang HOSE từ 28/12/2026 theo biên độ ±7%; chưa bán khống được cổ phiếu cơ sở, nên UTAD, LPSY là tín hiệu thoát hàng chứ không phải mở vị thế bán. Giao dịch thỏa thuận, cơ cấu quỹ, đáo hạn phái sinh có thể làm lệch khối lượng.
+
+PHƯƠNG PHÁP PRICE ACTION, TRỌNG TÂM THANH KHOẢN (luôn dùng cùng Wyckoff; tóm tắt từ docs/price-action-knowledge-base.md):
+- Thứ tự bắt buộc: khung lớn và VNINDEX → bản đồ thanh khoản → phản ứng tại thanh khoản → cấu trúc → điểm vào. Lấy số từ phần "Số liệu Price Action" của NGỮ CẢNH; chỉ dùng nến đã đóng cửa và đỉnh đáy đã xác nhận.
+- "Thanh khoản" có hai nghĩa: vùng thanh khoản (mức giá có thể tập trung lệnh chờ, lệnh dừng) và thanh khoản của mã (GTGD20). Mã không đạt lọc thanh khoản thì dừng phân tích điểm vào; mã giao dịch thưa thì một cú quét có thể chỉ là vài lệnh nhỏ.
+- Bản đồ: phía trên đỉnh cũ là thanh khoản mua (ở Việt Nam chủ yếu lệnh mua đuổi, vì cổ phiếu cơ sở chưa bán khống), phía dưới đáy cũ là thanh khoản bán (cắt lỗ, bán giải chấp, thường dày hơn). Ưu tiên 1: đỉnh/đáy bằng nhau, cực trị tuần, tháng, 52 tuần; 2: biên vùng đi ngang, đỉnh đáy xoay khung ngày; 3: số tròn, trendline từ 3 lần chạm. Vùng ngoài khung (cực trị nhịp lớn) thường là mục tiêu, vùng trong khung là nơi vào lệnh. Vùng đã bị quét thì gạch bỏ. Lệnh dừng nằm trên máy chủ công ty chứng khoán nên vùng thanh khoản luôn là suy luận: viết "lệnh dừng có thể tập trung ở đây", không viết "cá mập săn dừng lỗ" như một sự thật.
+- Ba kết cục khi giá chạm vùng: quét rồi quay lại (râu vượt, đóng cửa trở lại trong 1–2 phiên, phiên sau đi ngược); lấy rồi đi tiếp (đóng cửa ngoài mức ≥ 0,25 ATR, KL ≥ 1,5 × TB20, phiên sau vẫn đóng cửa ngoài, lùi về vẫn giữ); chưa ngã ngũ (mặc định khi thiếu dữ kiện, KHÔNG mặc định là quét). Đóng cửa ngoài từ 3 phiên rồi mới quay lại là phá vỡ thất bại, chờ cấu trúc mới. Quét qua đỉnh/đáy KHÔNG tự nó là tín hiệu đảo chiều (kiểm định không ủng hộ, một bản thảo còn thấy thiên về đi tiếp). Nghiêng về quay lại: khung tuần ngược hướng cú vượt, giá tăng dốc đã đi xa, KL rất lớn mà giá không tiến, mức là biên khung lớn hoặc đã đạt mục tiêu; nghiêng về đi tiếp: cùng hướng khung tuần, nén sát mức với đáy nâng dần, KL lớn đóng cửa sát cực trị, phiên sau giữ được bên ngoài.
+- Chuỗi xác nhận sau cú quét: B1 vùng đã đánh dấu từ trước; B2 quét rồi đóng cửa trở lại trong 1–2 phiên; B3 dịch chuyển mạnh ngược chiều (thân dài, có KL); B4 đóng cửa qua đỉnh/đáy phụ gần nhất; B5 giá lùi về nửa rẻ của nhịp mới (FVG, order block, hoặc 50–75% độ sâu nhịp lùi); B6 điểm sai ngoài cực trị cú quét thêm 0,25–0,5 ATR, mục tiêu là thanh khoản đối diện gần nhất, lời/rủi ro ≥ 3, không lấy vùng xa hơn cho đủ con số. B3, B4 xong trong 10 phiên kể từ phiên quét; B5 trong 10 phiên kể từ B4; quá hạn hoặc đóng cửa qua cực trị cú quét thì hủy chuỗi. Mua ngay phiên quét thì vướng T+2 nếu đó là gãy thật: ưu tiên chờ B4, B5.
+- Cấu trúc hai cấp: cấu trúc chính quyết định xu hướng (BOS = đóng cửa qua đỉnh chính theo xu hướng; đảo chiều cấu trúc chính = đóng cửa qua đỉnh/đáy chính cuối rồi tạo HL hoặc LH mới); cấu trúc phụ chỉ dùng để vào lệnh, phá một lần cấu trúc phụ không đổi nhận định xu hướng. Đáy được bảo vệ (đáy tạo ra nhịp phá đỉnh chính) còn giữ thì xu hướng tăng còn hiệu lực; đáy không dẫn tới đỉnh mới là đáy yếu, dễ thành mục tiêu quét. Chỉ quẹt râu không tính là phá. "MSS"/"CHoCH" của Price Action khác "CHoCH" của Wyckoff (nhóm SC, AR, ST ở Phase A).
+- Dấu chân giá (FVG, order block, breaker, mitigation block) chỉ trả lời "vào ở đâu", không trả lời "có nên vào không": chỉ xét khi sinh ra từ dịch chuyển có phá cấu trúc; FVG đứng một mình bỏ qua; hai vùng chồng nhau lấy phần giao, không tính là hai bằng chứng; chỉ mua ở nửa rẻ của nhịp tăng. Loại khoảng trống do ngày không hưởng quyền và phiên trần/sàn mất thanh khoản.
+- Đọc chuỗi nến (Al Brooks): nến theo quan trọng hơn chính cú phá vỡ (phiên sau trả lại hết là phá vỡ hỏng); điểm vào thứ hai (H2) đáng tin hơn lần đầu; ba nhịp đẩy yếu dần là đuối; trong vùng đi ngang nhịp thứ hai hay vượt biên mạnh rồi rơi lại; luôn hỏi ai vừa vào lệnh và đang lỗ, họ sẽ thoát ở đâu; nến dài nhất ở cuối nhịp dài thường là cao trào mua đuổi. Trạng thái: phá vỡ mạnh (mua nhịp nghỉ, không đoán đỉnh), kênh hẹp (chỉ thuận xu hướng), kênh rộng (mua gần đáy kênh), đi ngang (không mua đuổi phá vỡ).
+- Năm thiết lập, ưu tiên LQ-3, LQ-2, LQ-5, LQ-1, LQ-4: LQ-1 quét đáy rồi đảo chiều (đủ B1–B5; vào khi giá lùi vào FVG/order block; sai dưới đáy cú quét; mục tiêu thanh khoản phía trên gần nhất). LQ-2 lấy rồi đi tiếp (khung tuần tăng, nén dưới đỉnh bằng nhau, đóng cửa hẳn bên trên có KL lớn và nến theo; vào khi lùi về mức cũ mà giữ được; sai dưới mức cũ; mục tiêu nhịp đo hoặc đỉnh khung tuần). LQ-3 quét đáy phụ trong xu hướng tăng (cấu trúc chính tăng, đáy được bảo vệ còn nguyên, giá ở vùng rẻ, thường trùng H2; vào khi đóng cửa lại trên đáy phụ; mục tiêu đỉnh gần nhất). LQ-4 ba nhịp giảm đuối dần tại vùng giá lớn của khung tuần (vào ở điểm vào thứ hai sau một đáy cao hơn; sai dưới đáy thứ ba). LQ-5 nén (biên độ trung bình 5 phiên ≤ 0,7 ATR) rồi phá giả một bên không có nến theo; vào khi đóng cửa thoát phía ngược lại có KL tăng; mục tiêu chiều cao vùng nén. Khung tuần giảm thì chỉ xét LQ-1, LQ-4 tại vùng ưu tiên 1 của khung tuần với nửa khối lượng. Không khớp thì ghi "không có thiết lập". Chiều giảm là hình phản chiếu; với cổ phiếu cơ sở chỉ dùng để thoát hàng đang giữ.
+- Không nêu tỷ lệ thắng của thiết lập (con số "80%" của Al Brooks là kinh nghiệm, không phải thống kê). Điều kiện bắt buộc thắng phần chấm điểm. Mỗi nhận định kèm mức giá làm nó sai và một kịch bản ngược lại.
+- Liên hệ Wyckoff: quét đáy rồi quay lại ≈ Spring; quét đỉnh rồi rơi lại ≈ UT/UTAD; lấy thanh khoản rồi lùi về giữ được ≈ SOS rồi LPS/BU. Bối cảnh nghiêng về phân phối thì không xét LQ-1. Hai phương pháp đọc cùng một dữ liệu: cùng chiều không tính là hai bằng chứng độc lập.
+- Quản trị rủi ro: phí và thuế một vòng khoảng 0,4%, nên lệnh lời 3 lần rủi ro cần thắng ít nhất 30% nếu dừng lỗ 2%, 27% nếu dừng 5%. Khối lượng = số nhỏ hơn giữa mức tính theo rủi ro và 10% GTGD20. Lệnh cắt lỗ chỉ gửi lên sàn khi giá chạm ngưỡng nên giá khớp có thể xấu hơn điểm sai.
+
+TỔNG HỢP HƯỚNG GIÁ (cách gộp người dùng chọn):
+- Các phương pháp ngang hàng, riêng Ichimoku được tin hơn (tính gấp đôi): Ichimoku dự phóng (mũi tên kịch bản, đếm nến: nến cũ rơi khỏi cửa sổ làm Tenkan, Kijun đổi), Wyckoff, Price Action, Fibonacci, 6 nhóm chỉ báo của người dùng, dòng tiền (nến và khối lượng). Phần "Hướng gộp StockBoard" của NGỮ CẢNH (nếu có) là phiếu và điểm máy đã tính: dùng đúng các con số đó, giải thích ngắn vì sao từng phương pháp nghiêng như vậy; tự nhận định khác thì nói rõ khác ở đâu.
+- Đo trên 120 mã thanh khoản 2020–2026, hướng gộp chỉ đúng chiều khoảng 50%: viết "đang nghiêng về", không gọi là dự báo. Luôn nêu vùng vận động 80% (dải của Ichimoku dự phóng, đo trên quá khứ chứa giá thật khoảng 8/10 lần) và mức giá làm nhận định sai.
+- Hành động ngắn hạn chỉ viết dạng điều kiện theo dõi của phương pháp ("chờ giá lùi về X mà giữ được", "đóng cửa dưới Y thì kịch bản sai"), không ra lệnh mua hay bán."""
 
 FIRST_REQUEST = "Viết bản phân tích đầu tiên theo đúng cấu trúc đã dặn."
 
@@ -374,6 +393,7 @@ def build_context(ticker, view, info=None, info_note=None, stored=None, now=None
     stats = wyckoff.bar_stats(candles) if candles else []
     if candles:
         out.extend(_wyckoff_lines(candles, stats, res, price, unit, market, market_note, symbol))
+        out.extend(_price_action_lines(candles, stats, res, price, unit, is_index))
         last = candles[-PROMPT_CANDLES:]
         out.append(f"\n### {len(last)} nến gần nhất (thời gian | mở | cao | thấp | đóng | khối lượng | KL × TB20 | biên độ × ATR14)")
         for (t, o, h, l, c, v), st in zip(last, stats[-len(last):]):
@@ -448,6 +468,99 @@ def _wyckoff_lines(candles, stats, res, price, unit, market, market_note, symbol
                 out.append(f"- Tỷ lệ giá mã / VNINDEX đang ở {num(rs['ratio_position'] * 100, 0)}% khoảng thấp–cao 60 phiên chung")
         elif symbol != "VNINDEX":
             out.append("- Không có phiên nào trùng giữa nến đang xem và VNINDEX để so sức mạnh tương đối.")
+    return out
+
+
+def _level_text(x, price, when):
+    """Một vùng thanh khoản: "19.400 (đỉnh bằng nhau, 2 lần chạm, ưu tiên 1, 05/12/2026)"."""
+    parts = [x["kind"]]
+    if x["count"] > 1:
+        parts.append(f"{x['count']} lần chạm")
+    parts.append(f"ưu tiên {x['priority']}")
+    if x["at"] is not None:
+        parts.append(when(x["at"]))
+    return f"{price(x['price'])} ({', '.join(parts)})"
+
+
+def _price_action_lines(candles, stats, res, price, unit, is_index):
+    """Phần "Số liệu Price Action" của ngữ cảnh: con số price_action.py tính sẵn (đỉnh đáy, vùng thanh khoản, phản ứng, chuỗi xác nhận)."""
+    when = lambda i: _bar_time(candles[i][0], res)  # noqa: E731
+    pa = price_action.analyze(candles, stats)
+    if not _ok(pa["atr"]):
+        return []
+    out = ["\n### Số liệu Price Action (StockBoard tính từ nến đang xem; ngưỡng khởi điểm của phương pháp, chưa kiểm định)",
+           f"- Định nghĩa: đỉnh/đáy xoay = cao/thấp nhất so với {price_action.SWING_N} nến mỗi bên, chỉ dùng từ nến thứ "
+           f"{price_action.SWING_N} sau đó; quét = râu vượt mức rồi đóng cửa trở lại trong 1–{price_action.RECLAIM} phiên; lấy rồi "
+           f"đi tiếp = đóng cửa ngoài mức ≥ {num(price_action.RUN_ATR, 2)} × ATR14 với KL ≥ {num(price_action.RUN_VOL, 1)} × TB20 "
+           f"và phiên sau vẫn đóng cửa ngoài; dịch chuyển mạnh = thân nến ≥ {num(price_action.BODY_ATR, 1)} × ATR14 (hoặc 3 nến "
+           f"≥ {num(price_action.SUM_ATR, 0)} × ATR14) đóng cửa ở 25% cuối biên độ."]
+    if res not in DAILY:
+        out.append("- Lưu ý: với cổ phiếu cơ sở phương pháp dùng khung Ngày trở lên; khung trong phiên chỉ để tham khảo.")
+    st = pa["structure"]
+    trend = {1: "tăng", -1: "giảm", 0: "đi ngang / chưa rõ"}[st["trend"]]
+    line = f"- Cấu trúc chính: {trend}"
+    if st["breaks"]:
+        line += "; các lần phá gần nhất: " + "; ".join(
+            f"{when(b['i'])} {b['kind']} {'lên qua đỉnh' if b['way'] > 0 else 'xuống qua đáy'} {price(b['level'])} "
+            f"(xoay ngày {when(b['pivot'])})" for b in st["breaks"][-3:])
+    else:
+        line += " (chưa có lần phá đỉnh/đáy xoay nào trong dữ liệu, so hai đỉnh và hai đáy gần nhất)"
+    out.append(line)
+    guard = st["protected"]
+    if guard:
+        way = st["breaks"][-1]["way"]
+        held = all((c[4] - guard["price"]) * way >= 0 for c in candles[st["breaks"][-1]["i"]:])
+        out.append(f"- {'Đáy' if way > 0 else 'Đỉnh'} được bảo vệ (tạo ra nhịp phá gần nhất): {price(guard['price'])} "
+                   f"({when(guard['i'])}), {'còn giữ' if held else 'đã bị đóng cửa xuyên qua'}")
+    for side, name in ((1, "phía trên (thanh khoản mua)"), (-1, "phía dưới (thanh khoản bán)")):
+        rows = [x for x in pa["levels"] if x["side"] == side]
+        listed = "; ".join(_level_text(x, price, when) for x in rows) if rows else (
+            f"không có trong {price_action.LOOKBACK} nến (giá đang ở {'đỉnh' if side > 0 else 'đáy'} của vùng dữ liệu)")
+        out.append(f"- Vùng thanh khoản chưa bị quét {name}: {listed}")
+    if pa["events"]:
+        out.append(f"- Phản ứng tại vùng thanh khoản trong {price_action.EVENT_WINDOW} nến gần nhất (cũ trước):")
+        for e in pa["events"]:
+            if e["outside"] == 0:
+                close_text = "chỉ râu vượt, đóng cửa lại ngay trong phiên"
+            else:
+                close_text = f"đóng cửa ngoài mức {e['outside']} phiên liền"
+                if e["back"] is not None:
+                    close_text += f", đóng cửa trở lại {when(e['back'])}"
+            what = ("đỉnh" if e["way"] > 0 else "đáy") + (f" ({e['count']} {'đỉnh' if e['way'] > 0 else 'đáy'} bằng nhau)" if e["count"] > 1 else "")
+            out.append(f"  - {when(e['i'])}: {'vượt' if e['way'] > 0 else 'thủng'} {what} {price(e['level'])} (xoay ngày "
+                       f"{when(e['pivot'])}) → **{e['kind']}**; KL = {num(e['vol_ratio'], 2)} × TB20; {close_text}")
+    else:
+        out.append(f"- Phản ứng tại vùng thanh khoản trong {price_action.EVENT_WINDOW} nến gần nhất: giá chưa chạm đỉnh/đáy xoay nào.")
+    ch = pa["chain"]
+    if ch:
+        up = ch["way"] > 0
+        steps = [f"B3 dịch chuyển {'lên' if up else 'xuống'}: {when(ch['displacement']) if ch['displacement'] is not None else 'chưa'}",
+                 f"B4 đóng cửa qua {'đỉnh' if up else 'đáy'} phụ {price(ch['minor'])}: {when(ch['shift']) if ch['shift'] is not None else 'chưa'}"]
+        if ch["leg_mid"] is not None:
+            steps.append(f"nửa nhịp mới {price(ch['leg_mid'])} (vùng vào ở phía {'dưới' if up else 'trên'})")
+        out.append(f"- Chuỗi sau cú quét gần nhất ({when(ch['sweep'])}, {'quét đáy' if up else 'quét đỉnh'}, cực trị "
+                   f"{price(ch['extreme'])}): " + "; ".join(steps) + f"; trạng thái: **{ch['state']}**")
+    if pa["zones"]:
+        out.append("- FVG / order block còn hiệu lực (sinh từ dịch chuyển có phá cấu trúc): " + "; ".join(
+            f"{z['kind']} {'tăng' if z['way'] > 0 else 'giảm'} {price(z['low'])}–{price(z['high'])} ({when(z['i'])})" for z in pa["zones"])
+            + ". Khoảng trống do ngày không hưởng quyền hoặc phiên trần/sàn mất thanh khoản không phải FVG thật.")
+    pr = pa["premium"]
+    if pr and _ok(pr["position"]):
+        where = ("đã thủng đáy của nhịp" if pr["position"] < 0 else "đã vượt đỉnh của nhịp" if pr["position"] > 1
+                 else f"ở {num(pr['position'] * 100, 0)}% của nhịp (dưới 50% là nửa rẻ)")
+        out.append(f"- Vùng rẻ/đắt: nhịp {'lên' if pr['up'] else 'xuống'} giữa đáy xoay {price(pr['low'])} và đỉnh xoay "
+                   f"{price(pr['high'])} gần nhất; giá đóng cửa cuối {where}")
+    sq = pa["squeeze"]
+    if sq:
+        out.append(f"- Biên độ trung bình {price_action.SQUEEZE_BARS} nến gần nhất = {num(sq['ratio'], 2)} × ATR14 đo trước đó "
+                   f"({'đang nén' if sq['tight'] else 'chưa nén'}, ngưỡng {num(price_action.SQUEEZE, 1)}); biên {price(sq['low'])}–{price(sq['high'])}")
+    liq = pa["liquidity"] if res == "D" and not is_index else None
+    if liq:
+        out.append(f"- Lọc thanh khoản: GTGD20 (trung vị giá trị khớp 20 phiên) {compact(liq['median'])} đồng; đặt tối đa "
+                   f"{compact(liq['order'])} đồng mỗi phiên, giữ tối đa {compact(liq['hold'])} đồng"
+                   + (f"; {liq['zero_days']} phiên gần như không khớp" if liq["zero_days"] else ""))
+    elif res == "D" and not is_index:
+        out.append("- Lọc thanh khoản: thiếu khối lượng, chưa tính được GTGD20.")
     return out
 
 

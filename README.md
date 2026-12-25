@@ -128,6 +128,7 @@ Chỉ có cho mã sàn HOSE, HNX, UPCOM, chỉ số thị trường và chỉ s�
   - Bấm nút: chưa có chat của mã đang xem thì tự gửi "Phân tích <mã>" kèm số liệu ô biểu đồ đang chọn. Nút ✦ phân tích lại, nút đồng hồ mở lịch sử chat.
   - Câu trả lời chạy nền: đổi sang mục khác, đóng bảng, kể cả rời trang vẫn chạy tiếp. Đang chạy thì ba cây nến trên nút nhảy; xong mà bảng đang đóng thì nút hiện số đỏ và nổi thông báo ở góc phải dưới, bấm vào mở đúng chat đó.
   - Trang mã nước ngoài (biểu đồ nhúng TradingView, không có thanh bên phải) vẫn dùng nút tròn góc trái dưới.
+  - Bản phân tích dùng hai phương pháp: Wyckoff (`docs/wyckoff-knowledge-base.md`) và Price Action trọng tâm thanh khoản (`docs/price-action-knowledge-base.md`, thêm 25/12/2026). Server tính sẵn số liệu cho từng phương pháp (`app/services/wyckoff.py`, `app/services/price_action.py`: sóng, nến khối lượng lớn, đỉnh đáy đã xác nhận, vùng thanh khoản chưa bị quét, phản ứng quét / lấy rồi đi tiếp, chuỗi B1–B5, FVG, order block, lọc thanh khoản GTGD20) để mô hình không phải tự đếm trên bảng nến. Trợ lý không nêu tỷ lệ thắng của thiết lập; đo trên 120 mã 2020–2026, hướng gộp các phương pháp chỉ đúng chiều khoảng 50%.
 - Sổ lệnh cần nguồn VPS (`VPS_ENABLED=1`); lệnh khớp và mức giá cần khóa DNSE. Thiếu thì phần đó báo lỗi, phần khác vẫn chạy.
 
 ### Dự phóng trên biểu đồ

@@ -45,6 +45,7 @@ app/services/
   llm.py                 nơi duy nhất gọi NVIDIA, Gemini (mô hình của trợ lý AI)
   assistant.py           trợ lý AI: danh sách model, ngữ cảnh gửi mô hình, chạy nền, lịch sử chat
   wyckoff.py             số liệu Wyckoff tính sẵn cho trợ lý (sóng, nến KL lớn, so với VNINDEX); phương pháp ở docs/wyckoff-knowledge-base.md
+  price_action.py        số liệu Price Action tính sẵn cho trợ lý (đỉnh đáy xoay, cấu trúc, vùng thanh khoản, quét/lấy rồi đi tiếp, B1–B5); phương pháp ở docs/price-action-knowledge-base.md
 app/static/js/           common.js, realtime.js dùng chung; mỗi trang một file; indicators/ mỗi chỉ báo một file
 ichimoku_forecast/       script backtest chạy riêng, không đụng database
 ```
@@ -84,6 +85,7 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Trường trả về của `/api/stream` | `realtime.js` (hàm `overlay`), `history-chart.js`, `screener.js`, `symbol.js` |
 | Biến trong `config.py` | `.env.example` |
 | `MODELS`, `SYSTEM_PROMPT`, `build_context` trong `assistant.py` | `tests/test_assistant.py`; model mới phải đo thử với ngữ cảnh thật (Nemotron cần tắt suy nghĩ, xem `llm.py`) |
+| Phần Price Action của `SYSTEM_PROMPT`, `price_action.py` (đỉnh xoay N = 3, quét, dịch chuyển, chuỗi B1–B5) | `docs/price-action-knowledge-base.md` (bản gốc, prompt là bản rút gọn), `tests/test_price_action.py`; cùng định nghĩa với `indicators/tong-hop.js` (ô Tổng hợp trên biểu đồ) |
 | Phần Wyckoff của `SYSTEM_PROMPT`, `wyckoff.py` (ngưỡng, sóng, so với VNINDEX) | `docs/wyckoff-knowledge-base.md` (bản gốc, prompt là bản rút gọn), `tests/test_wyckoff.py`; VNINDEX lấy ở `_assistant_market` trong `api.py`, chỉ khung Ngày |
 | Trường `view` gửi trợ lý (`assistant-core.js`) | `clean_view` trong `assistant.py`, `tests/js/assistant.test.js` |
 | `get candles()` của `chart-cell.js`, `window.ChartPage` của `history-chart.js` | `assistant.js` đọc hai chỗ này để dựng ngữ cảnh |
