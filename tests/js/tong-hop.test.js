@@ -38,11 +38,13 @@ const onChart = (candles, params = {}, res = "D", vni = null) => {
 
 const blankVotes = { w: [0, 0, 0, 0, 0, 0, 0], fibDir: 0, fibR: null, struct: 0, lq1: 0, lq2: 0, lq3: 0, lq5: 0, g: [0, 0, 0, 0, 0, 0], cmf: 0, updown: 1 };
 
-test("gộp phiếu: Ichimoku tính gấp đôi, hòa thì theo Ichimoku", () => {
-  const two = { ...blankVotes, struct: -1, cmf: -0.2, updown: 0.5 }; // PA giảm, dòng tiền giảm
-  assert.deepEqual([TongHop.combo(two, 1).total, TongHop.combo(two, 1).dir], [0, 1]); // 2 × 1 − 1 − 1 = 0 → theo Ichimoku
-  const three = { ...two, g: [-1, -1, -1, -1, 0, 0] }; // thêm nhóm chỉ báo giảm
-  assert.deepEqual([TongHop.combo(three, 1).total, TongHop.combo(three, 1).dir], [-1, -1]);
+test("gộp phiếu: mỗi phương pháp 1 phiếu kể cả Ichimoku, hòa thì chưa nghiêng", () => {
+  const one = { ...blankVotes, struct: -1 }; // PA giảm
+  assert.deepEqual([TongHop.combo(one, 1).total, TongHop.combo(one, 1).dir], [0, 0]); // Ichimoku tăng 1 − PA 1 = 0: không thắng khi hòa
+  const two = { ...one, cmf: -0.2, updown: 0.5 }; // thêm dòng tiền giảm
+  assert.deepEqual([TongHop.combo(two, 1).total, TongHop.combo(two, 1).dir], [-1, -1]); // 1 − 1 − 1: Ichimoku không gấp đôi
+  const all = { ...blankVotes, w: [1, 1, 1, 1, 0, 0, 0], lq3: 1, fibDir: 1, fibR: 0.5, g: [1, 1, 1, 0, 0, 0], cmf: 0.2, updown: 2 };
+  assert.equal(TongHop.combo(all, 1).total, 6); // thang −6 tới +6
   assert.equal(TongHop.combo(blankVotes, 0).dir, 0); // không phiếu nào: chưa nghiêng
 });
 
@@ -102,6 +104,10 @@ test("ô nhỏ: ngắn, ghi điều kiện theo dõi chứ không ra lệnh mua 
   for (const want of ["Hướng gộp 10 phiên", "Phiếu", "Vùng vận động (80% kịch bản)", "Mũi tên giá chính (giá phiên 10, ±3%)", "Ý chính", "Đo trên quá khứ"]) assert.ok(labels.includes(want), want);
   const aim = card.rows.find((r) => r.label.startsWith("Mũi tên giá chính"));
   assert.match(aim.text, /^[\d.]+, khả năng trúng khoảng \d+% \(trúng khi đóng cửa trong [\d.]+ – [\d.]+\)/);
+  // Mỗi phương pháp 1 phiếu: không còn dấu ×2 của Ichimoku, thang −6 tới +6.
+  assert.ok(card.lines.some((l) => /^Ichimoku [▲▼–] · Wyckoff [▲▼–] · PA /.test(l)), card.lines.join(" | "));
+  assert.ok(!all.includes("×2") && !card.rows.some((r) => r.text.includes("×2")));
+  assert.match(card.rows.find((r) => r.label === "Hướng gộp 10 phiên").text, /trên thang −6 tới \+6 \(mỗi phương pháp 1 phiếu\)$/);
 });
 
 test("ô nhỏ: theo tầm dự phóng; thiếu nến thì không có; khung khác Ngày hoặc tầm 26 thì ghi chưa đo", () => {

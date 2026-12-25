@@ -1,32 +1,34 @@
 /* Tổng hợp hướng giá: phần gộp phương pháp của Ichimoku dự phóng (không phải chỉ báo riêng, không có trong hộp ƒx)
- * Dùng để: gom các phương pháp người dùng đang dùng thành một hướng nghiêng, kèm đường giá ước tính giữa vùng vận động
- *          và một ô nhỏ ghi vài ý chính. Để tham khảo, không phải tín hiệu mua bán.
+ * Dùng để: gom các phương pháp người dùng đang dùng thành một hướng nghiêng, kèm vùng vận động, mũi tên giá chính của
+ *          Ichimoku dự phóng và một ô nhỏ ghi vài ý chính. Để tham khảo, không phải tín hiệu mua bán.
  * Người dùng yêu cầu 25/12/2026: bỏ chỉ báo "Tổng hợp" khỏi ƒx, gộp vào Dự phóng giá. Ichimoku dự phóng (ichimoku-forecast.js) gọi
  *   TongHop.outlook ở cuối compute khi đang vẽ trên biểu đồ (có ctx.closes), dùng luôn kịch bản và vùng 80% nó vừa tính.
  *   Dự phóng cũ, test, backtest không có ctx.closes nên bỏ qua phần này.
  *
- * Cách gộp (người dùng chọn 25/12/2026): mọi phương pháp ngang hàng, riêng Ichimoku được tin hơn nên tính gấp đôi.
- *   Mỗi phương pháp một phiếu +1 (tăng), −1 (giảm) hoặc 0:
- *   - Ichimoku dự phóng (×2): hướng của vùng đích có xác suất cao nhất (đếm nến: nến cũ rơi khỏi cửa sổ làm Tenkan, Kijun đổi).
+ * Cách gộp: mọi phương pháp ngang hàng, mỗi phương pháp đúng một phiếu, không xếp hạng (người dùng đổi 25/12/2026; trước đó
+ *   Ichimoku tính 2 phiếu và thắng khi hòa). Mỗi phiếu +1 (tăng), −1 (giảm) hoặc 0:
+ *   - Ichimoku dự phóng: hướng của vùng đích có xác suất cao nhất (đếm nến: nến cũ rơi khỏi cửa sổ làm Tenkan, Kijun đổi).
  *   - Wyckoff: 7 dấu hiệu khối lượng / biên độ / nền giá (như wyckoff.py), tổng |s| ≥ 4 mới tính phiếu.
  *   - Price Action (docs/price-action-knowledge-base.md): thiết lập LQ-3, LQ-2, LQ-5, LQ-1 theo thứ tự ưu tiên, không có thì theo cấu trúc.
  *   - Fibonacci: giá đang thoái lui 38,2–78,6% sóng 2 ATR gần nhất thì theo chiều sóng, lùi quá 100% thì ngược chiều.
  *   - 6 nhóm chỉ báo của người dùng (groups.js): mỗi nhóm cộng dấu các chỉ báo trong nhóm, phiếu theo đa số nhóm.
  *   - Dòng tiền: CMF 20 phiên và tỉ lệ KL phiên tăng / phiên giảm.
- *   Tổng = 2 × Ichimoku + 5 phiếu còn lại (−7 tới +7); tổng 0 thì theo Ichimoku.
+ *   Tổng = 6 phiếu cộng lại (−6 tới +6); tổng 0 thì chưa nghiêng bên nào.
  *
- * Vùng vận động: khoảng chứa 8/10 kịch bản của Ichimoku dự phóng ở từng nến (plot priceRange của nó).
- * Đường giá ước tính: giữa vùng vận động ở từng nến. Mũi tên: từ giá hiện tại tới vùng đích Ichimoku phía hướng gộp.
+ * Vùng vận động: khoảng chứa p.cover% (mặc định 80%) kịch bản của Ichimoku dự phóng ở từng nến (plot priceRange của nó).
+ * Mũi tên giá: Ichimoku dự phóng tự vẽ (pricePath); ở đây chỉ ghi mũi tên chính fc.dest[0] lên ô nhỏ và bảng.
  *
  * Đo trên 120 mã thanh khoản, khung Ngày, mỗi phiên một mẫu từ 01/2020 tới 12/2026 (193 nghìn mẫu, script nghiên cứu ngoài repo):
  *   hướng gộp đúng chiều 49–50% ở cả 5, 10, 15, 20 phiên, không hơn tung đồng xu; phiên nhiều phiếu đồng thuận cũng vậy.
+ *   Đo lại khi đổi Ichimoku về 1 phiếu (25/12/2026, cùng mẫu): 48,8 / 49,5 / 49,6 / 50,0%, khoảng 7% số phiên hòa phiếu.
  *   Vùng vận động chứa giá thật 79–80% số lần, là con số duy nhất khớp với lời hứa của nó.
- *   Giữa vùng vận động cách giá thật trong ±3%: 49, 36, 29, 25 lần trên 100 sau 5, 10, 15, 20 phiên (bằng đoán "giá đứng yên").
+ *   Mũi tên giá chính trúng ±3%: 50, 35, 29, 23 lần trên 100 sau 5, 10, 15, 20 phiên (ngang đoán "giá đứng yên").
  * Vì vậy chữ trên biểu đồ chỉ nói "nghiêng", hành động chỉ ghi dạng điều kiện theo dõi.
  *
  * Dòng "Học máy" (hoc-may.js, người dùng yêu cầu 25/12/2026): mô hình học từ quá khứ trả lời "10 phiên tới chạm +1 ATR hay −1 ATR
- *   trước". Chỉ nghiêng khi mô hình ở nhóm tin cao (5% phiên tự tin nhất, đo ngoài mẫu đúng khoảng 60/100); còn lại ghi chưa đủ tự
- *   tin. Chỉ tính ở khung Ngày cho cổ phiếu Việt Nam đủ thanh khoản như lúc học. Số đo lấy từ hoc-may-model.js.
+ *   trước". Chỉ nghiêng khi mô hình ở nhóm tin cao (2% phiên tự tin nhất) và thuận VNINDEX, mây Ichimoku khung Tuần (đo ngoài mẫu
+ *   đúng 66–68/100); tự tin mà ngược khung lớn thì ghi "không báo"; còn lại ghi chưa đủ tự tin. Chỉ tính ở khung Ngày cho
+ *   cổ phiếu Việt Nam đủ thanh khoản như lúc học. Số đo lấy từ hoc-may-model.js.
  */
 
 (function (I) {
@@ -43,7 +45,6 @@
   // tính cả chuỗi 14 năm mà phiếu không đổi. Ichimoku dự phóng bên trong vẫn tính trên cả chuỗi, như khi bật chỉ báo đó.
   const VOTE_BARS = 600;
   const MARKET = "HOSE:VNINDEX";
-  const ICHIMOKU_WEIGHT = 2; // người dùng chọn: tin Ichimoku hơn
   const WYCKOFF_WINDOW = 250; // một năm giao dịch, như wyckoff.py
   const ZIGZAG_ATR = 2; // sóng Wyckoff: đảo chiều từ 2 ATR, như wyckoff.py swings()
   const WYCKOFF_STRONG = 4; // tổng 7 dấu hiệu từ ±4 mới tính phiếu (đo 2023–2026: khoảng 7% số phiên)
@@ -526,8 +527,8 @@
     const cm = f.cmf > CMF_EDGE ? 1 : f.cmf < -CMF_EDGE ? -1 : 0;
     const ud = f.updown > UPDOWN_EDGE ? 1 : f.updown < 1 / UPDOWN_EDGE ? -1 : 0;
     const flow = sign(cm + ud);
-    const total = ICHIMOKU_WEIGHT * arrowWay + wyckoff + pa + fib + indicators + flow;
-    return { dir: total ? sign(total) : arrowWay, total, ichimoku: arrowWay, wyckoff, wsum, pa, fib, indicators, flow };
+    const total = arrowWay + wyckoff + pa + fib + indicators + flow; // mỗi phương pháp một phiếu, không xếp hạng
+    return { dir: sign(total), total, ichimoku: arrowWay, wyckoff, wsum, pa, fib, indicators, flow };
   }
 
   /* ---------- Chữ ---------- */
@@ -676,10 +677,10 @@
     const price = (x) => money(x, digits);
     const word = (x) => (x > 0 ? "tăng" : x < 0 ? "giảm" : "0");
     const out = [
-      { label: `Hướng gộp ${p.ahead} phiên`, text: `${leanText(v.dir)}, tổng ${score(v.total)} trên thang −7 tới +7${v.total === 0 && v.dir ? " (hòa nên theo Ichimoku)" : ""}` },
+      { label: `Hướng gộp ${p.ahead} phiên`, text: `${leanText(v.dir)}, tổng ${score(v.total)} trên thang −6 tới +6 (mỗi phương pháp 1 phiếu)` },
       {
         label: "Phiếu",
-        text: `Ichimoku dự phóng ${word(v.ichimoku)} (×2), Wyckoff ${word(v.wyckoff)} (tổng 7 dấu hiệu ${score(v.wsum)}), Price Action ${word(v.pa)}, Fibonacci ${word(v.fib)}, 6 nhóm chỉ báo ${word(v.indicators)}, dòng tiền ${word(v.flow)}`,
+        text: `Ichimoku dự phóng ${word(v.ichimoku)}, Wyckoff ${word(v.wyckoff)} (tổng 7 dấu hiệu ${score(v.wsum)}), Price Action ${word(v.pa)}, Fibonacci ${word(v.fib)}, 6 nhóm chỉ báo ${word(v.indicators)}, dòng tiền ${word(v.flow)}`,
       },
       { label: `Vùng vận động (${p.cover ?? 80}% kịch bản)`, text: `${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}` },
     ];
@@ -709,7 +710,7 @@
     const { votes: v, f, range, dest, measured, res, digits } = o;
     const price = (x) => money(x, digits);
     const chips = [
-      `Ichimoku ${arrow(v.ichimoku)}×2`, `Wyckoff ${arrow(v.wyckoff)}`, `PA ${arrow(v.pa)}`,
+      `Ichimoku ${arrow(v.ichimoku)}`, `Wyckoff ${arrow(v.wyckoff)}`, `PA ${arrow(v.pa)}`,
       `Fib ${arrow(v.fib)}`, `Chỉ báo ${arrow(v.indicators)}`, `Dòng tiền ${arrow(v.flow)}`,
     ].join(" · ");
     const notes = [paNote(f), wyckoffNote(f, v) || marketNote(o.market)].filter(Boolean);
@@ -726,7 +727,7 @@
     const strong = o.ml && o.ml.strong; // học máy tin cao là số đáng tin nhất trên ô: đặt lên đầu
     return {
       tone: v.dir,
-      title: `${arrow(v.dir)} Tổng hợp ${p.ahead} phiên: ${leanText(v.dir)} ${v.total === 0 && v.dir ? "(hòa, theo Ichimoku)" : score(v.total)}`,
+      title: `${arrow(v.dir)} Tổng hợp ${p.ahead} phiên: ${leanText(v.dir)} ${score(v.total)}`,
       lines: [...(strong ? [mlText] : []), ...(aim ? [aim] : []), zone, chips, ...notes, watch, ...(mlText && !strong ? [mlText] : [])],
       foot,
       ask: "Hỏi AI", // nút mở trợ lý AI phân tích dự phóng này (host chỉ hiện khi trợ lý đang bật)

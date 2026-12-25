@@ -42,7 +42,8 @@
  *   Mũi tên giá (người dùng chọn 25/12/2026, gộp mũi tên Tổng hợp và đường giữa vùng vào đây): mỗi mũi tên chỉ một mức giá ở phiên
  *     thứ N (p.ahead), luôn trong vùng vận động; % là khả năng giá đóng cửa phiên N cách đầu mũi tên trong ±p.tol% (tính trên các
  *     kịch bản đã cân trọng số). Mức trúng nhiều nhất là mũi tên chính, vẽ đậm; các mức sau không trùng phần trúng với mức trước,
- *     vẽ mảnh và nhạt dần, từ p.least% mới vẽ, tối đa p.arrows mũi tên (destinations).
+ *     vẽ mảnh và nhạt dần, từ p.least% mới vẽ, tối đa p.arrows mũi tên (destinations). Mũi tên phụ là kịch bản dự phòng để bớt
+ *     chủ quan, không bao giờ ghi % cao hơn mũi tên chính (xem CALIB).
  *     Vùng thời gian và Fibonacci (ctx.timing, web và trang backtest đều bật): đếm 9, 17, 26... từ đỉnh, đáy gần nhất để biết mũi
  *     tên dừng ở nến nào (turnsOf, arriveAt), thêm mức Fibonacci vào các mốc 0,25 điểm. Đưa lên web theo yêu cầu của người
  *     dùng, KHÔNG phải vì đoán đúng hơn: đo trên quá khứ chưa thấy đúng hơn.
@@ -972,7 +973,10 @@
   const MEASURED = { 5: [50, 50], 10: [35, 36], 15: [29, 30], 20: [23, 25] };
   // Hiệu chỉnh % của mũi tên giá chính (khung Ngày, ±3%): % thật ≈ a + b × % mô phỏng. Học trên 2020–2023, kiểm 2024–2026: ở tầm
   // 10, 15, 20 số mô phỏng báo cao hơn thật 5–8 điểm, hiệu chỉnh còn lệch 1–2 điểm. Tầm 5 và mũi tên phụ số mô phỏng đã khớp
-  // (lệch dưới 1,5 điểm), hiệu chỉnh lại làm lệch hơn, nên giữ nguyên ([0, 1]).
+  // (lệch dưới 1,5 điểm), hiệu chỉnh lại làm lệch hơn, nên giữ nguyên ([0, 1]). Mũi tên phụ không ghi cao hơn mũi tên chính
+  // (người dùng yêu cầu: mũi tên trúng nhiều nhất là dự phóng chính): ở các lần số thô của mũi tên phụ vượt số đã hiệu chỉnh của
+  // mũi tên chính, mũi tên chính vẫn trúng nhiều hơn (tầm 20: 20,8 so với 19,0/100), và hạ về bằng số mũi tên chính làm % sát thật
+  // hơn ở mọi tầm, cả trên 2024–2026 (đo 25/12/2026).
   const CALIB = { 5: [0, 1], 10: [0.0397, 0.7634], 15: [0.0569, 0.6741], 20: [0.0449, 0.6184] };
 
   /* Hàm đổi % mô phỏng sang % hiện ra của mũi tên thứ k (chỉ mũi tên chính được hiệu chỉnh), hoặc null khi chưa đo (khung khác
@@ -1153,6 +1157,7 @@
       const fix = calibrationOf(res, p);
       dest = destinations(ahead.ends, price, atr, ahead.range[p.ahead - 1], tol, p.arrows ?? 3, 0)
         .map((d, k) => ({ ...d, raw: d.chance, chance: fix ? fix(d.chance, k) : d.chance }))
+        .map((d, k, all) => (k ? { ...d, chance: Math.min(d.chance, all[0].chance) } : d)) // mũi tên chính luôn ghi % cao nhất
         .filter((d, k) => !k || d.chance >= (p.least ?? 10) / 100);
       out.pricePath = {
         lines: dest.map((d, k) => ({

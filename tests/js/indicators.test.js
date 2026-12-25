@@ -1195,7 +1195,7 @@ test("Ichimoku dự phóng: mã mới niêm yết, ít nến vẫn tính đượ
 test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từng đoạn giá; mũi tên giá chỉ mức trúng ±3% nhiều nhất ở nến thứ N; Kijun, mây mỏng của nhiều khung trùng nhau thì nặng điểm hơn", () => {
   const def = Indicators.get("ichimoku-forecast");
   const seen = new Set();
-  let [shared, flat, hidden, jumped, plus] = [0, 0, 0, 0, 0];
+  let [shared, flat, hidden, jumped, plus, capped] = [0, 0, 0, 0, 0, 0];
   for (let seed = 1; seed <= 30; seed++) {
     const candles = fakeCandles(300, seed).map((c, k) => ({ ...c, volume: 1000 + 137 * ((k * seed) % 11) }));
     const last = candles.length - 1;
@@ -1238,6 +1238,9 @@ test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từn
       const { raw, chance } = out.info.dest[k]; // raw: phần trúng đếm được; chance: % hiện ra, đã hiệu chỉnh theo số đo quá khứ
       within(share(end.price), raw, 1e-9);
       if (k) assert.ok(chance >= 0.1 - 1e-12 && raw <= out.info.dest[k - 1].raw + 1e-12);
+      // Mũi tên phụ không ghi % cao hơn mũi tên chính (mũi tên chính đã hiệu chỉnh nên có lúc số thô của mũi tên phụ cao hơn).
+      if (k) within(chance, Math.min(raw, out.info.dest[0].chance), 1e-12);
+      capped += k > 0 && raw > out.info.dest[0].chance;
       assert.deepEqual([line.bold, line.thin, line.fade, line.arrow, line.dash, line.tag], [10, k > 0, [1, 1, 0.7][k], true, true, `≈${Math.round(chance * 20) * 5}%`]);
       assert.equal(line.name, k ? "Mũi tên giá phụ" : "Mũi tên giá chính");
     });
@@ -1265,6 +1268,7 @@ test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từn
     month.pricePath.lines.forEach((line, k) => assert.match(line.tag, k ? /^≈\d+%$/ : /^≈\d+% · ít dữ liệu$/));
   }
   assert.ok(flat > 0 && hidden > 0, `mẫu thử phải có cả lúc chỉ một mũi tên (${flat}) lẫn lúc nhiều mũi tên (${hidden})`);
+  assert.ok(capped > 0, "mẫu thử phải có lúc mũi tên phụ bị hạ về bằng % mũi tên chính");
   for (const name of ["Kijun", "mây mỏng", "khe mây", "DG65", "DG129", "Senkou B mây dày", "đỉnh cũ", "đáy cũ", "vùng phân phối giá", "dải trên Bollinger", "dải dưới Bollinger"]) {
     assert.ok(seen.has(name), `mẫu thử chưa gặp ${name}`);
   }
