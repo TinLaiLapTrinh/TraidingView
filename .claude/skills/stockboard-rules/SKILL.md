@@ -84,6 +84,7 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | `indicators/hoc-may.js` (học máy dự phóng: bảng đặc trưng, đọc mô hình) | Trình duyệt và `hoc_may/dac_trung.js` dùng chung file này: đổi đặc trưng (cột, công thức, làm tròn) thì phải chạy lại `hoc_may/dac_trung.js` rồi `huan_luyen.js`, mô hình cũ khác cột sẽ không đoán; `hoc-may-model.js` là file sinh ra, không sửa tay; dùng hàm của `tong-hop.js` (`prepare`, `wyckoffRows`, `paRows`, `groupRows`, `flowRows`): sửa chúng là đổi đặc trưng; cây gọn phải đọc giống `hoc_may/lib.js`; bộ lọc khung lớn `blocked`, `frames` (VNINDEX, mây Tuần) phải giống cột `market`, `weekCloud` của bảng và cách đo trong `huan_luyen.js`, `kiem_tra.js`; `tests/js/hoc-may.test.js` |
 | `ITEMS`, `GROUPS` trong `indicators/groups.js` | cùng tên trong `mo_phong_backtest.py`, bảng nhóm trong `README.md` (`js/groups.js` là trang Nhóm ngành, không liên quan) |
 | `rrg_series`, `quadrant` trong `rrg.py` | `mo_phong_backtest.py` import hai hàm này |
+| `pivots`, `structure`, `zones` trong `price_action.py` | `indicators/smc.js` (CHoCH, BOS, OB vẽ trên trang backtest, cùng số), `tests/js/smc.test.js` |
 | Tên nhóm trong `groups.py` | `SECTOR_COLORS` trong `rrg.js`; chạy lại `refresh-groups` rồi `refresh-sectors`; mã `NGANH:...` của nhóm đổi theo (link, tab đã lưu hỏng) |
 | `Candle`, `Symbol`, `Fundamental` | migration, `store.py` (danh sách cột ghi), `collector.py` |
 | Trường trả về của `/api/stream` | `realtime.js` (hàm `overlay`), `history-chart.js`, `screener.js`, `symbol.js` |

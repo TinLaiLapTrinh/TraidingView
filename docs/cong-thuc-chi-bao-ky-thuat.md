@@ -683,6 +683,8 @@ Kịch bản chạm vùng chỉ ghi ở chú thích (dòng "Chạm vùng trướ
 
 Đo 120 mã khung Ngày 2020–2026, cứ 10 phiên đo một lần (19.169 lần mỗi tầm): mũi tên chính trúng ±3% ở 50 / 35 / 29 / 23% sau H = 5 / 10 / 15 / 20, coi như giá đứng yên trúng 50 / 36 / 30 / 25%, tức **không hơn đoán giá đứng yên**; ít nhất một mũi tên trúng 72 / 65 / 60 / 53%; vùng vận động 80% chứa giá thật 79–80%.
 
+**SMC: CHoCH, BOS, order block** (từ 26/12/2026, nút “SMC: CHoCH, OB” trên trang `mo_phong_backtest.py`; `indicators/smc.js`, cùng số với `app/services/price_action.py`). Đỉnh, đáy xoay cao (thấp) hơn 3 nến mỗi bên, chỉ biết chắc sau 3 nến. Giá đóng cửa vượt đỉnh xoay gần nhất chưa bị phá là phá lên, thủng đáy xoay là phá xuống: CHoCH khi ngược xu hướng đang có, BOS khi cùng chiều. Order block: nến ngược màu cuối cùng trong 5 nến trước nến dịch chuyển mạnh (thân ≥ 1,5 ATR14, hoặc 3 nến cộng lại ≥ 2 ATR14, đóng cửa ở 25% cuối biên độ) của một lần phá cấu trúc trong 120 nến gần nhất; vùng là biên độ nến đó, hết hiệu lực khi giá đóng cửa vượt mép xa; giữ tối đa 2 vùng mỗi chiều. Ngưỡng là giá trị khởi điểm, chưa kiểm định: mô tả cấu trúc, không phải tín hiệu.
+
 **Phần còn lại**
 
 | Phần | Công thức | Ghi chú |

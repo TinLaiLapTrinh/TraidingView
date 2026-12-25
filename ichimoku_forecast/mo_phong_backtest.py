@@ -112,13 +112,13 @@ from app.services.tradingview import TradingViewClient  # noqa: E402
 OUT_DIR = Path(__file__).resolve().parent / "ket_qua"
 CHART_LIB = ROOT / "app" / "static" / "vendor" / "lightweight-charts.standalone.production.js"
 # Nhúng vào trang, đúng thứ tự phải nạp: bốn file đầu cùng công thức với file này, để tính lại khi có trendline vẽ tay; kế đó là
-# các chỉ báo của 6 nhóm, chỉ để xem; cuối cùng là bộ công cụ vẽ (chart-drawings.js), các kiểu chia khung (chart-layout.js) của web
+# các chỉ báo của 6 nhóm và SMC (CHoCH, BOS, OB), chỉ để xem; cuối cùng là bộ công cụ vẽ (chart-drawings.js), các kiểu chia khung (chart-layout.js) của web
 # và những file chúng cần.
 PAGE_JS = [ROOT / "app" / "static" / "js" / f"{name}.js" for name in (
     *(f"indicators/{name}" for name in (
         "core", "ichimoku", "bollinger", "ichimoku-forecast",
         "volume", "ma", "rsi", "mfi", "macd", "dmi", "aroon", "rvgi", "vortex", "supertrend", "vpvr", "correlation",
-        "psy", "ulcer", "bachtuoc", "groups")),  # groups: chart-indicators.js cần IndicatorGroups lúc nạp
+        "psy", "ulcer", "bachtuoc", "smc", "groups")),  # groups: chart-indicators.js cần IndicatorGroups lúc nạp
     "common", "chart-tabs", "chart-indicators", "chart-drawings", "chart-layout")]
 # Thanh công cụ vẽ và kiểu dáng của nó: lấy nguyên từ web để hai nơi luôn giống nhau. (file, chữ bắt đầu, chữ ngay sau đoạn cần lấy)
 DRAW_BAR = (ROOT / "app" / "templates" / "symbol.html", '<div class="draw-bar"', '<div class="hist-grid"')
@@ -1912,7 +1912,7 @@ TEMPLATE = r"""<!doctype html>
     --bg: #131722; --panel: #1e222d; --panel-2: #262b38; --border: #2a2e39; --grid: #2a2e39;
     --text: #d1d4dc; --muted: #9598a1; --accent: #2962ff; --up: #26a69a; --down: #ef5350;
     --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
-    --tenkan: #3d8bff; --kijun: #e5544f; --spanA: #8a93a6; --spanB: #d28e05; --dg65: #ffd600; --dg129: #ff8f00; --price: #d1d4dc; --curve: #8b7cf6; --gap: #ffe566; --trend: #9fb4d8; --thin: #9ccc65; --flat: #f5a623;
+    --tenkan: #3d8bff; --kijun: #e5544f; --spanA: #8a93a6; --spanB: #d28e05; --dg65: #ffd600; --dg129: #ff8f00; --price: #d1d4dc; --curve: #8b7cf6; --choch: #d946ef; --gap: #ffe566; --trend: #9fb4d8; --thin: #9ccc65; --flat: #f5a623;
     --pressed: #8fb4ff; --shadow: rgba(0, 0, 0, .4); --snap: #4a4e5a; /* CSS thanh vẽ, bảng chia khung chép từ style.css dùng ba biến này */
     color-scheme: dark;
   }
@@ -2130,7 +2130,7 @@ __DRAW_CSS__
     </div>
     <p class="how muted">Nút “Bố cục” chọn 1 trong 6 cách chia khung. Khung phụ trên là Tuần, khung phụ dưới là Tháng; kiểu 4 ô có thêm một khung tự chọn. Kéo vạch ngăn để đổi cỡ, bấm đúp vạch để về cỡ ban đầu; trình duyệt này nhớ lại. Khung phụ chạy theo mã và mốc dự báo của khung chính: nến tới mốc đó vẽ đậm, nến sau mốc vẽ mờ. Nến tuần, tháng đang chạy ghép từ các nến ngày đã đóng; Tenkan, Kijun, mây, dao găm chỉ tính tới nến đã đóng. Màu, tham số dải Bollinger và khối lượng dùng chung với khung chính; ẩn bằng con mắt thì khung phụ cũng ẩn.</p>
     <p class="how muted">Chú thích ở góc trên khung giá: số đứng trước là giá trị thật, số sau dấu → là dự phóng. Bấm con mắt để ẩn hoặc hiện từng chỉ báo, con mắt đầu tiên ẩn cả danh sách. Thanh bên trái là công cụ vẽ: “Đường xu hướng” là trendline, vẽ xong thì dự phóng được tính lại theo nó; các hình khác chỉ để xem. Hình vẽ được nhớ theo từng mã trên trình duyệt này.</p>
-    <p class="how muted">Nét đứt: dự phóng tính tại mốc dự báo, đậm trong 10 nến đầu, nhạt từ nến 11 tới 26. Chỉ mũi tên giá màu trắng có đầu mũi tên, như bản web: đầu mũi tên là mức giá ở nến thứ 26, số ≈% là khả năng giá đóng cửa nến đó nằm trong ±3% quanh đầu mũi tên. Mũi tên dày nhất là mũi tên chính, % cao nhất; tối đa 2 mũi tên dự phòng mảnh và nhạt dần, không trùng phần trúng với mũi tên trước, % không bao giờ cao hơn mũi tên chính, dưới 10% thì không vẽ. Vùng trắng mờ là vùng vận động: 8 trên 10 kịch bản mô phỏng có giá nằm giữa hai mép. Giá không nhất thiết đi thẳng như mũi tên. Đường tím cong là đường dự đoán T+N (chọn N ở ⚙ Dự đoán, mặc định 10): điểm cuối là mức giá nến thứ N dễ trúng ±3% nhất, dáng đường là đường đi trung bình của các kịch bản mô phỏng kết thúc quanh điểm đó; nón tím chứa 8 trên 10 kịch bản tới nến N. ⚙ Dự đoán cũng bật hoặc tắt riêng đường cong, nón và mũi tên trắng. Nét liền mờ và nến mờ bên phải vạch: những gì đã thực sự xảy ra sau đó. Mây trong 26 nến đầu sau vạch đã biết sẵn từ giá cũ nên luôn khớp, không phải dự báo; phần dự báo của mây là 26 nến tiếp theo (nến 27 tới 52). Dải xanh lá: chỗ mây mỏng của từng khung, vẽ ngang theo mức giá. Rê chuột vào một đường để xem tên, số liệu và giải thích. Cuộn để phóng to, kéo để xem vùng khác. “Khóa tự động”: thang giá tự vừa các nến đang xem. “Kéo tự do”: kéo được cả lên xuống, thang giá đứng yên; đổi mã hoặc khung thì vừa lại một lần.</p>
+    <p class="how muted">Nét đứt: dự phóng tính tại mốc dự báo, đậm trong 10 nến đầu, nhạt từ nến 11 tới 26. Chỉ mũi tên giá màu trắng có đầu mũi tên, như bản web: đầu mũi tên là mức giá ở nến thứ 26, số ≈% là khả năng giá đóng cửa nến đó nằm trong ±3% quanh đầu mũi tên. Mũi tên dày nhất là mũi tên chính, % cao nhất; tối đa 2 mũi tên dự phòng mảnh và nhạt dần, không trùng phần trúng với mũi tên trước, % không bao giờ cao hơn mũi tên chính, dưới 10% thì không vẽ. Vùng trắng mờ là vùng vận động: 8 trên 10 kịch bản mô phỏng có giá nằm giữa hai mép. Giá không nhất thiết đi thẳng như mũi tên. Đường tím cong là đường dự đoán T+N (chọn N ở ⚙ Dự đoán, mặc định 10): điểm cuối là mức giá nến thứ N dễ trúng ±3% nhất, dáng đường là đường đi trung bình của các kịch bản mô phỏng kết thúc quanh điểm đó; nón tím chứa 8 trên 10 kịch bản tới nến N. ⚙ Dự đoán cũng bật hoặc tắt riêng đường cong, nón và mũi tên trắng. Nút “SMC: CHoCH, OB”: CHoCH là lần giá đóng cửa phá đỉnh hoặc đáy xoay ngược xu hướng đang có, BOS là phá cùng chiều; OB (order block) là nến ngược màu cuối cùng trước cú dịch chuyển mạnh phá cấu trúc, còn hiệu lực tới khi giá đóng cửa vượt mép xa của nó. Chỉ dùng nến tới mốc dự báo; đây là mô tả cấu trúc, đo trên quá khứ chưa cho lợi thế. Nét liền mờ và nến mờ bên phải vạch: những gì đã thực sự xảy ra sau đó. Mây trong 26 nến đầu sau vạch đã biết sẵn từ giá cũ nên luôn khớp, không phải dự báo; phần dự báo của mây là 26 nến tiếp theo (nến 27 tới 52). Dải xanh lá: chỗ mây mỏng của từng khung, vẽ ngang theo mức giá. Rê chuột vào một đường để xem tên, số liệu và giải thích. Cuộn để phóng to, kéo để xem vùng khác. “Khóa tự động”: thang giá tự vừa các nến đang xem. “Kéo tự do”: kéo được cả lên xuống, thang giá đứng yên; đổi mã hoặc khung thì vừa lại một lần.</p>
     <p class="how muted">Khối lượng và 6 nhóm chỉ báo chỉ để xem, không đổi đường dự phóng và xác suất. Bấm ⚙ để đổi tham số và màu. Một chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt, ở mọi nhóm và mọi khung; trình duyệt này nhớ lại cho lần sau. Cột MACD: cao nhất trong vùng đang xem thì đậm nhất, càng thấp càng nhạt; ⚙ của nhóm 1 hoặc 4 chọn được kiểu nhạt dần (trong suốt hoặc đổi gam màu). Ichimoku nằm trong nhóm 1, 2 và 3: bấm ⚙ của nhóm để ẩn hoặc hiện từng phần (Tenkan, Kijun, mây, dao găm, mây mỏng đa khung, khe mây); số nến của từng đường cố định vì mọi dự phóng đã tính sẵn theo chúng. VPVR tính trên các nến đang hiện tới mốc dự báo, nên đổi khi bạn cuộn hoặc phóng to.</p>
     <p class="how muted" id="tf-note"></p>
   </section>
@@ -2529,6 +2529,51 @@ __FRAMES__
     for (const edge of edges) { ctx.beginPath(); trace(edge); ctx.stroke(); }
     ctx.setLineDash([]);
   }
+  /* SMC tại mốc `cut` (indicators/smc.js): chỉ dùng nến tới mốc, nên không nhìn trước tương lai. Giữ kết quả của mốc vừa tính. */
+  let smcMemo = null;
+  function smcAt(cut) {
+    const key = `${state.sym}|${state.tf}|${cut}`;
+    if (!smcMemo || smcMemo.key !== key) smcMemo = { key, out: SMC.analyze(barsOf(0, cut)) };
+    return smcMemo.out;
+  }
+  const SMC_NAME = { choch: "CHoCH", bos: "BOS", first: "BOS" }; // lần phá đầu tiên chưa có xu hướng trước để "đổi tính chất"
+  /* Vẽ SMC: đường ngang từ đỉnh, đáy xoay tới nến phá kèm nhãn; hộp order block còn hiệu lực kéo tới hết tầm dự báo. */
+  function drawSmc(ctx, cut) {
+    const { breaks, zones } = smcAt(cut);
+    const font = ctx.font;
+    const tag = (text, x, y, fill, color = "#ffffff") => {
+      const w = ctx.measureText(text).width;
+      ctx.fillStyle = fill;
+      ctx.fillRect(x - w / 2 - 5, y - 8, w + 10, 16);
+      ctx.fillStyle = color;
+      ctx.fillText(text, x - w / 2, y + 1);
+    };
+    ctx.font = '600 11px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    for (const z of zones) {
+      if (z.kind !== "OB") continue;
+      const color = css(z.way > 0 ? "--up" : "--down"), x0 = X(z.i), x1 = X(cut + H), y0 = Y(z.high), y1 = Y(z.low);
+      if (x0 === null || x1 === null) continue;
+      ctx.fillStyle = fade(color, 0.18);
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.strokeStyle = fade(color, 0.75);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      const text = `OB ${z.way > 0 ? "↑" : "↓"}`;
+      tag(text, x0 + ctx.measureText(text).width / 2 + 5, y0, color);
+      ctx.fillStyle = fade(css("--text"), 0.8);
+      ctx.fillText(text, (x0 + x1) / 2 - ctx.measureText(text).width / 2, (y0 + y1) / 2 + 1);
+    }
+    for (const b of breaks) {
+      const x0 = X(b.pivot), x1 = X(b.i), y = Y(b.level);
+      if (x0 === null || x1 === null || y === null) continue;
+      const main = b.kind !== "bos", color = main ? css("--choch") : fade(css("--muted"), 0.9);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = main ? 1.5 : 1;
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+      tag(`${SMC_NAME[b.kind]} ${b.way > 0 ? "↑" : "↓"}`, (x0 + x1) / 2, y, main ? fade(color, 0.9) : "rgba(60,66,80,.9)");
+    }
+    ctx.font = font;
+  }
   const round5 = (chance) => Math.round(chance / 5) * 5; // chữ ≈% ở đầu mũi tên làm tròn 5 như bản web: số lẻ hơn không có nghĩa
   const hits = (level, real) => Math.abs(level - real) <= M.tol * real; // trúng: giá thật trong ±tol quanh đầu mũi tên, như score_dest
 
@@ -2628,6 +2673,7 @@ __FRAMES__
       ctx.beginPath(); ctx.moveTo(1.7 * size, 0); ctx.lineTo(-0.3 * size, -size); ctx.lineTo(-0.3 * size, size); ctx.fill();
       ctx.restore();
     };
+    if (mine.smc) drawSmc(ctx, cut);
     const curve = shown("price") && mine.ahead.curve && curveAt(cut);
     if (curve) { // đường dự đoán cong: nét đứt, đậm tới nến BOLD rồi nhạt như mũi tên giá; chấm và nhãn T+n ở điểm cuối
       const points = Array.from({ length: curve.n + 1 }, (_, h) => [X(cut + h), Y(curve.at(h))]);
@@ -2822,6 +2868,23 @@ __FRAMES__
       out.push({ name: "Mũi tên giá dự phòng", color: COLOR.price, at: (i) => (i < cut || i > cut + H ? null : p.at(i - cut)), notes: () => destNotes(cut, p.k) });
     }
     out.push(...studyTraces());
+    if (mine.smc) {
+      const { breaks, zones } = smcAt(cut);
+      for (const b of breaks) {
+        straight(`${SMC_NAME[b.kind]} ${b.way > 0 ? "↑" : "↓"}`, b.kind === "bos" ? COLOR.trend : css("--choch"), b.pivot, b.level, b.i, b.level, b.i, [
+          `Giá đóng cửa ${dmy(S.days[b.i])} ${b.way > 0 ? "vượt đỉnh" : "thủng đáy"} xoay ${money(b.level)} của ${dmy(S.days[b.pivot])}.`,
+          b.kind === "choch" ? "CHoCH: phá ngược xu hướng đang có, cấu trúc đổi tính chất." : b.kind === "bos" ? "BOS: phá cùng chiều xu hướng đang có, cấu trúc tiếp diễn." : "Lần phá cấu trúc đầu tiên trong dữ liệu.",
+          "Đỉnh, đáy xoay: cao (thấp) hơn 3 nến mỗi bên, chỉ biết chắc sau 3 nến. Mô tả cấu trúc, không đổi dự phóng.",
+        ]);
+      }
+      for (const z of zones.filter((x) => x.kind === "OB")) {
+        const mid = (z.low + z.high) / 2;
+        straight(`Order block ${z.way > 0 ? "tăng" : "giảm"}`, css(z.way > 0 ? "--up" : "--down"), z.i, mid, cut + H, mid, cut + H, [
+          `Vùng ${money(z.low)} – ${money(z.high)}: nến ${z.way > 0 ? "giảm" : "tăng"} cuối cùng (${dmy(S.days[z.i])}) trước cú ${z.way > 0 ? "tăng" : "giảm"} mạnh phá cấu trúc.`,
+          `Còn hiệu lực tới khi giá đóng cửa ${z.way > 0 ? "dưới" : "trên"} ${money(z.way > 0 ? z.low : z.high)}. Tính bằng nến tới mốc dự báo; đo trên quá khứ chưa cho lợi thế.`,
+        ]);
+      }
+    }
     for (const l of trends) {
       const used = usable(cut).includes(l), name = lineName(l);
       straight(name[0].toUpperCase() + name.slice(1), l.color, l.a.i, l.a.v, l.b.i, l.b.v, used ? Math.max(l.b.i, cut + H) : l.b.i, [used ? "Bạn tự vẽ, đang được tính vào dự phóng." : "Có điểm nằm sau mốc dự báo nên không được tính tại mốc này."]);
@@ -3115,7 +3178,7 @@ __FRAMES__
     ...Object.fromEntries(["curve", "cone", "arrows"].map((k) => [k, a && typeof a[k] === "boolean" ? a[k] : true])),
   });
   /* mine = { on: {nhóm: đang bật?}, parts: các phần Ichimoku đang hiện, off: các chỉ báo đang ẩn bằng nút con mắt, legend: chú thích đang mở?,
-   *   looks: {chỉ báo: { params, colors }}, corr: { list, show }, ahead: aheadOf } */
+   *   looks: {chỉ báo: { params, colors }}, corr: { list, show }, ahead: aheadOf, smc: vẽ SMC? } */
   function loadGroups() {
     const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }; // không đọc được thì dùng mặc định
     const saved = read(SAVED) || fromV1(read(SAVED_OLD) || {}), on = saved.on || {}, looks = saved.looks || {}, { list, show } = saved.corr || {};
@@ -3128,6 +3191,7 @@ __FRAMES__
       looks: Object.fromEntries(Object.entries(ITEMS).map(([key, item]) => [key, lookOf(item, looks[key] || {})])),
       corr: { list: Array.isArray(list) ? [...new Set(list.map(pair).filter(Boolean))] : [...START_CORR.list], show: pair(show) || START_CORR.show },
       ahead: aheadOf(saved.ahead),
+      smc: typeof saved.smc === "boolean" ? saved.smc : true, // SMC: CHoCH, BOS, order block (người dùng yêu cầu 26/12/2026)
     };
   }
   const mine = loadGroups();
@@ -4435,12 +4499,13 @@ __FRAMES__
 
   $("chips").append(el("button", { type: "button", class: "chip", "data-v": "price", "aria-pressed": "true" }, keyMark("price"), "Giá"));
   $("chips").append(el("button", { type: "button", class: "chip", "data-v": "old", "aria-pressed": "false", title: `Vẽ thêm các dự phóng đã tính ở những mốc khác, cách nhau ${H} nến` }, "Chồng các dự phóng cũ"));
+  $("chips").append(el("button", { type: "button", class: "chip", "data-v": "smc", "aria-pressed": String(mine.smc), title: "CHoCH, BOS và order block (OB) tính bằng nến tới mốc dự báo. Mô tả cấu trúc giá, không đổi dự phóng" }, "SMC: CHoCH, OB"));
   $("chips").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    const v = b.dataset.v; // "price" hoặc "old"
-    state[v] = !state[v];
-    b.setAttribute("aria-pressed", String(state[v]));
+    const v = b.dataset.v; // "price", "old" hoặc "smc"
+    if (v === "smc") { mine.smc = !mine.smc; keep(); } else state[v] = !state[v];
+    b.setAttribute("aria-pressed", String(v === "smc" ? mine.smc : state[v]));
     drawChart();
     freshLegend();
   });
