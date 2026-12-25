@@ -778,9 +778,22 @@ test("Ichimoku dự phóng: cùng số với bản Python (tests/test_mo_phong_b
     300: [[[1418.5126, 0.208451, 0.264475], [1518.2792, 0.208451, 0.226311], [1247.6991, 0.172142, 0.172142]],
       [[1315.4631, 1337.358], [1240.619, 1443.5717], [1190.0807, 1555.6638]]],
   };
+  // Đường dự đoán cong T+10 (curve): [giá điểm cuối, % hiện ra, % mô phỏng, giá ở nến 1, 5, 10]
+  const curves = {
+    161: [1228.8507, 0.397427, 0.468598, 1237.3412, 1231.7556, 1228.8507],
+    220: [1192.021, 0.330953, 0.38152, 1192.272, 1193.335, 1192.021],
+    231: [1179.6484, 0.359538, 0.418965, 1181.311, 1182.5256, 1179.6484],
+    276: [1223.8117, 0.289202, 0.32683, 1221.0942, 1223.0076, 1223.8117],
+    300: [1344.5338, 0.339816, 0.39313, 1327.037, 1333.2471, 1344.5338],
+  };
   for (const [n, tenkan, kijun, pass, still, range, ...aims] of scenes) {
     const { ahead: a, price, atr, dest } = seenAt(n);
     const [wantDest, wantBand] = arrows[n];
+    const ten = Indicators.get("ichimoku-forecast").curve(a.paths, price, atr, 10, 0.03, "D");
+    [ten.price, ...[1, 5, 10].map((h) => ten.path[h - 1])].forEach((v, k) => within(v, [curves[n][0], ...curves[n].slice(3)][k], 1e-3));
+    within(ten.chance, curves[n][1], 1e-5);
+    within(ten.raw, curves[n][2], 1e-5);
+    assert.equal(Indicators.get("ichimoku-forecast").curve(a.paths, price, atr, 26, 0.03, "D").price, dest[0].price); // tầm 26 là mũi tên chính
     assert.equal(dest.length, wantDest.length);
     dest.forEach((d, k) => {
       within(d.price, wantDest[k][0], 1e-3);

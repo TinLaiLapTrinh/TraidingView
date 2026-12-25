@@ -195,6 +195,29 @@ def test_main_arrow_is_calibrated_and_backup_arrows_never_show_more():
     assert [d["chance"] for d in mp.arrows_of("W", found, 100.0, 10.0)] == [0.30, 0.28]  # khung khác giữ số thô
 
 
+def test_curve_follows_the_scenarios_that_end_at_the_main_level_and_lands_on_it():
+    # Giá 100, ATR 10, tầm 2 nến: hai kịch bản kết thúc quanh 120, một ở 80, một đứng yên
+    close = [[1.0, 0.5, -1.0, 0.0], [2.0, 2.02, -2.0, 0.0]]  # [nến][kịch bản], ATR quanh giá
+    curve = mp.curve_of("W", close, [1.0] * 4, 100.0, 10.0, 2)
+    level = curve["price"]
+    assert curve["chance"] == curve["raw"] == pytest.approx(0.5)  # khung Tuần chưa hiệu chỉnh
+    assert abs(level - 120) <= 0.03 * 120 and abs(level - 120.2) <= 0.03 * 120.2
+    # nến 1: trung bình 110 và 105 của hai kịch bản trúng, nắn một nửa phần lệch của điểm cuối (trung bình 120,1)
+    assert curve["path"] == pytest.approx([107.5 + (level - 120.1) / 2, level])
+    assert mp.curve_of("W", close, [0.0] * 4, 100.0, 10.0, 2) is None
+
+
+def test_curve_score_checks_the_close_at_the_end_of_each_reach():
+    quiet = (105, 95, 100)
+    p = plan(0.5, 0.3, 0.2)
+    p["curves"] = {5: {"price": 110.0, "chance": 0.4}, 10: {"price": 101.0, "chance": 0.3}}
+    s = flat_series([quiet] * 4 + [(112, 105, 108)] + [quiet] * 5)  # nến 5 đóng cửa 108, nến 10 đóng cửa 100
+    total = {5: [0, 0, 0, 0.0, 0, 0], 10: [0, 0, 0, 0.0, 0, 0]}
+    mp.score_curve(total, s, {0: ([], [], "", None, {"plan": p}), 1: ([], [], "", None, {"plan": None})}, 0)
+    assert total[5] == pytest.approx([1, 1, 0, 0.4, 1, 1])  # trúng, lên quá 3% và giá thật cũng lên
+    assert total[10] == pytest.approx([1, 1, 1, 0.3, 0, 0])  # 101 cách giá dưới 3%: đi ngang, không tính phía
+
+
 def test_price_arrow_score_checks_the_close_after_26_bars():
     quiet = (105, 95, 100)
     p = plan(0.5, 0.3, 0.2)
@@ -353,10 +376,21 @@ def test_same_numbers_as_the_web_version():
         299: ([[1418.5126, 0.208451, 0.264475], [1518.2792, 0.208451, 0.226311], [1247.6991, 0.172142, 0.172142]],
               [[1315.4631, 1337.358], [1240.619, 1443.5717], [1190.0807, 1555.6638]]),
     }
+    curves = {  # đường dự đoán T+10: [giá điểm cuối, % hiện ra, % mô phỏng, giá ở nến 1, 5, 10]
+        160: [1228.8507, 0.397427, 0.468598, 1237.3412, 1231.7556, 1228.8507],
+        219: [1192.021, 0.330953, 0.38152, 1192.272, 1193.335, 1192.021],
+        230: [1179.6484, 0.359538, 0.418965, 1181.311, 1182.5256, 1179.6484],
+        275: [1223.8117, 0.289202, 0.32683, 1221.0942, 1223.0076, 1223.8117],
+        299: [1344.5338, 0.339816, 0.39313, 1327.037, 1333.2471, 1344.5338],
+    }
     for i, tenkan, kijun, odds, still, span, *aims in scenes:
         s, (ways, _, cloud, scene) = at(i)
         c, atr, found = s.close[i], s.atr[i], scene["plan"]
         dest, band = arrows[i]
+        ten = found["curves"][10]
+        assert [ten["price"], *(ten["path"][h - 1] for h in (1, 5, 10))] == pytest.approx([curves[i][0], *curves[i][3:]], abs=1e-3)
+        assert (ten["chance"], ten["raw"]) == pytest.approx(curves[i][1:3], abs=1e-5)
+        assert found["curves"][26]["price"] == found["dest"][0]["price"]  # tầm 26 là mũi tên giá chính
         assert [d["price"] for d in found["dest"]] == pytest.approx([d[0] for d in dest], abs=1e-3)
         assert [v for d in found["dest"] for v in (d["chance"], d["raw"])] == pytest.approx([v for d in dest for v in d[1:]], abs=1e-5)
         assert [max(0.0, c + atr * v) for h in (1, 10, 26) for v in found["band"][h - 1]] == pytest.approx(sum(band, []), abs=1e-3)

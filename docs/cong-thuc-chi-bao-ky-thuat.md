@@ -670,6 +670,17 @@ Kịch bản chạm vùng chỉ ghi ở chú thích (dòng "Chạm vùng trướ
 | Hiệu chỉnh | Chỉ mũi tên chính, khung Ngày, tol 3%: a + b × số thô, giới hạn 1–99%. H = 5: giữ số thô; H = 10: 0,040 + 0,763p; H = 15: 0,057 + 0,674p; H = 20: 0,045 + 0,618p; giữa các mốc nội suy, trên 20 dùng hệ số của 20 | Khớp trên 2020–2023, kiểm trên 2024–2026: số thô ở H ≥ 10 cao hơn thực tế. Hiệu chỉnh H = 5 và mũi tên phụ làm số kém đi nên không dùng |
 | Nét vẽ | Đi thẳng từ giá hiện tại tới X ở nến H. Mũi tên chính nét đứt đậm (10 nến đầu đậm, sau nhạt); mũi tên phụ mảnh, nhạt dần (độ đậm 1; 0,7; 0,5; 0,35). Đầu mũi tên ghi xác suất làm tròn 5% | |
 
+**Đường dự đoán cong và nón** (từ 26/12/2026, người dùng yêu cầu theo kiểu FireAnt; mới có trên trang `mo_phong_backtest.py`, công thức `curveOf` đã có trong `ichimoku-forecast.js`, chưa vẽ trên web).
+
+| Phần | Cách tính | Ghi chú |
+|---|---|---|
+| Tầm N | Chọn ở ⚙ Dự đoán: 5 / 10 / 15 / 20 / 26 nến, mặc định 10 | |
+| Điểm cuối | Mũi tên giá chính của tầm N: X điểm cao nhất (như bảng trên) với giá cuối mỗi đoạn lấy ở nến N; % hiệu chỉnh theo tầm N | Tầm 26 trùng mũi tên giá chính |
+| Dáng đường | Trung bình có trọng số giá ở từng nến 1…N của các đoạn có giá nến N trúng X (trong ±tol); cộng thêm (X − trung bình ở nến N) × h ÷ N để kết thúc đúng X | Cong theo các đoạn giá cũ, % trúng vẫn là % của điểm cuối |
+| Nón | Vùng vận động (80% đoạn giá) ở nến 1…N | |
+
+Đo lần đầu trên HPG, khung Ngày, 290 mốc (26/12/2026): T+10 báo 49% thì trúng ±3% 60%, đoán giá đứng yên trúng 59%; mới một mã nên chưa kết luận.
+
 Đo 120 mã khung Ngày 2020–2026, cứ 10 phiên đo một lần (19.169 lần mỗi tầm): mũi tên chính trúng ±3% ở 50 / 35 / 29 / 23% sau H = 5 / 10 / 15 / 20, coi như giá đứng yên trúng 50 / 36 / 30 / 25%, tức **không hơn đoán giá đứng yên**; ít nhất một mũi tên trúng 72 / 65 / 60 / 53%; vùng vận động 80% chứa giá thật 79–80%.
 
 **Phần còn lại**

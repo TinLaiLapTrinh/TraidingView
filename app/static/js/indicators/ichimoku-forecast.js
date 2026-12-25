@@ -631,6 +631,7 @@
     out.scene = null;
     out.range = null;
     out.ends = null;
+    out.paths = null;
     out.drawn = [];
     if (samples) {
       const { weights, through } = weigh(samples, ahead);
@@ -657,6 +658,7 @@
         return { from: Math.max(0, price + atr * from), to: price + atr * to };
       });
       out.ends = { close: samples.map(({ close }) => close[p.ahead - 1]), weights: final }; // giá cuối tầm của từng kịch bản, cho mũi tên giá
+      out.paths = { close: samples.map(({ close }) => close), weights: final }; // cả đoạn giá của từng kịch bản, cho đường dự đoán cong
     }
     out.senkouA = out.tenkan && out.kijun ? average(out.tenkan, out.kijun) : null;
     for (const key of ["senkouA", "senkouB"]) out[key] = out[key] && out[key].slice(0, kumoOf(p));
@@ -979,6 +981,32 @@
   // mũi tên chính, mũi tên chính vẫn trúng nhiều hơn (tầm 20: 20,8 so với 19,0/100), và hạ về bằng số mũi tên chính làm % sát thật
   // hơn ở mọi tầm, cả trên 2024–2026 (đo 25/12/2026).
   const CALIB = { 5: [0, 1], 10: [0.0397, 0.7634], 15: [0.0569, 0.6741], 20: [0.0449, 0.6184] };
+
+  /* Đường dự đoán cong tới nến n (kiểu FireAnt, người dùng yêu cầu 26/12/2026; trang backtest dùng trước, cùng số với curve_of của
+   * mo_phong_backtest.py). paths: ahead.paths (giá đóng cửa từng nến của mỗi kịch bản, ATR quanh giá, và trọng số cuối).
+   * Điểm cuối là mũi tên giá chính của tầm n (hiệu chỉnh như mũi tên chính). Dáng đường là đường đi trung bình có trọng số của các
+   * kịch bản mà giá nến n trúng điểm cuối (trong ±tol), nắn thẳng dần phần lệch để kết thúc đúng điểm cuối: đường cong theo giá cũ
+   * mà % trúng vẫn là % của mũi tên chính. cover: % kịch bản của vùng tìm điểm cuối (p.cover).
+   * → { price, chance, raw, path: n giá ở nến 1…n }; null khi không có kịch bản. */
+  function curveOf(paths, price, atr, n, tol, res, cover = 80) {
+    if (!paths || n < 1 || n > paths.close[0].length) return null;
+    const row = paths.close.map((c) => c[n - 1]);
+    const [from, to] = quantiles(row, paths.weights, [(100 - cover) / 200, (100 + cover) / 200]);
+    const [d] = destinations({ close: row, weights: paths.weights }, price, atr, { from: Math.max(0, price + atr * from), to: price + atr * to }, tol, 1, 0);
+    if (!d) return null;
+    const real = (x) => Math.max(0, price + atr * x);
+    const pick = row.map((x, m) => (Math.abs(d.price - real(x)) <= tol * real(x) ? m : -1)).filter((m) => m >= 0);
+    const total = pick.reduce((a, m) => a + paths.weights[m], 0);
+    const mean = Array.from({ length: n }, (_, h) =>
+      total > 0 ? pick.reduce((a, m) => a + paths.weights[m] * real(paths.close[m][h]), 0) / total : price + ((d.price - price) * (h + 1)) / n);
+    const fix = calibrationOf(res, { ahead: n, tol: tol * 100 });
+    return {
+      price: d.price,
+      chance: fix ? fix(d.chance, 0) : d.chance,
+      raw: d.chance,
+      path: mean.map((v, h) => v + ((d.price - mean[n - 1]) * (h + 1)) / n),
+    };
+  }
 
   /* Hàm đổi % mô phỏng sang % hiện ra của mũi tên thứ k (chỉ mũi tên chính được hiệu chỉnh), hoặc null khi chưa đo (khung khác
    * Ngày, sai số khác 3%). Tầm nằm giữa hai tầm đã đo thì nội suy; ngắn hơn / dài hơn tầm đã đo thì lấy tầm gần nhất. */
@@ -1397,6 +1425,7 @@
 
   I.register({
     id: "ichimoku-forecast",
+    curve: curveOf, // trang backtest gọi khi tính lại với trendline vẽ tay
     name: "Ichimoku dự phóng",
     short: "Ichimoku dự phóng",
     desc:
