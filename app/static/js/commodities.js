@@ -1,11 +1,20 @@
 /* Trang Hàng hóa: bảng giá hợp đồng tương lai theo nhóm (/api/commodities), lọc nhóm, tự làm mới khi tab đang hiện.
- * Nguồn TradingView trễ 10–20 phút tùy sàn (cột Trễ), không phải realtime. Danh sách mặt hàng, đơn vị, cổ phiếu liên
- * quan: services/commodities.py. */
+ * Nguồn TradingView trễ 10–20 phút tùy sàn (cột Giá lúc ghi giờ của giá và độ trễ), không phải realtime.
+ * Danh sách mặt hàng, đơn vị, cổ phiếu liên quan: services/commodities.py. */
 
 (function () {
   "use strict";
 
-  const COLS = 11;
+  const COLS = 12;
+  const VN_TZ = "Asia/Ho_Chi_Minh";
+  // Trạng thái phiên của sàn gốc (current_session của TradingView) -> chữ hiện, lớp màu chấm.
+  const SESSIONS = {
+    market: ["Đang giao dịch", "open"],
+    pre_market: ["Trước phiên", "pre"],
+    post_market: ["Sau phiên", "pre"],
+    out_of_session: ["Ngoài giờ", "closed"],
+    holiday: ["Nghỉ lễ", "holiday"],
+  };
   const $ = (id) => document.getElementById(id);
   const rowsEl = $("cm-rows");
   const statusEl = $("cm-status");
@@ -32,9 +41,29 @@
       <span class="num">${fmt.num(it.pos_52w, 0)}%</span></span></td>`;
   }
 
-  function delayCell(m) {
-    if (!isNum(m)) return `<td class="num muted">—</td>`;
-    return `<td class="num muted">${m === 0 ? "Không trễ" : m + " phút"}</td>`;
+  const dayVN = (ms) => new Date(ms).toLocaleDateString("vi-VN", { timeZone: VN_TZ });
+  const VN_PARTS = new Intl.DateTimeFormat("en-GB", {
+    timeZone: VN_TZ, hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
+
+  // Giờ VN của giá đang hiện (price_time, unix ms, đã trễ) và độ trễ của nguồn. Khác ngày hôm nay thì kèm ngày.
+  function timeCell(it) {
+    const m = it.delay_min;
+    const delay = isNum(m) ? (m === 0 ? "không trễ" : `trễ ${m} phút`) : "chưa rõ độ trễ";
+    if (!isNum(it.price_time)) return `<td class="num muted">—<div class="desc">${delay}</div></td>`;
+    const d = new Date(it.price_time);
+    const p = Object.fromEntries(VN_PARTS.formatToParts(d).map((x) => [x.type, x.value]));
+    const today = dayVN(it.price_time) === dayVN(Date.now());
+    const text = today ? `${p.hour}:${p.minute}:${p.second}` : `${p.day}/${p.month} ${p.hour}:${p.minute}`;
+    const full = `${p.hour}:${p.minute}:${p.second} ngày ${p.day}/${p.month}/${p.year}`;
+    return `<td class="num" title="Giá của thị trường lúc ${esc(full)} giờ Việt Nam">${esc(text)}<div class="desc">${delay}</div></td>`;
+  }
+
+  function sessionCell(s) {
+    const v = SESSIONS[s];
+    if (!v) return `<td class="muted">—</td>`;
+    return `<td><span class="cm-sess cm-sess-${v[1]}">${v[0]}</span></td>`;
   }
 
   function relatedCell(list) {
@@ -55,7 +84,8 @@
       ${rangeCell(it)}
       <td class="num">${fmt.num(it.volume, 0)}</td>
       <td class="num">${fmt.num(it.open_interest, 0)}</td>
-      ${delayCell(it.delay_min)}
+      ${timeCell(it)}
+      ${sessionCell(it.session)}
       ${relatedCell(it.related)}
     </tr>`;
   }
@@ -97,7 +127,8 @@
       renderChips();
       render();
       const missing = d.missing.length ? ` · ${d.missing.length} mã TradingView không trả giá` : "";
-      statusEl.textContent = `Cập nhật ${new Date().toLocaleTimeString("vi-VN")} · TradingView, trễ 10–20 phút${missing}`;
+      const now = new Date().toLocaleTimeString("vi-VN", { timeZone: VN_TZ, hour12: false });
+      statusEl.textContent = `Làm mới lúc ${now} · tự làm mới mỗi ${window.APP.refreshInterval} giây${missing}`;
     } catch (err) {
       if (mine !== seq) return;
       showError(`Không tải được giá hàng hóa: ${err.message}`);

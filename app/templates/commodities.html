@@ -7,6 +7,11 @@
     <h2 class="filter-h">Giá hàng hóa thế giới (hợp đồng tương lai)</h2>
     <span class="muted cm-status" id="cm-status" aria-live="polite">Đang tải…</span>
   </div>
+  <p class="cm-delay">
+    Giá miễn phí từ TradingView, <strong>trễ 10–20 phút so với sàn gốc</strong> (mức thấp nhất nguồn miễn phí cho phép,
+    mỗi sàn một mức), không phải giá realtime. Cột <strong>Giá lúc</strong> là giờ Việt Nam của giá đang hiện; sàn nghỉ
+    lễ hoặc ngoài giờ thì đó là giá cuối cùng của phiên trước.
+  </p>
   <div class="filter-cond">
     <span class="cond-label">Nhóm</span>
     {# Nhóm đang chọn nằm trên URL (?nhom=kim-loai); số mặt hàng do commodities.js điền #}
@@ -31,20 +36,21 @@
         <th title="Vị trí của giá trong khoảng thấp nhất – cao nhất 52 tuần (0% = đáy, 100% = đỉnh)">Vị trí 1 năm</th>
         <th class="num" title="Khối lượng phiên gần nhất, đơn vị hợp đồng">KL</th>
         <th class="num" title="Khối lượng mở (số hợp đồng còn mở)">OI</th>
-        <th class="num" title="Giá miễn phí trễ so với sàn gốc">Trễ</th>
+        <th class="num" title="Giờ Việt Nam của giá đang hiện, và độ trễ của nguồn so với sàn gốc">Giá lúc</th>
+        <th title="Trạng thái phiên của sàn gốc">Phiên</th>
         <th title="Cổ phiếu Việt Nam liên quan, chỉ để tham khảo">Cổ phiếu liên quan</th>
       </tr>
     </thead>
     <tbody id="cm-rows">
-      <tr><td class="empty" colspan="11">Đang tải…</td></tr>
+      <tr><td class="empty" colspan="12">Đang tải…</td></tr>
     </tbody>
   </table>
 </div>
 
 <p class="muted cm-note">
-  Giá hợp đồng gần nhất (liên tục) của sàn gốc, lấy từ TradingView, trễ 10–20 phút tùy sàn (cột Trễ), không phải giá
-  realtime. Kỳ hạn có thể khác hợp đồng chính đang giao dịch trên MXV. Cổ phiếu liên quan chỉ để tham khảo, không phải
-  khuyến nghị đầu tư.
+  Giá hợp đồng gần nhất (liên tục) của sàn gốc, lấy từ TradingView, trễ 10–20 phút tùy sàn (xem cột Giá lúc), không
+  phải giá realtime. Kỳ hạn có thể khác hợp đồng chính đang giao dịch trên MXV. Cổ phiếu liên quan chỉ để tham khảo,
+  không phải khuyến nghị đầu tư.
 </p>
 {% endblock %}
 

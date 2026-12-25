@@ -81,7 +81,15 @@ FUTURES_FIELDS = {
     "currency": "currency",
     "pricescale": "pricescale",
     "update_mode": "update_mode",
+    # Unix giây, giờ thị trường của giá đang trả (đã trễ): luôn cách hiện tại đúng bằng độ trễ khi sàn đang khớp, nhảy
+    # theo mỗi lần giá đổi (đo SGX:CN1!, SHFE:RU1!, OSE:NK2251! ngày 25/12/2026). Cột "update_time" thì không: đứng yên
+    # khi giá đổi, có lúc lùi giờ.
+    "last_bar_update_time": "price_time",
+    "current_session": "session",  # "market", "out_of_session", "holiday"...
 }
+
+# Trang Hàng hóa tự làm mới 5 giây một lần: giữ kết quả futures ngắn hơn CACHE_TTL chung để không cộng thêm độ trễ.
+FUTURES_CACHE_TTL = 5
 
 # Chỉ cho phép sắp xếp theo các cột này (field frontend -> cột TradingView).
 SORTABLE = {
@@ -101,6 +109,7 @@ class TradingViewClient:
     def __init__(self, timeout=10.0, cache_ttl=15):
         self.timeout = timeout
         self._cache = TTLCache(cache_ttl)
+        self._futures_cache = TTLCache(min(cache_ttl, FUTURES_CACHE_TTL) if cache_ttl > 0 else 0)
         self._session = requests.Session()
         self._session.headers.update(
             {
@@ -223,8 +232,12 @@ class TradingViewClient:
         """
         if not tickers:
             return []
-        payload = {"symbols": {"tickers": list(tickers)}, "columns": list(FUTURES_FIELDS)}
-        raw = self._scan("futures", payload)
+        key = tuple(tickers)
+        raw = self._futures_cache.get(key)
+        if raw is None:
+            payload = {"symbols": {"tickers": list(tickers)}, "columns": list(FUTURES_FIELDS)}
+            raw = self._request("POST", SCANNER_URL.format(market="futures"), json=payload)
+            self._futures_cache.set(key, raw)
         return self._parse_rows(raw, FUTURES_FIELDS)
 
     def symbol(self, ticker):

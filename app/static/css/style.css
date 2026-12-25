@@ -1809,3 +1809,16 @@ body.wl-dragging, body.wl-dragging * { cursor: grabbing !important; user-select:
 .cm-range-bar i { position: absolute; top: 50%; left: calc(var(--p) * 100%); width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); }
 .cm-rel a + a { margin-left: 8px; }
 .cm-note { margin: 10px 2px 0; font-size: 12px; }
+/* Dòng nói rõ độ trễ ở đầu trang Hàng hóa: luôn thấy, không để ở chú thích cuối */
+.cm-delay { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 4px; background: var(--panel-2); font-size: 13px; line-height: 1.5; }
+.cm-grid td.num .desc { max-width: none; }
+/* Phiên của sàn gốc: chấm màu kèm chữ */
+.cm-sess { display: inline-flex; align-items: center; gap: 6px; }
+.cm-sess::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--flat); }
+.cm-sess-open { color: var(--up); }
+.cm-sess-open::before { background: var(--up); }
+.cm-sess-pre::before { background: var(--accent); }
+.cm-sess-closed { color: var(--muted); }
+.cm-sess-closed::before { background: var(--muted); }
+.cm-sess-holiday { color: var(--muted); }
+.cm-sess-holiday::before { background: var(--down); }

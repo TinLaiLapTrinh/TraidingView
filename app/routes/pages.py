@@ -38,7 +38,9 @@ def rrg_page():
 
 @bp.get("/hang-hoa")
 def commodities_page():
-    return render_template("commodities.html", refresh_interval=current_app.config["REFRESH_INTERVAL"])
+    from ..services.commodities import REFRESH_SECONDS
+
+    return render_template("commodities.html", refresh_interval=REFRESH_SECONDS)
 
 
 @bp.get("/symbol/<ticker>")

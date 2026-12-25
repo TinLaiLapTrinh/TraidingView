@@ -5,8 +5,9 @@ tiếp từ route ``/api/commodities``.
 
 - Giá là hợp đồng gần nhất liên tục (mã ``1!``) của sàn gốc, có thể khác kỳ hạn mà MXV đang lấy làm hợp đồng chính.
 - Nguồn miễn phí nên trễ, mỗi sàn một mức (đọc từ ``update_mode``, đối chiếu ngày 25/12/2026): CME, ICE, SGX 10 phút,
-  Bursa Malaysia 15 phút, TOCOM (cao su RSS3) 20 phút. Giá realtime thật cần trả phí (xem report research ngày
-  25/12/2026), nên giao diện luôn ghi độ trễ, không gọi là realtime.
+  Bursa Malaysia 15 phút, TOCOM (cao su RSS3) 20 phút. Đó là mức thấp nhất của nguồn miễn phí; giá realtime thật cần
+  trả phí (xem report research ngày 25/12/2026). Vì vậy mỗi dòng ghi giờ thị trường của giá (``price_time``), độ trễ và
+  phiên của sàn, không gọi là realtime.
 - Danh sách theo các nhóm hàng MXV liên thông quốc tế. Cổ phiếu liên quan chỉ để tham khảo, lấy theo ví dụ FireAnt công
   bố (đường: SBT, QNS; quặng sắt: HPG, HSG, NKG; ngô, khô đậu tương: DBC, HAG; cao su: GVR, PHR, DPR; dầu thô: BSR,
   PVD, PVS), thêm GAS cho khí tự nhiên.
@@ -63,6 +64,13 @@ EXCHANGE_ORDER = ("HOSE", "HNX", "UPCOM")
 DELAY_PREFIX = "delayed_streaming_"
 DEFAULT_DIGITS = 2  # pricescale không phải lũy thừa 10 (nông sản CBOT tính theo 1/8 cent)
 
+# Trang tự làm mới mỗi chừng này giây (khi tab đang hiện). Nguồn trễ sẵn 10–20 phút, làm mới nhanh để không cộng thêm;
+# TradingViewClient giữ kết quả futures FUTURES_CACHE_TTL giây nên nhiều người xem vẫn chỉ một lần gọi.
+REFRESH_SECONDS = 5
+
+# Trạng thái phiên TradingView trả (current_session). Đã gặp ngày 25/12/2026: market, out_of_session, holiday.
+SESSIONS = ("market", "pre_market", "post_market", "out_of_session", "holiday")
+
 
 def _num(v):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
@@ -112,6 +120,8 @@ def resolve_related(rows):
 def _row(item, quote, tickers):
     price = _num(quote.get("price"))
     high, low = _num(quote.get("high_52w")), _num(quote.get("low_52w"))
+    price_time = _num(quote.get("price_time"))
+    session = quote.get("session")
     return {
         "key": item.key,
         "name": item.name,
@@ -129,6 +139,9 @@ def _row(item, quote, tickers):
         "volume": _num(quote.get("volume")),
         "open_interest": _num(quote.get("open_interest")),
         "delay_min": delay_minutes(quote.get("update_mode")),
+        # Unix mili giây (như quote.time của DNSE): giờ thị trường của giá đang hiện, đã trễ delay_min phút.
+        "price_time": round(price_time * 1000) if price_time else None,
+        "session": session if session in SESSIONS else None,
         "digits": price_digits(quote.get("pricescale")),
         # Mã không có trong bảng symbols (chưa nạp, hủy niêm yết) thì bỏ, không đoán sàn.
         "related": [{"symbol": s, "ticker": tickers[s]} for s in item.related if s in tickers],

@@ -153,8 +153,9 @@ def commodities():
     """GET /api/commodities — bảng giá hàng hóa theo nhóm (trang /hang-hoa), từ hợp đồng tương lai trên TradingView.
 
     Mỗi mặt hàng: price, change (theo đơn vị `unit`), change_pct, perf_w, perf_1m (%), high_52w, low_52w, pos_52w
-    (% trong khoảng 52 tuần), volume, open_interest (hợp đồng), delay_min (phút trễ của nguồn), digits (chữ số thập phân
-    nên hiện), related (cổ phiếu liên quan, ticker lấy theo bảng symbols). `missing`: mã TradingView không trả giá.
+    (% trong khoảng 52 tuần), volume, open_interest (hợp đồng), delay_min (phút trễ của nguồn), price_time (unix ms, giờ
+    thị trường của giá đang hiện), session (market, out_of_session, holiday...), digits (chữ số thập phân nên hiện),
+    related (cổ phiếu liên quan, ticker lấy theo bảng symbols). `missing`: mã TradingView không trả giá.
     """
     from ..models import Symbol
     from ..services import commodities as cm

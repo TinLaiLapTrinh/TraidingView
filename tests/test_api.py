@@ -139,6 +139,8 @@ def test_commodities_page_renders_with_its_tab(client):
     html = resp.get_data(as_text=True)
     assert 'class="tab active">Hàng hóa</a>' in html
     assert "js/commodities.js" in html
+    assert "refreshInterval: 5 " in html  # làm mới 5 giây (commodities.REFRESH_SECONDS), không theo REFRESH_INTERVAL
+    assert "trễ 10–20 phút so với sàn gốc" in html
 
 
 def test_symbol_page_hides_tradingview_link_for_indexes_it_lacks(client):
