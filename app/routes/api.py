@@ -148,6 +148,26 @@ def quotes():
     return jsonify(items=tv().quotes(tickers))
 
 
+@bp.get("/commodities")
+def commodities():
+    """GET /api/commodities — bảng giá hàng hóa theo nhóm (trang /hang-hoa), từ hợp đồng tương lai trên TradingView.
+
+    Mỗi mặt hàng: price, change (theo đơn vị `unit`), change_pct, perf_w, perf_1m (%), high_52w, low_52w, pos_52w
+    (% trong khoảng 52 tuần), volume, open_interest (hợp đồng), delay_min (phút trễ của nguồn), digits (chữ số thập phân
+    nên hiện), related (cổ phiếu liên quan, ticker lấy theo bảng symbols). `missing`: mã TradingView không trả giá.
+    """
+    from ..models import Symbol
+    from ..services import commodities as cm
+
+    quotes = tv().futures(cm.TICKERS)
+    rows = (
+        db.session.query(Symbol.symbol, Symbol.ticker)
+        .filter(Symbol.symbol.in_(cm.RELATED_SYMBOLS), Symbol.active.is_(True))
+        .all()
+    )
+    return jsonify(source="TradingView", **cm.board(quotes, cm.resolve_related(rows)))
+
+
 def _symbol_info(ticker):
     """Thông tin một mã (đầu trang, thanh thông tin, trợ lý AI), None nếu không có.
 

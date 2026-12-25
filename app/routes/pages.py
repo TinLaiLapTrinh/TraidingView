@@ -36,6 +36,11 @@ def rrg_page():
     return render_template("rrg.html")
 
 
+@bp.get("/hang-hoa")
+def commodities_page():
+    return render_template("commodities.html", refresh_interval=current_app.config["REFRESH_INTERVAL"])
+
+
 @bp.get("/symbol/<ticker>")
 def symbol(ticker):
     # Mã ngành gõ tay có dấu hoặc chữ thường (NGANH:BĐS_TM): chuyển về đúng mã, không thì TICKER_RE báo 404.

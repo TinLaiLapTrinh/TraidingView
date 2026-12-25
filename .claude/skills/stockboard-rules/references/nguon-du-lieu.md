@@ -4,7 +4,7 @@
 
 | Nguồn | File | Dùng cho | Đặc điểm |
 |---|---|---|---|
-| TradingView scanner | `tradingview.py` | Bảng giá, chi tiết mã, tìm kiếm, cơ bản | Không chính thức, chậm khoảng 15 phút, có quốc tế |
+| TradingView scanner | `tradingview.py` | Bảng giá, chi tiết mã, tìm kiếm, cơ bản; giá hàng hóa (thị trường `futures`, trang Hàng hóa) | Không chính thức, chậm khoảng 15 phút, có quốc tế; hợp đồng tương lai trễ 10–20 phút tùy sàn (`update_mode`) |
 | VNDirect finfo | `history.py` | Nến ngày cổ phiếu/ETF, danh sách mã, chỉ số cơ bản; khối ngoại, tự doanh, giá trị giao dịch (`stock_prices`: `nmValue`, `ptValue` là đồng), cổ tức, sở hữu cho thanh thông tin | Không chính thức; có cả giá gốc và giá điều chỉnh; không có chỉ số |
 | VNDirect dchart | `history.py` | Nến phút; nến giờ và nến ngày của chỉ số khi DNSE lỗi | Không chính thức; chỉ có giá điều chỉnh; đôi lúc chậm 10–25 giây; giá thấp của chỉ số khác DNSE |
 | DNSE | `dnse.py` | Giá khớp lệnh, nến đang chạy, nến giây, lệnh khớp có chiều (sổ lệnh, mức giá) | Chính thức, cần khóa; tối đa 100 đăng ký mỗi kết nối |

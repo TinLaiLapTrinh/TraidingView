@@ -63,6 +63,26 @@ DETAIL_FIELDS = {
     "Recommend.All": "recommend",
 }
 
+# Hợp đồng tương lai hàng hóa (trang Hàng hóa, services/commodities.py), thị trường "futures" của scanner.
+# Đối chiếu dữ liệu thật ngày 25/12/2026: currency "USX" là cent Mỹ; update_mode "delayed_streaming_600" là trễ
+# 600 giây (MYX 900, TOCOM 1200); pricescale là 10^số chữ số thập phân (CBOT nông sản dùng phân số: 8).
+FUTURES_FIELDS = {
+    "name": "symbol",
+    "description": "description",
+    "close": "price",
+    "change": "change_pct",
+    "change_abs": "change",
+    "volume": "volume",
+    "open_interest": "open_interest",
+    "Perf.W": "perf_w",
+    "Perf.1M": "perf_1m",
+    "price_52_week_high": "high_52w",
+    "price_52_week_low": "low_52w",
+    "currency": "currency",
+    "pricescale": "pricescale",
+    "update_mode": "update_mode",
+}
+
 # Chỉ cho phép sắp xếp theo các cột này (field frontend -> cột TradingView).
 SORTABLE = {
     "symbol": "name",
@@ -195,6 +215,17 @@ class TradingViewClient:
             return []
         raw = self._scan("global", self._tickers_payload(tickers, LIST_FIELDS))
         return self._parse_rows(raw, LIST_FIELDS)
+
+    def futures(self, tickers):
+        """Giá hợp đồng tương lai, tickers dạng 'COMEX:SI1!' (hợp đồng gần nhất liên tục).
+
+        Dữ liệu miễn phí nên trễ theo sàn, xem trường update_mode. Mã TradingView không có thì không có dòng trả về.
+        """
+        if not tickers:
+            return []
+        payload = {"symbols": {"tickers": list(tickers)}, "columns": list(FUTURES_FIELDS)}
+        raw = self._scan("futures", payload)
+        return self._parse_rows(raw, FUTURES_FIELDS)
 
     def symbol(self, ticker):
         """Chi tiết một mã dạng 'HOSE:VNM'. Trả None nếu không tìm thấy."""

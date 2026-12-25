@@ -41,6 +41,8 @@ app/services/
   sector_index.py        chỉ số nhóm ngành NGANH:BDS_TM vẽ trên trang biểu đồ như một mã
   market_index.py        chỉ số thị trường (VN30, VNMidcap, VNSmallcap, VN100, HNX30...): danh sách, tên mã ở DNSE/VNDirect,
                          có trên TradingView không, tìm kiếm, sửa nến lỗi; /api/history lấy nến qua _index_history
+  commodities.py         trang Hàng hóa (/hang-hoa): 25 hợp đồng tương lai, nhóm, đơn vị, cổ phiếu liên quan; giá từ
+                         TradingView (tradingview.futures), trễ 10–20 phút tùy sàn, không gọi mạng
   filters.py, indicators.py  bộ lọc và công thức bản Python
   llm.py                 nơi duy nhất gọi NVIDIA, Gemini (mô hình của trợ lý AI)
   assistant.py           trợ lý AI: danh sách model, ngữ cảnh gửi mô hình, chạy nền, lịch sử chat

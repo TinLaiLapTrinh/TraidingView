@@ -1760,3 +1760,17 @@ body.wl-dragging, body.wl-dragging * { cursor: grabbing !important; user-select:
 .wl-menu button:hover, .wl-menu button:focus-visible { background: var(--panel-2); outline: none; }
 .wl-menu button.danger { color: var(--down); }
 .sp-pad .sp-empty, .sp-pad .sp-err, .sp-pad .sp-src { margin-left: 0; margin-right: 0; }
+
+/* ---------- Hàng hóa (trang /hang-hoa, commodities.js) ---------- */
+.cm-top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.cm-status { margin-left: auto; font-size: 12px; }
+.cm-grid th, .cm-grid td { padding: 8px 12px; }
+.cm-grid tbody tr:hover { cursor: default; }
+.cm-grid tr.cm-group th { padding: 8px 12px; text-align: left; background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.cm-grid tr.cm-group th .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+/* Vị trí trong khoảng 52 tuần: chấm trên thanh, kèm số % (không chỉ dựa vào hình) */
+.cm-range { display: inline-flex; align-items: center; gap: 8px; }
+.cm-range-bar { position: relative; width: 64px; height: 4px; border-radius: 2px; background: var(--border); }
+.cm-range-bar i { position: absolute; top: 50%; left: calc(var(--p) * 100%); width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); }
+.cm-rel a + a { margin-left: 8px; }
+.cm-note { margin: 10px 2px 0; font-size: 12px; }

@@ -133,6 +133,14 @@ def test_groups_page_lists_market_indexes(client):
     assert 'href="/symbol/HOSE:VNMIDCAP"' in html and "VNMidcap · Mid cap" in html and "VN30 · Large cap" in html
 
 
+def test_commodities_page_renders_with_its_tab(client):
+    resp = client.get("/hang-hoa")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'class="tab active">Hàng hóa</a>' in html
+    assert "js/commodities.js" in html
+
+
 def test_symbol_page_hides_tradingview_link_for_indexes_it_lacks(client):
     html = client.get("/symbol/HNX:HNX30").get_data(as_text=True)
     assert "hidden>Mở trên TradingView" in html and '"HNX:HNX30"' in html  # window.APP.noTradingView
