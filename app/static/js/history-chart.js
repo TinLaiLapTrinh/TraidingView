@@ -35,6 +35,7 @@
     { type: "volume" }, // chỉ báo mặc định (builtin): luôn có, ẩn được nhưng không xóa
   ];
   const FORECAST_OFF = "stockboard.forecastOff";
+  const OUTLOOK = "tong-hop"; // chỉ báo Tổng hợp hướng giá: đang bật thì trợ lý AI nhận phiếu và vùng vận động của nó
   const SIDES = ["W", "M"]; // khung thời gian của hai khung phụ khi mở lần đầu
 
   /* ---------- Menu chuột phải trên biểu đồ ----------
@@ -608,10 +609,11 @@
     ChartCell.saveViews();
   });
 
-  /* Trợ lý AI (assistant.js) đọc ô đang chọn để dựng ngữ cảnh: mã, khung, loại giá, nến, số liệu dự phóng nếu đang bật. */
+  /* Trợ lý AI (assistant.js) đọc ô đang chọn để dựng ngữ cảnh: mã, khung, loại giá, nến, số liệu dự phóng và Tổng hợp nếu đang bật. */
   window.ChartPage = {
     get active() { return active; },
     forecastRows: () => (active && active.indicators.find(FORECAST)?.rows) || [],
+    outlookRows: () => (active && active.indicators.find(OUTLOOK)?.rows) || [],
     get info() { return chartInfo; }, // thanh Thông tin nạp sau file này: đọc bản cuối, sau đó nghe sự kiện "chartinfo"
   };
 })();

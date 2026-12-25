@@ -145,6 +145,19 @@ def test_clean_view_validates_and_caps():
             clean_view(bad)
 
 
+def test_outlook_rows_reach_the_context():
+    rows = [{"label": f"Dòng {k}", "text": "x"} for k in range(svc_mod.MAX_OUTLOOK_ROWS + 3)]
+    view = clean_view({"res": "D", "candles": candles(60), "outlook": [{"label": "", "text": "bỏ"}, *rows]})
+    assert len(view["outlook"]) == svc_mod.MAX_OUTLOOK_ROWS - 1  # cắt trước, rồi mới bỏ dòng không nhãn
+    assert clean_view({"outlook": "abc"})["outlook"] == []
+    view = clean_view({"res": "D", "candles": candles(60),
+                       "outlook": [{"label": "Hướng gộp 10 phiên", "text": "nghiêng tăng, tổng +3 trên thang −7 tới +7"}]})
+    text = build_context("HOSE:FPT", view, now=T0 + 59 * DAY)
+    assert "### Hướng gộp StockBoard" in text and "đúng chiều khoảng 50%" in text
+    assert "- Hướng gộp 10 phiên: nghiêng tăng, tổng +3 trên thang −7 tới +7" in text
+    assert "### Hướng gộp StockBoard" not in build_context("HOSE:FPT", clean_view({"candles": candles(60)}), now=T0 + 59 * DAY)
+
+
 def test_build_context_stock_in_dong_with_utc_dates():
     view = clean_view({"res": "D", "candles": candles(60), "indicators": [{"name": "SMA 20", "value": 98123.4, "prev": 98000},
                                                                           {"name": "RSI", "value": 61.237}],

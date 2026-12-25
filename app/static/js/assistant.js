@@ -285,6 +285,7 @@
       adjusted: cell.adjusted,
       candles: cell.candles || [],
       forecast: page.forecastRows ? page.forecastRows() : [],
+      outlook: page.outlookRows ? page.outlookRows() : [],
       quote,
     });
   }
@@ -499,6 +500,7 @@
     const parts = [`${view.candles.length} nến`, `${view.indicators.length} chỉ báo`];
     if (view.quote) parts.push("giá realtime");
     if (view.forecast.length) parts.push("dự phóng");
+    if (view.outlook && view.outlook.length) parts.push("tổng hợp");
     return `Ngữ cảnh: ${parts.join(" · ")}`;
   }
 

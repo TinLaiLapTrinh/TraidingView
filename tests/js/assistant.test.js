@@ -33,6 +33,16 @@ test("snapshot: gửi 250 nến cuối dạng mảng, bỏ nến hỏng, chỉ g
   assert.equal(Core.snapshot({}).quote, null);
 });
 
+test("snapshot: gửi dòng chú thích của Ichimoku dự phóng và của Tổng hợp, bỏ dòng không có nhãn", () => {
+  const v = Core.snapshot({
+    forecast: [{ label: "Kịch bản ▲ 40%", text: "Kijun" }],
+    outlook: [{ label: "Hướng gộp 10 phiên", text: "nghiêng tăng, tổng +3" }, { label: "", text: "bỏ" }, { label: "Vùng vận động", text: 25100 }],
+  });
+  assert.deepEqual(v.forecast, [{ label: "Kịch bản ▲ 40%", text: "Kijun" }]);
+  assert.deepEqual(v.outlook, [{ label: "Hướng gộp 10 phiên", text: "nghiêng tăng, tổng +3" }, { label: "Vùng vận động", text: "25100" }]);
+  assert.deepEqual(Core.snapshot({}).outlook, []);
+});
+
 test("chỉ báo tại nến cuối trùng công thức của biểu đồ", () => {
   const candles = fakeCandles(300);
   const rows = Core.indicatorRows(candles);

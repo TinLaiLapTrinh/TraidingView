@@ -472,7 +472,7 @@
   function lineStyle(line, options) {
     const ref = line.ref ? options.styles[line.ref] : null;
     if (ref && !ref.visible) return null;
-    return ref ? ref.color : options.color;
+    return ref ? ref.color : line.alt ? options.color2 || options.color : options.color;
   }
 
   // px: đường dự phóng gộp thành vài đoạn thẳng thì lệch số tính ra tối đa chừng này ở mỗi đỉnh. Số dự phóng đổi chút ít mỗi nến:
@@ -578,8 +578,8 @@
 
   /* Hình vẽ tự do. Vị trí ngang là chỉ số nến i (i ≥ số nến = nến tương lai), không phải thời gian.
    * name, note (chuỗi hoặc hàm của số nến kể từ nến cuối): tên và câu giải thích khi rê chuột, dùng được cho cả ba loại.
-   *   lines: [{ points: [{ i, price }], ref, dash, dot, bold, thin, arrow, straight, steps, label, tag, fit }]
-   *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ);
+   *   lines: [{ points: [{ i, price }], ref, alt, dash, dot, bold, thin, arrow, straight, steps, label, tag, fit }]
+   *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ); alt: dùng màu thứ hai;
    *          dot: chấm tròn ở đầu đường, chỗ bắt đầu dự phóng; bold: số nến đầu vẽ đậm, phần sau (kể cả đầu mũi tên) vẽ nhạt; thin: cả đường mảnh và dịu hơn đường chính;
    *          arrow: mũi tên ở cuối; straight: gộp thành vài đoạn thẳng, ngang hoặc chéo (straighten); steps: chỉ số điểm mà đường
    *          bẻ chéo, còn lại đi ngang (stepLine, thay cho straight); label: nhãn cuối đường,
@@ -771,6 +771,21 @@
   }
 
   const DRAWERS = { profile: drawProfile, levels: drawLevels, draw: drawShapes }; // các kiểu vẽ bằng primitive
+
+  /* Ô nhỏ nổi trên biểu đồ của chỉ báo có def.card (Tổng hợp): { tone, title, lines, foot }. tone: 1 tăng, −1 giảm, 0 chưa rõ (màu tiêu đề).
+   * folded: chỉ còn dòng tiêu đề. */
+  function cardHtml(info, folded) {
+    const tone = info.tone > 0 ? "up" : info.tone < 0 ? "down" : "flat";
+    const fold = folded ? "Mở ô" : "Thu gọn ô";
+    return (
+      `<div class="ind-card-head ${tone}"><span class="ind-card-title">${esc(info.title)}</span>` +
+      `<button type="button" class="ind-card-fold" data-act="fold" title="${fold}" aria-label="${fold}" aria-expanded="${!folded}">${folded ? ICONS.down : ICONS.up}</button></div>` +
+      (folded
+        ? ""
+        : `<ul class="ind-card-body">${(info.lines || []).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` +
+          (info.foot ? `<div class="ind-card-foot">${esc(info.foot)}</div>` : ""))
+    );
+  }
 
   /* ---------- Biểu tượng (SVG nét, theo màu chữ) ---------- */
 
@@ -969,6 +984,9 @@
       this.downs = new Map(); // plot.key → Set(time của các điểm tô color2: cột âm của histogram, điểm trên ngưỡng của plot.split)
       this.statics = []; // giá trị cố định cho chú thích (POC, A/B/C...)
       this.status = ""; // ví dụ "đang tải HOSE:VNINDEX…"
+      this.cardInfo = null; // nội dung ô nhỏ (def.card) theo lần tính gần nhất
+      this.folded = !!spec.folded; // ô nhỏ đang thu gọn
+      this.card = null; // phần tử của ô nhỏ, host đặt ở placeCards
       this.row = document.createElement("div");
       this.row.className = "lg-ind";
       this.row.dataset.uid = this.uid;
@@ -976,7 +994,8 @@
 
     toJSON() {
       return { type: this.type, params: this.params, styles: this.styles, hidden: this.hidden, base: this.base, colors: this.colors, places: this.places,
-        ...(this.item ? { item: this.item, lent: this.lent } : {}), ...(this.tone ? { tone: this.tone } : {}), ...(this.priceOnly ? { priceOnly: true } : {}) };
+        ...(this.item ? { item: this.item, lent: this.lent } : {}), ...(this.tone ? { tone: this.tone } : {}), ...(this.priceOnly ? { priceOnly: true } : {}),
+        ...(this.folded ? { folded: true } : {}) };
     }
 
     /* Các mục cùng slot (RSI và MFI) nằm chung một khung riêng. */
@@ -1270,6 +1289,7 @@
       this.downs.clear();
       this.toned = null;
       this.statics = [];
+      this.cardInfo = null;
       this.status = "";
       let active = candles.length > 0 && this.def.plots.some((p) => this.isShown(p));
       let out = {};
@@ -1280,10 +1300,12 @@
           const input = this.def.scope === "visible" ? this.host.visibleCandles() : candles;
           if (input.length) out = this.def.compute(input, this.params, this.host.context(this)) || {};
           if (this.def.legend) this.statics = this.def.legend(out, this.params);
+          if (this.def.card) this.cardInfo = this.def.card(out, this.params);
         } catch (err) {
           console.error(`Chỉ báo ${this.def.id} tính lỗi`, err);
           out = {};
           this.statics = [];
+          this.cardInfo = null;
           this.status = "lỗi khi tính";
           active = false;
         }
@@ -1837,6 +1859,7 @@
         inst.fitLegend(heights[idx]);
       }
       placeAutoButtons(heights);
+      placeCards(heights);
     }
 
     /* ---------- Nút A ở đáy trục giá của mỗi khung chỉ báo riêng ----------
@@ -1850,6 +1873,35 @@
       const series = [inst.ref, ...inst.handles.values()].find((h) => h && typeof h.priceScale === "function");
       return series ? series.priceScale() : null;
     };
+
+    /* Ô nhỏ của chỉ báo có def.card: góc trên bên phải pane của nó, sát trục giá; nhiều ô cùng pane thì xếp chồng xuống. */
+    function placeCards(heights = paneHeights()) {
+      const axis = chart.priceScale("right").width();
+      const taken = new Map(); // pane → chiều cao các ô đã đặt
+      for (const inst of instances) {
+        if (!inst.def.card) continue;
+        const info = inst.attached && !inst.hidden ? inst.cardInfo : null;
+        if (!inst.card) {
+          inst.card = document.createElement("div");
+          inst.card.className = "ind-card";
+          inst.card.dataset.uid = inst.uid;
+          inst.card.setAttribute("role", "note");
+          inst.card.setAttribute("aria-label", inst.def.name);
+          wrap.appendChild(inst.card);
+        }
+        const idx = info ? inst.paneIndex() : -1;
+        inst.card.hidden = idx < 0;
+        if (idx < 0) continue;
+        const html = cardHtml(info, inst.folded);
+        if (html !== inst.cardShown) {
+          inst.card.innerHTML = html;
+          inst.cardShown = html;
+        }
+        inst.card.style.top = `${paneTop(heights, idx) + 6 + (taken.get(idx) || 0)}px`;
+        inst.card.style.right = `${axis + 8}px`;
+        taken.set(idx, (taken.get(idx) || 0) + inst.card.offsetHeight + 6);
+      }
+    }
 
     function placeAutoButtons(heights = paneHeights()) {
       const owners = instances.filter((i) => i.place === "own" && i.attached && !host.mateOf(i, true));
@@ -2062,6 +2114,15 @@
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => positionPaneLegends()).observe(wrap);
 
     wrap.addEventListener("click", (e) => {
+      const fold = e.target.closest(".ind-card [data-act='fold']");
+      const inst = fold && byUid(fold.closest(".ind-card").dataset.uid);
+      if (!inst) return;
+      inst.folded = !inst.folded;
+      save();
+      placeCards();
+    });
+
+    wrap.addEventListener("click", (e) => {
       const target = e.target.closest(".lg-ind [data-act]");
       if (!target) return;
       const inst = byUid(target.closest(".lg-ind").dataset.uid);
@@ -2168,6 +2229,7 @@
       inst.detach();
       inst.row.remove();
       inst.paneBox.remove();
+      if (inst.card) inst.card.remove();
       if (autoButtons.has(inst)) autoButtons.get(inst).remove();
       autoButtons.delete(inst);
       instances.splice(instances.indexOf(inst), 1);
@@ -2772,6 +2834,7 @@
           inst.detach();
           inst.row.remove();
           inst.paneBox.remove();
+          if (inst.card) inst.card.remove();
         }
         tab = next;
         collapsed = true;
@@ -2794,6 +2857,6 @@
     };
   }
 
-  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, pickerState, ink, WEIGHTS };
+  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, pickerState, ink, cardHtml, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);

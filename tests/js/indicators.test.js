@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
-const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex", "psy", "ulcer", "bachtuoc"];
+const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex", "psy", "ulcer", "bachtuoc", "tong-hop"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
 const { makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, pickerState, ink, withAlpha, WEIGHTS } = require(JS + "chart-indicators.js");
 const IndicatorGroups = require(JS + "indicators/groups.js");

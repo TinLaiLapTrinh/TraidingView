@@ -79,7 +79,8 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Sửa | Xem thêm |
 |---|---|
 | Công thức trong `static/js/indicators/` | `docs/cong-thuc-chi-bao-ky-thuat.md`, `services/indicators.py`, `tests/js/indicators.test.js` |
-| `indicators/ichimoku-forecast.js` | `ichimoku_forecast/mo_phong_backtest.py` (cùng công thức) |
+| `indicators/ichimoku-forecast.js` | `ichimoku_forecast/mo_phong_backtest.py` (cùng công thức); `indicators/tong-hop.js` gọi nó để lấy hướng và vùng vận động |
+| `indicators/tong-hop.js` (phiếu, ngưỡng, ô nhỏ `def.card`) | `tests/js/tong-hop.test.js`; nhóm chỉ báo trong `groupRows` theo `GROUPS` của `groups.js`; số đo ghi ở đầu file và `README.md` phải đo lại nếu đổi luật; dòng chú thích gửi trợ lý qua `ChartPage.outlookRows` → `clean_view` (`outlook`) |
 | `ITEMS`, `GROUPS` trong `indicators/groups.js` | cùng tên trong `mo_phong_backtest.py`, bảng nhóm trong `README.md` (`js/groups.js` là trang Nhóm ngành, không liên quan) |
 | `rrg_series`, `quadrant` trong `rrg.py` | `mo_phong_backtest.py` import hai hàm này |
 | Tên nhóm trong `groups.py` | `SECTOR_COLORS` trong `rrg.js`; chạy lại `refresh-groups` rồi `refresh-sectors`; mã `NGANH:...` của nhóm đổi theo (link, tab đã lưu hỏng) |

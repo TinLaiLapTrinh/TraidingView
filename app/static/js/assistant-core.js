@@ -1,6 +1,7 @@
 /* Trợ lý AI: phần không đụng DOM, chạy được cả trong Node để test (tests/js/assistant.test.js).
  *
- *   snapshot({ res, adjusted, candles, forecast, quote })  số liệu ô biểu đồ đang xem, gửi server làm ngữ cảnh
+ *   snapshot({ res, adjusted, candles, forecast, outlook, quote })  số liệu ô biểu đồ đang xem, gửi server làm ngữ cảnh
+ *                forecast, outlook: dòng chú thích của Ichimoku dự phóng và của Tổng hợp hướng giá, [{ label, text }], nếu đang bật
  *                (trường `view` của POST /api/assistant/chats, server kiểm tra lại ở clean_view trong services/assistant.py)
  *   indicatorRows(candles)  giá trị các chỉ báo chuẩn tại nến cuối, tính bằng chính Indicators của biểu đồ (cùng công thức)
  *   markdown(text)          chữ Markdown của mô hình → HTML an toàn: thoát mọi thẻ HTML trước, chỉ dựng lại vài định dạng
@@ -68,7 +69,9 @@
     return rows;
   }
 
-  function snapshot({ res = "D", adjusted = true, candles = [], forecast = [], quote = null, I } = {}) {
+  const rowsOf = (list) => (list || []).map(({ label, text }) => ({ label: String(label ?? ""), text: String(text ?? "") })).filter((f) => f.label);
+
+  function snapshot({ res = "D", adjusted = true, candles = [], forecast = [], outlook = [], quote = null, I } = {}) {
     const list = (candles || []).filter((c) => c && valid(c.time) && valid(c.open) && valid(c.high) && valid(c.low) && valid(c.close));
     const q = {};
     if (quote) for (const k of QUOTE_KEYS) if (valid(quote[k])) q[k] = quote[k];
@@ -77,7 +80,8 @@
       adjusted: adjusted !== false,
       candles: list.slice(-SEND_CANDLES).map((c) => [c.time, c.open, c.high, c.low, c.close, valid(c.volume) ? c.volume : null]),
       indicators: indicatorRows(list, I),
-      forecast: (forecast || []).map(({ label, text }) => ({ label: String(label ?? ""), text: String(text ?? "") })).filter((f) => f.label),
+      forecast: rowsOf(forecast),
+      outlook: rowsOf(outlook),
       quote: Object.keys(q).length ? q : null,
     };
   }

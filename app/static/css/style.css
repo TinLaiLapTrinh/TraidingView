@@ -633,6 +633,41 @@ body.chart-full #error { position: fixed; z-index: 101; top: 118px; left: 50%; t
 @media (prefers-reduced-motion: reduce) { .pane-auto { transition: none; } }
 .pane-auto.active { color: var(--active-text); border-color: var(--accent); background: rgba(41, 98, 255, .35); }
 
+/* Ô nhỏ của chỉ báo Tổng hợp (def.card): góc trên bên phải khung giá, sát trục giá. Chữ nhỏ, nền mờ để vẫn thấy nến phía sau. */
+.ind-card {
+  position: absolute;
+  z-index: 3;
+  width: 290px;
+  max-width: calc(100% - 90px);
+  padding: 5px 8px 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+.ind-card[hidden] { display: none; }
+.ind-card-head { display: flex; align-items: flex-start; gap: 6px; font-weight: 600; }
+.ind-card-head.up { color: var(--up); }
+.ind-card-head.down { color: var(--down); }
+.ind-card-title { flex: 1; min-width: 0; }
+.ind-card-fold {
+  display: inline-flex;
+  padding: 1px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+}
+.ind-card-fold:hover, .ind-card-fold:focus-visible { color: var(--text); background: var(--panel-2); }
+.ind-card-fold svg { width: 13px; height: 13px; }
+.ind-card-body { margin: 3px 0 0; padding: 0 0 0 14px; }
+.ind-card-body li { margin: 1px 0; }
+.ind-card-foot { margin-top: 3px; font-size: 10.5px; color: var(--muted); }
+
 /* ---------- Thanh công cụ vẽ (chart-drawings.js) ---------- */
 .draw-bar {
   flex: none;

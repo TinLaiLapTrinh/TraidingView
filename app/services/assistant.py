@@ -49,6 +49,7 @@ MAX_VIEW_CANDLES = 250  # nến nhận từ trang: đủ tính biến động m�
 PROMPT_CANDLES = 30  # nến gần nhất in thành bảng trong ngữ cảnh
 MAX_INDICATORS = 40
 MAX_FORECAST_ROWS = 20
+MAX_OUTLOOK_ROWS = 10  # chỉ báo Tổng hợp hướng giá ghi 7 dòng
 MAX_MEMBERS = 30  # mã thành phần của chỉ số ngành in ra
 MAX_TEXT = 160  # ký tự một nhãn/chữ do trang gửi
 VN_OFFSET = 7 * 3600  # giây: nến phút/giờ lưu UTC, in giờ Việt Nam
@@ -230,7 +231,8 @@ def clean_view(raw):
     """Kiểm tra `view` trang gửi lên; sai kiểu -> ValueError (400). Trả dict đã lọc, cắt bớt theo giới hạn.
 
     {res, adjusted, candles: [[time, open, high, low, close, volume], ...], indicators: [{name, value, prev}],
-     forecast: [{label, text}], quote: {price, change, change_pct, volume, ref, ceiling, floor, time (ms)}}
+     forecast: [{label, text}], outlook: [{label, text}], quote: {price, change, change_pct, volume, ref, ceiling, floor, time (ms)}}
+    forecast: chú thích Ichimoku dự phóng; outlook: chú thích chỉ báo Tổng hợp hướng giá (tong-hop.js), chỉ có khi đang bật.
     """
     if raw is None:
         raw = {}
@@ -261,16 +263,19 @@ def clean_view(raw):
             "prev": item.get("prev") if _ok(item.get("prev")) else None,
         })
 
-    forecast = []
-    for item in (raw.get("forecast") or [])[:MAX_FORECAST_ROWS]:
-        if isinstance(item, dict) and _text(item.get("label")):
-            forecast.append({"label": _text(item.get("label")), "text": _text(item.get("text"))})
+    def label_rows(items, limit):
+        return [{"label": _text(item.get("label")), "text": _text(item.get("text"))}
+                for item in (items if isinstance(items, list) else [])[:limit]
+                if isinstance(item, dict) and _text(item.get("label"))]
+
+    forecast = label_rows(raw.get("forecast"), MAX_FORECAST_ROWS)
+    outlook = label_rows(raw.get("outlook"), MAX_OUTLOOK_ROWS)
 
     quote = raw.get("quote") if isinstance(raw.get("quote"), dict) else {}
     quote = {k: quote[k] for k in QUOTE_KEYS if _ok(quote.get(k))}
 
     return {"res": res, "adjusted": raw.get("adjusted") is not False, "candles": rows,
-            "indicators": indicators, "forecast": forecast, "quote": quote}
+            "indicators": indicators, "forecast": forecast, "outlook": outlook, "quote": quote}
 
 
 # ---------- Ngữ cảnh gửi mô hình ----------
@@ -389,6 +394,11 @@ def build_context(ticker, view, info=None, info_note=None, stored=None, now=None
     if forecast:
         out.append("\n### Ichimoku dự phóng của StockBoard (kịch bản thống kê, không phải khuyến nghị)")
         out.extend(f"- {f['label']}: {f['text']}" for f in forecast)
+
+    outlook = view.get("outlook") or []
+    if outlook:
+        out.append("\n### Hướng gộp StockBoard (chỉ báo Tổng hợp trên biểu đồ; đo 2020–2026 chỉ đúng chiều khoảng 50%, không phải khuyến nghị)")
+        out.extend(f"- {f['label']}: {f['text']}" for f in outlook)
 
     stats = wyckoff.bar_stats(candles) if candles else []
     if candles:

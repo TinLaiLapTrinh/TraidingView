@@ -143,6 +143,7 @@ Chỉ có cho mã sàn HOSE, HNX, UPCOM, chỉ số thị trường và chỉ s�
 - Nút **Dự phóng cũ** vẽ lại tối đa 40 dự phóng trong quá khứ, cách nhau đúng một tầm dự phóng, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó; rê chuột vào để xem ngày tính, giá trị thật và lệch bao nhiêu. Không tính trendline vẽ tay. Lần bật đầu mất khoảng 0,2 giây.
 - Trendline vẽ tay được kéo dài qua đoạn dự phóng, và được tính là một mốc nếu đủ gần giá. Chưa đo trên quá khứ xem có giúp đoán đúng hơn không.
 - Số liệu dự phóng của ô đang chọn nằm ở mục **Thông tin → Dự phóng** của thanh bên phải.
+- Chỉ báo **Tổng hợp hướng giá** (ƒx Chỉ báo, gõ "tong hop"; thêm 25/12/2026, `indicators/tong-hop.js`) gộp Ichimoku dự phóng (tính 2 phiếu), Wyckoff, Price Action, Fibonacci, 6 nhóm chỉ báo và dòng tiền thành một hướng nghiêng, thang −7 tới +7, hòa thì theo Ichimoku. Vẽ ba thứ: **vùng vận động** (dải 80% kịch bản của Ichimoku dự phóng), **đường giá ước tính** (giữa vùng, nét đứt vàng) và **mũi tên** tới vùng đích Ichimoku phía hướng gộp (xanh tăng, đỏ giảm). Kèm một **ô nhỏ** ở góc trên bên phải khung giá: hướng, phiếu từng phương pháp, ý chính PA / Wyckoff, điều kiện theo dõi và mức làm nhận định sai; nút ⌃ thu gọn ô (được nhớ). Đang bật thì trợ lý AI nhận các số này (phần "Hướng gộp StockBoard"). Đo trên 120 mã khung Ngày 2020–2026: đúng chiều khoảng 50%; vùng vận động chứa giá thật khoảng 80%; giữa vùng cách giá thật trong ±3% ở 49 / 36 / 29 / 25 lần trên 100 sau 5 / 10 / 15 / 20 phiên, ngang đoán "giá đứng yên". Chỉ để tham khảo.
 
 ### Các tab biểu đồ
 
