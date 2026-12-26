@@ -51,7 +51,7 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 
 | File | Lớp / hàm chính | Ghi chú |
 |---|---|---|
-| `cache.py` | `TTLCache` | Cache bộ nhớ có hạn, an toàn đa luồng; đầy thì xóa sạch |
+| `cache.py` | `TTLCache`, `Refresher` | Cache bộ nhớ có hạn, an toàn đa luồng; đầy thì xóa sạch. `Refresher`: làm mới ngầm (hết hạn thì trả bản cũ, nạp lại ở luồng nền, mỗi khóa một luồng; trong test chạy tại chỗ), dùng ở RRG (kho nến, VNINDEX, nến giờ), trang chủ (`_keep`, quá `STALE_GRACE` thì chờ), đuôi nến bộ lọc (chỉ khi cũ theo giờ; kho có nến mới thì chờ). `run.py` (`warm_up`) nạp trước đuôi nến, trang chủ, RRG, tin tức lúc khởi động |
 | `tradingview.py` | `TradingViewClient`: `screener`, `scan`, `quotes`, `symbol`, `search` | `LIST_FIELDS`, `DETAIL_FIELDS` ánh xạ cột TradingView → field; `search` thêm chỉ số VN (`INDEXES`) và đưa mã VN trùng đúng từ khóa lên đầu |
 | `history.py` | `HistoryClient`: `candles`, `list_stocks`, `ratios_latest` | `_daily_from_finfo`, `_parse_finfo` (ngày); `_fetch`, `_parse` (dchart) |
 | `dnse.py` | `DnseStream`, `DnseRestClient`, `DnseChartClient`, `TradeTape`, `Subscriber` | Chi tiết bên dưới |
