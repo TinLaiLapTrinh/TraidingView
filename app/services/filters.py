@@ -29,6 +29,7 @@ from sqlalchemy import select
 from .. import db
 from ..models import Candle, Fundamental, Symbol
 from . import price_action, store
+from .cache import Refresher
 from .filter_criteria import CRITERIA, PRESET_IDS, Series, rs_score, sector_medians, vn
 from .history import HistoryError
 from .vps import VpsError
@@ -105,6 +106,7 @@ class FilterData:
         self.vps = vps
         self._lock = threading.Lock()
         self._tails = None  # (khóa, time.monotonic() lúc nạp, {mã: (t, o, h, l, c, v)}, phiên mới nhất)
+        self._refresh = Refresher("Bộ lọc")
         self._live_lock = threading.Lock()
         self._live = None  # (time.monotonic(), ngày ISO, {mã: nến}, giờ lấy ISO)
         self._index_lock = threading.Lock()
@@ -113,13 +115,28 @@ class FilterData:
         self._foreign = None  # (khóa, time.monotonic(), ({mã: {time: mua − bán}}, {mã: (room tối đa, room còn)}), phiên mới nhất)
 
     def tails(self):
-        """({mã: (t, o, h, l, c, v)} cũ tới mới, unix giây phiên mới nhất của kho)."""
+        """({mã: (t, o, h, l, c, v)} cũ tới mới, unix giây phiên mới nhất của kho). Dùng chung cho Bộ lọc, Tín hiệu và khối
+        "Nặng đến đâu" của trang chủ (home.py), để kho chỉ phải đọc một lần.
+
+        Kho có nến mới (mốc đổi): chờ nạp lại, vì trang Tín hiệu quét ngay sau bước tự cập nhật và cần phiên mới. Mốc không đổi
+        mà bản đã quá TAIL_MAX_AGE: trả bản đang có và nạp lại ngầm (người dùng yêu cầu 26/12/2026; mỗi lần nạp 2–3 giây)."""
         latest = store.latest_times()
         key = (str(db.engine.url), max(latest.values()) if latest else None, len(latest), sum(latest.values()))
+        hit = self._tails
+        if hit and hit[0] == key:
+            if time.monotonic() - hit[1] >= TAIL_MAX_AGE:
+                self._refresh.run("tails", lambda: self._reload(key, force=True))
+            hit = self._tails  # nạp lại chạy tại chỗ thì đã có bản mới
+            return hit[2], hit[3]
+        return self._reload(key)
+
+    def _reload(self, key, force=False):
+        """Nạp đuôi nến vào self._tails (giữ self._lock: nhiều request cùng lúc chỉ nạp một lần). Request khác đọc bản cũ
+        không cần khóa nên không phải chờ khi đang nạp lại ngầm."""
         with self._lock:
             hit = self._tails
-            if hit and hit[0] == key and time.monotonic() - hit[1] < TAIL_MAX_AGE:
-                return hit[2], hit[3]
+            if hit and hit[0] == key and (not force or time.monotonic() - hit[1] < TAIL_MAX_AGE):
+                return hit[2], hit[3]  # luồng khác vừa nạp xong
             started = time.monotonic()
             maxt, rows = store.candle_tails(TAIL_DAYS, Candle.time, Candle.open, Candle.high, Candle.low, Candle.close, Candle.volume)
             data = {}

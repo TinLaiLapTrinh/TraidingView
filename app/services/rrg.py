@@ -51,11 +51,13 @@ from sqlalchemy import select
 
 from .. import db
 from ..models import Candle, Fundamental, Symbol
+from .cache import Refresher
 
 BENCHMARK = "VNINDEX"
 QUADRANTS = ("leading", "weakening", "lagging", "improving")
 TIMEFRAMES = ("H", "D", "W")  # H: nến giờ (5 nến/phiên), D: ngày, W: tuần
 HOURLY_DAYS = 30  # số ngày lịch nến giờ lấy về (~100 nến) — đủ cho chu kỳ 5 + đuôi 20
+RETRY_SECONDS = 60  # nạp lại ngầm bị lỗi nguồn: giữ bản cũ, chừng này giây sau mới thử lại (không hỏi dồn mỗi request)
 LEADERS = 3  # chế độ Cổ phiếu: tối đa N mã leader mỗi ngành (chỉ xét mã của chính ngành đó)
 MIN_GROUP = 2  # nhóm ngành cần ít nhất chừng này mã để có chỉ số
 # Tỉ trọng tối đa của một mã trong chỉ số nhóm (nhóm 2 mã: 50%). Đo 23/12/2026 (416 mã, 01/2024-12/2026): trần 20%, căn bậc
@@ -386,7 +388,12 @@ class RrgService:
         self._base_ttl = base_ttl
         self._bench_ttl = bench_ttl
         self._result_ttl = result_ttl
-        self._lock = threading.Lock()
+        # RLock: làm mới chạy tại chỗ (test, Refresher) ghi kết quả khi compute của chính luồng này đang giữ khóa
+        self._lock = threading.RLock()
+        # Kho nến, VNINDEX, nến giờ hết hạn thì dùng bản cũ và nạp lại ngầm: chỉ lần nạp đầu phải chờ (người dùng yêu cầu
+        # 26/12/2026; trước đó cứ hết hạn là một người xem đợi 7,3 s đọc kho, 4,5 s nến giờ 413 mã, đo 26/12/2026 trên MySQL thật).
+        # Giá realtime VPS không qua đây: luôn lấy mới từ feed.
+        self._refresh = Refresher("RRG")
         self._base = None  # (hết hạn, dữ liệu)
         self._bench = None  # (hết hạn, times, closes)
         self._results = {}  # tham số -> (hết hạn, kết quả)
@@ -398,29 +405,58 @@ class RrgService:
 
     # ----- nguồn dữ liệu -----
     def _benchmark(self):
-        """(times, closes) VNINDEX khung Ngày. Lỗi nguồn thì dùng bản cũ nếu có."""
-        now = time.monotonic()
-        if self._bench and self._bench[0] > now:
-            return self._bench[1], self._bench[2]
+        """(times, closes) VNINDEX khung Ngày. Hết hạn thì trả bản cũ và nạp lại ngầm; lỗi nguồn thì giữ bản cũ."""
+        hit = self._bench
+        if hit is None:
+            return self._reload_benchmark()
+        if hit[0] <= time.monotonic():
+            self._refresh.run("bench", self._reload_benchmark)
+        hit = self._bench  # làm mới chạy tại chỗ thì đã có bản mới
+        return hit[1], hit[2]
+
+    def _reload_benchmark(self):
+        """Nạp VNINDEX khung Ngày vào self._bench. Lỗi mà đã có bản cũ: giữ bản cũ, RETRY_SECONDS giây sau mới thử lại."""
         try:
-            candles = self._history.candles(BENCHMARK, "D", is_index=True)["candles"]
-        except Exception as exc:  # noqa: BLE001
-            if self._bench:
-                return self._bench[1], self._bench[2]
-            raise RrgError(f"Không lấy được lịch sử {BENCHMARK}: {exc}") from exc
-        candles = candles[-self.lookback :]
-        times = [c["time"] for c in candles]
-        closes = [c["close"] for c in candles]
-        if len(times) < 40:
-            raise RrgError(f"Lịch sử {BENCHMARK} quá ngắn ({len(times)} phiên)")
-        self._bench = (now + self._bench_ttl, times, closes)
+            try:
+                candles = self._history.candles(BENCHMARK, "D", is_index=True)["candles"]
+            except Exception as exc:  # noqa: BLE001
+                raise RrgError(f"Không lấy được lịch sử {BENCHMARK}: {exc}") from exc
+            candles = candles[-self.lookback :]
+            times = [c["time"] for c in candles]
+            closes = [c["close"] for c in candles]
+            if len(times) < 40:
+                raise RrgError(f"Lịch sử {BENCHMARK} quá ngắn ({len(times)} phiên)")
+        except RrgError:
+            self._retry_later("_bench")
+            raise
+        with self._lock:
+            self._bench = (time.monotonic() + self._bench_ttl, times, closes)
         return times, closes
 
+    def _retry_later(self, attr):
+        """Bản cũ (nếu có) của self.<attr> được dùng tiếp RETRY_SECONDS giây nữa rồi mới thử nạp lại."""
+        with self._lock:
+            hit = getattr(self, attr)
+            if hit is not None:
+                setattr(self, attr, (time.monotonic() + RETRY_SECONDS, *hit[1:]))
+
     def _load_base(self, cutoff):
-        """Universe + giá đóng cửa từ kho (một truy vấn theo PK). Cache base_ttl giây."""
-        now = time.monotonic()
-        if self._base and self._base[0] > now and self._base[1]["cutoff"] <= cutoff:
+        """Universe + giá đóng cửa từ kho (một truy vấn theo PK). Giữ base_ttl giây; hết hạn thì trả bản cũ và đọc lại ngầm.
+        Bản cũ vẫn đúng: kho chỉ thêm nến cuối ngày, _compute đã cắt VNINDEX về phiên cuối của kho (không so lệch phiên)."""
+        hit = self._base
+        if hit and hit[1]["cutoff"] <= cutoff:
+            if hit[0] <= time.monotonic():
+                self._refresh.run("base", lambda: self._store_base(self._read_base(cutoff)))
             return self._base[1]
+        return self._store_base(self._read_base(cutoff))
+
+    def _store_base(self, base):
+        with self._lock:
+            self._base = (time.monotonic() + self._base_ttl, base)
+        return base
+
+    def _read_base(self, cutoff):
+        """Đọc kho: universe, giá đóng cửa và giá trị khớp từ `cutoff`, thanh khoản 20 phiên, danh sách mã cho nguồn VPS."""
         rows = db.session.execute(
             select(
                 Symbol.symbol, Symbol.exchange, Symbol.name, Symbol.type, Symbol.group_name,
@@ -460,54 +496,86 @@ class RrgService:
             "cutoff": cutoff, "universe": universe, "closes": closes, "values": values, "liquidity": liquidity,
             "last_time": last_time, "watch": watch,
         }
-        self._base = (now + self._base_ttl, base)
         return base
 
     def _benchmark_hourly(self):
-        """(times, closes) VNINDEX nến giờ (9h, 10h, 11h, 13h, 14h — 5 nến một phiên)."""
-        now = time.monotonic()
-        if self._hbench and self._hbench[0] > now:
-            return self._hbench[1], self._hbench[2]
+        """(times, closes) VNINDEX nến giờ (9h, 10h, 11h, 13h, 14h — 5 nến một phiên). Hết hạn thì trả bản cũ, nạp lại ngầm."""
+        hit = self._hbench
+        if hit is None:
+            return self._reload_benchmark_hourly()
+        if hit[0] <= time.monotonic():
+            self._refresh.run("hbench", self._reload_benchmark_hourly)
+        hit = self._hbench
+        return hit[1], hit[2]
+
+    def _reload_benchmark_hourly(self):
         end = int(time.time())
         try:
-            candles = self._history.candles(
-                BENCHMARK, "60", start=end - HOURLY_DAYS * 86400, end=end, is_index=True
-            )["candles"]
-        except Exception as exc:  # noqa: BLE001
-            if self._hbench:
-                return self._hbench[1], self._hbench[2]
-            raise RrgError(f"Không lấy được nến giờ {BENCHMARK}: {exc}") from exc
-        # Nguồn có thêm nến 15h khối lượng 0 sau phiên: bỏ, giữ đúng 5 nến giờ giao dịch mỗi phiên.
-        candles = [c for c in candles if c.get("volume", 1)]
-        if len(candles) < 10:
-            raise RrgError(f"Nến giờ {BENCHMARK} quá ngắn ({len(candles)} nến)")
+            try:
+                candles = self._history.candles(
+                    BENCHMARK, "60", start=end - HOURLY_DAYS * 86400, end=end, is_index=True
+                )["candles"]
+            except Exception as exc:  # noqa: BLE001
+                raise RrgError(f"Không lấy được nến giờ {BENCHMARK}: {exc}") from exc
+            # Nguồn có thêm nến 15h khối lượng 0 sau phiên: bỏ, giữ đúng 5 nến giờ giao dịch mỗi phiên.
+            candles = [c for c in candles if c.get("volume", 1)]
+            if len(candles) < 10:
+                raise RrgError(f"Nến giờ {BENCHMARK} quá ngắn ({len(candles)} nến)")
+        except RrgError:
+            self._retry_later("_hbench")
+            raise
         times = [c["time"] for c in candles]
         closes = [c["close"] for c in candles]
-        self._hbench = (now + 120, times, closes)
+        with self._lock:
+            self._hbench = (time.monotonic() + 120, times, closes)
         return times, closes
 
     def _hourly_closes(self, symbols):
-        """{mã: {time: close}} nến giờ, lấy song song từ nguồn lịch sử; cache vài phút mỗi mã."""
+        """{mã: {time: close}} nến giờ, lấy song song từ nguồn lịch sử; giữ vài phút mỗi mã. Mã chưa từng lấy thì chờ lấy;
+        mã đã có mà hết hạn thì trả bản cũ và lấy lại ngầm (trong phiên, giờ đang chạy đã có giá realtime VPS đè lên)."""
         now = time.monotonic()
-        need = [s for s in symbols if not (s in self._hourly and self._hourly[s][0] > now)]
-        if need:
-            end = int(time.time())
-            start = end - HOURLY_DAYS * 86400
-
-            def fetch(sym):
-                try:
-                    rows = self._history.candles(sym, "60", start=start, end=end)["candles"]
-                    return sym, {c["time"]: c["close"] for c in rows}
-                except Exception:  # noqa: BLE001 — mã lỗi: giữ bản cũ nếu có, không thì bỏ
-                    return sym, None
-
-            with ThreadPoolExecutor(max_workers=12) as pool:
-                for sym, closes in pool.map(fetch, need):
-                    if closes is not None:
-                        self._hourly[sym] = (now + self._hourly_ttl, closes)
-                    elif sym not in self._hourly:
-                        self._hourly[sym] = (now + 60, {})
+        missing = [s for s in symbols if s not in self._hourly]
+        stale = [s for s in symbols if s in self._hourly and self._hourly[s][0] <= now]
+        if missing:
+            self._fetch_hourly(missing)
+        if stale:
+            self._refresh.run("hourly", lambda: self._fetch_hourly(stale))
         return {s: self._hourly[s][1] for s in symbols if s in self._hourly}
+
+    def _fetch_hourly(self, symbols):
+        end = int(time.time())
+        start = end - HOURLY_DAYS * 86400
+
+        def fetch(sym):
+            try:
+                rows = self._history.candles(sym, "60", start=start, end=end)["candles"]
+                return sym, {c["time"]: c["close"] for c in rows}
+            except Exception:  # noqa: BLE001 — mã lỗi: giữ bản cũ nếu có, không thì bỏ
+                return sym, None
+
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            got = list(pool.map(fetch, symbols))
+        now = time.monotonic()
+        with self._lock:  # gọi mạng xong mới giữ khóa
+            for sym, closes in got:
+                if closes is not None:
+                    self._hourly[sym] = (now + self._hourly_ttl, closes)
+                elif sym in self._hourly:
+                    self._hourly[sym] = (now + RETRY_SECONDS, self._hourly[sym][1])
+                else:
+                    self._hourly[sym] = (now + 60, {})
+
+    def warm(self):
+        """Nạp trước kho nến, VNINDEX và nến giờ của các mã đầu ngành (run.py gọi ở luồng nền lúc khởi động), để lần mở RRG
+        đầu tiên không phải chờ ~13 giây. Không mở nguồn VPS: nguồn đó chỉ kết nối khi có người xem."""
+        with self._lock:
+            b_times, _ = self._benchmark()
+            base = self._load_base(b_times[0])
+            uni = base["universe"]
+            members = pick_members({s: uni[s] for s in uni if s in base["closes"]}, base["liquidity"],
+                                   self.min_value / 5, self.min_value)
+            self._benchmark_hourly()
+            self._hourly_closes(members)
 
     # ----- realtime -----
     def version(self):

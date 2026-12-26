@@ -424,7 +424,9 @@
     if (!ov) return [trade, tech, note("Đang tải số liệu VNDirect…"), "", src];
     if (ov.error) return [trade, tech, `<p class="sp-empty sp-err">${esc(ov.error)}</p>`, "", src];
     const v = ov.value;
-    const times = (x, digits = 2) => (isNum(x) ? `${num(x, digits)}x` : "—");
+    // Hệ số (P/E, P/B, Nợ / Vốn chủ) ghi đơn vị "lần" như báo cáo tiếng Việt: chữ "x" kiểu tiếng Anh dính sau dấu phẩy thập phân
+    // ("42,42x") đọc như phép nhân (người dùng báo 26/12/2026).
+    const times = (x, digits = 2) => (isNum(x) ? `${num(x, digits)} lần` : "—");
     // Định giá theo giá đang khớp (VNDirect tính theo giá phiên trước, mỗi chỉ số một ngày khác nhau): cùng một giá cho mọi chỉ số.
     // Thiếu giá thì dùng số VNDirect. EPS âm thì P/E không có nghĩa.
     const price = isNum(d.price) && d.price > 0 ? d.price : null;

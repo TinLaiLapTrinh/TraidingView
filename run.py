@@ -1,5 +1,6 @@
 import os
 import threading
+import time
 
 from sqlalchemy import text
 
@@ -21,10 +22,26 @@ def check_database():
     print(f" * DB: {label}")
 
 
-def warm_home():
-    """Tải trước số liệu trang chủ ở luồng nền để lần mở đầu tiên hiện ngay."""
+def warm_up():
+    """Nạp trước ở luồng nền lúc khởi động để lần mở đầu tiên của các trang nặng hiện ngay (người dùng yêu cầu 26/12/2026; đo
+    trên MySQL thật: RRG ~13 giây, bộ lọc ~3 giây, tin tức ~4 giây khi chưa nạp). Sau đó mỗi phần tự làm mới ngầm khi hết hạn
+    (cache.Refresher). Đuôi nến đi trước vì trang chủ dùng chung với bộ lọc. Không mở DNSE, VPS: chỉ kết nối khi có người xem."""
+    steps = (
+        ("đuôi nến bộ lọc", lambda: app.extensions["filter_data"].tails()),
+        ("trang chủ", lambda: app.extensions["home"].warm()),
+        ("RRG", lambda: app.extensions["rrg"].warm()),
+        ("tin tức", lambda: app.extensions["news"].latest()),
+    )
     with app.app_context():
-        app.extensions["home"].warm()
+        for name, step in steps:
+            started = time.monotonic()
+            try:
+                step()
+                print(f" * Nạp trước {name}: {time.monotonic() - started:.1f} giây", flush=True)
+            except Exception as exc:  # noqa: BLE001  nguồn lỗi lúc khởi động: khi mở trang sẽ nạp lại
+                print(f" * Chưa nạp trước được {name}: {exc}", flush=True)
+            finally:
+                db.session.remove()  # mỗi bước một giao dịch, không giữ kết nối DB mở suốt luồng
 
 
 if __name__ == "__main__":
@@ -36,5 +53,5 @@ if __name__ == "__main__":
         autoupdate.start(app)
         local = "127.0.0.1" if host in ("", "0.0.0.0") else host  # bấm thông báo Windows mở trang Tín hiệu trên chính máy này
         signals.start(app, page_url=f"http://{local}:{port}/tin-hieu")
-        threading.Thread(target=warm_home, name="home-warm", daemon=True).start()
+        threading.Thread(target=warm_up, name="warm-up", daemon=True).start()
     app.run(host=host, port=port, debug=debug)

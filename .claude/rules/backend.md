@@ -42,5 +42,6 @@ Error handler nằm cuối `create_app()`. Mọi lỗi API có dạng `{"error":
 ## Đa luồng
 
 - `DnseStream`, `VpsFeed`, `RrgService`, `TTLCache` được gọi từ nhiều request cùng lúc: trạng thái chung chỉ đọc/ghi khi giữ `self._lock`.
+- Số liệu nặng không realtime (đọc kho cả sàn, gọi nguồn hàng trăm mã): hết hạn thì trả bản cũ và nạp lại ngầm bằng `cache.Refresher`, không bắt người xem chờ. Việc nạp lại ngầm gọi mạng, đọc kho ngoài khóa, chỉ giữ khóa khi ghi kết quả. Giá realtime (DNSE, VPS, SSE) không dùng cách này. Phần cần nạp sẵn lúc khởi động thêm vào `warm_up` của `run.py` (không mở DNSE, VPS).
 - Trong `dnse.py`, `_tape_tick` và `_claim_snapshot` yêu cầu người gọi **đang giữ** khóa; không khóa lại bên trong (Lock thường, sẽ treo).
 - Không gọi mạng và không `notify` người theo dõi trong lúc giữ `self._lock` của `DnseStream`/`VpsFeed`.

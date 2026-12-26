@@ -23,9 +23,12 @@ from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
 
+from flask import current_app
+
 from .. import db
 from ..models import Fundamental, Symbol
 from . import commodities, sector_index, store
+from .cache import Refresher
 from .history import HistoryError
 from .tradingview import TradingViewError
 
@@ -62,6 +65,13 @@ DRAW_POOL, DRAW_SHOWN = 50, 15  # 50 mã thanh khoản lớn nhất, hiện 15 m
 # Ngưỡng VÍ DỤ: vay 50%, mua đúng đỉnh, chỉ giữ một mã; gọi ký quỹ ở 40%: 1 − 0,5/0,6; giải chấp ở 30%: 1 − 0,5/0,7.
 CALL_DROP, FORCE_DROP = 100 * (1 - 0.5 / 0.6), 100 * (1 - 0.5 / 0.7)
 AVG_SESSIONS = 20
+CLOSE_DAYS = 400  # ngày lịch nến đóng cửa cho khối "Nặng đến đâu" (đỉnh 52 tuần, MA)
+# Khối hết hạn chưa quá chừng này giây thì trả bản cũ và làm mới ngầm; cũ hơn (lâu không ai mở trang) thì chờ nạp mới, để
+# không hiện số của nhiều phút trước. Trang tự hỏi lại mỗi 20–60 giây trong phiên nên bản cũ chỉ hiện tới lần hỏi sau.
+STALE_GRACE = 600
+# Khối làm mới từ chừng này giây trở xuống là số trong phiên (bản đồ 5 s, thống kê sàn, đồ thị trong ngày 20 s, giá từng mã 30 s):
+# luôn chờ số mới như trước, không trả bản cũ. Chỉ khối chậm, nặng (Nặng đến đâu, thế giới, định giá...) mới làm mới ngầm.
+LIVE_TTL_MAX = 30
 YEAR_SESSIONS = 250
 
 
@@ -499,23 +509,38 @@ class HomeService:
         self._cache = {}  # khóa -> (time.monotonic() hết hạn, dữ liệu)
         self._locks = {}
         self._guard = threading.Lock()
+        self._refresh = Refresher("Trang chủ")
 
     # ----- Giữ kết quả -----
     def _keep(self, key, ttl, build):
+        """Kết quả của build() giữ `ttl` giây. Hết hạn mà còn bản cũ (chưa quá STALE_GRACE) thì trả bản cũ ngay và làm mới ngầm
+        (người dùng yêu cầu 26/12/2026: trước đó khối "Nặng đến đâu" bắt người xem chờ 2–7 giây mỗi phút trong phiên).
+        Khối số trong phiên (ttl <= LIVE_TTL_MAX) không trả bản cũ: realtime phải đúng."""
+        hit = self._cache.get(key)
+        now = time.monotonic()
+        if hit and hit[0] > now:
+            return hit[1]
+        if hit and ttl > LIVE_TTL_MAX and now - hit[0] < STALE_GRACE:
+            self._refresh.run(key, lambda: self._build(key, ttl, build))
+            return self._cache.get(key, hit)[1]  # làm mới chạy tại chỗ thì đã có bản mới
+        return self._build(key, ttl, build)
+
+    def _build(self, key, ttl, build):
         with self._guard:
             lock = self._locks.setdefault(key, threading.Lock())
         with lock:
             hit = self._cache.get(key)
             if hit and hit[0] > time.monotonic():
-                return hit[1]
+                return hit[1]  # luồng khác vừa làm xong
             try:
                 value = build()
             except (HistoryError, TradingViewError):
                 if hit is None:
                     raise
                 log.warning("Trang chủ: khối %s lỗi nguồn, dùng bản trước", key, exc_info=True)
-                self._cache[key] = (time.monotonic() + 15, hit[1])
-                return {**hit[1], "stale": True} if isinstance(hit[1], dict) else hit[1]
+                stale = {**hit[1], "stale": True} if isinstance(hit[1], dict) else hit[1]
+                self._cache[key] = (time.monotonic() + 15, stale)  # 15 giây sau mới thử lại
+                return stale
             if isinstance(key, tuple) and key[0] in ("stocks", "past", "closes"):  # khóa theo phiên: sang phiên mới thì bỏ phiên cũ
                 for old in [k for k in list(self._cache) if isinstance(k, tuple) and k[0] == key[0] and k != key]:
                     self._cache.pop(old, None)
@@ -757,18 +782,23 @@ class HomeService:
     # ----- Nặng đến đâu -----
     def _closes(self, stocks):
         """{mã HOSE: giá đóng cửa điều chỉnh cũ -> mới}, phiên hiện tại nối bằng % thay đổi so với tham chiếu."""
-        from ..models import Candle
-
         session = self._raw_market()["session"]
         hose = {s["symbol"]: s for s in stocks if s["exchange"] == "HOSE"}
         cut = int(datetime.fromisoformat(session).replace(tzinfo=timezone.utc).timestamp())
 
         def build():
-            _, rows = store.candle_tails(400, Candle.time, Candle.close)
+            # Dùng chung đuôi nến của bộ lọc (FilterData: 420 ngày, giữ trong bộ nhớ) thay vì đọc kho thêm một lần: mỗi lần đọc
+            # ~400 ngày nến cả sàn mất 2–5 giây trên MySQL thật (đo 26/12/2026). Cắt về CLOSE_DAYS như trước nên số không đổi.
+            tails, maxt = current_app.extensions["filter_data"].tails()
+            if maxt is None:
+                return {}
+            since = maxt - CLOSE_DAYS * 86400
             out = {}
-            for sym, t, close in rows:
-                if sym in hose and t < cut and close:
-                    out.setdefault(sym, []).append(close)
+            for sym in hose:
+                cols = tails.get(sym)
+                xs = [c for t, c in zip(cols[0], cols[4]) if since <= t < cut and c] if cols else []
+                if xs:
+                    out[sym] = xs
             return out
 
         past = self._keep(("closes", session), 6 * 3600, build)  # chỉ gồm phiên đã xong
