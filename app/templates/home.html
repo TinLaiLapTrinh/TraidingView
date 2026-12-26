@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Tổng quan thị trường · StockBoard{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}">{% endblock %}
+
+{% block content %}
+{# Mỗi khối tải riêng từ /api/home/... (js/home.js): khối nào lỗi nguồn thì chỉ khối đó báo lỗi #}
+<div class="home" id="home">
+
+  <section class="hm-world" id="hm-world" aria-label="Thị trường thế giới"><p class="hm-wait">Đang tải thị trường thế giới…</p></section>
+
+  <section class="hm-hero" aria-labelledby="hm-title">
+    <div class="hm-hero-top">
+      <h1 id="hm-title">Tổng quan thị trường</h1>
+      <span class="muted hm-stamp" id="hm-stamp" aria-live="polite">Đang tải…</span>
+    </div>
+    <div class="hm-kpis" id="hm-kpis"></div>
+  </section>
+
+  <div class="hm-two hm-wide-right">
+    <section class="hm-card" aria-labelledby="hm-chart-h">
+      <header class="hm-head">
+        <h2 id="hm-chart-h">Đồ thị trong ngày</h2>
+        <div class="hm-seg" id="hm-chart-index" role="group" aria-label="Chỉ số">
+          <button type="button" class="active" data-code="VNINDEX">VN-Index</button>
+          <button type="button" data-code="VN30">VN30</button>
+          <button type="button" data-code="UPCOM">UPCoM</button>
+        </div>
+        <div class="hm-seg" id="hm-chart-days" role="group" aria-label="Khoảng thời gian">
+          <button type="button" class="active" data-days="1">1 ngày</button>
+          <button type="button" data-days="5">5 ngày</button>
+        </div>
+      </header>
+      <div class="hm-chart" id="hm-chart"><p class="hm-wait">Đang tải…</p></div>
+      <p class="hm-src" id="hm-chart-src"></p>
+    </section>
+
+    <section class="hm-card" aria-labelledby="hm-map-h">
+      <header class="hm-head">
+        <h2 id="hm-map-h">Bản đồ thị trường</h2>
+        <div class="hm-seg" id="hm-map-size" role="group" aria-label="Cỡ ô theo">
+          <button type="button" class="active" data-size="cap">Vốn hóa</button>
+          <button type="button" data-size="match">Giá trị khớp</button>
+        </div>
+      </header>
+      <div class="hm-map" id="hm-map"><p class="hm-wait">Đang tải…</p></div>
+      <p class="hm-src" id="hm-map-src"></p>
+    </section>
+  </div>
+
+  <section class="hm-card" aria-labelledby="hm-floor-h">
+    <header class="hm-head"><h2 id="hm-floor-h">Thống kê phiên theo sàn</h2></header>
+    <div class="hm-scroll"><table class="grid hm-floors">
+      <thead><tr>
+        <th>Chỉ số</th><th class="num">Điểm</th><th class="num">Thay đổi</th><th class="num">%</th><th class="num">Cao / Thấp</th>
+        <th class="num" title="Giá trị khớp lệnh">GT khớp</th><th class="num" title="Giá trị giao dịch thỏa thuận">Thỏa thuận</th>
+        <th title="Số mã tăng (gồm trần), đứng giá, giảm (gồm sàn)">Tăng · Đứng · Giảm</th>
+        <th class="num">Trần / Sàn</th><th class="num" title="Khối ngoại mua trừ bán, cổ phiếu">Ngoại ròng</th>
+      </tr></thead>
+      <tbody id="hm-floors"><tr><td class="empty" colspan="10">Đang tải…</td></tr></tbody>
+    </table></div>
+    <div id="hm-floor-note"></div>
+  </section>
+
+  <div class="hm-two">
+    <section class="hm-card" aria-labelledby="hm-impact-h">
+      <header class="hm-head"><h2 id="hm-impact-h">Mã ảnh hưởng nhiều nhất tới VN-Index</h2><span class="muted">điểm, ước tính</span></header>
+      <div id="hm-impact"><p class="hm-wait">Đang tải…</p></div>
+    </section>
+    <section class="hm-card" aria-labelledby="hm-sector-h">
+      <header class="hm-head"><h2 id="hm-sector-h">Nhóm ngành</h2>
+        <div class="hm-seg" id="hm-sector-by" role="group" aria-label="Xếp theo">
+          <button type="button" class="active" data-by="pct">Theo giá</button>
+          <button type="button" data-by="share_change" title="Xếp theo mức đổi tỷ trọng tiền so với bình quân 20 phiên">Theo dòng tiền</button>
+        </div>
+        <span class="hm-links"><a href="{{ url_for('pages.groups_page') }}">Mọi nhóm</a><a href="{{ url_for('pages.rrg_page') }}">RRG ngành</a></span></header>
+      <div id="hm-sectors"><p class="hm-wait">Đang tải…</p></div>
+    </section>
+  </div>
+
+  <section class="hm-card" aria-labelledby="hm-why-h">
+    <header class="hm-head"><h2 id="hm-why-h">Số liệu cho thấy gì</h2><span class="muted">quan sát từ số liệu, không phải nguyên nhân đã chứng minh</span></header>
+    <div id="hm-why"><p class="hm-wait">Đang tải…</p></div>
+  </section>
+
+  <section class="hm-card" aria-labelledby="hm-depth-h">
+    <header class="hm-head"><h2 id="hm-depth-h">Nặng đến đâu</h2></header>
+    <div class="hm-depth" id="hm-depth"><p class="hm-wait">Đang tải… Lần đầu trong ngày có thể mất 10–20 giây.</p></div>
+  </section>
+
+  <section class="hm-card" aria-labelledby="hm-next-h">
+    <header class="hm-head"><h2 id="hm-next-h">Phiên tới cần nhìn gì</h2></header>
+    <div id="hm-next"><p class="hm-wait">Đang tải…</p></div>
+    <div class="hm-events">
+      <h3>Lịch sự kiện</h3>
+      <ul id="hm-events"></ul>
+      <form id="hm-event-form">
+        <input type="date" id="hm-event-date" aria-label="Ngày" required>
+        <input type="text" id="hm-event-text" maxlength="200" placeholder="Thêm sự kiện: đáo hạn phái sinh, cơ cấu quỹ, nghỉ lễ…" aria-label="Nội dung" required>
+        <button type="submit">Thêm</button>
+      </form>
+    </div>
+  </section>
+
+  <div class="hm-three">
+    <section class="hm-card" aria-labelledby="hm-lists-h">
+      <header class="hm-head"><h2 id="hm-lists-h">Danh sách nhanh</h2></header>
+      <div class="chips" id="hm-list-tabs" role="group" aria-label="Chọn danh sách"></div>
+      <div id="hm-list"><p class="hm-wait">Đang tải…</p></div>
+    </section>
+    <section class="hm-card" aria-labelledby="hm-watch-h">
+      <header class="hm-head"><h2 id="hm-watch-h">Theo dõi</h2><span class="hm-links"><a href="{{ url_for('pages.index') }}">Bảng giá</a></span></header>
+      <div id="hm-watch"><p class="hm-wait">Đang tải…</p></div>
+    </section>
+    <section class="hm-card" aria-labelledby="hm-goods-h">
+      <header class="hm-head"><h2 id="hm-goods-h">Hàng hóa biến động mạnh</h2><span class="hm-links"><a href="{{ url_for('pages.commodities_page') }}">Xem đủ</a></span></header>
+      <div id="hm-goods"><p class="hm-wait">Đang tải…</p></div>
+    </section>
+  </div>
+
+  <p class="hm-src">
+    Nguồn: VNDirect (giá, khớp lệnh, khối ngoại, tự doanh), TradingView (thế giới, hàng hóa, có thể trễ), kho nến StockBoard (đỉnh 52 tuần, MA).
+    Giá trị khớp lệnh và thỏa thuận luôn tách riêng. Nhận định ghép theo quy tắc cố định, chỉ để tham khảo.
+  </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/lightweight-charts.standalone.production.js') }}"></script>
+<script src="{{ url_for('static', filename='js/watchlist.js') }}"></script>
+<script src="{{ url_for('static', filename='js/home.js') }}"></script>
+{% endblock %}

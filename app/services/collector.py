@@ -21,6 +21,8 @@ ADJUST_TOLERANCE = 0.001  # 0,1%: giá điều chỉnh làm tròn tới đồng 
 # Nến ngày của hôm nay còn đổi tới khi phiên đóng cửa (giờ VN, sau giờ giao dịch thỏa thuận). Nạp trong phiên mà lưu nến dở
 # thì lần nạp sau thấy nến đó lệch kho và nạp lại cả lịch sử của gần như mọi mã (xem ADJUST_TOLERANCE).
 SESSION_CLOSE = (15, 0)
+# Một phiên khối ngoại có ~1.600 cổ phiếu + ETF (đo 25/12/2026); ít hơn mức này là phiên nạp dở, nạp lại.
+FOREIGN_MIN_ROWS = 500
 VN_TZ = timezone(timedelta(hours=7))
 
 
@@ -104,6 +106,8 @@ def refresh_universe_vn(history):
             "active": True,
         }
     store.upsert_symbols(list(collected.values()))
+    # Mã đổi sàn (HNX -> HOSE): tắt dòng ở sàn cũ. list_stocks báo lỗi nếu nguồn trả thiếu, nên tới đây danh sách là đủ.
+    store.move_listings({it["symbol"]: t for t, it in collected.items()})
     db.session.commit()
     return len(collected)
 
@@ -126,6 +130,29 @@ _FUND_COLUMNS = {
     "total_revenue_yoy_growth_ttm": "revenue_growth",
     "net_margin": "net_margin",
     "debt_to_equity": "debt_to_equity",
+    # Thêm 26/12/2026 cho bộ lọc kiểu Vietstock / FireAnt. Đã dò trên FPT, VCB, HPG, SHS, ACV, VNM: đều có số (ngân hàng
+    # thiếu gross_margin, quick_ratio, ebitda; ACV thiếu beta). debt_to_assets, interest_coverage trả trống nên không lấy.
+    "gross_margin": "gross_margin",
+    "operating_margin": "operating_margin",
+    "return_on_invested_capital": "roic",
+    "current_ratio": "current_ratio",
+    "quick_ratio": "quick_ratio",
+    "beta_1_year": "beta",
+    "book_value_per_share_fq": "bvps",
+    "price_free_cash_flow_ttm": "p_fcf",
+    "dividend_payout_ratio_ttm": "payout_ratio",
+    "net_income_yoy_growth_ttm": "net_income_growth",
+    "net_income_yoy_growth_fq": "net_income_growth_q",
+    "total_revenue_yoy_growth_fq": "revenue_growth_q",
+    "earnings_per_share_diluted_yoy_growth_fq": "eps_growth_q",
+    "total_revenue": "revenue",
+    "net_income": "net_income",
+    "total_assets": "total_assets",
+    "total_equity_fq": "total_equity",
+    "total_debt": "total_debt",
+    "free_cash_flow": "free_cash_flow",
+    "total_shares_outstanding": "shares_outstanding",
+    "float_shares_outstanding": "float_shares",
 }
 
 
@@ -308,3 +335,38 @@ def adjustment_changed(symbol, candles):
         if before and now and abs(before / now - 1) > ADJUST_TOLERANCE:
             return True
     return False
+
+
+def refresh_foreign(history, sessions=60, force=False, progress=None, throttle=0.3):
+    """Nạp khối ngoại (VNDirect, cả thị trường mỗi phiên một lần gọi) cho `sessions` phiên gần nhất của kho nến -> foreign_flows.
+
+    Phiên lấy từ kho nến (store.trading_days), nên phiên hôm nay chưa đóng cửa (backfill_candles chưa ghi nến) không bị nạp dở.
+    Phiên đã có đủ dòng thì bỏ qua, trừ khi force. Một phiên lỗi không chặn các phiên khác. Trả {ok, skip, fail}."""
+    days = store.trading_days(0)[-sessions:] if sessions > 0 else []
+    have = store.foreign_day_counts(days[0]) if days else {}
+    ok = skip = fail = 0
+    for i, t in enumerate(days, 1):
+        if not force and have.get(t, 0) >= FOREIGN_MIN_ROWS:
+            skip += 1
+            continue
+        date = datetime.fromtimestamp(t, timezone.utc).date().isoformat()
+        try:
+            rows = history.foreign_day(date)
+            if rows:
+                store.upsert_foreign(t, rows)
+                db.session.commit()
+                ok += 1
+            else:
+                fail += 1
+                if progress:
+                    progress(f"  {date}: nguồn không có dữ liệu")
+        except Exception as ex:  # noqa: BLE001 — bỏ qua phiên lỗi, chạy tiếp
+            db.session.rollback()
+            fail += 1
+            if progress:
+                progress(f"  [LỖI] {date}: {type(ex).__name__}: {str(ex)[:80]}")
+        if progress and (i % 10 == 0 or i == len(days)):
+            progress(f"  ...{i}/{len(days)} phiên (nạp {ok}, có sẵn {skip}, lỗi {fail})")
+        if throttle:
+            time.sleep(throttle)
+    return {"ok": ok, "skip": skip, "fail": fail}

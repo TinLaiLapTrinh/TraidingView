@@ -1,6 +1,9 @@
 /* Bước 3 của học máy dự phóng: đo ngoài mẫu từng giai đoạn rồi huấn luyện mô hình cuối, ghi ra app/static/js/indicators/hoc-may-model.js.
  *
  * Chạy từ thư mục gốc dự án:  node --max-old-space-size=3000 hoc_may/huan_luyen.js [thư mục bảng]   (mặc định hoc_may/du_lieu)
+ *   Thêm --chi-du-doan: chỉ đo ngoài mẫu và ghi du_doan.json (cho trang backtest), không học và không ghi đè mô hình cuối.
+ * Lần nào cũng ghi [thư mục bảng]/du_doan.json: số đoán ngoài mẫu từng phiên, để ichimoku_forecast/mo_phong_backtest.py ghép học máy
+ *   vào mức tin của Dự đoán AI mà không nhìn trước tương lai (mô hình cuối đã học cả những phiên đó nên không dùng được cho quá khứ).
  *
  * Câu hỏi: trong 10 phiên tới giá chạm +1 ATR trước (1) hay −1 ATR trước (0). Phiên không chạm bên nào hoặc chạm cả hai trong
  *   một nến không dùng để học; lúc đo vẫn tính là đoán sai, vì người dùng hỏi "đúng bao nhiêu lần trên 100 lần báo".
@@ -34,6 +37,7 @@ const GATE = true; // bộ lọc khung lớn
 const BAG = 1; // số bộ cây GBM (hạt giống seed + 7919·k)
 const GBM = { rounds: 300, lr: 0.05, depth: 3, lambda: 10, minH: 100, sub: 0.5, seed: 1 };
 const LAMBDA = 1; // phạt L2 của logistic
+const ONLY_OOS = process.argv.includes("--chi-du-doan");
 
 function loadTable(dir) {
   const meta = JSON.parse(fs.readFileSync(path.join(dir, "bang.json"), "utf8"));
@@ -65,7 +69,7 @@ function fit(M, Y, idx) {
 }
 
 function main() {
-  const dir = path.resolve(process.argv[2] || path.join(__dirname, "du_lieu"));
+  const dir = path.resolve(process.argv.slice(2).find((a) => !a.startsWith("--")) || path.join(__dirname, "du_lieu"));
   const t0 = Date.now();
   require(path.join(JS, "core.js"));
   const HM = require(path.join(JS, "hoc-may.js"));
@@ -166,6 +170,15 @@ function main() {
     const span = k === "dev" ? measured.devYears : measured.checkYears;
     console.log(`${span}: mọi phiên ${measured.all[k].pct}%, tin cao ${measured.strong[k].pct}% (${measured.strong[k].n}), bị chặn ${measured.blocked[k].pct}% (${measured.blocked[k].n}), AUC ${measured.auc[k]}`);
   }
+
+  // Số đoán ngoài mẫu từng phiên: mỗi mã [ngày, p, tin cao?]; tin cao như trên biểu đồ (qua ngưỡng, không bị bộ lọc khung lớn chặn)
+  const rows = {};
+  for (const [p, i] of oos) (rows[meta.symbols[meta.sym[i]]] ||= []).push([day(meta.time[i]), +p.toFixed(4), conf([p]) >= edge && !blockedAt(p, i) ? 1 : 0]);
+  for (const list of Object.values(rows)) list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const saved = { built: new Date().toISOString().slice(0, 10), h: meta.h, edge, refitMonths: REFIT_MONTHS, purgeDays: PURGE_DAYS, gate: GATE, rows };
+  fs.writeFileSync(path.join(dir, "du_doan.json"), JSON.stringify(saved));
+  console.log(`\nĐã ghi ${path.relative(ROOT, path.join(dir, "du_doan.json"))}: ${oos.length} phiên ngoài mẫu của ${Object.keys(rows).length} mã`);
+  if (ONLY_OOS) return;
 
   // 4. Mô hình cuối: mọi phiên có nhãn
   const all = [];

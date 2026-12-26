@@ -1,6 +1,7 @@
 # Kế hoạch: bộ lọc cổ phiếu theo chỉ báo
 
-> Trạng thái: **chưa làm**, để phát triển sau. Viết ngày 13/12/2026.
+> Trạng thái: **đã làm** ngày 25/12/2026, khác kế hoạch ở vài chỗ (đuôi nến giữ trong bộ nhớ, ghép giá trong phiên VPS, 63 tiêu chí
+> ba nhóm, trang Tín hiệu). Bản mô tả đúng với code: [bo-loc-va-tin-hieu.md](bo-loc-va-tin-hieu.md). Viết ngày 13/12/2026.
 > Mục tiêu: cho người dùng lọc ra danh sách cổ phiếu thỏa điều kiện chỉ báo kỹ thuật
 > (SMA cắt nhau, giá cắt đường MA, RSI14 quá mua/quá bán…) và mở ra **tức thì**, không phải
 > chờ tính toán.

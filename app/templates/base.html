@@ -10,10 +10,16 @@
     catch (_) { document.documentElement.dataset.theme = "dark"; }
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block head %}{% endblock %}
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="{{ url_for('pages.index') }}">
+    {# Nút ba gạch: rê chuột vào thì danh mục chức năng bên trái trượt ra, bấm thì giữ mở (js/common.js: initSideNav) #}
+    <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Danh mục chức năng" aria-expanded="false" aria-controls="side-nav">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <a class="brand" href="{{ url_for('pages.home') }}">
       <span class="brand-mark">▲</span> Stock<span class="muted">Board</span>
     </a>
     <div class="search">
@@ -33,14 +39,17 @@
     </label>
   </header>
 
-  <nav class="tabs">
-    <div class="tabs-inner">
-      <a href="{{ url_for('pages.index') }}" class="tab{{ ' active' if request.endpoint == 'pages.index' else '' }}">Bảng giá</a>
-      <a href="{{ url_for('pages.groups_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.groups_page' else '' }}">Nhóm ngành</a>
-      <a href="{{ url_for('pages.filter_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.filter_page' else '' }}">Bộ lọc</a>
-      <a href="{{ url_for('pages.rrg_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.rrg_page' else '' }}">RRG ngành</a>
-      <a href="{{ url_for('pages.commodities_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.commodities_page' else '' }}">Hàng hóa</a>
-    </div>
+  <nav class="side-nav" id="side-nav" aria-label="Chức năng">
+    <a href="{{ url_for('pages.home') }}" class="tab{{ ' active' if request.endpoint == 'pages.home' else '' }}">Tổng quan</a>
+    <a href="{{ url_for('pages.index') }}" class="tab{{ ' active' if request.endpoint == 'pages.index' else '' }}">Bảng giá</a>
+    <a href="{{ url_for('pages.groups_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.groups_page' else '' }}">Nhóm ngành</a>
+    <a href="{{ url_for('pages.filter_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.filter_page' else '' }}">Bộ lọc</a>
+    {# Số mã đang theo dõi: js/signal-watch.js điền, kèm thông báo góc phải khi có mã vào / bị loại #}
+    <a href="{{ url_for('pages.signals_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.signals_page' else '' }}">Tín hiệu <span class="nav-badge" id="signal-badge" hidden></span></a>
+    <a href="{{ url_for('pages.rrg_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.rrg_page' else '' }}">RRG ngành</a>
+    <a href="{{ url_for('pages.commodities_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.commodities_page' else '' }}">Hàng hóa</a>
+    <a href="{{ url_for('pages.rates_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.rates_page' else '' }}">Lãi suất</a>
+    <a href="{{ url_for('portfolio.page') }}" class="tab{{ ' active' if request.endpoint == 'portfolio.page' else '' }}">Quản lý danh mục</a>
   </nav>
 
   <main class="container">
@@ -59,6 +68,8 @@
   <script>window.REALTIME = {{ realtime | tojson }};</script>
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
   <script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/signal-core.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/signal-watch.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

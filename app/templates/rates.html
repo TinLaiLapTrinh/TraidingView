@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% block title %}Lãi suất · StockBoard{% endblock %}
+
+{% block content %}
+{# Mục lục bám dưới thanh trên cùng; rates.js tô mục đang xem (aria-current). #}
+<nav class="ls-nav" id="ls-nav" aria-label="Các mục của trang Lãi suất">
+  <span class="ls-nav-title">Lãi suất</span>
+  <a href="#tong-quan">Tổng quan</a>
+  <a href="#do-thi">Đồ thị</a>
+  <a href="#duong-cong">Đường cong</a>
+  <a href="#cac-loai">Các loại lãi suất</a>
+  <a href="#omo">Thanh khoản OMO</a>
+  <a href="#tiet-kiem">Tiết kiệm</a>
+  <a href="#ngan-hang">Từng ngân hàng</a>
+  <span class="ls-nav-key muted"><i class="ls-rt" aria-hidden="true"></i>realtime</span>
+</nav>
+
+<section class="filter-panel ls-overview" id="tong-quan" aria-labelledby="ov-h">
+  <div class="cm-top">
+    <h3 class="filter-h" id="ov-h">Tổng quan <span class="muted">· bấm một ô để xem đồ thị</span></h3>
+    <span class="muted cm-status" id="ov-status">Đang tải…</span>
+  </div>
+  {# Hàng 1: mức lãi suất then chốt. Hàng 2: chênh lệch giữa các mức (bp), kèm một câu đọc nghĩa. Do rates.js dựng
+     từ /api/rates (realtime) và /api/rates/deposits. #}
+  <h4 class="ls-ov-h">Mặt bằng lãi suất</h4>
+  <div class="ls-ov-grid" id="ov-rates"></div>
+  <h4 class="ls-ov-h">Chênh lệch then chốt</h4>
+  <div class="ls-ov-grid" id="ov-spreads"></div>
+</section>
+
+<section class="filter-panel ls-main" id="do-thi">
+  <div class="ls-head">
+    <div class="ls-title">
+      <h2 class="ls-name" id="ls-name">Lãi suất</h2>
+      <div class="muted ls-sub" id="ls-sub"></div>
+    </div>
+    <div class="ls-quote">
+      <div class="ls-value" id="ls-value">—</div>
+      <div class="ls-change" id="ls-change"></div>
+      {# Trạng thái luồng realtime (/api/rates/stream), rates.js đặt data-state #}
+      <div class="ls-live" id="ls-live" aria-live="polite" hidden></div>
+    </div>
+  </div>
+
+  <div class="ls-bar">
+    {# Chú thích các đường: tên, màu, mức (đổi theo ngày đang rê chuột), nút × bỏ đường so sánh. Do rates.js dựng. #}
+    <div class="ls-series" id="ls-series"></div>
+    <div class="ls-add-wrap">
+      <button type="button" class="ls-add" id="ls-add" aria-haspopup="true" aria-expanded="false"
+              aria-label="Thêm đường so sánh" title="Thêm đường so sánh">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+      <div class="ls-menu" id="ls-menu" hidden></div>
+    </div>
+    <div class="chips ls-ranges" id="ls-ranges" role="group" aria-label="Khoảng thời gian">
+      {% for key, label in [("1T", "1 tháng"), ("3T", "3 tháng"), ("6T", "6 tháng"), ("1N", "1 năm"), ("3N", "3 năm"), ("5N", "5 năm"), ("10N", "10 năm"), ("ALL", "Tất cả")] %}
+      <button type="button" class="chip" data-range="{{ key }}" title="{{ label }}">{{ "Tất cả" if key == "ALL" else key }}</button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="ls-body">
+    <div class="ls-chart-wrap">
+      <div class="ls-chart" id="ls-chart"></div>
+      <div class="ls-loading" id="ls-loading" hidden>Đang tải…</div>
+    </div>
+    <aside class="ls-info" aria-label="Thông tin cơ bản">
+      <h3 class="ls-info-h">Thông tin cơ bản</h3>
+      <dl class="ls-stats" id="ls-stats"></dl>
+      <div id="ls-diff"></div>
+    </aside>
+  </div>
+  <p class="muted ls-note">
+    Đường bậc thang: mức điều hành, chỉ đổi ở ngày công bố. Số có chấm xanh lá là realtime (lợi suất trái phiếu, lãi suất
+    điều hành các nước qua TradingView): đổi là hiện ngay, chấm xám khi realtime đang ngắt. Số của NHNN, HNX, ngân hàng
+    không có nguồn realtime (công bố một lần mỗi ngày): trang hỏi lại mỗi 5 phút, ngày của số ghi dưới tên.
+    Chỉ để tham khảo, không phải khuyến nghị đầu tư.
+  </p>
+</section>
+
+<div id="error" class="alert" hidden></div>
+
+<section class="filter-panel ls-curve" id="duong-cong" aria-labelledby="curve-h">
+  <div class="cm-top">
+    <h3 class="filter-h" id="curve-h">Đường cong lãi suất <span class="muted">· %/năm theo kỳ hạn</span></h3>
+    <div class="chips" id="curve-kind" role="group" aria-label="Loại đường cong">
+      <button type="button" class="chip active" data-kind="tpcp">Lợi suất TPCP</button>
+      <button type="button" class="chip" data-kind="lnh">Liên ngân hàng</button>
+    </div>
+    <span class="muted cm-status" id="curve-status" aria-live="polite">Đang tải…</span>
+  </div>
+  {# Trái: đường cong mới nhất và các mốc trước (SVG, rê chuột xem số). Phải: bảng số, bấm một kỳ hạn để xem đồ thị. #}
+  <div class="ls-curve-body">
+    <div class="ls-curve-wrap">
+      <div class="ls-curve-legend" id="curve-legend"></div>
+      <div class="ls-curve-chart" id="curve-chart"></div>
+      <div class="ls-curve-tip" id="curve-tip" hidden></div>
+    </div>
+    <div class="table-wrap"><table class="grid ls-curve-table" id="curve-table"></table></div>
+  </div>
+  <p class="muted ls-note">
+    Đường cong dốc lên (kỳ hạn dài lãi cao hơn) là bình thường; cả đường dịch lên là mặt bằng lãi suất tăng, đoạn ngắn
+    tăng nhanh hơn đoạn dài là đường cong dẹt lại. Lợi suất TPCP là giá thứ cấp realtime (TradingView). Liên ngân hàng do
+    NHNN công bố mỗi ngày, lịch sử mới có từ 25/11/2026 nên mốc 1 tháng, 1 năm sẽ có dần.
+  </p>
+</section>
+
+<section class="filter-panel ls-list-panel" id="cac-loai">
+  <div class="cm-top">
+    <h3 class="filter-h">Các loại lãi suất <span class="muted">· bấm để xem đồ thị ·</span>
+      <span class="ls-rt-key muted"><i class="ls-rt" aria-hidden="true"></i>realtime</span></h3>
+    <span class="muted cm-status" id="ls-status" aria-live="polite">Đang tải…</span>
+  </div>
+  {# Mỗi mục một khối: tên, mô tả ngắn, các dòng. Số không realtime ghi ngày của số dưới tên. Do rates.js dựng. #}
+  <div class="ls-list" id="ls-list"></div>
+</section>
+
+<section class="filter-panel ls-omo" id="omo" aria-labelledby="omo-h">
+  <div class="cm-top">
+    <h3 class="filter-h" id="omo-h">Thanh khoản thị trường mở (OMO) <span class="muted">· tỷ đồng</span></h3>
+    <span class="muted cm-status" id="omo-status" aria-live="polite">Đang tải…</span>
+  </div>
+  <div class="ls-kpis" id="omo-kpis"></div>
+  <div class="ls-omo-body">
+    <div class="ls-omo-chart-wrap">
+      {# Rê chuột lên cột: ngày, bơm/hút ròng, trúng thầu, đáo hạn của phiên đó #}
+      <div class="ls-omo-legend muted" id="omo-legend"></div>
+      <div class="ls-omo-chart" id="omo-chart" role="img" aria-label="Bơm, hút ròng của NHNN qua thị trường mở mỗi phiên"></div>
+    </div>
+    <aside class="ls-info" aria-label="Lãi suất trúng thầu OMO">
+      <h3 class="ls-info-h">Lãi suất trúng thầu theo kỳ hạn</h3>
+      <div id="omo-rates"></div>
+    </aside>
+  </div>
+  <p class="muted ls-note">
+    Bơm/hút ròng = trúng thầu mua giấy tờ có giá (NHNN bơm) − đáo hạn, cộng tín phiếu ròng (NHNN hút); dương là bơm.
+    Bơm ròng nhiều phiên liền thường đi cùng lãi suất liên ngân hàng hạ nhiệt, hút ròng thì ngược lại.
+  </p>
+</section>
+
+<section class="filter-panel ls-dep" id="tiet-kiem" aria-labelledby="dep-h">
+  <div class="cm-top">
+    <h3 class="filter-h" id="dep-h">Lãi suất tiết kiệm các ngân hàng <span class="muted">· %/năm, VND, cá nhân</span></h3>
+    <div class="chips" id="dep-channel" role="group" aria-label="Kênh gửi">
+      <button type="button" class="chip active" data-channel="online">Gửi trực tuyến</button>
+      <button type="button" class="chip" data-channel="counter">Tại quầy</button>
+    </div>
+    <span class="muted cm-status" id="dep-status" aria-live="polite">Đang tải…</span>
+  </div>
+  <p class="ls-dep-warn" id="dep-warn" role="status" hidden></p>
+  {# Trái: mặt bằng mỗi kỳ hạn (dải thấp–cao các ngân hàng, trung vị, bình quân Big4), bấm một kỳ hạn để xếp bảng phải.
+     Phải: từng ngân hàng, ô cao hơn trung vị của kỳ hạn có nền đậm dần tới mức cao nhất. Cả hai do rates.js dựng. #}
+  <div class="ls-dep-body">
+    <div class="ls-dep-col">
+      <div class="ls-dep-h">
+        <h4>Mặt bằng theo kỳ hạn</h4>
+        <span class="ls-dep-key muted" aria-hidden="true">
+          <span><i class="ls-k-bar"></i>thấp – cao</span><span><i class="ls-k-med"></i>trung vị</span><span><i class="ls-k-b4"></i>Big4</span>
+        </span>
+      </div>
+      <table class="ls-rg" id="dep-curve"></table>
+    </div>
+    <div class="ls-dep-col">
+      <div class="ls-dep-h">
+        <h4>Từng ngân hàng <span class="muted" id="dep-sorted"></span></h4>
+        <span class="ls-dep-key muted"><i class="ls-k-heat" aria-hidden="true"></i>trên trung vị → cao nhất của kỳ hạn</span>
+      </div>
+      <div class="table-wrap ls-dep-wrap"><table class="grid ls-dep-grid" id="dep-table"></table></div>
+      <button type="button" class="ls-dep-more" id="dep-more" hidden></button>
+    </div>
+  </div>
+  <p class="muted ls-note">
+    Big4: Vietcombank, BIDV, VietinBank, Agribank (cột Big4 là bình quân bốn ngân hàng này). Số in đậm là mức cao nhất của
+    kỳ hạn. Lãi suất cho vay: chỉ Vietcombank công bố số bình quân có cấu trúc (mục Ngân hàng thương mại), ngân hàng khác
+    chỉ đăng tệp PDF trên website.
+  </p>
+</section>
+
+<section class="filter-panel ls-bank" id="ngan-hang" aria-labelledby="bank-h">
+  <div class="cm-top">
+    <h3 class="filter-h" id="bank-h">Lãi suất bình quân từng ngân hàng <span class="muted">· tính từ báo cáo tài chính quý,
+      %/năm</span></h3>
+    <span class="muted cm-status" id="bank-status" aria-live="polite">Đang tải…</span>
+  </div>
+  <div class="ls-dep-h">
+    <span class="ls-dep-key muted" aria-hidden="true">
+      <span><i class="ls-k-ce"></i>chi phí vốn</span><span><i class="ls-k-ci"></i>lợi suất cho vay, đầu tư</span>
+      <span><i class="ls-k-spread"></i>chênh lệch</span>
+    </span>
+    <span class="ls-dep-key muted" id="bank-vs"></span>
+  </div>
+  {# Mỗi ngân hàng một dòng: dải từ chi phí vốn tới lợi suất tài sản sinh lời trên một trục % chung, rồi ba số kèm thay
+     đổi so với quý trước. Dòng đầu là toàn ngành. Do rates.js dựng. #}
+  <div class="table-wrap"><table class="grid ls-dep-grid ls-bank-grid" id="bank-table"></table></div>
+  <button type="button" class="ls-dep-more" id="bank-more" hidden></button>
+  <p class="muted ls-note">
+    Lợi suất tài sản sinh lời = thu nhập lãi quy năm / tài sản sinh lời bình quân (cho vay khách hàng, gửi và cho vay ngân
+    hàng khác, chứng khoán, tiền gửi NHNN): gần với lãi cho vay bình quân. Chi phí vốn = chi phí lãi quy năm / nguồn huy
+    động bình quân: gần với lãi huy động bình quân. NIM = thu nhập lãi ròng quy năm / tài sản sinh lời bình quân. Tính lại
+    theo công thức của trang nguồn từ số báo cáo tài chính quý (thử nghiệm, không realtime: đổi khi có báo cáo quý mới).
+  </p>
+</section>
+
+<p class="muted ls-sources" id="ls-sources">
+  Nguồn: TradingView (lợi suất, lãi suất điều hành các nước; tái cấp vốn theo Trading Economics) ·
+  <a class="ext" href="https://dulieukinhte.com" target="_blank" rel="noopener">Dữ Liệu Kinh Tế</a> (số gốc NHNN, HNX,
+  Vietcombank; CC BY 4.0) ·
+  <a class="ext" href="https://stockbiz.vn/lai-suat" target="_blank" rel="noopener">Stockbiz</a> (lãi suất tiết kiệm,
+  số liệu FireAnt) ·
+  <a class="ext" href="https://cafef.vn/du-lieu/lai-suat-ngan-hang.chn" target="_blank" rel="noopener">CafeF</a> (lãi suất
+  tiết kiệm tại quầy, dự phòng khi Stockbiz lỗi) ·
+  <a class="ext" href="https://vietnam-bank-dashboard.nguyen-thaison87.chatgpt.site/" target="_blank" rel="noopener">Vietnam
+  Bank Reports</a> (số báo cáo tài chính quý từng ngân hàng).
+</p>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.APP = { refreshInterval: {{ refresh_interval | tojson }}, slowRefresh: {{ slow_refresh | tojson }} };
+</script>
+<script src="{{ url_for('static', filename='vendor/lightweight-charts.standalone.production.js') }}"></script>
+<script src="{{ url_for('static', filename='js/rates.js') }}"></script>
+{% endblock %}

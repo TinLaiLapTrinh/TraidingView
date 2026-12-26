@@ -91,6 +91,15 @@ def test_index_page_renders(client):
     assert client.get("/").status_code == 200
 
 
+def test_pages_use_left_side_nav_with_toggle(client):
+    # Các tab chức năng nằm trong danh mục bên trái, mở bằng nút ba gạch; không còn dải tab ngang dưới thanh trên cùng.
+    html = client.get("/bang-gia").get_data(as_text=True)
+    assert 'id="nav-toggle"' in html and 'aria-controls="side-nav"' in html
+    assert '<nav class="side-nav" id="side-nav"' in html
+    assert 'class="tab active">Bảng giá</a>' in html
+    assert 'class="tabs"' not in html
+
+
 def test_symbol_page_history_mode_for_vietnam_exchanges(client):
     for ticker in ("HOSE:VIC", "HNX:SHS", "UPCOM:HMS"):
         html = client.get(f"/symbol/{ticker}").get_data(as_text=True)

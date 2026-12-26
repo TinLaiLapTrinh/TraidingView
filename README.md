@@ -2,7 +2,8 @@
 
 Ứng dụng Flask lấy dữ liệu cổ phiếu từ TradingView và hiển thị ngay trong giao diện Flask (Jinja + JS thuần, không cần build).
 
-- **Bảng giá**: chọn thị trường, lọc theo mã, sắp xếp, phân trang, tự làm mới. Bấm tên mã hoặc dòng của mã để mở trang biểu đồ ở tab mới.
+- **Tổng quan** (trang chủ `/`): thế giới, đồ thị VN-Index trong ngày, bản đồ thị trường, thống kê từng sàn, mã kéo đè chỉ số, ngành, nhận định, mốc phiên tới, danh sách nhanh (xem mục "Trang chủ Tổng quan").
+- **Bảng giá** (`/bang-gia`): chọn thị trường, lọc theo mã, sắp xếp, phân trang, tự làm mới. Bấm tên mã hoặc dòng của mã để mở trang biểu đồ ở tab mới.
 - **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
 - **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
@@ -51,6 +52,17 @@ tests/                     test API + lịch sử (không gọi mạng); tests/j
 docs/                      công thức chỉ báo kỹ thuật
 run.py                     entrypoint
 ```
+
+## Trang chủ Tổng quan
+
+`services/home.py` tính, `templates/home.html` + `static/js/home.js` + `static/css/home.css` hiển thị. Mỗi khối một API, lỗi khối nào chỉ khối đó báo; server giữ kết quả dùng chung nên mở nhiều tab không gọi nguồn nhiều hơn.
+
+- **Nguồn:** VNDirect (chỉ số, giá mọi mã trong một lần gọi, khối ngoại, tự doanh), TradingView (thế giới, hàng hóa), kho nến (đỉnh 52 tuần, MA). Không gọi VPS. Giá trị khớp và thỏa thuận luôn tách riêng.
+- **Mã tăng, giảm:** VNDirect tách mã trần, sàn ra khỏi số tăng, giảm; trang cộng lại (24/12/2026: 41 + 5 = 46 tăng, 277 + 11 = 288 giảm).
+- **Điểm kéo đè** ước tính theo tổng vốn hóa trong kho; trang luôn ghi độ lệch so với chỉ số thật.
+- **Tốc độ:** `run.py` tải trước mọi khối ở luồng nền (`HomeService.warm`); trình duyệt chỉ vẽ lại khối có số thay đổi; `board` chỉ gửi giá các mã đang theo dõi (`?watch=VIC,HPG`); file tĩnh có `?v=` được trình duyệt giữ 30 ngày.
+- **20 phiên cũ** để so sánh tải một lần rồi giữ ở `instance/home_sessions.json`; lịch sự kiện ở `instance/home_events.json`.
+- **Mã đổi sàn (HNX sang HOSE từ 28/12/2026):** khi nguồn giá cho thấy mã đã khớp ở sàn mới, hoặc khi cập nhật danh sách mã, `store.move_listings` ngưng dòng `HNX:XXX`, chép nhóm ngành và chỉ số cơ bản sang `HOSE:XXX`. Link cũ tự chuyển hướng; danh mục theo dõi và hình vẽ trong trình duyệt được đổi tên theo `/api/moved`.
 
 ## Chỉ báo kỹ thuật
 
@@ -246,6 +258,10 @@ Thêm một chỉ báo mới:
 
 | Endpoint | Ví dụ |
 |---|---|
+| `GET /api/home/<khối>` | số liệu trang chủ: `world`, `market`, `board`, `depth`, `story`, `events` |
+| `GET /api/home/chart/<mã>` | `VNINDEX`, `VN30`, `UPCOM`; `?days=1` hoặc `5` |
+| `PUT /api/home/events` | lưu lịch sự kiện `{items: [{date, text}]}` |
+| `GET /api/moved` | mã đã đổi sàn `{tickers: {"HNX:SHS": "HOSE:SHS"}}` |
 | `GET /api/markets` | danh sách thị trường |
 | `GET /api/screener` | `?market=vietnam&sort=market_cap&order=desc&page=1&limit=50&q=VN` |
 | `GET /api/quotes` | `?symbols=HOSE:VNM,NASDAQ:AAPL` (tối đa 50 mã) |

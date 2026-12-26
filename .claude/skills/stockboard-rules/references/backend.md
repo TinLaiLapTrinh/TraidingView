@@ -88,6 +88,7 @@ Thứ tự lần đầu: `db upgrade`, `refresh-universe`, `refresh-candles`, `r
 | `refresh-candles` | Mặc định chỉ nạp lại khoảng 15 ngày gần nhất, tự nạp lại toàn bộ mã nào có giá điều chỉnh đổi; `--full` nạp toàn bộ; `--symbols A,B` chỉ các mã đó; `--limit N` để thử |
 | `refresh-fundamentals` | TradingView trước, VNDirect lấp mã còn thiếu và vốn hóa còn trống; `--caps-only` chỉ lấp vốn hóa (RRG chọn mã theo vốn hóa) |
 | `refresh-groups` | Gán lại nhóm. Chạy lại sau `refresh-fundamentals` lần đầu, vì ngành TradingView là nguồn dự phòng |
+| `refresh-foreign` | Khối ngoại mua/bán, room theo phiên vào bảng `foreign_flows` (VNDirect `/v4/foreigns` theo ngày); `--sessions 60` số phiên gần nhất, bỏ phiên đã đủ ≥ 500 dòng trừ khi `--force`. Bước tự cập nhật nạp 10 phiên |
 | `refresh-sectors` | Tính lại và lưu chỉ số nhóm ngành (39 nhóm, ~30 giây); `--codes BDS_TM,NGAN_HANG` chỉ các nhóm đó. Chạy sau `refresh-candles` hoặc `refresh-groups` chạy tay |
 | `dnse-watch FPT HPG --seconds 20` | Xem giá realtime trên terminal |
 
@@ -103,12 +104,24 @@ Thêm lệnh mới: viết trong `app/cli.py`, gắn `@with_appcontext`, đăng 
 - Danh sách sàn dùng `_csv_set`.
 - Code khác đọc `current_app.config[...]`, không gọi `os.getenv`. `run.py` là ngoại lệ, cho `HOST`, `PORT`, `FLASK_DEBUG`.
 
-## Thêm một bộ lọc
+## Bộ lọc và trang Tín hiệu
 
-1. Công thức cần dùng: thêm vào `services/indicators.py`, kết quả phải trùng bản JavaScript, kể cả cách khởi tạo. EMA và RMA lấy SMA của n phiên đầu làm giá trị đầu tiên.
-2. Hàm lọc trong `services/filters.py`: dùng `_load_tails` và `_meta`, bỏ mã chưa đủ nến, sắp theo khối lượng giảm dần. `_load_tails` chỉ nạp vừa đủ cho SMA; EMA, RMA và RSI cần đuôi dài hơn nhiều để hội tụ về giá trị trên biểu đồ.
-3. Cắt lên là `a[-2] <= b[-2]` và `a[-1] > b[-1]`: dùng `crossed_up`, `crossed_down`.
-4. Nhận `type` mới trong route `/api/filter`, thêm điều khiển trong `filter.html` và `filter.js`.
-5. Test so với giá trị mốc trong `tests/js/indicators.test.js`.
+Từ 25/12/2026 bộ lọc là engine nhiều điều kiện, mô tả đầy đủ ở `docs/bo-loc-va-tin-hieu.md`:
 
-Mỗi mã hiện được xét ở nến cuối của riêng nó, nên mã ngừng giao dịch vài ngày vẫn có thể lọt vào kết quả "phiên mới nhất".
+- `services/filter_criteria.py`: danh mục tiêu chí (ba nhóm Kỹ thuật, Cơ bản, Dòng tiền), mỗi tiêu chí một hàm gắn `@criterion(...)`, và `PRESETS` (bộ lọc mẫu). Không đọc DB, không gọi mạng.
+- `services/filters.py`: chuẩn hóa spec (`normalize_spec`), giữ đuôi nến ~420 ngày trong bộ nhớ (`FilterData`, `app.extensions["filter_data"]`), ghép nến trong phiên từ VPS (`VpsFeed.market_bars`), chạy (`run`).
+- `services/signals.py`: trang Tín hiệu (từ 26/12/2026: điểm mua tạm chỉ theo 5 chiến lược Ichimoku Trịnh Phát của `services/ichimoku_tp.py`, bắt buộc Chikou thoáng, cắt lỗ giá vào − 4% làm tròn bước giá cho mọi mục, thoát khác theo chiến lược chính lưu ở cột `strategy`; nhóm chỉ báo xác nhận; mua gia tăng mục tiêu cản đầu tiên cách ≥ 3 ATR), bảng `signal_entries` (khóa `id`, một mã nhiều mục; mọi mục đang theo dõi + 20 mục đã đóng) và `signal_events` (lịch sử thay đổi, xóa theo mục), mốc quét ở `instance/signals.json` (không còn cấu hình: luôn tự động), luồng quét do `run.py` bật (`SIGNAL_SCAN`): quét 15 phút một lần trong phiên, giữa hai lần quét `watch_live` đọc giá DNSE (một `Subscriber` trên kết nối chung) để cắt lỗ / chốt lời ngay. Server thử nghiệm đặt `SIGNAL_SCAN=0` cùng `AUTO_UPDATE_AT=off`.
+- `services/trade_levels.py`: mốc giá thuần cho điểm mua và mục tiêu (trendline, hỗ trợ cứng, dao găm, VPVR bản Python, chọn mục tiêu). VPVR phải chia khối lượng giống `static/js/indicators/vpvr.js` (test đối chiếu trong `tests/test_trade_levels.py`).
+- `filters.run(..., only=, extra=)`: `only` chỉ xét vài mã, `extra(s)` gắn số liệu thêm vào mỗi mã đạt và mã theo dõi.
+- `services/saved_filters.py` (từ 26/12/2026): bộ lọc người dùng đã lưu ở `instance/saved_filters.json` (`app.extensions["saved_filters"]`), đánh số theo thứ tự, `uses` chọn bộ lọc cho trang Tín hiệu (`spec_for("signals")`, `SignalService._user_filter` lọc thêm điểm mua mới) và Quản lý danh mục (`POST /api/filter/run {saved, symbols}` trả `tracked`). Test tạo app nhớ thay `app.extensions["saved_filters"]` bằng bản ở `tmp_path`: mặc định nó đọc `instance/` thật.
+- Tiêu chí có `needs`: `"index"` (VN-Index qua `FilterData.index_closes` → `app.extensions["history"]`, test phải thay bằng bản giả kẻo gọi VNDirect), `"rank"` (xếp hạng RS tính trong `run`), `"foreign"` (bảng `foreign_flows`, `FilterData.foreign`), `"fundamental"`, `"live"`. Thêm loại `needs` mới thì nạp dữ liệu một lần trong `run` rồi để vào `ctx` hoặc `Series`, đừng gọi DB / mạng trong hàm tiêu chí.
+- `INDICATORS` trong `filter_criteria.py`: id chỉ báo biểu đồ → tiêu chí và cách đổi tham số, cho tab Nhóm chỉ báo của trang Bộ lọc. Thêm chỉ báo vào `ITEMS` của `indicators/groups.js` thì thêm dòng ở đây (test `test_indicator_map_covers_chart_groups`).
+
+Thêm một tiêu chí:
+
+1. Công thức cần dùng: thêm vào `services/indicators.py`, kết quả phải trùng bản JavaScript (nếu chỉ báo có trên biểu đồ), kể cả cách khởi tạo. EMA và RMA lấy SMA của n phiên đầu làm giá trị đầu tiên. Cửa sổ trượt dùng `highest`/`lowest`/`window_sum` (O(n)), đừng cắt lát từng phiên.
+2. Viết hàm trong `filter_criteria.py` với `@criterion(id, nhóm, mục, nhãn, mô tả, params, bars=..., unit=...)`; hàm nhận `(s, fund, p, ctx)` và trả `(ok, value, text)`; thiếu dữ liệu trả `(None, None, lý do)`. `bars` là số nến cần, quá thì mã bị báo "Chưa đủ nến". Dùng `s.calc(key, fn)` để nhớ chuỗi chỉ báo giữa các điều kiện của cùng mã.
+3. Tiêu chí nặng (dùng cả đuôi nến) thêm vào `COST` trong `filters.py` để xét sau cùng. Ràng buộc giữa tham số (ngắn < dài) kiểm ở `normalize_condition`.
+4. Không cần sửa route hay giao diện: `/api/filter/catalog` tự liệt kê. Test: `tests/test_filters.py` (`test_every_criterion_runs_without_error` chạy mọi tiêu chí với tham số mặc định).
+
+Cắt lên là `a[-2] <= b[-2]` và `a[-1] > b[-1]`: dùng `crossed_up`, `crossed_down`, `crossed_within`. Mỗi mã được xét ở nến cuối của riêng nó, nên mã ngừng giao dịch vài ngày (dưới 14 ngày) vẫn có thể lọt vào kết quả.

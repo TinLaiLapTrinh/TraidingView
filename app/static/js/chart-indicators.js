@@ -2614,7 +2614,7 @@
         );
       }
       const list = section.params.map((key) => def.params.find((q) => q.key === key)).filter(Boolean);
-      const range = (q) => (q.min !== undefined && q.max !== undefined ? `${q.min} – ${q.max}` : "");
+      const range = (q) => (q.min !== undefined && q.max !== undefined ? `${fmt.num(q.min, 4)} – ${fmt.num(q.max, 4)}` : "");
       const table = list.length
         ? `<table class="is-table"><thead><tr><th>Tham số</th><th>Giá trị</th><th>Khoảng · mặc định</th></tr></thead><tbody>` +
           list

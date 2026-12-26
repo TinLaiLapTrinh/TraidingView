@@ -1,17 +1,30 @@
-"""Client gọi API không chính thức (scanner / symbol-search) của TradingView.
+"""Client gọi API không chính thức (scanner / symbol-search / websocket biểu đồ và báo giá) của TradingView.
 
 Các endpoint này không có tài liệu chính thức nên có thể thay đổi bất kỳ lúc nào.
 Toàn bộ việc gọi TradingView được gói trong file này để dễ thay thế/sửa về sau.
 """
 
 import json
+import logging
+import random
+import string
+import threading
+import time
 
 import requests
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect as ws_connect
 
 from .cache import TTLCache
 
 SCANNER_URL = "https://scanner.tradingview.com/{market}/scan"
 SEARCH_URL = "https://symbol-search.tradingview.com/symbol_search/"
+CHART_WS_URL = "wss://data.tradingview.com/socket.io/websocket?from=chart%2F&type=chart"
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+)
+
+log = logging.getLogger(__name__)
 
 VN_EXCHANGES = ("HOSE", "HNX", "UPCOM")
 
@@ -88,8 +101,65 @@ FUTURES_FIELDS = {
     "current_session": "session",  # "market", "out_of_session", "holiday"...
 }
 
+# Chỉ số thế giới, tỷ giá, vàng ở trang chủ (services/home.py), endpoint "global". Mã nào TradingView không cho giờ, phiên thì null.
+WORLD_FIELDS = {
+    "name": "symbol",
+    "close": "price",
+    "change": "change_pct",
+    "change_abs": "change",
+    "last_bar_update_time": "price_time",
+    "current_session": "session",
+    "update_mode": "update_mode",
+}
+
+# Lãi suất (trang /lai-suat, services/rates.py), endpoint "global". Đối chiếu dữ liệu thật ngày 26/12/2026:
+# - Lợi suất trái phiếu (TVC:VN10Y, type "bond"): close là %/năm, change_abs là điểm %; Perf.* là % thay đổi CỦA lợi suất
+#   (4,5% lên 4,59% là Perf +2%), không phải điểm %. TVC:VN*Y update_mode "streaming", có giờ và phiên.
+# - Chỉ tiêu vĩ mô (ECONOMICS:VNINTR, type "economic"): close là số công bố gần nhất, change_abs so với kỳ trước; Perf.*,
+#   52 tuần, phiên là null; last_bar_update_time là giờ TradingView nạp lại cả loạt (USINTR, VNINTR cách nhau 2 phút),
+#   không phải ngày công bố nên không dùng.
+RATE_FIELDS = {
+    "name": "symbol",
+    "description": "description",
+    "close": "price",
+    "change_abs": "change",
+    "Perf.W": "perf_w",
+    "Perf.1M": "perf_1m",
+    "Perf.Y": "perf_y",
+    "price_52_week_high": "high_52w",
+    "price_52_week_low": "low_52w",
+    "update_mode": "update_mode",
+    "last_bar_update_time": "price_time",
+    "current_session": "session",
+    "type": "type",
+}
+
 # Trang Hàng hóa tự làm mới 5 giây một lần: giữ kết quả futures ngắn hơn CACHE_TTL chung để không cộng thêm độ trễ.
 FUTURES_CACHE_TTL = 5
+
+# Lịch sử nến ngày qua websocket biểu đồ (daily_history, trang Lãi suất). Không cần đăng nhập. Đo ngày 26/12/2026: mỗi
+# mã 0,4–1,7 giây; ECONOMICS:VNINBR 7.223 nến (từ 1998), TVC:US10Y 7.664 nến (từ 1992), ECONOMICS:USINTR 794 điểm (mỗi
+# lần công bố một điểm, từ 1971). Chỉ tiêu vĩ mô khung "1D" trả đúng ngày công bố (USINTR 09/12/2026 = ngày FED họp).
+HISTORY_BARS = 10000  # đủ cho mọi mã đang dùng; phản hồi lớn nhất khoảng 0,5 MB
+HISTORY_CACHE_TTL = 300  # giây: lịch sử ít đổi, mở lại trang hoặc thêm đường so sánh không phải gọi lại
+HISTORY_TIMEOUT = 20  # giây cho cả lần lấy (mở kết nối, chờ đủ nến)
+WS_MAX_SIZE = 8 * 2 ** 20  # byte: một khung có thể chứa cả 10.000 nến
+DAY = 86400
+# Giờ của nến ngày TradingView là giờ MỞ phiên theo múi giờ của mã: TVC:VN10Y 21:00 hoặc 22:00 UTC hôm trước (17:00
+# New York), TVC:US10Y 23:00 hoặc 00:00 UTC, ECONOMICS 00:00 UTC. Cộng 12 giờ rồi lấy ngày UTC thì ra đúng ngày giao dịch.
+SESSION_SHIFT = 12 * 3600
+
+# Báo giá realtime qua websocket (QuoteStream, trang Lãi suất). Đo ngày 26/12/2026: 23 mã lãi suất trên MỘT phiên báo giá
+# đều trả số ngay (update_mode "streaming", không trễ); TradingView gửi nhịp tim "~h~" đều 10 giây một lần. Trong phiên,
+# TVC:US10Y đổi số 266–354 lần mỗi ngày (1–3 phút một lần); TVC:VN*Y chỉ 2–3 lần (khoảng 7:05, 7:20, 11:10 giờ VN).
+# open_time là giờ mở phiên của nến ngày đang chạy (cùng kiểu giờ với nến lịch sử, chuẩn hóa bằng SESSION_SHIFT);
+# lp_time là giờ của số cuối (unix giây), số vĩ mô ECONOMICS không có lp_time.
+QUOTE_FIELDS = ("lp", "ch", "open_price", "high_price", "low_price", "open_time", "lp_time", "current_session")
+QUOTE_SILENCE = 30  # giây không nhận được gói nào (nhịp tim 10 giây/lần) thì coi là rớt và nối lại
+QUOTE_IDLE = 60  # giây không còn người xem thì đóng kết nối: tải lại trang trong lúc đó không phải nối lại
+QUOTE_RETRY = (2, 5, 15, 30, 60)  # giây chờ trước lần nối lại thứ 1, 2, 3...: TradingView lỗi thì không nối dồn dập
+QUOTE_POLL = 1.0  # giây: chờ gói tối đa chừng này rồi xem còn người xem không
+QUOTE_OPEN_TIMEOUT = 15  # giây chờ mở kết nối
 
 # Chỉ cho phép sắp xếp theo các cột này (field frontend -> cột TradingView).
 SORTABLE = {
@@ -110,13 +180,12 @@ class TradingViewClient:
         self.timeout = timeout
         self._cache = TTLCache(cache_ttl)
         self._futures_cache = TTLCache(min(cache_ttl, FUTURES_CACHE_TTL) if cache_ttl > 0 else 0)
+        self._history_cache = TTLCache(HISTORY_CACHE_TTL if cache_ttl > 0 else 0, max_entries=50)
+        self._ws_connect = ws_connect  # test thay bằng kết nối giả
         self._session = requests.Session()
         self._session.headers.update(
             {
-                "User-Agent": (
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-                ),
+                "User-Agent": USER_AGENT,
                 "Origin": "https://www.tradingview.com",
                 "Referer": "https://www.tradingview.com/",
             }
@@ -225,6 +294,75 @@ class TradingViewClient:
         raw = self._scan("global", self._tickers_payload(tickers, LIST_FIELDS))
         return self._parse_rows(raw, LIST_FIELDS)
 
+    def world(self, tickers):
+        """Chỉ số thế giới, tỷ giá, vàng (tickers dạng 'TVC:DJI'). Giá có thể trễ theo sàn; mã không có thì không có dòng trả về."""
+        payload = {"symbols": {"tickers": list(tickers)}, "columns": list(WORLD_FIELDS)}
+        return self._parse_rows(self._scan("global", payload), WORLD_FIELDS)
+
+    def rates(self, tickers):
+        """Lãi suất, lợi suất trái phiếu: tickers dạng 'TVC:VN10Y', 'ECONOMICS:USINTR'. Mã không có thì không có dòng."""
+        if not tickers:
+            return []
+        payload = {"symbols": {"tickers": list(tickers)}, "columns": list(RATE_FIELDS)}
+        return self._parse_rows(self._scan("global", payload), RATE_FIELDS)
+
+    def daily_history(self, ticker):
+        """Nến ngày qua websocket biểu đồ của TradingView (dùng cho lãi suất: 'TVC:VN10Y', 'ECONOMICS:USINTR').
+
+        Trả [{"time", "open", "high", "low", "close"}] tăng dần, mỗi ngày một nến, time = 00:00 UTC của ngày giao dịch
+        (quy ước nến ngày của app). Chỉ tiêu vĩ mô chỉ có nến ở ngày công bố, không có nến mỗi ngày.
+        """
+        cached = self._history_cache.get(ticker)
+        if cached is not None:
+            return cached
+        bars = _days(self._fetch_bars(ticker, "1D", HISTORY_BARS))
+        self._history_cache.set(ticker, bars)
+        return bars
+
+    def _fetch_bars(self, ticker, resolution, count):
+        session = "cs_" + "".join(random.choices(string.ascii_lowercase, k=12))
+        symbol = "=" + json.dumps({"adjustment": "splits", "symbol": ticker})
+        deadline = time.monotonic() + HISTORY_TIMEOUT
+        raw_bars = []
+        try:
+            with self._ws_connect(
+                CHART_WS_URL,
+                origin="https://www.tradingview.com",
+                additional_headers={"User-Agent": self._session.headers["User-Agent"]},
+                open_timeout=HISTORY_TIMEOUT,
+                max_size=WS_MAX_SIZE,
+            ) as ws:
+                for func, params in (
+                    ("set_auth_token", ["unauthorized_user_token"]),
+                    ("chart_create_session", [session, ""]),
+                    ("resolve_symbol", [session, "sym_1", symbol]),
+                    ("create_series", [session, "s1", "s1", "sym_1", resolution, count, ""]),
+                ):
+                    ws.send(ws_pack(func, params))
+                while True:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError
+                    for payload in ws_unpack(ws.recv(timeout=left)):
+                        if payload.startswith("~h~"):  # nhịp tim: gửi lại y nguyên, không thì server đóng kết nối
+                            ws.send(f"~m~{len(payload)}~m~{payload}")
+                            continue
+                        try:
+                            msg = json.loads(payload)
+                        except ValueError:
+                            continue  # gói chào (thông tin phiên) không phải dạng {"m": ...}
+                        kind, params = msg.get("m"), msg.get("p") or []
+                        if kind in ("symbol_error", "series_error", "critical_error", "protocol_error"):
+                            raise TradingViewError(f"TradingView không trả lịch sử {ticker}: {kind}")
+                        if kind in ("timescale_update", "du") and len(params) > 1 and isinstance(params[1], dict):
+                            raw_bars.extend(b.get("v") for b in params[1].get("s1", {}).get("s", []))
+                        if kind == "series_completed":
+                            return raw_bars
+        except TimeoutError as exc:
+            raise TradingViewError(f"TradingView không trả đủ lịch sử {ticker} sau {HISTORY_TIMEOUT} giây") from exc
+        except (OSError, WebSocketException) as exc:
+            raise TradingViewError(f"Không gọi được TradingView: {exc}") from exc
+
     def futures(self, tickers):
         """Giá hợp đồng tương lai, tickers dạng 'COMEX:SI1!' (hợp đồng gần nhất liên tục).
 
@@ -276,3 +414,265 @@ class TradingViewClient:
                 }
             )
         return out
+
+
+# ---------- Báo giá realtime (websocket báo giá, một kết nối cho cả app) ----------
+class QuoteWatcher:
+    """Một người xem (một kết nối SSE): gom các mã vừa đổi số. Chỉ cần số MỚI NHẤT của mỗi mã nên không dồn hàng đợi."""
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._dirty = set()
+        self._status = False
+
+    def notify(self, tickers=(), status=False):
+        with self._cond:
+            self._dirty.update(tickers)
+            self._status = self._status or status
+            self._cond.notify()
+
+    def wait(self, timeout):
+        """Chờ tới khi có thay đổi hoặc hết giờ. Trả (các mã đổi số, trạng thái kết nối có đổi không)."""
+        with self._cond:
+            if not self._dirty and not self._status:
+                self._cond.wait(timeout)
+            dirty, self._dirty = self._dirty, set()
+            status, self._status = self._status, False
+            return dirty, status
+
+
+class QuoteStream:
+    """Giữ MỘT websocket báo giá của TradingView cho cả app, với danh sách mã cố định (23 mã của trang Lãi suất).
+
+    Chỉ mở khi có người xem đầu tiên (``subscribe``), nên khởi động app, CLI, test không kết nối. Tự nối lại khi rớt (chờ
+    theo QUOTE_RETRY), tự đóng khi không còn ai xem quá QUOTE_IDLE giây. Hàm công khai an toàn đa luồng.
+    """
+
+    def __init__(self, tickers, *, connect=ws_connect, idle_timeout=QUOTE_IDLE, silence=QUOTE_SILENCE,
+                 retry=QUOTE_RETRY, poll=QUOTE_POLL):
+        self.tickers = tuple(tickers)
+        self._known = set(self.tickers)
+        self._connect = connect  # test thay bằng kết nối giả
+        self._idle_timeout = idle_timeout
+        self._silence = silence
+        self._retry = retry
+        self._poll = poll
+        self._clock = time.monotonic
+        self._sleep = time.sleep
+        self._lock = threading.Lock()
+        self._watchers = set()
+        self._quotes = {}  # ticker -> trường QUOTE_FIELDS đã gộp (TradingView chỉ gửi trường vừa đổi)
+        self._status = {"state": "idle", "error": None}
+        self._thread = None
+        self._idle_since = self._clock()
+        self._fails = 0
+
+    # ----- API công khai (đa luồng) -----
+    def subscribe(self):
+        """Theo dõi mọi mã; nhớ gọi unsubscribe() khi xong. Chưa có kết nối thì mở trong luồng nền."""
+        watcher = QuoteWatcher()
+        with self._lock:
+            self._watchers.add(watcher)
+            if self._thread is None:
+                self._status = {"state": "connecting", "error": None}
+                self._thread = threading.Thread(target=self._main, name="tradingview-quotes", daemon=True)
+                self._thread.start()
+        return watcher
+
+    def unsubscribe(self, watcher):
+        with self._lock:
+            if watcher in self._watchers:
+                self._watchers.discard(watcher)
+                if not self._watchers:
+                    self._idle_since = self._clock()
+
+    def status(self):
+        """{"state": idle|connecting|connected|error, "error": lời báo hoặc None}."""
+        with self._lock:
+            return dict(self._status)
+
+    def quote(self, ticker):
+        """Số mới nhất của một mã, hoặc None nếu chưa nhận được.
+
+        {"price": %/năm hoặc giá, "change": so với phiên trước (số vĩ mô: so với kỳ trước), "time": unix giây của số cuối
+        (None với số vĩ mô), "session": "market" | "out_of_session"... , "bar": nến ngày đang chạy {"time" = 00:00 UTC của
+        ngày giao dịch như daily_history, "open", "high", "low", "close"} hoặc None}.
+        """
+        with self._lock:
+            q = dict(self._quotes.get(ticker) or {})
+        price = q.get("lp")
+        if not _is_num(price):
+            return None
+        return {
+            "price": price,
+            "change": q.get("ch") if _is_num(q.get("ch")) else None,
+            "time": q.get("lp_time") if _is_num(q.get("lp_time")) else None,
+            "session": q.get("current_session"),
+            "bar": _quote_bar(q),
+        }
+
+    # ----- Luồng nền -----
+    def _should_stop(self):
+        """Không còn người xem quá idle_timeout giây: đánh dấu luồng đã dừng (dưới khóa, nên subscribe sau đó mở luồng
+        mới) và bỏ số cũ (người xem sau không được thấy số cũ như số realtime)."""
+        with self._lock:
+            if self._watchers or self._clock() - self._idle_since < self._idle_timeout:
+                return False
+            self._thread = None
+            self._quotes = {}
+            self._status = {"state": "idle", "error": None}
+            return True
+
+    def _set_status(self, state, error=None):
+        with self._lock:
+            if self._status == {"state": state, "error": error}:
+                return
+            self._status = {"state": state, "error": error}
+            watchers = list(self._watchers)
+        for w in watchers:
+            w.notify(status=True)
+
+    def _main(self):
+        while True:
+            try:
+                if self._run_once():
+                    return
+            except (OSError, WebSocketException, TimeoutError, TradingViewError) as exc:
+                log.warning("Báo giá TradingView rớt: %s", exc)
+                self._fail(exc)
+            except Exception as exc:  # noqa: BLE001  lỗi lạ: luồng không được chết im lặng khi trang vẫn hiện "Realtime"
+                log.exception("Báo giá TradingView lỗi lạ")
+                self._fail(exc)
+            end = self._clock() + self._retry[min(self._fails, len(self._retry)) - 1]
+            while True:
+                if self._should_stop():
+                    return
+                left = end - self._clock()
+                if left <= 0:
+                    break
+                self._sleep(min(self._poll, left))
+
+    def _fail(self, exc):
+        self._fails += 1
+        self._set_status("error", f"Mất kết nối realtime TradingView, đang nối lại: {exc}")
+
+    def _run_once(self):
+        """Một lần kết nối: True nếu dừng vì không còn người xem; rớt thì ném lỗi (``_main`` chờ rồi nối lại)."""
+        if self._should_stop():
+            return True
+        self._set_status("connecting")
+        session = "qs_" + "".join(random.choices(string.ascii_lowercase, k=12))
+        with self._connect(
+            CHART_WS_URL,
+            origin="https://www.tradingview.com",
+            additional_headers={"User-Agent": USER_AGENT},
+            open_timeout=QUOTE_OPEN_TIMEOUT,
+            max_size=WS_MAX_SIZE,
+        ) as ws:
+            for func, params in (
+                ("set_auth_token", ["unauthorized_user_token"]),
+                ("quote_create_session", [session]),
+                ("quote_set_fields", [session, *QUOTE_FIELDS]),
+                ("quote_add_symbols", [session, *self.tickers]),
+            ):
+                ws.send(ws_pack(func, params))
+            self._set_status("connected")
+            heard = self._clock()
+            while True:
+                if self._should_stop():
+                    return True
+                try:
+                    raw = ws.recv(timeout=self._poll)
+                except TimeoutError:
+                    if self._clock() - heard > self._silence:
+                        raise TimeoutError(f"{self._silence} giây không nhận được gì") from None
+                    continue
+                heard = self._clock()
+                changed = set()
+                for payload in ws_unpack(raw):
+                    if payload.startswith("~h~"):  # nhịp tim: gửi lại y nguyên, không thì server đóng kết nối
+                        ws.send(f"~m~{len(payload)}~m~{payload}")
+                        continue
+                    changed |= self._handle(payload)
+                if changed:
+                    self._fails = 0
+                    with self._lock:
+                        watchers = list(self._watchers)
+                    for w in watchers:
+                        w.notify(changed)
+
+    def _handle(self, payload):
+        """Một gói của websocket -> tập mã có số đổi. Gói lỗi phiên thì ném TradingViewError để nối lại."""
+        try:
+            msg = json.loads(payload)
+        except ValueError:
+            return set()  # gói chào (thông tin phiên) không phải dạng {"m": ...}
+        if not isinstance(msg, dict):
+            return set()
+        kind, params = msg.get("m"), msg.get("p") or []
+        if kind in ("critical_error", "protocol_error"):
+            raise TradingViewError(f"TradingView báo lỗi phiên báo giá: {kind}")
+        if kind != "qsd" or len(params) < 2 or not isinstance(params[1], dict):
+            return set()
+        data = params[1]
+        ticker, values = data.get("n"), data.get("v")
+        if data.get("s") != "ok" or ticker not in self._known or not isinstance(values, dict):
+            return set()
+        fresh = {k: values[k] for k in QUOTE_FIELDS if k in values}
+        with self._lock:
+            cur = self._quotes.setdefault(ticker, {})
+            if all(cur.get(k) == v for k, v in fresh.items()):
+                return set()
+            cur.update(fresh)
+        return {ticker}
+
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _quote_bar(q):
+    """Trường báo giá -> nến ngày đang chạy, cùng quy ước với ``_days``; thiếu giờ mở phiên hoặc số thì None."""
+    t, close = q.get("open_time"), q.get("lp")
+    if not _is_num(t) or not _is_num(close):
+        return None
+    o, h, lo = (q.get(k) for k in ("open_price", "high_price", "low_price"))
+    return {
+        "time": int((t + SESSION_SHIFT) // DAY * DAY),
+        "open": o if _is_num(o) else close,
+        # Cao, thấp và số cuối là các gói riêng: chưa kịp nhận gói cao/thấp mới thì vẫn không để số cuối nằm ngoài biên độ.
+        "high": max(h, close) if _is_num(h) else close,
+        "low": min(lo, close) if _is_num(lo) else close,
+        "close": close,
+    }
+
+
+# ---------- Websocket biểu đồ: đóng gói, tách gói, chuẩn hóa nến (hàm thuần, test không cần mạng) ----------
+def ws_pack(func, params):
+    """{"m": func, "p": params} -> '~m~<độ dài>~m~<json>' (khung của websocket biểu đồ TradingView)."""
+    body = json.dumps({"m": func, "p": params}, separators=(",", ":"))
+    return f"~m~{len(body)}~m~{body}"
+
+
+def ws_unpack(raw):
+    """Một khung có thể chứa nhiều gói '~m~<độ dài>~m~<nội dung>': tách theo độ dài (nội dung có thể chứa '~m~')."""
+    out, i = [], 0
+    while raw.startswith("~m~", i):
+        j = raw.find("~m~", i + 3)
+        if j < 0 or not raw[i + 3:j].isdigit():
+            break
+        size = int(raw[i + 3:j])
+        out.append(raw[j + 3:j + 3 + size])
+        i = j + 3 + size
+    return out
+
+
+def _days(raw_bars):
+    """[t, o, h, l, c, ...] -> nến ngày đặt lúc 00:00 UTC của ngày giao dịch, tăng dần; trùng ngày thì giữ nến sau."""
+    by_day = {}
+    for v in raw_bars:
+        if not isinstance(v, list) or len(v) < 5 or not all(isinstance(x, (int, float)) for x in v[:5]):
+            continue
+        day = int((v[0] + SESSION_SHIFT) // DAY * DAY)
+        by_day[day] = {"time": day, "open": v[1], "high": v[2], "low": v[3], "close": v[4]}
+    return [by_day[d] for d in sorted(by_day)]

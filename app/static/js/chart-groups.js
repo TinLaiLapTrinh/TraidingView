@@ -453,7 +453,7 @@
       }
       const spec = Indicators.get(adding.def).params.find((p) => p.key === input.dataset.key);
       const { ok, value } = Indicators.check(spec, input.value);
-      invalid(input, ok ? "" : `Cần số từ ${spec.min} tới ${spec.max}`);
+      invalid(input, ok ? "" : `Cần số từ ${fmt.num(spec.min, 4)} tới ${fmt.num(spec.max, 4)}`);
       if (ok) adding.params = { ...adding.params, [spec.key]: value };
       panel.querySelector(".set-add .set-note").textContent = "";
     }
@@ -478,7 +478,7 @@
         return;
       }
       const { ok, value } = Indicators.check(spec, input.value);
-      invalid(input, ok ? "" : `Cần số từ ${spec.min} tới ${spec.max}`);
+      invalid(input, ok ? "" : `Cần số từ ${fmt.num(spec.min, 4)} tới ${fmt.num(spec.max, 4)}`);
       if (ok) groups.edit(item, tone ? { tone: { [tone]: value } } : { params: { [param]: value } }); // chưa đúng thì giữ số cũ
     });
 

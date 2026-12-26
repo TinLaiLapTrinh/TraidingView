@@ -3,8 +3,9 @@
 import re
 
 from flask import Blueprint, abort, current_app, redirect, render_template, url_for
+from sqlalchemy.exc import SQLAlchemyError
 
-from ..services import market_index, sector_index
+from ..services import market_index, sector_index, store
 
 bp = Blueprint("pages", __name__)
 
@@ -12,7 +13,14 @@ TICKER_RE = re.compile(r"^[A-Za-z0-9_.!\-]+:[A-Za-z0-9_.!\-]+$")
 
 
 @bp.get("/")
+def home():
+    """Trang chủ: tổng quan thị trường (số liệu từ /api/home/..., services/home.py)."""
+    return render_template("home.html")
+
+
+@bp.get("/bang-gia")
 def index():
+    """Bảng giá. Trước 25/12/2026 là trang chủ; giữ tên endpoint để các link "Bảng giá" không phải đổi."""
     return render_template(
         "index.html",
         default_market=current_app.config["DEFAULT_MARKET"],
@@ -23,6 +31,12 @@ def index():
 @bp.get("/filter")
 def filter_page():
     return render_template("filter.html")
+
+
+@bp.get("/tin-hieu")
+def signals_page():
+    """Trang Tín hiệu: mã do server tự lọc theo bộ lọc đã chọn (services/signals.py), số liệu từ /api/signals."""
+    return render_template("signals.html")
 
 
 @bp.get("/nhom-nganh")
@@ -43,6 +57,13 @@ def commodities_page():
     return render_template("commodities.html", refresh_interval=REFRESH_SECONDS)
 
 
+@bp.get("/lai-suat")
+def rates_page():
+    from ..services.rates import REFRESH_SECONDS, SLOW_REFRESH_SECONDS
+
+    return render_template("rates.html", refresh_interval=REFRESH_SECONDS, slow_refresh=SLOW_REFRESH_SECONDS)
+
+
 @bp.get("/symbol/<ticker>")
 def symbol(ticker):
     # Mã ngành gõ tay có dấu hoặc chữ thường (NGANH:BĐS_TM): chuyển về đúng mã, không thì TICKER_RE báo 404.
@@ -53,6 +74,13 @@ def symbol(ticker):
         abort(404)
     ticker = ticker.upper()
     exchange = ticker.split(":", 1)[0]
+    if exchange == "HNX" and ticker not in market_index.TICKERS:  # mã HNX đã sang HOSE: link cũ mở đúng mã mới
+        try:
+            now = store.moved_tickers().get(ticker)
+        except SQLAlchemyError:  # kho chưa tạo bảng hoặc đang lỗi: vẫn mở trang theo mã cũ
+            now = None
+        if now:
+            return redirect(url_for("pages.symbol", ticker=now))
     cfg = current_app.config
 
     # history: vẽ bằng Lightweight Charts từ /api/history; widget: nhúng TradingView;

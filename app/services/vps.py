@@ -159,6 +159,31 @@ def book_fields(d):
     return out
 
 
+def bar_fields(d):
+    """Ảnh chụp REST của một mã -> nến phiên hiện tại (đơn vị đầy đủ) cho bộ lọc, hoặc None nếu chưa khớp lệnh nào.
+
+    openPrice, highPrice, lowPrice, lastPrice theo nghìn đồng; lot theo lô 10 cổ phiếu (đối chiếu FPT 25/12/2026 10:15:
+    openPrice "45.7", lot 127.130). foreign_net: giá trị mua − bán của khối ngoại trong phiên (đồng)."""
+    out = stock_fields(d)
+    if out is None:
+        return None
+    volume = _shares(d.get("lot"))
+    if not out["price"] or not volume:
+        return None
+    value = lambda k: _num(d.get(k)) * VALUE_UNIT if _num(d.get(k)) is not None else None  # noqa: E731
+    buy, sell = value("fBValue"), value("fSValue")
+    return {
+        "symbol": out["symbol"],
+        "open": _vnd(d.get("openPrice")) or out["price"],
+        "high": out["high"] or out["price"],
+        "low": out["low"] or out["price"],
+        "close": out["price"],
+        "volume": volume,
+        "ref": out["ref"],
+        "foreign_net": buy - sell if buy is not None and sell is not None else None,
+    }
+
+
 def _vn_now():
     return datetime.now(VN_TZ)
 
@@ -408,6 +433,32 @@ class VpsFeed:
                 self._books.pop(min(self._books, key=lambda k: self._books[k][0]))
             self._books[symbol] = (time.monotonic(), book)
         return book
+
+    def market_bars(self, symbols):
+        """Nến phiên hiện tại của nhiều mã qua REST (bar_fields), cho bộ lọc và trang Tín hiệu: {mã: nến}.
+
+        Chỉ dùng REST theo cụm rest_chunk mã, nghỉ chunk_delay giây giữa các cụm, không đụng kết nối Socket.IO. Người gọi
+        giữ kết quả vài phút (filters.LIVE_TTL), nên cả thị trường (~1.500 mã, 15 cụm) chỉ hỏi VPS vài lần mỗi giờ.
+        VPS báo chặn thì không hỏi lại trong BLOCKED_WAIT giây (dùng chung mốc với sổ lệnh). Ném VpsError khi lỗi."""
+        with self._lock:
+            if time.monotonic() < self._books_blocked_until:
+                raise VpsBlocked("VPS đang tạm chặn, thử lại sau ít phút")
+        out = {}
+        symbols = sorted({s.upper() for s in symbols if s})
+        for i in range(0, len(symbols), self._rest_chunk):
+            try:
+                rows = self._get("/getliststockdata/" + ",".join(symbols[i : i + self._rest_chunk])) or []
+            except VpsBlocked:
+                with self._lock:
+                    self._books_blocked_until = time.monotonic() + BLOCKED_WAIT
+                raise
+            for row in rows:
+                bar = bar_fields(row) if isinstance(row, dict) else None
+                if bar:
+                    out[bar["symbol"]] = bar
+            if i + self._rest_chunk < len(symbols):
+                time.sleep(self._chunk_delay)
+        return out
 
     def _refs_due(self):
         """Đang trong giờ lấy tham chiếu mà chưa chụp cho hôm nay, và đã qua SNAPSHOT_EVERY từ lần chụp trước."""
