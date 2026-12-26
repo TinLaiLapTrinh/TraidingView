@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Tin tức · StockBoard{% endblock %}
+
+{% block content %}
+{# Bộ lọc gọn một hàng, căn giữa, không tiêu đề, không dòng mô tả (người dùng yêu cầu 26/12/2026): báo là ô chọn; nhóm ngành
+   là ô gõ có danh sách thả xuống, gõ tới đâu lọc tới đó, kèm số tin mỗi nhóm (news.js điền). Báo, nhóm, chữ tìm, trang đang
+   xem nằm trên URL (?nguon=CafeF&nhom=Ngân hàng&q=lãi suất&trang=2) để gửi link được. #}
+<section class="filter-panel nw-panel" aria-label="Lọc tin tức">
+  <div class="nw-bar">
+    <select id="nw-source" class="cond-select nw-source select-box-new" aria-label="Nguồn tin">
+      <option value="">Tất cả nguồn</option>
+      {% for s in sources %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+    </select>
+    <div class="nw-combo select-box-new" id="nw-combo">
+      <input type="text" id="nw-group" autocomplete="off" spellcheck="false" maxlength="40"
+             placeholder="Tất cả nhóm ngành" aria-label="Nhóm ngành" title="Bấm để xem các nhóm ngành, gõ để lọc nhanh. Nhóm gắn theo mã cổ phiếu và từ khóa trong bài, có bài bị sót hoặc xếp nhầm."
+             role="combobox" aria-autocomplete="list" aria-controls="nw-group-list" aria-expanded="false">
+      <button type="button" id="nw-group-toggle" class="nw-combo-toggle" tabindex="-1" aria-label="Mở danh sách nhóm ngành">▾</button>
+      <div id="nw-group-list" class="nw-combo-list" role="listbox" aria-label="Nhóm ngành" hidden></div>
+    </div>
+    <input type="search" id="nw-q" class="nw-search select-box-new" maxlength="60" autocomplete="off"
+           placeholder="Tìm tin (lãi suất, HPG…)" aria-label="Tìm tin"
+           title="Tìm trong tiêu đề, tóm tắt; gõ không dấu cũng được">
+  </div>
+  <p class="nw-sub muted">
+    <span id="nw-status" aria-live="polite">Đang tải…</span>
+  </p>
+</section>
+
+<div id="error" class="alert" hidden></div>
+
+<ol class="nw-list" id="nw-list"></ol>
+<nav class="nw-pager" id="nw-pager" aria-label="Trang tin" hidden></nav>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.APP = { refreshInterval: {{ refresh_interval | tojson }}, pageSize: {{ page_size | tojson }} };
+</script>
+<script src="{{ url_for('static', filename='js/news-core.js') }}"></script>
+<script src="{{ url_for('static', filename='js/news.js') }}"></script>
+{% endblock %}

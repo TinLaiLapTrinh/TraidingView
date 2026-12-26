@@ -56,7 +56,11 @@ app/services/
                          dần lịch sử vào instance/lai-suat-dulieukinhte.json (trang công khai chỉ có ~31 kỳ)
   stockbiz.py            nơi duy nhất gọi stockbiz.vn (lãi suất tiết kiệm từng ngân hàng, kèm ngày áp dụng); giữ 1 giờ,
                          lỗi thì nhớ lỗi 5 phút
-  cafef.py               nơi duy nhất gọi cafef.vn: dự phòng của Stockbiz (chỉ tại quầy, không có ngày áp dụng), đọc JSON
+  news.py                tin tức: RSS các báo (FEEDS, cả CafeF) và tin doanh nghiệp CafeF đọc ở đây; tin VNDirect qua
+                         HistoryClient.news; bỏ trùng, gắn mã (NOT_TICKERS) và nhóm (GROUP_KEYWORDS); giữ 3 phút, hết hạn thì
+                         trả bản cũ và đọc lại ở luồng nền. /api/news (trang /tin-tuc), /api/news/symbol (mục Tin tức của
+                         thanh bên phải, js/news-panel.js). Chỉ hiện tiêu đề, tóm tắt, ảnh của RSS kèm link bài gốc
+  cafef.py               lãi suất CafeF (tin tức CafeF ở news.py): dự phòng của Stockbiz (chỉ tại quầy, không có ngày áp dụng), đọc JSON
                          API nhúng trong <script id="ng-state">; route /api/rates/deposits ghi lý do vào trường fallback
   bankreports.py         nơi duy nhất gọi Vietnam Bank Reports (trang tĩnh, window.RAW): số BCTC quý 27 ngân hàng ->
                          rates.bank_yields (lợi suất tài sản sinh lời, chi phí vốn, NIM) cho /api/rates/banks; giữ 6 giờ
@@ -134,6 +138,8 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Trường trả về của `/api/panel/*`, `stock_panel.py` | `stock-panel.js`, `tests/test_stock_panel.py` |
 | Sự kiện `symboldata` (`symbol.js`), `chartinfo` (`history-chart.js`) | `stock-panel.js` (thanh Thông tin, gồm cả bảng Thông số cũ) |
 | `setOpen`, `window.SidePanel`, sự kiện `sidepanel` của `stock-panel.js`; nút `data-side` trong `symbol.html` | `assistant.js` (mục Trợ lý AI của thanh bên phải), `tests/test_assistant.py` (thứ tự nút) |
+| `FEEDS`, `NOT_TICKERS`, `GROUP_KEYWORDS`, trường trả về của `/api/news*` (`services/news.py`) | `tests/test_news.py`; `news-core.js` (`itemHtml` đọc `title`, `link`, `summary`, `image`, `published`, `source`, `topic`, `kind`, `files`, `also`, `symbols`), `news.js`, `news-panel.js` (`FILINGS` theo chữ của `VND_KINDS`), `tests/js/news.test.js`; feed mới phải đo lại giờ đăng (`parse_time`) và tốc độ tải; tên nhóm trong `GROUP_KEYWORDS` phải trùng `groups.py` |
+| Nút `data-side` trong `symbol.html` (Tin tức ngay dưới Trợ lý AI) | `tests/test_assistant.py` (thứ tự nút), `news-panel.js`, danh sách mục mở lại được trong `state.open` của `stock-panel.js` |
 | `ITEMS`, `OMO_SERIES` trong `rates.py`; trường trả về của `/api/rates*` (gồm `deposit_board`: summary, source, fallback) | `rates.js`, `tests/test_rates.py`, `tests/test_rate_sources.py`; `stockbiz.py` và `cafef.py` phải trả cùng dạng; mã chuỗi (sid) phải đo lại trên trang Dữ Liệu Kinh Tế (sai mã thì dòng trống, lịch sử 502) |
 | Danh sách chỉ số trong `market_index.py` | `tests/test_market_index.py`; đo lại tên mã ở DNSE, VNDirect, TradingView trước khi thêm (mã sai trả rỗng, không báo lỗi) |
 | Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |

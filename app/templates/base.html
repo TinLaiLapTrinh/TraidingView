@@ -50,6 +50,8 @@
     <a href="{{ url_for('pages.commodities_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.commodities_page' else '' }}">Hàng hóa</a>
     <a href="{{ url_for('pages.rates_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.rates_page' else '' }}">Lãi suất</a>
     <a href="{{ url_for('portfolio.page') }}" class="tab{{ ' active' if request.endpoint == 'portfolio.page' else '' }}">Quản lý danh mục</a>
+    {# Tin tức ghim ở cuối danh mục, sát đáy thanh (người dùng yêu cầu 26/12/2026): mục mới thêm vào danh mục đặt TRÊN dòng này #}
+    <a href="{{ url_for('pages.news_page') }}" class="tab tab-pin{{ ' active' if request.endpoint == 'pages.news_page' else '' }}">Tin tức</a>
   </nav>
 
   <main class="container">

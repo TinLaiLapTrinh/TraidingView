@@ -64,6 +64,14 @@ def rates_page():
     return render_template("rates.html", refresh_interval=REFRESH_SECONDS, slow_refresh=SLOW_REFRESH_SECONDS)
 
 
+@bp.get("/tin-tuc")
+def news_page():
+    """Trang Tin tức: tin tổng hợp các báo, lọc nhóm ngành, báo, chữ (services/news.py, số liệu từ /api/news)."""
+    from ..services.news import CACHE_TTL, PAGE_SIZE, SOURCES
+
+    return render_template("news.html", sources=SOURCES, refresh_interval=CACHE_TTL, page_size=PAGE_SIZE)
+
+
 @bp.get("/symbol/<ticker>")
 def symbol(ticker):
     # Mã ngành gõ tay có dấu hoặc chữ thường (NGANH:BĐS_TM): chuyển về đúng mã, không thì TICKER_RE báo 404.

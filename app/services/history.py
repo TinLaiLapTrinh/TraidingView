@@ -26,6 +26,9 @@ RATIOS_LATEST_URL = "https://api-finfo.vndirect.com.vn/v4/ratios/latest"
 FOREIGNS_URL = "https://api-finfo.vndirect.com.vn/v4/foreigns"
 PROPRIETARY_URL = "https://api-finfo.vndirect.com.vn/v4/proprietary_trading"
 EVENTS_URL = "https://api-finfo.vndirect.com.vn/v4/events"
+# Tin gắn mã (tagCodes) cho mục Tin tức của trang biểu đồ; services/news.py đọc bản ghi và lọc nhóm tin (đo 26/12/2026).
+NEWS_URL = "https://api-finfo.vndirect.com.vn/v4/news"
+NEWS_FIELDS = "newsTitle,newsAbstract,newsGroup,newsSource,newsDate,newsTime,newsUrl,dstockUrl,thumbnailUrl,tagCodes,attachments,locale"
 # Trang chủ (services/home.py, đối chiếu phiên 24/12/2026): số liệu từng sàn theo ngày, có cả phiên đang chạy.
 MARKET_PRICES_URL = "https://api-finfo.vndirect.com.vn/v4/vnmarket_prices"
 FINFO_PAGE_SIZE = 5000
@@ -359,6 +362,16 @@ class HistoryClient:
             return sorted(out, key=lambda r: r["ex_date"], reverse=True)
 
         return self._cached(("dividends", code, size), fetch)
+
+    def news(self, code, size=20):
+        """Tin gắn mã `code` (FPT), mới -> cũ: bản ghi thô của VNDirect {newsTitle, newsAbstract, newsGroup, newsSource,
+        newsDate, newsTime (giờ Việt Nam), newsUrl, thumbnailUrl, tagCodes, attachments, locale...}. Không giữ cache ở đây:
+        services/news.py giữ kết quả đã gộp các nguồn."""
+        # fields: bỏ newsContent (toàn văn HTML): 20 tin còn 19 KB thay vì 155 KB (đo 26/12/2026).
+        params = {"q": f"tagCodes:{code}", "sort": "newsDate:desc", "size": size, "fields": NEWS_FIELDS}
+        raw = self._get_json(NEWS_URL, params)
+        rows = raw.get("data") if isinstance(raw, dict) else None
+        return rows if isinstance(rows, list) else []
 
     # ---------- Trang chủ (services/home.py giữ kết quả, ở đây chỉ gọi mạng) ----------
     def market_prices(self, codes, size=20):

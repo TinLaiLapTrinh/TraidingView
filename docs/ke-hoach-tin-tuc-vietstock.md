@@ -1,6 +1,9 @@
 # Kế hoạch: tích hợp tin tức Vietstock (RSS)
 
-> Trạng thái: **chưa làm**, để phát triển sau. Khảo sát ngày 12/12/2026.
+> Trạng thái: **đã làm phần chính ngày 26/12/2026**, rộng hơn kế hoạch này: RSS của 7 báo (không chỉ Vietstock), trang
+> `/tin-tuc`, mục Tin tức ở thanh bên phải trang biểu đồ, tin theo mã lấy thêm từ CafeF và VNDirect. Code và số đo nguồn: docstring
+> đầu `app/services/news.py`. Chưa làm: đánh dấu tin lên nến, lưu lịch sử tin. TCBS activity-news đã trả 404 (26/12/2026).
+> Phần dưới là bản khảo sát ngày 12/12/2026, giữ để tham khảo.
 
 ## Tóm tắt
 
