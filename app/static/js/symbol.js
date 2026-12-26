@@ -15,8 +15,15 @@
     return "Bán mạnh";
   }
 
+  // Nút sao cạnh tên mã: thêm, bỏ mã ở danh mục theo dõi đang chọn (js/watchlist.js)
+  const starBox = $("sym-star");
+  const drawStar = () => { starBox.innerHTML = Watchlist.star(ticker); };
+  Watchlist.bind(starBox);
+  drawStar();
+
   let tvData = null; // dữ liệu TradingView gần nhất; giá realtime (nếu có) được đè lên khi vẽ
   let shownPrice = null;
+  let statsHtml = ""; // giá realtime vẽ lại liên tục: bảng chỉ số chỉ thay khi chữ đổi
 
   function render(tv) {
     const d = Realtime.overlay({ ...tv, ticker }); // khớp đúng ticker đã gửi cho /api/stream
@@ -66,9 +73,12 @@
       ["RSI (14)", fmt.num(d.rsi)],
       ["Tín hiệu kỹ thuật", recommendation(d.recommend)],
     ];
-    $("stats").innerHTML = stats
+    const html = stats
       .map(([k, v]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`)
       .join("");
+    if (html !== statsHtml) $("stats").innerHTML = statsHtml = html;
+    // Thanh thông tin bên phải (js/stock-panel.js) dùng chung số liệu này: giá, trần sàn, khối lượng, kỹ thuật...
+    document.dispatchEvent(new CustomEvent("symboldata", { detail: { ...d, signal: isNum(d.recommend) ? recommendation(d.recommend) : null } }));
   }
 
   async function load() {
@@ -100,10 +110,10 @@
       symbol: ticker,
       interval: "D",
       timezone: "Asia/Ho_Chi_Minh",
-      theme: "dark",
+      theme: Theme.light ? "light" : "dark", // biểu đồ nhúng của TradingView: đổi giao diện thì mở lại trang mới đổi theo
       style: "1",
       locale: "vi_VN",
-      backgroundColor: "#1e222d",
+      backgroundColor: Theme.chart.background,
       allow_symbol_change: false,
       hide_side_toolbar: false,
       support_host: "https://www.tradingview.com",
@@ -115,11 +125,13 @@
   document.addEventListener("symbolchange", (e) => {
     ticker = e.detail;
     tvData = shownPrice = null;
+    drawStar();
     document.title = `${ticker} · StockBoard`;
     $("sym-title").textContent = ticker;
     $("sym-desc").textContent = "Đang tải…";
     // Thay số bằng "—" chứ không xóa trắng: đầu trang co lại thì cả biểu đồ bên dưới nhảy mỗi lần đổi tab.
     for (const el of [$("sym-price"), $("sym-change"), ...$("stats").querySelectorAll(".v")]) el.textContent = "—";
+    statsHtml = "";
     $("sym-live").hidden = true;
     showError("");
     Realtime.watch([ticker]);

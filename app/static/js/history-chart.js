@@ -1,12 +1,17 @@
-/* Trang biểu đồ: nối thanh công cụ, dải tab, màn hình chia ô, ô tìm mã, bảng thông số, toàn màn hình với các ô biểu đồ.
+/* Trang biểu đồ: nối thanh công cụ, dải tab, màn hình chia ô, ô tìm mã, toàn màn hình với các ô biểu đồ.
  *
  *   chart-tabs.js    các tab, mỗi tab một hay nhiều đồ thị; đồ thị là một bộ ghi nhớ (mã, khung, chỉ báo, hình vẽ)
  *   chart-layout.js  đồ thị nào của tab nằm ở ô nào, kéo thả, vạch ngăn
  *   chart-cell.js    một ô: biểu đồ thật của một đồ thị
- *   chart-groups.js  hàng nút khối lượng, 5 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
+ *   chart-groups.js  hàng nút khối lượng, 6 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
  * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
+ * Nguồn nến của ô đang chọn đi sang thanh Thông tin bên phải (stock-panel.js) qua sự kiện "chartinfo" (sự kiện còn kèm số liệu
+ * dự phóng, thanh đó thôi hiện từ 25/12/2026).
  * Mở mã khác (bảng giá, ô tìm mã) là sang tab của mã đó, chưa có thì thêm tab (tabs.go): tab đang xem dở không bị thay.
- * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), bật sẵn Ichimoku dự phóng. */
+ * Riêng khi bật nút gạt "Liên kết mã" (nhớ trong trình duyệt): mọi đồ thị ở mọi tab cùng sang mã đó (tabs.retick).
+ * Lần đầu mở: toàn màn hình, một khung chính (Ngày) và hai khung phụ (Tuần, Tháng), chỉ có nến và khối lượng.
+ * Chuột phải trên biểu đồ: menu như FireAnt (khóa đường dọc, sao chép / cắt / dán hình vẽ, xóa hình vẽ, quay lại mã trước, tải lại trang).
+ * Gõ chữ khi không ở trong ô nhập nào: chữ vào ô tìm mã, Enter là sang mã đó. */
 
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -17,14 +22,107 @@
   const resButtons = [...document.querySelectorAll("#tf-group button")];
   const resButton = (res) => resButtons.find((b) => b.dataset.res === res);
   const usable = (res) => (resButton(res) ? res : "D"); // khung tab đã nhớ nhưng nay không còn nút
+  // Chỉ số nhóm ngành (NGANH:BDS_TM) chỉ có khung Ngày, Tuần, Tháng: các nút khác tắt khi ô đang xem mã ngành.
+  const isSector = (t) => String(t || "").startsWith(window.APP.sectorExchange + ":");
+  const noTradingView = new Set(window.APP.noTradingView || []); // chỉ số TradingView không có (HNX30, VNX50...)
+  const SECTOR_FRAMES = new Set(["D", "W", "M"]);
+  const SECTOR_HINT = "Chỉ số ngành chỉ có khung Ngày, Tuần, Tháng";
 
-  // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt.
+  // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt. Ichimoku dự phóng thôi bật sẵn (người dùng yêu cầu
+  // 23/12/2026): bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 4 (Trade, Cường độ, Tương quan). FORECAST_OFF: đã tắt nó ở các tab lưu từ trước chưa.
   const FORECAST = "ichimoku-forecast";
   const DEFAULTS = [
     { type: "volume" }, // chỉ báo mặc định (builtin): luôn có, ẩn được nhưng không xóa
-    { type: FORECAST },
   ];
+  const FORECAST_OFF = "stockboard.forecastOff";
+  const OUTLOOK = "tong-hop"; // chỉ báo Tổng hợp hướng giá: đang bật thì trợ lý AI nhận phiếu và vùng vận động của nó
   const SIDES = ["W", "M"]; // khung thời gian của hai khung phụ khi mở lần đầu
+
+  /* ---------- Menu chuột phải trên biểu đồ ----------
+   * Như menu chuột phải của FireAnt. Một menu cho cả trang, nổi trên mọi thứ (kể cả khi toàn màn hình), mở cho ô vừa bấm. */
+  const chartMenu = (() => {
+    const box = document.createElement("div");
+    box.className = "draw-menu chart-menu";
+    box.setAttribute("role", "menu");
+    box.setAttribute("aria-label", "Thao tác trên biểu đồ");
+    box.hidden = true;
+    document.body.appendChild(box);
+    let target = null; // { cell, t }: ô vừa bấm, thời điểm dưới con trỏ
+
+    const item = (act, text, off) => `<button type="button" role="menuitem" data-act="${act}"${off ? " disabled" : ""}>${esc(text)}</button>`;
+
+    function open(cell, x, y) {
+      const t = cell.timeAt(x);
+      const count = cell.drawings.count;
+      const shape = cell.drawings.selectedName; // chuột phải lên một hình thì hình đó vừa được chọn
+      target = { cell, t };
+      box.innerHTML =
+        (cell.pinned !== null
+          ? item("unpin", `Bỏ khóa đường dọc (${cell.pinLabel})`)
+          : item("pin", t === null ? "Khóa đường dọc của con trỏ" : `Khóa đường dọc tại ${cell.labelOf(t)}`, t === null)) +
+        `<hr>` +
+        item("copy", `Sao chép ${shape ? ChartDrawings.lower(shape) : "hình đang chọn"} (Ctrl+C)`, !shape) +
+        item("cut", `Cắt ${shape ? ChartDrawings.lower(shape) : "hình đang chọn"} (Ctrl+X)`, !shape) +
+        item("paste", "Dán hình đã sao chép (Ctrl+V)", !cell.drawings.canPaste) +
+        item("undo", "Hoàn tác hình vẽ (Ctrl+Z)", !cell.drawings.canUndo) +
+        `<hr>` +
+        item("last", "Xóa hình vẽ sau cùng", !count) +
+        item("all", `Xóa tất cả hình vẽ${count ? ` (${count})` : ""}`, !count) +
+        `<hr>` +
+        item("reset", "Đặt lại biểu đồ") +
+        item("back", "Quay lại mã trước", history.length < 2) +
+        item("reload", "Tải lại trang");
+      box.hidden = false;
+      // Sát con trỏ, lật vào trong khi gần mép cửa sổ.
+      const { offsetWidth: w, offsetHeight: h } = box;
+      box.style.left = `${x + w + 4 > innerWidth ? Math.max(4, x - w) : x}px`;
+      box.style.top = `${y + h + 4 > innerHeight ? Math.max(4, y - h) : y}px`;
+    }
+
+    function close() {
+      if (box.hidden) return false;
+      box.hidden = true;
+      target = null;
+      return true;
+    }
+
+    box.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button || button.disabled || !target) return;
+      const { cell, t } = target;
+      close();
+      const act = button.dataset.act;
+      if (act === "pin") cell.pin(t);
+      else if (act === "unpin") cell.pin(null);
+      else if (act === "copy") cell.drawings.copy();
+      else if (act === "cut") cell.drawings.cut();
+      else if (act === "paste") cell.drawings.paste();
+      else if (act === "undo") cell.drawings.undo();
+      else if (act === "last") cell.drawings.removeLast();
+      else if (act === "all") cell.drawings.removeAll();
+      else if (act === "reset") cell.resetView();
+      else if (act === "back") history.back(); // popstate đưa ô về mã trước; không còn gì trong trang thì về trang trước
+      else if (act === "reload") location.reload();
+    });
+    // Phím mũi tên đi giữa các mục, như menu của trình duyệt.
+    box.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const items = [...box.querySelectorAll("button:not(:disabled)")];
+      const k = items.indexOf(document.activeElement);
+      items[(k + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+    });
+    document.addEventListener("pointerdown", (e) => { if (!box.contains(e.target)) close(); }, true);
+    // Esc đóng menu trước mọi thứ khác (bỏ chọn hình vẽ, thu nhỏ biểu đồ): gắn ở pha capture, trước khi có ô nào.
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !close()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+    for (const type of ["resize", "blur"]) addEventListener(type, close);
+    document.addEventListener("wheel", (e) => { if (!box.contains(e.target)) close(); }, { passive: true });
+    return { open, close };
+  })();
 
   /* ---------- Các ô, các tab ---------- */
 
@@ -141,9 +239,20 @@
     const zoom = () => { layout.setZoom(!layout.zoom); syncZoom(); };
     const head = el.querySelector(".cell-head");
     head.querySelector(".cell-zoom").addEventListener("click", zoom);
+    // Menu chỉ báo của riêng ô này; như nút khung thời gian, chọn ô trước (bàn phím thì chưa có cú nhấn chuột chọn hộ).
+    head.querySelector(".cell-ind").addEventListener("click", (e) => {
+      if (cell !== active) tabs.select(cell.tab);
+      groups.menu(e.currentTarget);
+    });
     head.addEventListener("dblclick", (e) => { if (!e.target.closest("button, .cell-tf")) zoom(); });
     head.querySelector(".cell-out").addEventListener("click", () => tabs.detach(cell.tab));
     head.querySelector(".cell-close").addEventListener("click", () => tabs.closeChart(cell.tab));
+    // Chuột phải: menu của ô này (cú nhấn đã chọn ô trước). Đang cầm công cụ vẽ thì chuột phải là thôi vẽ, không mở menu.
+    el.querySelector(".hist-chart").addEventListener("contextmenu", (e) => {
+      if (e.defaultPrevented || !cell.tab) return;
+      e.preventDefault();
+      chartMenu.open(cell, e.clientX, e.clientY);
+    });
     layout.draggable(head, (target) => !target.closest("button") && { id: cell.tab, text: tabs.nameOf(cell.tab) });
     return cell;
   }
@@ -174,6 +283,7 @@
     layout.draw(inSlot.map((c) => c && c.el), names);
     card.classList.toggle("split", layout.split);
     for (const cell of inSlot) if (cell) cell.indicators.setFull(isFull() || layout.split);
+    inSlot.forEach((cell, i) => cell && cell.setExtra(layout.split && i > 0)); // ô thêm luôn ở chế độ Cố định, xem chart-cell.js
     for (const [cell, tab] of opening) cell.open(tab);
     activate(cellOf(tabs.current.id));
     tabs.mark(ids.filter(Boolean));
@@ -223,6 +333,7 @@
     if (active.ticker === headTicker) return;
     headTicker = window.APP.ticker = active.ticker;
     $("tv-link").href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(headTicker);
+    $("tv-link").hidden = isSector(headTicker) || noTradingView.has(headTicker); // chỉ số ngành do app tự tính, TradingView không có
     document.dispatchEvent(new CustomEvent("symbolchange", { detail: headTicker })); // symbol.js: đầu trang, giá realtime
   }
 
@@ -233,11 +344,16 @@
 
   /* Nút khung thời gian của một ô: trên dòng tên của nó, hoặc trên thanh công cụ. */
   function syncFrames(cell, buttons = cell.el.querySelectorAll(".cell-tf button")) {
+    const sector = isSector(cell.ticker);
     for (const b of buttons) {
       const on = b.dataset.res === cell.res;
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
       if (/^\d+S$/.test(b.dataset.res)) b.hidden = !cell.seconds; // nến giây gom từ lệnh khớp DNSE
+      const off = sector && !SECTOR_FRAMES.has(b.dataset.res);
+      b.disabled = off;
+      if (off) b.title = SECTOR_HINT;
+      else if (b.title === SECTOR_HINT) b.removeAttribute("title");
     }
   }
 
@@ -259,11 +375,11 @@
 
   for (const b of resButtons) b.addEventListener("click", () => { if (b.dataset.res !== active.res) active.load(b.dataset.res); });
   for (const b of adjButtons) b.addEventListener("click", () => active.setRaw(b.dataset.adj === "0"));
-  for (const b of scaleButtons) b.addEventListener("click", () => active.setScaleMode(b.dataset.scale)); // Cố định giữ đúng thang giá đang thấy
+  for (const b of scaleButtons) b.addEventListener("click", () => active.setScaleMode(b.dataset.scale)); // "fixed" (nút Tự động) giữ đúng thang giá đang thấy
   $("view-reset").addEventListener("click", () => active.resetView());
   $("ind-picker-btn").addEventListener("click", () => active.indicators.openPicker());
 
-  /* ---------- Dự phóng: chọn 10 / 26 phiên, số liệu ở bảng bên phải ---------- */
+  /* ---------- Dự phóng: chọn 5 / 10 / 15 / 20 / 26 phiên, số liệu ở thanh Thông tin bên phải ---------- */
 
   const aheadButtons = [...document.querySelectorAll("#ahead-group [data-ahead]")];
   for (const b of aheadButtons) {
@@ -273,9 +389,15 @@
   /* ---------- Khối lượng, các nhóm chỉ báo ---------- */
 
   const groups = ChartGroups.create({
-    bar: $("study-bar"),
+    bar: $("study-groups"),
+    chips: $("forecast-chips"),
     panel: $("study-set"),
     cell: () => active,
+    cells: () => cells.filter((c) => c.tab && layout.slots.includes(c.tab)),
+    /* Đồ thị của tab đang mở mà đang ẩn (không có ô): sửa thẳng bản lưu, mở ra là đúng như các ô khác. */
+    stash(type, plots, visible) {
+      for (const id of tabs.charts) if (!layout.slots.includes(id)) ChartIndicators.store.show(id, type, plots, visible);
+    },
     /* Chữ người dùng gõ ("vcb", "HOSE:VCB") → mã đầy đủ. Chỉ nhận sàn mà biểu đồ này lấy được nến. */
     async resolve(text) {
       const typed = text.trim().toUpperCase();
@@ -288,50 +410,37 @@
     },
   });
 
-  const infoPanel = $("info-panel");
-  const infoRows = $("info-forecast");
-  let infoHtml = "";
+  let chartInfo = null; // số liệu vừa gửi thanh Thông tin
+  let chartKey = "";
 
   function syncForecast() {
     groups.sync();
     const shown = active.indicators.find(FORECAST);
     const ahead = shown ? shown.params.ahead : 0;
     for (const b of aheadButtons) {
-      const on = Number(b.dataset.ahead) === ahead; // số khác 10, 26 (đặt trong Cài đặt): không nút nào sáng
+      const on = Number(b.dataset.ahead) === ahead; // số không có nút (đặt trong Cài đặt): không nút nào sáng
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
     }
-    if (infoPanel.hidden) return;
-    $("info-frame").textContent = `${active.ticker.split(":").pop()} · khung ${resButton(active.res)?.textContent.trim() || active.res}${ahead ? ` · ${ahead} nến tới` : ""}`;
-    const rows = !shown
-      ? `<dd class="muted">Đang tắt. Bấm 10 hoặc 26 ở mục Dự phóng trên thanh công cụ để bật.</dd>`
-      : shown.rows.map(({ label, text }) => `<dt>${esc(label)}</dt><dd>${esc(text)}</dd>`).join("") || `<dd class="muted">Chưa có số liệu.</dd>`;
-    if (rows === infoHtml) return; // giá realtime tính lại liên tục: chữ không đổi thì để yên cho người đọc bôi đen, cuộn
-    infoHtml = rows;
-    infoRows.innerHTML = rows;
+    // Thanh Thông tin (stock-panel.js): mục Dự phóng và dòng nguồn nến. Giá realtime làm hàm này chạy liên tục (tới 4 lần
+    // mỗi giây): chỉ báo tin khi chữ thật sự đổi, để thanh không vẽ lại vô ích và người đọc vẫn bôi đen, cuộn được.
+    const detail = {
+      ticker: active.ticker,
+      frame: resButton(active.res)?.textContent.trim() || active.res,
+      ahead,
+      rows: shown ? shown.rows.map(({ label, text }) => ({ label, text })) : null,
+      note: active.note,
+    };
+    const key = JSON.stringify(detail);
+    if (key === chartKey) return;
+    chartKey = key;
+    chartInfo = detail;
+    document.dispatchEvent(new CustomEvent("chartinfo", { detail }));
   }
-
-  /* ---------- Bảng thông số ---------- */
 
   const remember = (key, on) => { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) { /* không nhớ được thì thôi */ } };
   const recall = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
-  const INFO_KEY = "stockboard.infoPanel";
   const FULL_KEY = "stockboard.chartFull";
-
-  function setInfo(on) {
-    infoPanel.hidden = !on;
-    $("info-btn").setAttribute("aria-pressed", String(on));
-    if (active) syncForecast();
-  }
-  $("info-btn").addEventListener("click", () => {
-    setInfo(infoPanel.hidden);
-    remember(INFO_KEY, !infoPanel.hidden);
-  });
-  $("info-close").addEventListener("click", () => {
-    setInfo(false);
-    remember(INFO_KEY, false);
-    $("info-btn").focus();
-  });
 
   function syncZoom() {
     for (const cell of cells) {
@@ -344,15 +453,37 @@
 
   /* ---------- Đổi mã ---------- */
 
-  /* Tìm mã: sang tab của mã đó. Nút mắt xích đang tách thì chỉ ô đang chọn đổi mã, ví dụ để VNINDEX đứng cạnh. */
+  /* Tìm mã: sang tab của mã đó. Nút mắt xích đang tách thì chỉ ô đang chọn đổi mã, ví dụ để VNINDEX đứng cạnh.
+   * Nút gạt "Liên kết mã" đang bật thì mọi đồ thị ở mọi tab cùng sang mã đó, tab đang mở vẫn là tab đang mở. */
   function openSymbol(next) {
-    if (layout.split && !layout.linked) active.setSymbol(next);
+    if (synced) syncAll(next);
+    else if (layout.split && !layout.linked) active.setSymbol(next);
     else tabs.go(next);
   }
 
+  /* ---------- Nút gạt "Liên kết mã": đồng bộ mã ở mọi tab ---------- */
+
+  const SYNC_KEY = "stockboard.syncSymbols";
+  const syncBox = $("sync-symbols");
+  let synced = recall(SYNC_KEY) === "1";
+  syncBox.checked = synced;
+
+  function syncAll(next) {
+    tabs.retick(next);
+    arrange(); // ô đang hiện đổi mã ngay; đồ thị ở tab khác đổi khi mở tab đó
+  }
+
+  // Bật lên thì mọi tab theo ngay mã của ô đang chọn, như nút đồng bộ mã của TradingView.
+  syncBox.addEventListener("change", () => {
+    synced = syncBox.checked;
+    remember(SYNC_KEY, synced);
+    if (synced) syncAll(active.ticker);
+    syncLink();
+  });
+
   const linkBtn = $("link-btn");
   function syncLink() {
-    linkBtn.hidden = !layout.split;
+    linkBtn.hidden = !layout.split || synced; // đang liên kết mã thì mọi ô cùng mã, nút mắt xích không còn tác dụng
     linkBtn.setAttribute("aria-pressed", String(layout.linked));
     linkBtn.title = layout.linked
       ? "Đang nối: tìm mã thì mở cả bộ ô của mã đó ở tab riêng. Bấm để tách: tìm mã chỉ đổi ô đang chọn"
@@ -373,7 +504,10 @@
   addEventListener("popstate", (e) => {
     const next = tickerOf(location.pathname);
     const id = e.state && e.state.tab;
-    if (!tabs.has(id)) tabs.go(next);
+    if (synced) {
+      if (tabs.has(id) && id !== tabs.current.id) tabs.select(id);
+      syncAll(next);
+    } else if (!tabs.has(id)) tabs.go(next);
     else if (id === tabs.current.id) active.setSymbol(next);
     else tabs.select(id, { ticker: next });
   });
@@ -405,8 +539,23 @@
     openSymbol(next);
   });
 
-  // Đầu trang, bảng thông số và ghi chú nguồn giá cũng bị che khi toàn màn hình: mang vào bảng bên phải.
-  const [quoteHead, stats, histNote] = ["quote-head", "stats", "hist-note"].map($);
+  // Gõ mã ngay trên biểu đồ (như TradingView): bấm vào biểu đồ rồi gõ chữ thì chữ vào ô tìm mã, danh sách hiện ra, Enter là sang mã đó
+  // (ô tìm mã tự bắt Enter). Chỉ bắt đầu bằng chữ cái; đang ở ô nhập, hộp thoại, hay giữ Ctrl/Alt (phím tắt) thì để yên.
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || !/^[a-z]$/i.test(e.key)) return;
+    if (document.querySelector("dialog[open]")) return;
+    if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+    const input = searchBox.querySelector("input");
+    chartMenu.close();
+    e.preventDefault(); // chữ này do mình điền, trình duyệt không gõ thêm lần nữa
+    input.focus();
+    input.value = e.key;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  // Đầu trang, bảng chỉ số và ghi chú nguồn giá bị che khi toàn màn hình: thanh Thông tin bên phải có đủ các số này.
+  // Nút gạt sáng / tối cũng nằm trên thanh trên cùng: toàn màn hình thì mang lên cuối dải tab, vẫn là "phía trên cùng".
+  const themeSwitch = $("theme-switch");
 
   function setFull(on) {
     if (on === isFull()) return;
@@ -415,12 +564,10 @@
     document.body.classList.toggle("chart-full", on);
     if (on) {
       card.querySelector(".chart-toolbar").prepend(searchBox);
-      $("info-page").append(quoteHead, stats);
-      $("info-note").append(histNote);
+      if (themeSwitch) card.querySelector(".chart-top").append(themeSwitch);
     } else {
       topbar.insertBefore(searchBox, searchHome);
-      card.before(quoteHead, stats);
-      card.append(histNote);
+      if (themeSwitch) topbar.append(themeSwitch);
     }
     fullBtn.setAttribute("aria-pressed", String(on));
     fullBtn.querySelector(".label").textContent = on ? "Thu nhỏ" : "Toàn màn hình";
@@ -437,6 +584,7 @@
   // Esc đóng hộp thoại, danh sách tìm mã hay nét đang vẽ trước, rồi bảng cài đặt nhóm, rồi thu ô đang phóng to; không còn gì thì mới thu nhỏ.
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    if (chartMenu.close()) return;
     if (groups.close()) return;
     if (layout.zoom) {
       layout.setZoom(false);
@@ -446,13 +594,26 @@
     }
   });
 
-  setInfo(recall(INFO_KEY) === "1");
+  // Một lần, trước khi ô nào mở tab: tắt Ichimoku dự phóng ở các tab đã lưu khi nó còn bật sẵn. Bật lại sau đó thì giữ.
+  if (recall(FORECAST_OFF) !== "1") {
+    try { ChartIndicators.store.forget(FORECAST); } catch (_) { /* hết chỗ lưu: để nguyên */ }
+    remember(FORECAST_OFF, true);
+  }
   setFull(recall(FULL_KEY) !== "0"); // trước khi dựng ô: chỉ báo ở khung riêng khỏi phải dựng hai lần
   if (tabs.first) layout.choose(ChartLayout.START);
   if (tabs.current.ticker === window.APP.ticker) show(tabs.current);
+  else if (synced) { tabs.retick(window.APP.ticker); show(tabs.current); } // mở trang của mã khác từ bảng giá: mọi tab theo mã đó
   else tabs.go(window.APP.ticker);
   addEventListener("pagehide", () => {
     for (const cell of cells) cell.keepView();
     ChartCell.saveViews();
   });
+
+  /* Trợ lý AI (assistant.js) đọc ô đang chọn để dựng ngữ cảnh: mã, khung, loại giá, nến, số liệu dự phóng và Tổng hợp nếu đang bật. */
+  window.ChartPage = {
+    get active() { return active; },
+    forecastRows: () => (active && active.indicators.find(FORECAST)?.rows) || [],
+    outlookRows: () => (active && active.indicators.find(OUTLOOK)?.rows) || [],
+    get info() { return chartInfo; }, // thanh Thông tin nạp sau file này: đọc bản cuối, sau đó nghe sự kiện "chartinfo"
+  };
 })();

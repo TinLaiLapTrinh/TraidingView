@@ -1,6 +1,6 @@
 # Kịch bản giá: đang dựa vào những yếu tố nào
 
-> Nói về hai **đường trắng "Kịch bản giá"** của Ichimoku dự phóng, theo code ngày 20/12/2026. Web và trang backtest dùng cùng một công thức.
+> Nói về hai **đường trắng "Kịch bản giá"** của Ichimoku dự phóng, theo code ngày 22/12/2026. Web và trang backtest dùng cùng một công thức.
 > Công thức các đường khác và toàn bộ số đo: [phụ lục Ichimoku dự phóng](cong-thuc-chi-bao-ky-thuat.md#phụ-lục-ichimoku-dự-phóng).
 
 ## 1. Tóm tắt
@@ -8,6 +8,7 @@
 - **Chỉ dự báo 10 nến tới** (trước 20/12/2026 là 26), cho cả kịch bản giá lẫn các đường Ichimoku. Xa hơn thì đường Ichimoku sai nhanh: Kijun khung Ngày trúng 79% ở nến 10, chỉ còn 35% ở nến 26 (trúng = lệch không quá 1 ATR).
 - **Không đoán một đường giá nữa, mà xét hai kịch bản: lên và xuống.** Mỗi kịch bản có vùng đích, xác suất và số nến để tới đó. Kịch bản xác suất cao hơn vẽ đậm, kịch bản kia vẽ mảnh.
 - **Vùng đích ưu tiên Kijun, khe mây, mây mỏng** của đủ 5 khung 1 giờ, 4 giờ, Ngày, Tuần, Tháng. Mốc khác chỉ tính bằng 1/4.
+- **Từ 22/12/2026, đích luôn là chỗ có khe mây hoặc mây mỏng nếu có**, xét trước ba khung ưu tiên: dự phóng 10 nến xét các khung nhỏ (đang xem Ngày thì 1 giờ, 4 giờ, Ngày), 26 nến xét các khung lớn (Ngày, Tuần, Tháng). Khung khác vẫn tính, bằng nửa điểm. Kijun cùng chỗ làm vùng nặng điểm hơn; giá đã vượt Kijun và hướng về mây thì thêm điểm.
 - **Nhiều khung trùng nhau thì vùng mạnh hơn:** các mốc nằm sát nhau gom thành một vùng và cộng điểm.
 - **Bollinger Bands (20, 2)** đã thêm vào: hai dải là mốc đích, và có dòng báo dải đang co hay phình.
 - **Mức tin cậy:** kịch bản chính đúng khoảng **55%** số lần (khung Ngày). Khi báo từ 60% trở lên thì đúng 64%, nhưng chỉ 31% số lần báo được như vậy. **Khung Tháng không đáng tin:** báo 64% mà chỉ đúng 52%.
@@ -21,8 +22,8 @@ Khoảng cách tính bằng **ATR** (biên độ dao động trung bình một n
 |---|---|---|
 | 1. Dựng kịch bản | Lấy 100 đoạn giá cũ dài 10 nến của chính mã đó và 100 bản lật ngược, đặt vào giá hiện tại | 200 cách giá có thể đi, theo đúng kiểu dao động của mã đó |
 | 2. Mây cản | Đoạn nào đi sâu vào mây thì nhẹ ký hơn | Mây dày khó xuyên, mây mỏng gần như không cản |
-| 3. Tìm vùng | Mốc cách nhau không quá 0,5 ATR gom thành một vùng. Kijun, khe mây, mây mỏng: 1 điểm mỗi khung. Mốc khác: 0,25 điểm | Vùng nhiều khung trùng nhau thì điểm cao |
-| 4. Chọn đích | Mỗi phía lấy vùng có điểm × khả năng chạm lớn nhất, cách giá khoảng 0,6 tới 5 ATR | Mạnh mà quá xa thì không chọn |
+| 3. Tìm vùng | Mốc cách nhau không quá 0,5 ATR gom thành một vùng. Kijun, khe mây, mây mỏng: 1 điểm mỗi khung ưu tiên, 0,5 điểm khung khác. Mốc khác: 0,25 điểm | Vùng nhiều khung trùng nhau thì điểm cao |
+| 4. Chọn đích | Mỗi phía, cách giá khoảng 0,6 tới 5 ATR: vùng có khe mây, mây mỏng đứng trước, lấy vùng có điểm phần mây × khả năng chạm lớn nhất. Không có vùng mây thì lấy vùng có điểm × khả năng chạm lớn nhất. Giá đã ở bên kia Kijun của khung ưu tiên thì vùng mây phía đó thêm 0,5 điểm mỗi khung | Mạnh mà quá xa thì không chọn |
 | 5. Đếm | Trong 200 cách đi, bao nhiêu cách chạm vùng trên trước, bao nhiêu chạm vùng dưới trước. Đường đi tới vùng nhiều điểm được nặng thêm, khoảng 10% mỗi điểm | Nhiều mốc ưu tiên thì xác suất nhỉnh lên |
 | 6. Xác suất | Trung bình của số đếm ở bước 5 và tỉ lệ khoảng cách | Vùng gần hơn thì dễ chạm trước hơn |
 
@@ -54,8 +55,8 @@ Số nến để tới đích là nến mà một nửa số đường của ph�
 
 | Yếu tố | Điểm | Vai trò |
 |---|---|---|
-| **Kijun của 5 khung** | 1 mỗi khung | Đích ưu tiên. Kijun của khung đang xem được cho di chuyển theo từng kịch bản, vì giá đi thì Kijun cũng đi và hai bên thường gặp nhau giữa đường |
-| **Khe mây, mây mỏng của 5 khung** | 1 mỗi khung | Đích ưu tiên, tính ở giữa khe |
+| **Kijun của 5 khung** | 1 mỗi khung ưu tiên, 0,5 khung khác | Đích ưu tiên. Kijun của khung đang xem được cho di chuyển theo từng kịch bản, vì giá đi thì Kijun cũng đi và hai bên thường gặp nhau giữa đường |
+| **Khe mây, mây mỏng của 5 khung** | 1 mỗi khung ưu tiên, 0,5 khung khác | Đích đứng trước mọi mốc khác, tính ở giữa khe |
 | **Dao găm DG65, DG129** | 0,25 | Đích phụ. Nằm giữa đường thì ghi "qua DG65" trong chú thích |
 | **Senkou B** | 0,25 | Đích phụ, chỉ ở chỗ mây dày từ 1 ATR |
 | **Đỉnh, đáy cũ** | 0,25 | Đích phụ: đỉnh hoặc đáy gần nhất mỗi phía, trong 129 nến |
@@ -137,6 +138,15 @@ Kijun, Tenkan ở nến 10 vốn đã đúng như vậy từ trước; cái mớ
 
 Bốn cột đều được báo khoảng 55–57%. Nghĩa là **vùng có từ 2 mốc trùng nhau thì số báo đang lạc quan hơn thật**: khoảng 3–6 điểm % ở khung 4 giờ, Ngày, Tuần; 1–2 điểm % ở khung 1 giờ.
 
+### Luật "mây trước" từ 22/12/2026
+
+Đo trên 60 mã, nến ngày, kiểm từ 2023 (khung 1 giờ, 4 giờ chưa đo được trên quá khứ):
+
+- **Xác suất báo ra vẫn khớp.** Tầm 10 nến: báo 55% thật 53%, báo 65% thật 66%, báo 75% thật 72%. Tầm 26 nến: báo 65% thật 64%, báo 75% thật 72%.
+- Đích xa hơn trước (mây thường xa hơn mốc gần nhất), nên **không chạm vùng nào trong 10 nến tăng lên khoảng 23%**, trước đây 9%.
+- **Cộng điểm khi giá đã vượt Kijun không giúp**, làm số báo ra kém đi chừng 0,1%. Vẫn giữ vì đây là cách đọc người dùng chọn.
+- **Thêm chỉ báo khác hay tín hiệu nến + khối lượng vào xác suất cũng không giúp:** 2023, 2024 kém đi, 2025 tốt hơn chưa tới 0,5%. Nên không đưa vào công thức; dòng "Tín hiệu" chỉ để tham khảo.
+
 ### Từng yếu tố cản hay hút giá
 
 Đo trên nến ngày từ 2013 (25.431 mốc), lúc còn dự báo 26 nến. Mỗi mốc được so với **một mốc giả** cách giá đúng bằng vậy nhưng ở phía ngược lại. Mốc thật mà không khác mốc giả thì coi như không có tác dụng.
@@ -179,6 +189,8 @@ Tên hằng số giống nhau ở hai file: web `app/static/js/indicators/ichimo
 | Dự báo mấy nến | Web: trong cài đặt chỉ báo ("Dự phóng tới trước", 1 – 26). Backtest: `H` |
 | Đích gần nhất, xa nhất cách giá mấy ATR | Web: `reachOf`. Backtest: `AWAY`, `FAR`. Cả hai tính theo số nến dự báo |
 | Điểm của mốc không ưu tiên | `OTHER` |
+| Điểm của Kijun, mây ngoài ba khung ưu tiên; từ mấy nến thì ưu tiên khung lớn | `AWAY_FRAME`, `LONG_FROM` |
+| Điểm cộng cho vùng mây khi giá đã vượt Kijun | `BEYOND` |
 | Vùng nhiều điểm kéo xác suất mạnh hay nhẹ, tính tối đa mấy điểm | `PULL`, `MOST` |
 | Xác suất dựa vào mô phỏng hay khoảng cách nhiều hơn | `BLEND` |
 | Từ bao nhiêu % thì ghi "khá", "cao" | `SURE` (chỉ web) |
@@ -186,7 +198,7 @@ Tên hằng số giống nhau ở hai file: web `app/static/js/indicators/ichimo
 | Bollinger: chu kỳ, độ lệch | `BAND_N`, `BAND_K` |
 | Mây cản mạnh hay nhẹ | `RESIST` |
 | Các mốc cách nhau bao xa thì gom một vùng | Web: trong cài đặt chỉ báo. Backtest: `ZONE` |
-| Chu kỳ 17 – 26 – 52, mây mỏng là dưới mấy ATR | Web: trong cài đặt chỉ báo. Backtest: `LINES`, `THIN` |
+| Chu kỳ (web mặc định 9 – 17 – 26, backtest 17 – 26 – 52), mây mỏng là dưới mấy ATR | Web: trong cài đặt chỉ báo. Backtest: `LINES`, `THIN` |
 
 Cách tính nằm ở `marksOf`, `aimOf`, `scenarioOf`, `multiFrame` (web) và `marks_of`, `aim_of`, `plan_of`, `zone_rows` (backtest). Sửa một bên thì phải sửa bên kia, rồi đo lại các số ở trên. `PULL` mạnh hơn 0,1 thì số báo ra bắt đầu lệch xa kết quả thật.
 

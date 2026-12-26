@@ -63,13 +63,16 @@
       period("dg1", "DG trung", "DG trung hạn – số phiên", 65),
       period("dg2", "DG dài", "DG dài hạn – số phiên", 129),
     ],
+    // Màu, độ đậm người dùng chọn ngày 22/12/2026, dùng chung cho Ichimoku dự phóng: Tenkan xanh biển, Kijun nâu đỏ, Chikou xanh lá,
+    // DG65 vàng, DG129 cam. Tenkan, Kijun, hai dao găm Đậm (weight 3); Chikou đậm nhất (weight 4). Mức đậm: WEIGHTS trong chart-indicators.js.
     plots: [
-      { key: "tenkan", label: "Tenkan", color: "#2962ff", note: (p) => middle(p.tenkan) },
-      { key: "kijun", label: "Kijun", color: "#b71c1c", note: (p) => middle(p.kijun) },
+      { key: "tenkan", label: "Tenkan", color: "#2962ff", weight: 3, note: (p) => middle(p.tenkan) },
+      { key: "kijun", label: "Kijun", color: "#b71c1c", weight: 3, note: (p) => middle(p.kijun) },
       {
         key: "chikou",
         label: "Chikou",
         color: "#43a047",
+        weight: 4,
         offset: (p) => -p.chikou,
         note: (p) => `Giá đóng cửa của ${p.chikou} nến sau, vẽ lùi về đây để so với giá lúc này.`,
       },
@@ -97,8 +100,8 @@
         color2: "#f44336", // Senkou B trên Senkou A
         offset: (p) => p.shift,
       },
-      { key: "dg1", label: (p) => `DG${p.dg1}`, color: "#e040fb", note: (p) => dagger(p.dg1) },
-      { key: "dg2", label: (p) => `DG${p.dg2}`, color: "#00bcd4", note: (p) => dagger(p.dg2) },
+      { key: "dg1", label: (p) => `DG${p.dg1}`, color: "#ffd600", weight: 3, note: (p) => dagger(p.dg1) },
+      { key: "dg2", label: (p) => `DG${p.dg2}`, color: "#ff8f00", weight: 3, note: (p) => dagger(p.dg2) },
     ],
     label: (p) => `Ichimoku ${p.tenkan} ${p.kijun} ${p.senkouB} ${p.shift} ${p.chikou} · ${p.dg1} ${p.dg2}`,
     compute: ichimoku,

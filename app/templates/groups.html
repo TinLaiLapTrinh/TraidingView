@@ -2,6 +2,23 @@
 {% block title %}Nhóm ngành · StockBoard{% endblock %}
 
 {% block content %}
+{# Đồ thị chung: chỉ số chính thức của sở (services/market_index.py), mở ở tab mới như nút đồ thị của từng nhóm ngành #}
+<section class="filter-panel idx-panel" aria-labelledby="idx-h">
+  <h2 class="filter-h" id="idx-h">Chỉ số thị trường <span class="muted">· đồ thị chung</span></h2>
+  {% for category, items in market_indexes %}
+  <div class="idx-row">
+    <span class="idx-cat muted">{{ category }}</span>
+    <div class="chips">
+      {% for ix in items %}
+      <a class="chip" href="{{ url_for('pages.symbol', ticker=ix.ticker) }}" target="_blank" rel="noopener"
+         title="{{ ix.desc }} ({{ ix.ticker }}). Mở đồ thị ở tab mới">{{ ix.name }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  <p class="idx-note muted">Gõ tên chỉ số ở ô tìm mã cũng được: VN30, mid cap, vốn hóa nhỏ, HNX30… Gõ "chỉ số" để xem cả danh sách.</p>
+</section>
+
 <section class="filter-panel">
   <h2 class="filter-h">Toàn bộ mã theo nhóm ngành</h2>
   <div class="toolbar groups-toolbar">
@@ -17,6 +34,7 @@
 <div id="g-error" class="alert" hidden></div>
 
 <div class="groups-grid" id="g-grid"></div>
+<div class="groups-more muted" id="g-more" aria-live="polite" hidden></div>
 {% endblock %}
 
 {% block scripts %}

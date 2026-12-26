@@ -33,6 +33,14 @@ Mọi chuỗi từ API (tên công ty, mã, nhóm ngành) phải qua `esc()` tr�
 - **Tự làm mới** chỉ khi tab đang hiện: `if (!document.hidden)`.
 - **Giá TradingView chậm hơn DNSE:** khi vẽ lại bằng dữ liệu TradingView, đè giá realtime lên bằng `Realtime.overlay(row)`, nếu không giá sẽ nhảy lùi.
 - **Múi giờ:** nến ngày hiển thị với `timeZone: "UTC"`; giờ khớp lệnh với `"Asia/Ho_Chi_Minh"`.
+- **File tĩnh luôn qua `url_for('static', ...)`:** `app/__init__.py` tự gắn `?v=<giờ sửa file>`, nên sửa JS/CSS xong trình duyệt tải bản mới, không trộn file cũ với file mới. Đừng viết tay `/static/...`.
+- **Đặt khung nhìn biểu đồ khi đã có bề rộng:** trang mở ở tab nền có `timeScale().width()` bằng 0; `showView()` của `chart-cell.js` chờ `subscribeSizeChange` rồi mới đặt, nếu không cả lịch sử bị dồn lại.
+- **`chart.priceScale("right").applyOptions(...)` ghi cả vào cài đặt chung của biểu đồ**, và pane tạo sau đó lấy theo cài đặt chung. Vì vậy nút Tự động (`autoScale: false` ở pane giá) từng làm pane chỉ báo mới trống. `attach()` trong `chart-indicators.js` bật lại `autoScale` cho pane mới. Đặt tùy chọn thang giá khác thì nhớ chỗ này.
+- **Một chỉ báo lỗi không kéo theo chỉ báo khác:** `Instance.recompute` (`chart-indicators.js`) bắt lỗi từng chỉ báo, ghi `console.error` và hiện "lỗi khi tính" ở chú thích; trước đây một chỉ báo ném lỗi làm các pane sau trống đường.
+
+## Trợ lý AI
+
+Mục thứ 4 "Trợ lý AI" của thanh bên phải trang biểu đồ (`assistant.js`, phần thuần ở `assistant-core.js`; nút do `symbol.html` dựng khi trợ lý bật). Khung chat do `assistant.js` dựng một lần, gắn vào `#side-panel` cạnh `.sp-body`; mở, đóng qua `window.SidePanel` và sự kiện `sidepanel` của `stock-panel.js`. Trang không có thanh đó (widget TradingView) thì vẫn là nút tròn góc trái dưới. Ngữ cảnh lấy từ ô đang chọn qua `window.ChartPage.active` (nến của ô: `cell.candles`), chỉ báo tính lại bằng chính `Indicators` với tham số mặc định. Nút cách đáy 72px để không che logo TradingView. Câu trả lời chạy nền trên server: tin chưa xong nằm ở localStorage `stockboard.assistant.pending`, mở trang lần sau thì hỏi lại và báo. Chữ của mô hình chỉ vào trang qua `AssistantCore.markdown` (đã thoát HTML).
 
 ## Thêm một trang
 
@@ -43,9 +51,10 @@ Mọi chuỗi từ API (tên công ty, mã, nhóm ngành) phải qua `esc()` tr�
 
 ## CSS
 
-Một file `style.css`, chia phần bằng chú thích `/* ---------- Tên ---------- */`. Giao diện chỉ có nền tối.
+Một file `style.css`, chia phần bằng chú thích `/* ---------- Tên ---------- */`. Có hai giao diện: tối (`:root`) và sáng (`[data-theme="light"]`), đổi bằng nút gạt trên thanh trên cùng (từ 24/12/2026).
 
-- Dùng biến màu ở `:root` (`--bg`, `--panel`, `--border`, `--text`, `--muted`, `--accent`, `--up`, `--down`, `--flat`, `--ceil`, `--floor`), không viết mã màu mới nếu đã có biến tương ứng.
+- Dùng biến màu ở `:root` (`--bg`, `--panel`, `--border`, `--text`, `--muted`, `--accent`, `--up`, `--down`, `--flat`, `--ceil`, `--floor`, `--shadow`, `--overlay`, `--pressed`...), không viết mã màu mới nếu đã có biến tương ứng. Thêm biến mới thì khai báo ở cả hai khối, và nếu nằm trong phần CSS trang backtest chép (thanh vẽ, bảng chia khung) thì thêm vào `:root` của `mo_phong_backtest.py` (có test kiểm tra).
+- Màu vẽ bằng canvas, JavaScript: nền biểu đồ lấy từ `Theme.chart` (`common.js`), màu của chỉ báo đi qua `ink()` (`chart-indicators.js`): khi nền sáng, trắng và xám nhạt đổi sang màu chữ, màu quá sáng (vàng, xanh lá nhạt) tối dần tới khi nổi trên nền trắng 3:1, giữ sắc. Màu mặc định của chỉ báo vẫn chọn cho nền tối. `Theme` khai báo bằng `const` nên không có trên `window`: đọc bằng `typeof Theme !== "undefined" && Theme.light`. Đổi giao diện bắn sự kiện `themechange` trên `window`.
 - Quy ước bảng giá Việt Nam: tăng xanh, giảm đỏ, đứng giá vàng, trần tím, sàn xanh lơ.
 - Không chỉ dùng màu để truyền thông tin, luôn kèm chữ hoặc dấu.
 - Cột số dùng lớp `num` (căn phải, chữ số đều nhau).
@@ -103,3 +112,4 @@ Khác biệt có chủ ý, đừng "sửa" cho giống TradingView: Ichimoku Tr�
 - `time` của nến phút/giờ/giây được cộng 7 giờ khi đưa vào biểu đồ. Dùng `timeOf(c)`, không dùng thẳng `c.time`.
 - Phiên tương lai cho mây Ichimoku bỏ thứ Bảy, Chủ nhật nhưng không biết ngày lễ.
 - Logo TradingView trên biểu đồ là yêu cầu của giấy phép, giữ nguyên.
+- Nhóm chỉ báo: người dùng thêm, bỏ được mục của nhóm, lưu chung cho mọi biểu đồ ở `stockboard.indicatorGroups` (`indicators/groups.js`). Đọc mục và nhóm qua `IndicatorGroups.item()`, `groupOf()`, `itemsOf()`; `ITEMS`, `GROUPS` chỉ là bản gốc (trang backtest dùng bản này). Mỗi biểu đồ ghi `members` (danh sách nhóm lúc lưu) để lần mở sau thêm, gỡ phần nhóm đã đổi (`syncMembers` trong `chart-indicators.js`); danh sách đổi thì có sự kiện `indicatorgroups` trên window.

@@ -8,9 +8,13 @@ migration (migration chỉ dựng/sửa bảng).
 
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Double, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Double, ForeignKey, Integer, String, Text
+from sqlalchemy.dialects import mysql
 
 from . import db
+
+# TEXT của MySQL chỉ chứa 64 KB: ngữ cảnh và câu trả lời của trợ lý dùng MEDIUMTEXT (16 MB). SQLite không phân biệt.
+LONG_TEXT = Text().with_variant(mysql.MEDIUMTEXT(), "mysql")
 
 
 def _utcnow():
@@ -95,3 +99,68 @@ class Fundamental(db.Model):
     net_margin = Column(Double)                               # %
     debt_to_equity = Column(Double)
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class AssistantChat(db.Model):
+    """Một cuộc trò chuyện với trợ lý AI trên trang biểu đồ (services/assistant.py).
+
+    `context` là NGỮ CẢNH đã gửi kèm câu hỏi đầu (số liệu biểu đồ lúc bấm), giữ nguyên để xem lại và truy vấn được:
+    câu hỏi sau trong cùng chat vẫn dùng đúng ngữ cảnh đó.
+    """
+
+    __tablename__ = "assistant_chats"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    ticker = Column(String(32), nullable=False, index=True)   # "HOSE:FPT" hoặc "NGANH:BDS_TM"
+    title = Column(String(255), nullable=False)               # "FPT · Ngày"
+    frame = Column(String(16))                                # khung biểu đồ lúc dựng ngữ cảnh: D, W, 60...
+    model = Column(String(96))                                # model của câu trả lời gần nhất
+    context = Column(LONG_TEXT, nullable=False)
+    created_at = Column(DateTime, default=_utcnow, index=True)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, index=True)
+
+
+class AssistantMessage(db.Model):
+    """Một tin nhắn trong chat. Tin của trợ lý được tạo ngay khi gửi (status running), luồng nền điền nội dung khi xong."""
+
+    __tablename__ = "assistant_messages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    chat_id = Column(Integer, ForeignKey("assistant_chats.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(16), nullable=False)                 # user / assistant
+    content = Column(LONG_TEXT, nullable=False, default="")
+    model = Column(String(96))                                # model đã trả lời (tin của trợ lý)
+    status = Column(String(16), nullable=False, default="done")  # running / done / error
+    error = Column(String(500))
+    created_at = Column(DateTime, default=_utcnow)
+    finished_at = Column(DateTime)
+
+
+class Sector(db.Model):
+    """Chỉ số nhóm ngành đã tính sẵn (services/sector_index.py), để mở biểu đồ NGANH:... không phải tính lại.
+
+    Tính lại bằng `flask refresh-sectors`, và tự chạy sau bước nạp nến hằng ngày. Nến của chỉ số nằm ở sector_candles.
+    """
+
+    __tablename__ = "sectors"
+
+    code = Column(String(64), primary_key=True)               # "BDS_TM" (mã đầy đủ NGANH:BDS_TM)
+    name = Column(String(64), nullable=False)                 # "BĐS_TM", tên nhóm trong services/groups.py
+    members = Column(Text, nullable=False, default="")        # mã thành viên cách nhau dấu cách, thanh khoản giảm dần
+    market_cap = Column(BigInteger)                           # VND, tổng vốn hóa các mã thành viên
+    last_time = Column(Integer)                               # unix giây: nến mới nhất trong kho của các mã nhóm lúc tính
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class SectorCandle(db.Model):
+    """Nến ngày của chỉ số nhóm ngành (điểm, không phải đồng). `time` = unix giây UTC như bảng candles."""
+
+    __tablename__ = "sector_candles"
+
+    code = Column(String(64), primary_key=True)               # "BDS_TM", khớp sectors.code
+    time = Column(Integer, primary_key=True)
+    open = Column(Double, nullable=False)
+    high = Column(Double, nullable=False)
+    low = Column(Double, nullable=False)
+    close = Column(Double, nullable=False)
+    volume = Column(BigInteger, nullable=False, default=0)    # tổng khối lượng các mã thành viên (cổ phiếu)

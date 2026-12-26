@@ -27,17 +27,27 @@ Chỉ đọc file liên quan. Công thức chỉ báo nằm ở `docs/cong-thuc-
 ```
 app/__init__.py          create_app(), chọn database, gắn service vào app.extensions, đổi exception thành mã HTTP
 app/config.py            mọi biến môi trường
-app/models.py            symbols, candles, fundamentals, signal_cache
+app/models.py            symbols, candles, fundamentals, signal_cache, assistant_chats, assistant_messages, sectors, sector_candles
 app/routes/api.py        JSON và SSE; chỉ kiểm tra tham số rồi gọi service
 app/routes/pages.py      trang HTML
 app/services/
   tradingview.py         nơi duy nhất gọi TradingView
   history.py             nơi gọi VNDirect (nến, danh sách mã, chỉ số cơ bản)
   dnse.py                nơi duy nhất gọi DNSE (giá khớp lệnh realtime, nến giây)
-  vps.py                 nơi duy nhất gọi VPS (giá toàn thị trường cho RRG)
+  vps.py                 nơi duy nhất gọi VPS (giá toàn thị trường cho RRG, sổ lệnh 3 bước giá qua REST)
+  stock_panel.py         thanh thông tin trang biểu đồ: chỉ tính (mua bán chủ động, mức giá, VWAP, POC), không gọi mạng
   collector.py, store.py nạp dữ liệu vào kho, ghi hàng loạt
   groups.py, rrg.py      nhóm ngành kiểu công ty chứng khoán, RRG
+  sector_index.py        chỉ số nhóm ngành NGANH:BDS_TM vẽ trên trang biểu đồ như một mã
+  market_index.py        chỉ số thị trường (VN30, VNMidcap, VNSmallcap, VN100, HNX30...): danh sách, tên mã ở DNSE/VNDirect,
+                         có trên TradingView không, tìm kiếm, sửa nến lỗi; /api/history lấy nến qua _index_history
+  commodities.py         trang Hàng hóa (/hang-hoa): 25 hợp đồng tương lai, nhóm, đơn vị, cổ phiếu liên quan; giá từ
+                         TradingView (tradingview.futures), trễ 10–20 phút tùy sàn, không gọi mạng
   filters.py, indicators.py  bộ lọc và công thức bản Python
+  llm.py                 nơi duy nhất gọi NVIDIA, Gemini (mô hình của trợ lý AI)
+  assistant.py           trợ lý AI: danh sách model, ngữ cảnh gửi mô hình, chạy nền, lịch sử chat
+  wyckoff.py             số liệu Wyckoff tính sẵn cho trợ lý (sóng, nến KL lớn, so với VNINDEX); phương pháp ở docs/wyckoff-knowledge-base.md
+  price_action.py        số liệu Price Action tính sẵn cho trợ lý (đỉnh đáy xoay, cấu trúc, vùng thanh khoản, quét/lấy rồi đi tiếp, B1–B5); phương pháp ở docs/price-action-knowledge-base.md
 app/static/js/           common.js, realtime.js dùng chung; mỗi trang một file; indicators/ mỗi chỉ báo một file
 ichimoku_forecast/       script backtest chạy riêng, không đụng database
 ```
@@ -69,13 +79,24 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Sửa | Xem thêm |
 |---|---|
 | Công thức trong `static/js/indicators/` | `docs/cong-thuc-chi-bao-ky-thuat.md`, `services/indicators.py`, `tests/js/indicators.test.js` |
-| `indicators/ichimoku-forecast.js` | `ichimoku_forecast/mo_phong_backtest.py` (cùng công thức) |
+| `indicators/ichimoku-forecast.js` | `ichimoku_forecast/mo_phong_backtest.py` (cùng công thức); `indicators/tong-hop.js` gọi nó để lấy hướng và vùng vận động |
+| `indicators/tong-hop.js` (phiếu, ngưỡng, ô nhỏ `def.card`) | `tests/js/tong-hop.test.js`; nhóm chỉ báo trong `groupRows` theo `GROUPS` của `groups.js`; số đo ghi ở đầu file và `README.md` phải đo lại nếu đổi luật; dòng chú thích gửi trợ lý qua `ChartPage.outlookRows` → `clean_view` (`outlook`) |
 | `ITEMS`, `GROUPS` trong `indicators/groups.js` | cùng tên trong `mo_phong_backtest.py`, bảng nhóm trong `README.md` (`js/groups.js` là trang Nhóm ngành, không liên quan) |
 | `rrg_series`, `quadrant` trong `rrg.py` | `mo_phong_backtest.py` import hai hàm này |
-| Tên nhóm trong `groups.py` | `SECTOR_COLORS` trong `rrg.js`; chạy lại `refresh-groups` |
+| Tên nhóm trong `groups.py` | `SECTOR_COLORS` trong `rrg.js`; chạy lại `refresh-groups` rồi `refresh-sectors`; mã `NGANH:...` của nhóm đổi theo (link, tab đã lưu hỏng) |
 | `Candle`, `Symbol`, `Fundamental` | migration, `store.py` (danh sách cột ghi), `collector.py` |
 | Trường trả về của `/api/stream` | `realtime.js` (hàm `overlay`), `history-chart.js`, `screener.js`, `symbol.js` |
 | Biến trong `config.py` | `.env.example` |
+| `MODELS`, `SYSTEM_PROMPT`, `build_context` trong `assistant.py` | `tests/test_assistant.py`; model mới phải đo thử với ngữ cảnh thật (Nemotron cần tắt suy nghĩ, xem `llm.py`) |
+| Phần Price Action của `SYSTEM_PROMPT`, `price_action.py` (đỉnh xoay N = 3, quét, dịch chuyển, chuỗi B1–B5) | `docs/price-action-knowledge-base.md` (bản gốc, prompt là bản rút gọn), `tests/test_price_action.py`; cùng định nghĩa với `indicators/tong-hop.js` (ô Tổng hợp trên biểu đồ) |
+| Phần Wyckoff của `SYSTEM_PROMPT`, `wyckoff.py` (ngưỡng, sóng, so với VNINDEX) | `docs/wyckoff-knowledge-base.md` (bản gốc, prompt là bản rút gọn), `tests/test_wyckoff.py`; VNINDEX lấy ở `_assistant_market` trong `api.py`, chỉ khung Ngày |
+| Trường `view` gửi trợ lý (`assistant-core.js`) | `clean_view` trong `assistant.py`, `tests/js/assistant.test.js` |
+| `get candles()` của `chart-cell.js`, `window.ChartPage` của `history-chart.js` | `assistant.js` đọc hai chỗ này để dựng ngữ cảnh |
+| Trường trả về của `/api/panel/*`, `stock_panel.py` | `stock-panel.js`, `tests/test_stock_panel.py` |
+| Sự kiện `symboldata` (`symbol.js`), `chartinfo` (`history-chart.js`) | `stock-panel.js` (thanh Thông tin, gồm cả bảng Thông số cũ) |
+| `setOpen`, `window.SidePanel`, sự kiện `sidepanel` của `stock-panel.js`; nút `data-side` trong `symbol.html` | `assistant.js` (mục Trợ lý AI của thanh bên phải), `tests/test_assistant.py` (thứ tự nút) |
+| Danh sách chỉ số trong `market_index.py` | `tests/test_market_index.py`; đo lại tên mã ở DNSE, VNDirect, TradingView trước khi thêm (mã sai trả rỗng, không báo lỗi) |
+| Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
 
 ## Lệnh thường dùng
 
@@ -94,6 +115,7 @@ Trước khi chạy server, xem cổng 5000 đã có người dùng chưa (`nets
 
 - Không in, không chép, không commit nội dung `.env` (mật khẩu MySQL, khóa DNSE). Muốn biết đang dùng database nào thì chạy `db-info`, lệnh này đã che mật khẩu.
 - Lệnh `refresh-*` và `db upgrade` ghi vào database thật và gọi mạng, có lệnh chạy hơn 10 phút. Chỉ chạy khi người dùng yêu cầu.
+- `run.py` tự chạy các bước `refresh-*` mỗi ngày (`AUTO_UPDATE_AT`, xem `references/backend.md`). Server thử nghiệm phải đặt `AUTO_UPDATE_AT=off`.
 - Không commit hoặc push khi chưa được yêu cầu.
 - Không trình bày kết quả dự phóng như khuyến nghị mua bán.
 

@@ -4,11 +4,12 @@
 
 | Nguồn | File | Dùng cho | Đặc điểm |
 |---|---|---|---|
-| TradingView scanner | `tradingview.py` | Bảng giá, chi tiết mã, tìm kiếm, cơ bản | Không chính thức, chậm khoảng 15 phút, có quốc tế |
-| VNDirect finfo | `history.py` | Nến ngày cổ phiếu/ETF, danh sách mã, chỉ số cơ bản | Không chính thức; có cả giá gốc và giá điều chỉnh; không có chỉ số |
-| VNDirect dchart | `history.py` | Nến phút/giờ, mọi nến của chỉ số | Không chính thức; chỉ có giá điều chỉnh; đôi lúc chậm 10–25 giây |
-| DNSE | `dnse.py` | Giá khớp lệnh, nến đang chạy, nến giây | Chính thức, cần khóa; tối đa 100 đăng ký mỗi kết nối |
-| VPS | `vps.py` | Giá toàn thị trường cho RRG | API nội bộ, chặn theo IP |
+| TradingView scanner | `tradingview.py` | Bảng giá, chi tiết mã, tìm kiếm, cơ bản; giá hàng hóa (thị trường `futures`, trang Hàng hóa) | Không chính thức, chậm khoảng 15 phút, có quốc tế; hợp đồng tương lai trễ 10–20 phút tùy sàn (`update_mode`) |
+| VNDirect finfo | `history.py` | Nến ngày cổ phiếu/ETF, danh sách mã, chỉ số cơ bản; khối ngoại, tự doanh, giá trị giao dịch (`stock_prices`: `nmValue`, `ptValue` là đồng), cổ tức, sở hữu cho thanh thông tin | Không chính thức; có cả giá gốc và giá điều chỉnh; không có chỉ số |
+| VNDirect dchart | `history.py` | Nến phút; nến giờ và nến ngày của chỉ số khi DNSE lỗi | Không chính thức; chỉ có giá điều chỉnh; đôi lúc chậm 10–25 giây; giá thấp của chỉ số khác DNSE |
+| DNSE | `dnse.py` | Giá khớp lệnh, nến đang chạy, nến giây, lệnh khớp có chiều (sổ lệnh, mức giá) | Chính thức, cần khóa; tối đa 100 đăng ký mỗi kết nối |
+| DNSE chart-api | `dnse.py` (`DnseChartClient`) | Nến 1 giờ; nến ngày của chỉ số (giá cao, thấp giống AmiBroker của người dùng, chọn ngày 24/12/2026) | Công khai, không cần khóa, không chính thức; VN30 khung ngày chỉ có từ 05/2020 |
+| VPS | `vps.py` | Giá toàn thị trường cho RRG; sổ lệnh 3 bước giá | API nội bộ, chặn theo IP |
 
 Phân ngành ICB của VNDirect được gọi từ `groups.py`, qua `HistoryClient`.
 
@@ -27,6 +28,9 @@ Docstring đầu `dnse.py` và `vps.py` mô tả đầy đủ giao thức, đã 
 | DNSE nến | giá cổ phiếu / chỉ số | nghìn đồng / điểm | 1000 / 1 |
 | DNSE nến | `volume` | **đã là cổ phiếu** | 1 |
 | VPS | giá cổ phiếu / chỉ số | nghìn đồng / điểm | 1000 / 1 |
+| VPS ảnh chụp | `lot`, KL trong `g1`-`g6`, `fBVol`, `fSVolume`, `fRoom` | lô 10 cổ phiếu | 10 |
+| VPS ảnh chụp | `fBValue`, `fSValue` | nghìn đồng | 1000 |
+| VNDirect foreigns, proprietary_trading | KL / giá trị | cổ phiếu / đồng | 1 |
 | TradingView | giá mã Việt Nam | đồng | 1 |
 
 Khối lượng trong gói tick và gói nến của DNSE khác đơn vị, rất dễ nhầm.
@@ -62,6 +66,7 @@ VNDirect không sắp xếp thì các trang có thể chồng lên nhau: đếm 
 - Khoảng 20:45 DNSE công bố giá tham chiếu của phiên **sau**. Lúc đó `change` là `None` có chủ ý, đừng "sửa" thành số.
 - Nến giây app tự gom từ từng lệnh khớp, lọc trùng theo tổng khối lượng lũy kế.
 - Khóa sai thì chờ 60 giây mới thử lại.
+- Bên chủ động (`side` = `BUY` | `SELL`) chỉ có trong REST `/price/<mã>/trades`; gói tick WebSocket mẫu không có. Vì vậy sổ lệnh dùng nhật ký riêng `_sided`, chỉ lấp từ REST, mỗi mã hỏi tối đa 3 giây một lần (`day_trades`). Lệnh ATO, ATC cũng mang `side` nhưng không có nghĩa: `stock_panel.auction_marks` tách riêng.
 
 ## VPS (`VpsFeed`)
 
@@ -69,10 +74,12 @@ Nguồn này dễ bị chặn nhất. Giữ nguyên các giới hạn:
 
 - một kết nối cho cả app; chỉ gửi đăng ký lúc vừa kết nối, theo cụm, có nghỉ giữa các cụm;
 - nối lại sau 3, 6, 15, 30, 60 giây; gặp HTTP 403 hoặc 429 thì chờ 10 phút;
-- ảnh chụp REST tối đa 5 phút một lần;
+- ảnh chụp REST tối đa 5 phút một lần; riêng sổ lệnh (`order_book`) mỗi mã tối đa 3 giây một lần, bị chặn thì nghỉ 10 phút;
 - tự đóng sau 15 phút không ai dùng.
 
 Gói realtime chỉ chứa trường vừa đổi: trường thiếu thì giữ giá trị cũ. Giá 0 nghĩa là chưa khớp, không phải giá bằng 0. Chỉ dùng sự kiện `stock` và `index`; `soddlot` là lô lẻ, giá khác giá khớp.
+
+Tham chiếu, trần, sàn chỉ có trong ảnh chụp REST. Tham chiếu của phiên (`session_quotes`) chỉ nhận từ ảnh chụp trong 08:45 – 20:00 giờ Việt Nam và ghi kèm ngày, vì sáng sớm có thể còn tham chiếu phiên trước, tối có thể đã có tham chiếu phiên sau. Kết nối mở từ trước 08:45 thì tự chụp lại một lần khi tới giờ, không nối lại.
 
 Không viết script thử kết nối thật tới VPS khi app đang chạy, vì đó là kết nối thứ hai từ cùng IP.
 

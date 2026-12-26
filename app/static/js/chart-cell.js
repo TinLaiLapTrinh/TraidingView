@@ -13,12 +13,17 @@
 
   const UP = "#26a69a";
   const DOWN = "#ef5350";
-  const GRID = "#2a2e39";
   const VN_OFFSET = 7 * 3600; // nến phút/giờ là UTC; cộng 7h để trục thời gian hiện giờ Việt Nam
   const VISIBLE_BARS = 250; // số nến hiển thị ban đầu, kéo/zoom để xem xa hơn
   const LEAST_BARS = 60;
   const BAR_ROOM = 5; // px mỗi nến: ô hẹp thì hiện ít nến hơn, nếu không phần dự phóng ở mép phải dồn thành một cục
   const SCALE_KEY = "stockboard.priceScale";
+  // Cột giá gọn (người dùng yêu cầu 22/12/2026): chữ trục nhỏ hơn mặc định 12px của thư viện, và giá cổ phiếu (đồng, bước giá ≥ 10)
+  // không ghi phần lẻ. Thư viện đo độ rộng trục bằng một nhãn có thêm phần lẻ, nên ",11" cũng làm cột giá rộng ra. Chỉ số giữ 2 số lẻ.
+  const AXIS_FONT = 11;
+  const STOCK_DIGITS = 0;
+  const INDEX_DIGITS = 2;
+  const priceFormatOf = (digits) => ({ type: "custom", formatter: (p) => fmt.num(p, digits), minMove: 1 / 10 ** digits });
 
   // Nến đang chạy từ DNSE (realtime.js). Chỉ mã sàn VN có key DNSE mới có.
   const REALTIME = typeof Realtime !== "undefined" && Realtime.enabled;
@@ -26,6 +31,7 @@
   const BACKFILL_EVERY = 30000; // ms: lấp nến thiếu (tải lại lịch sử) tối đa một lần mỗi 30 giây
   const LIVE_QUEUE_MAX = 5000; // nến realtime chờ vẽ tối đa (tab ẩn lâu: trình duyệt giãn nhịp hẹn giờ)
   const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const PIN_COLOR = "#9598a1"; // đường dọc đang khóa: cùng màu đường chữ thập của thư viện
 
   const isSeconds = (res) => /^\d+S$/.test(res);
   // Khung nguồn không có → khung nến nhỏ hơn để gộp. 4 giờ gộp từ 1 giờ, không từ 30 phút: nến 30 phút của DNSE
@@ -36,6 +42,9 @@
   const isDaily = (res) => sourceRes(res) === "D"; // Ngày, Tuần, Tháng: không cộng giờ, chọn được giá gốc
   const NAMES = { "60": "1h", "240": "4h", D: "Ngày", W: "Tuần", M: "Tháng" };
   const resLabel = (res) => (NAMES[res] ? NAMES[res] : isSeconds(res) ? parseInt(res, 10) + "s" : res + "m");
+  // Chỉ số nhóm ngành (NGANH:BDS_TM): server ghép từ nến ngày trong kho nên chỉ có Ngày, Tuần, Tháng, không realtime.
+  const SECTOR = (root.APP && root.APP.sectorExchange) || "NGANH";
+  const isSector = (t) => String(t || "").startsWith(SECTOR + ":");
 
   const NOTES = {
     adjusted:
@@ -46,10 +55,17 @@
       "nên SMA/RSI có thể bị méo. Khối lượng gồm khớp lệnh + thỏa thuận. Nguồn: VNDirect.",
     intraday:
       "Khung phút/giờ: giá điều chỉnh (nguồn không có bản gốc), hiển thị giờ Việt Nam.",
-    index: "Chỉ số không có cổ tức/chia tách nên không cần điều chỉnh. Nguồn: VNDirect.",
+    index: "Chỉ số không có cổ tức/chia tách nên không cần điều chỉnh.",
     seconds:
       "Khung giây: gom từ từng lệnh khớp lô chẵn của phiên gần nhất, giá gốc, giờ Việt Nam; chỉ có nến ở những " +
       "giây có khớp lệnh. Nguồn: DNSE.",
+    sector:
+      "Chỉ số nhóm ngành tự tính từ giá điều chỉnh của các mã thanh khoản cao trong nhóm (giá trị khớp bình quân 60 phiên " +
+      "từ 20 tỷ, ít nhất 5 mã), tỉ trọng chia đều lại ở phiên đầu mỗi tháng, mốc 100 điểm ở phiên đầu năm 2024; khối lượng là " +
+      "tổng các mã đó. Mã không cùng nhịp ngành bị bỏ: tương quan lợi suất ngày một năm với các mã còn lại dưới 0,7 lần " +
+      "trung vị của nhóm (chỉ áp dụng khi nhóm vốn đi cùng nhau, ví dụ BĐS_TM bỏ NVL, VPI). " +
+      "Chỉ có khung Ngày, Tuần, Tháng, không realtime: " +
+      "phiên đang giao dịch hiện sau khi kho nạp nến cuối ngày.",
   };
 
   // Đoạn đang xem lúc rời đồ thị, tính từ nến cuối: id đồ thị → { ticker, res, from, to }. Chung cho mọi ô, vì đồ thị có thể
@@ -89,20 +105,29 @@
     const state = { res: "D", loaded: null, source: [], candles: [], index: new Map(), wantRaw: false, adjusted: true, adjustable: false, provider: "VNDirect", seconds: false };
     let seq = 0;
     let hover = null; // thời điểm dưới con trỏ (null = con trỏ ngoài biểu đồ)
+    let pinned = null; // đường dọc đang khóa ở thời điểm này (như trục đang hiện); null = không khóa, xem pin()
+    let priceDigits = INDEX_DIGITS; // số lẻ trên trục giá, theo loại mã của lần tải gần nhất
 
     const changed = () => onChange(cell);
 
     /* ---------- Khởi tạo biểu đồ ---------- */
+    // Nền, lưới, chữ trục theo giao diện sáng / tối (Theme trong common.js); đổi giao diện thì tô lại (themechange ở dưới).
+    const colors = () => {
+      const c = Theme.chart;
+      return {
+        layout: { background: { type: LW.ColorType.Solid, color: c.background }, textColor: c.text, panes: { separatorColor: c.border } },
+        grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
+        rightPriceScale: { borderColor: c.border },
+        timeScale: { borderColor: c.border },
+      };
+    };
+    const look = colors();
     const chart = LW.createChart(surface, {
       autoSize: true,
-      layout: {
-        background: { type: LW.ColorType.Solid, color: "#1e222d" },
-        textColor: "#d1d4dc",
-        panes: { separatorColor: GRID },
-      },
-      grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
-      rightPriceScale: { borderColor: GRID, scaleMargins: { top: 0.08, bottom: 0.08 } },
-      timeScale: { borderColor: GRID, timeVisible: false, secondsVisible: false, rightOffset: 5 },
+      layout: { ...look.layout, fontSize: AXIS_FONT },
+      grid: look.grid,
+      rightPriceScale: { ...look.rightPriceScale, scaleMargins: { top: 0.08, bottom: 0.08 } },
+      timeScale: { ...look.timeScale, timeVisible: false, secondsVisible: false, rightOffset: 5 },
       crosshair: { mode: LW.CrosshairMode.Normal },
       // Không đặt localization.priceFormatter: nó đè lên định dạng riêng của mọi series (trục Khối lượng
       // sẽ hiện 40.000.000 thay vì 40 M). Mỗi series tự định dạng số kiểu Việt Nam qua priceFormat.
@@ -111,15 +136,17 @@
 
     const candleSeries = chart.addSeries(LW.CandlestickSeries, {
       upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN,
-      priceFormat: { type: "custom", formatter: (p) => fmt.num(p, 2), minMove: 0.01 },
+      priceFormat: priceFormatOf(priceDigits),
     });
 
     // Chấm nhấp nháy ở giá cuối mỗi lần có lệnh khớp (như TradingView): một series đường chỉ có đúng
-    // một điểm (nến cuối) nên không vẽ đường, chỉ có hiệu ứng; không tham gia co giãn thang giá.
+    // một điểm (nến cuối), chỉ để lấy hiệu ứng; không tham gia co giãn thang giá. lineVisible: false vì thư viện vẽ
+    // một điểm thành vạch ngang ngắn: vạch xanh nằm dưới nến đỏ cuối (25/12/2026). Hiệu ứng không phụ thuộc nét đường.
     const pulse = REALTIME
       ? chart.addSeries(LW.LineSeries, {
           color: UP,
           lineWidth: 2,
+          lineVisible: false,
           lastPriceAnimation: REDUCED_MOTION ? LW.LastPriceAnimationMode.Disabled : LW.LastPriceAnimationMode.OnDataUpdate,
           priceLineVisible: false,
           lastValueVisible: false,
@@ -132,14 +159,15 @@
 
     /* ---------- Hiển thị ---------- */
 
-    /* Ghi chú nguồn dữ liệu dưới biểu đồ, theo loại giá server vừa trả về. */
+    /* Ghi chú nguồn dữ liệu dưới biểu đồ, theo loại giá server vừa trả về. Khung giờ và nến ngày của chỉ số lấy từ DNSE,
+     * lỗi thì server lùi về VNDirect: ghi theo nguồn server báo. */
     function note() {
       const isIntraday = !isDaily(state.res);
       const period = resLabel(state.res).toLowerCase();
-      return NOTES[
-        isSeconds(state.res) ? "seconds"
-          : isIntraday ? "intraday" : !state.adjustable && !state.adjusted ? "index" : state.adjusted ? "adjusted" : "raw"
-      ] + (isIntraday && !isSeconds(state.res) ? ` Nguồn: ${state.provider}.` : "")
+      if (isSector(ticker)) return NOTES.sector + (isGrouped(state.res) ? ` Nến ${period} gộp từ nến ngày.` : "");
+      const kind = isSeconds(state.res) ? "seconds"
+        : isIntraday ? "intraday" : !state.adjustable && !state.adjusted ? "index" : state.adjusted ? "adjusted" : "raw";
+      return NOTES[kind] + (kind === "intraday" || kind === "index" ? ` Nguồn: ${state.provider}.` : "")
         + (state.res === "240" ? " Mỗi phiên hai nến 4h, sáng và chiều, gộp từ nến 1 giờ; nến cuối là buổi đang chạy."
         : isGrouped(state.res) ? ` Nến ${period} gộp từ nến ngày; nến cuối là ${period} đang chạy.` : "")
         + (live ? " Nến cuối chạy realtime theo lệnh khớp (DNSE)." : "");
@@ -186,6 +214,7 @@
 
     /* Vẽ lại chú thích ở chỗ con trỏ đang đứng (hoặc nến cuối) — dùng sau khi dữ liệu đổi. */
     function refreshLegend() {
+      if (pinned !== null) return showPinned();
       if (hover === null) return showLastLegend();
       const i = state.index.get(hover);
       showLegend(i !== undefined ? i : state.candles.length - 1, hover);
@@ -193,6 +222,7 @@
 
     chart.subscribeCrosshairMove((param) => {
       hover = param.time !== undefined ? param.time : null;
+      if (pinned !== null) return; // đang khóa đường dọc: chú thích đứng yên ở phiên đã khóa
       const i = param.time !== undefined ? state.index.get(param.time) : undefined;
       if (i !== undefined) showLegend(i, param.time);
       else if (param.time !== undefined) showLegend(state.candles.length - 1, param.time); // vùng tương lai
@@ -226,6 +256,7 @@
       // Giá gốc và giá điều chỉnh là hai bộ nến khác nhau, nên loại giá nằm trong key.
       ownSource: (res) => ticker && { key: `${ticker}|${res}|${isDaily(res) && state.wantRaw}`, load: () => loadSymbol(ticker, res) },
       trendlines,
+      priceDigits: () => priceDigits,
       onChange() {
         refreshLegend();
         if (tabId) onIndicators(cell);
@@ -258,20 +289,108 @@
       if (state.loaded === state.res) indicators.redraw();
     }
 
-    /* ---------- Thang giá: Tự động / Cố định ---------- */
-    // Tự động: thang giá co giãn theo vùng đang xem. Cố định: thang giá đứng yên, kéo biểu đồ để xem
-    // vùng khác theo cả chiều ngang lẫn chiều dọc. Kéo trục giá để co giãn tay cũng chuyển sang
-    // Cố định (thư viện tự tắt autoScale); nhấp đúp trục giá để về Tự động.
+    /* ---------- Khóa đường dọc của con trỏ (menu chuột phải) ----------
+     * Như FireAnt: đường dọc đứng yên ở một phiên, kéo qua mọi khung chỉ báo, đường ngang vẫn chạy theo chuột, chú thích ghi số của
+     * phiên đó. Nhớ theo thời điểm (như hình vẽ) nên đổi khung hay đổi mã vẫn ở đúng ngày; sang tab khác thì bỏ khóa. */
+    let axisMemo = { candles: null, length: -1, res: "", axis: null };
+    const pinLine = document.createElement("div");
+    const pinTag = document.createElement("div");
+    pinLine.className = "pin-line";
+    pinTag.className = "pin-tag";
+    pinLine.style.borderColor = PIN_COLOR;
+    pinLine.hidden = pinTag.hidden = true;
+    wrap.append(pinLine, pinTag);
+
+    function axisNow() {
+      const m = axisMemo;
+      if (m.candles !== state.candles || m.length !== state.candles.length || m.res !== state.res) {
+        axisMemo = { candles: state.candles, length: state.candles.length, res: state.res, axis: ChartIndicators.makeTimeAxis(state.candles.map(timeOf), state.res) };
+      }
+      return axisMemo.axis;
+    }
+
+    /* Số thứ tự nến của thời điểm t ở khung đang xem (có thể là phiên tương lai); null khi chưa có nến. */
+    const indexAt = (t) => (state.candles.length ? ChartDrawings.toIndex(t, axisNow(), state.res) : null);
+
+    /* Thời điểm của nến dưới hoành độ clientX (kể cả vùng tương lai); null khi chưa có nến hoặc ngoài biểu đồ. */
+    function timeAt(clientX) {
+      if (!state.candles.length) return null;
+      const x = clientX - surface.getBoundingClientRect().left;
+      const logical = chart.timeScale().coordinateToLogical(x);
+      if (logical === null || x < 0 || x > chart.timeScale().width()) return null;
+      return ChartDrawings.toTime(Math.max(0, Math.round(logical)), axisNow());
+    }
+
+    function showPinned() {
+      const i = indexAt(pinned);
+      const last = state.candles.length - 1;
+      if (i === null) return showLegend(-1);
+      if (i >= 0 && i <= last) return showLegend(Math.round(i), timeOf(state.candles[Math.round(i)]));
+      showLegend(last, pinned); // phiên tương lai: nến cuối, chỉ báo vẽ tới trước tra theo thời điểm
+    }
+
+    function placePin() {
+      const i = pinned === null ? null : indexAt(pinned);
+      const x = i === null ? null : chart.timeScale().logicalToCoordinate(Math.round(i));
+      const off = x === null || x < 0 || x > chart.timeScale().width();
+      pinLine.hidden = pinTag.hidden = off;
+      if (off) return;
+      const axisH = chart.timeScale().height();
+      const paneH = surface.clientHeight - axisH;
+      pinLine.style.left = `${Math.round(x)}px`;
+      pinLine.style.height = `${paneH}px`;
+      pinTag.style.left = `${Math.round(x)}px`;
+      pinTag.style.top = `${paneH}px`;
+      pinTag.style.lineHeight = `${axisH}px`;
+      pinTag.textContent = ChartIndicators.barLabel(ChartDrawings.toTime(Math.max(0, Math.round(i)), axisNow()), state.res);
+    }
+
+    function pin(t) {
+      pinned = t === null || t === undefined ? null : t;
+      const free = pinned === null;
+      chart.applyOptions({ crosshair: { vertLine: { visible: free, labelVisible: free } } });
+      placePin();
+      refreshLegend();
+    }
+    chart.timeScale().subscribeVisibleLogicalRangeChange(() => { if (pinned !== null) placePin(); });
+    let viewWaiting = false; // đoạn đang xem chờ biểu đồ có bề ngang (showView)
+    chart.timeScale().subscribeSizeChange((width) => {
+      if (pinned !== null) placePin();
+      if (viewWaiting && width > 0) {
+        viewWaiting = false;
+        showView();
+      }
+    });
+
+    /* ---------- Thang giá: chế độ "auto" / "fixed" ---------- */
+    // "auto" (nút Cố định): thang giá co giãn theo vùng đang xem, biểu đồ đứng yên theo chiều dọc. "fixed" (nút Tự động): thang giá
+    // giữ nguyên, kéo biểu đồ tự do theo cả chiều ngang lẫn chiều dọc. Tên nút ngược tên chế độ vì người dùng đọc theo biểu đồ có
+    // di chuyển hay không (chọn ngày 24/12/2026). Kéo trục giá để co giãn tay cũng sang "fixed" (thư viện tự tắt autoScale);
+    // nhấp đúp trục giá để về "auto".
+    // Ô thêm khi chia màn hình (mọi ô trừ ô đầu, ví dụ ô W, M) luôn mở ở "auto" và không ghi nhớ (người dùng yêu cầu 24/12/2026):
+    // chỉ ô đầu theo lựa chọn đã lưu. Bấm nút ở ô thêm vẫn đổi được, tới lúc ô đó mở biểu đồ khác thì về "auto".
     const priceScale = () => chart.priceScale("right");
-    let scaleMode = "auto";
-    try {
-      if (localStorage.getItem(SCALE_KEY) === "fixed") scaleMode = "fixed";
-    } catch (_) { /* không có localStorage */ }
+    const remembered = () => {
+      try {
+        return localStorage.getItem(SCALE_KEY) === "fixed" ? "fixed" : "auto";
+      } catch (_) {
+        return "auto"; // không có localStorage
+      }
+    };
+    let extra = false; // đang là ô thêm khi chia màn hình
+    let scaleMode = remembered();
 
     function rememberScaleMode(mode) {
       scaleMode = mode;
-      try { localStorage.setItem(SCALE_KEY, mode); } catch (_) { /* bỏ qua */ }
+      if (!extra) try { localStorage.setItem(SCALE_KEY, mode); } catch (_) { /* bỏ qua */ }
       changed();
+    }
+
+    /* Ô này thành ô thêm (on) hay ô đầu: ô thêm về "auto", ô đầu lấy lại chế độ đã lưu. */
+    function setExtra(on) {
+      if (on === extra) return;
+      extra = on;
+      setScaleMode(on ? "auto" : remembered());
     }
 
     function setScaleMode(mode) {
@@ -279,7 +398,7 @@
       rememberScaleMode(mode);
     }
 
-    /* Vừa thang giá với vùng đang xem một lần; ở chế độ Cố định thì giữ nguyên sau đó. */
+    /* Vừa thang giá với vùng đang xem một lần; ở chế độ "fixed" (nút Tự động) thì giữ nguyên sau đó. */
     function fitPrice() {
       priceScale().applyOptions({ autoScale: true });
       if (scaleMode !== "fixed") return;
@@ -309,9 +428,21 @@
 
     function keepView() {
       const range = chart.timeScale().getVisibleLogicalRange();
-      if (!tabId || !range || state.loaded !== state.res) return;
+      if (!tabId || !range || state.loaded !== state.res || viewWaiting) return; // chưa đặt đoạn đang xem thì khỏi nhớ
       const last = state.candles.length - 1;
       views.set(tabId, { ticker, res: state.res, from: range.from - last, to: range.to - last });
+    }
+
+    /* Đặt đoạn đang xem sau khi nạp nến: đoạn của lần trước nếu còn nhớ, không thì các phiên gần nhất.
+     * Trang mở ở tab nền (bấm mã ở bảng giá, danh mục theo dõi): trình duyệt chưa cho biểu đồ kích thước, đặt lúc đó thì thư viện
+     * tính độ rộng nến theo bề ngang 0, tới khi xem tab thì cả lịch sử bị dồn vào một khung. Chờ có bề ngang rồi mới đặt. */
+    function showView() {
+      if (!chart.timeScale().width()) {
+        viewWaiting = true;
+        return;
+      }
+      viewWaiting = false;
+      if (!restoreView()) resetView();
     }
 
     /* Trả tab về đúng đoạn đang xem lúc rời đi; false nếu không có gì để trả về. */
@@ -335,6 +466,7 @@
       indicators.setData([], [], state.res);
       drawings.setData([], [], state.res);
       showLegend(-1);
+      if (pinned !== null) placePin();
     }
 
     /* Thay toàn bộ nến (lần tải đầu hoặc lấp nến thiếu) và tính lại chỉ báo. */
@@ -351,12 +483,13 @@
       if (pulse) pulse.setData(last ? [{ time: timeOf(last), value: last.close }] : []);
       drawings.setData(candles, times, state.res); // trước chỉ báo: dự phóng hỏi vị trí các trendline vẽ tay
       indicators.setData(candles, times, state.res);
+      if (pinned !== null) placePin();
     }
 
     function render(candles) {
       setCandles(candles);
       chart.applyOptions({ timeScale: { timeVisible: !isDaily(state.res), secondsVisible: isSeconds(state.res) } });
-      if (!restoreView()) resetView();
+      showView();
       showLastLegend();
       // Nến realtime có thể về trước khi lịch sử tải xong: áp ngay các nến đã nhận (cũ hơn lịch sử thì bỏ).
       const queued = liveQueue;
@@ -520,6 +653,7 @@
 
     async function load(res) {
       const mine = ++seq;
+      if (isSector(ticker) && !isDaily(res)) res = "D"; // tab nhớ khung giờ, hoặc liên kết mã đổi cả ô khung giờ sang ngành
       state.res = res;
       state.loaded = null; // nến realtime khung mới xếp hàng chờ, render() ghép sau khi có lịch sử
       liveQueue = [];
@@ -531,6 +665,13 @@
         state.adjusted = data.adjusted;
         state.adjustable = data.adjustable;
         state.provider = data.source;
+        // Chỉ số: không điều chỉnh và không chuyển được (nến giây chỉ có cổ phiếu, cờ luôn false).
+        // Chỉ số ngành ghép từ giá điều chỉnh nhưng là điểm, nên vẫn 2 số lẻ.
+        const digits = data.kind !== "sector" && (data.adjusted || data.adjustable || isSeconds(res)) ? STOCK_DIGITS : INDEX_DIGITS;
+        if (digits !== priceDigits) {
+          priceDigits = digits;
+          candleSeries.applyOptions({ priceFormat: priceFormatOf(digits) });
+        }
         // Nến ngày trả về loại giá: chỉ số = không điều chỉnh và không chuyển được (xem NOTES.index).
         if (isDaily(res)) state.seconds = live && (data.adjusted || data.adjustable);
         if (!data.candles.length) {
@@ -556,6 +697,14 @@
       replay = null;
     }
 
+    addEventListener("themechange", () => {
+      chart.applyOptions(colors());
+      indicators.retheme();
+      drawings.retheme();
+    });
+    // Nhóm chỉ báo vừa được thêm bỏ (ở ô nào cũng được, mọi biểu đồ theo): nhóm đang bật ở ô này thì vẽ thêm, gỡ bớt ngay.
+    addEventListener(IndicatorGroups.CHANGE, () => indicators.groups.sync());
+
     const cell = {
       el,
       indicators,
@@ -568,7 +717,16 @@
       get adjustable() { return state.adjustable; },
       get seconds() { return state.seconds; },
       get scale() { return scaleMode; },
+      /* Đường dọc đang khóa: thời điểm, chữ ghi phiên (null khi không khóa). */
+      get pinned() { return pinned; },
+      get pinLabel() { return pinned === null ? null : pinTag.textContent; },
+      pin,
+      timeAt,
+      /* Chữ ghi phiên của thời điểm t ở khung đang xem, như nhãn trục thời gian. */
+      labelOf: (t) => ChartIndicators.barLabel(t, state.res),
       get note() { return note(); },
+      /* Nến đang vẽ (time = unix giây UTC, chưa cộng giờ VN; khung Tuần, Tháng đã gộp). Trợ lý AI đọc để dựng ngữ cảnh: chỉ đọc, đừng sửa. */
+      get candles() { return state.candles; },
       /* Cặp [mã, khung] cần nến realtime; null nếu không có. */
       get bars() { return tabId && live ? [ticker, sourceRes(state.res)] : null; },
 
@@ -586,11 +744,13 @@
           state.wantRaw = tab.raw;
         }
         if (tab.ticker !== ticker) setTicker(tab.ticker);
+        if (tab.id !== tabId && pinned !== null) pin(null); // đường khóa là của tab đang xem
+        if (extra && tab.id !== tabId) setScaleMode("auto"); // ô thêm mở biểu đồ khác: về chế độ Cố định
         tabId = tab.id;
         drawings.open(tabId, ticker);
         indicators.open(tabId);
         if (!same) return load(res);
-        if (!restoreView()) resetView();
+        showView();
         changed();
       },
 
@@ -599,6 +759,7 @@
         if (!tabId) return;
         keepView();
         seq++; // lịch sử đang trên đường về thì bỏ
+        if (pinned !== null) pin(null);
         tabId = null;
         setTicker("");
         drawings.open(null, "");
@@ -622,6 +783,7 @@
         load(state.res);
       },
       setScaleMode,
+      setExtra,
       resetView,
       keepView,
     };

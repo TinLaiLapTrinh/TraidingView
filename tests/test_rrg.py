@@ -18,8 +18,12 @@ from app.services.rrg import (
     chart_scale,
     soft,
     composite_index,
+    flow_parts,
     forward_fill,
+    pillars_of,
     group_of,
+    money_flow,
+    pick_members,
     quadrant,
     rrg_series,
     weekly_last,
@@ -126,6 +130,36 @@ def test_composite_index_weights_and_missing():
     assert composite_index({}, {}) == []
 
 
+def test_pick_members_takes_sector_leaders_by_market_cap():
+    T = 1e12  # 1.000 tỷ đồng
+    uni = {
+        # Ngân hàng: 4 mã đủ vốn hóa, 1 mã nhỏ thanh khoản cao (không vào), 1 mã kém thanh khoản (không vào).
+        "VCB": {"sector": "Bank", "cap": 500 * T}, "BID": {"sector": "Bank", "cap": 300 * T},
+        "SGB": {"sector": "Bank", "cap": 0.5 * T}, "KLB": {"sector": "Bank", "cap": 0.4 * T},
+        "XYZ": {"sector": "Bank", "cap": 0.1 * T}, "ILL": {"sector": "Bank", "cap": 50 * T},
+        # Thủy sản: chỉ 1 mã đạt vốn hóa, bù 2 mã vốn hóa lớn nhất còn lại cho đủ 3.
+        "VHC": {"sector": "Fish", "cap": 10 * T}, "ANV": {"sector": "Fish", "cap": 0.2 * T},
+        "IDI": {"sector": "Fish", "cap": 0.25 * T}, "ACL": {"sector": "Fish", "cap": 0.1 * T},
+        # Chưa có số vốn hóa: vào nếu thanh khoản mạnh.
+        "VGI": {"sector": "Tech", "cap": None}, "NOP": {"sector": "Tech", "cap": None},
+        "NOS": {"sector": None, "cap": 900 * T},  # không ngành
+    }
+    liq = dict.fromkeys(uni, 5e8) | {"XYZ": 9e9, "ILL": 1e8, "VGI": 2e9}
+    got = pick_members(uni, liq, floor=2e8, strong=1e9)
+    assert sorted(got) == sorted(["VCB", "BID", "SGB", "KLB", "VHC", "IDI", "ANV", "VGI", "NOP"])  # Tech: VGI + bù NOP
+    # Quá trần thì bỏ mã vốn hóa nhỏ nhất, nhưng mỗi ngành vẫn giữ đủ `least` mã.
+    few = pick_members(uni, liq, floor=2e8, strong=1e9, most=8)
+    assert set(got) - set(few) == {"KLB"}
+    assert set(pick_members(uni, liq, floor=2e8, strong=1e9, least=2, most=0)) == {"VCB", "BID", "VHC", "IDI", "VGI", "NOP"}
+
+
+def test_sector_weights_fill_missing_market_cap_with_the_median():
+    uni = {"A": {"cap": 100.0}, "B": {"cap": 300.0}, "C": {"cap": 200.0}, "D": {"cap": None}}
+    w = RrgService._weights(["A", "B", "C", "D"], uni)
+    assert w["D"] == pytest.approx(w["C"])  # trung vị 200, không phải 1 đồng
+    assert sum(w.values()) == pytest.approx(1)
+
+
 def test_group_of_splits_finance():
     assert group_of("Finance", "Major Banks") == "Banks"
     assert group_of("Finance", "Investment Banks/Brokers") == "Securities"
@@ -182,10 +216,15 @@ class FakeHistory:
 
 
 class FakeFeed:
-    def __init__(self, prices, index_value):
+    def __init__(self, prices, index_value, quotes=None, quotes_day=None):
         self._prices = prices
         self._index = index_value
+        self._quotes = quotes or {}
+        self._quotes_day = quotes_day
         self.watched = None
+
+    def session_quotes(self, day):
+        return dict(self._quotes) if day == self._quotes_day else {}
 
     def ensure_running(self, symbols):
         self.watched = sorted(symbols)
@@ -300,6 +339,51 @@ def test_service_counts_missing_store_sessions(store):
     assert res["stale_sessions"] == 2
 
 
+SESSION_DAY = datetime.fromtimestamp(TIMES[N - 1], timezone.utc).date().isoformat()
+
+
+def test_service_session_change_follows_the_reference_price_like_the_price_board(store):
+    prev = {sym: _price(sym, N - 2) for sym, *_ in UNIVERSE}
+    # VCB giao dịch không hưởng quyền hôm nay: tham chiếu thấp hơn giá đóng cửa hôm qua 3% (kho chưa điều chỉnh), giá +1%.
+    ref = dict(prev, VCB=prev["VCB"] * 0.97)
+    price = dict(ref, VCB=ref["VCB"] * 1.01, BID=prev["BID"] * 1.07, CTG=prev["CTG"] * 0.93, FPT=prev["FPT"] * 1.02)
+    quotes = {s: {"price": price[s], "ref": ref[s], "ceiling": ref[s] * 1.07, "floor": ref[s] * 0.93} for s in prev if s != "CMG"}
+    feed = FakeFeed(dict(price), index_value=BENCH[-1], quotes=quotes, quotes_day=SESSION_DAY)
+    svc = _service(feed)
+    banks = {it["key"]: it for it in svc.compute(group="stock", sector="Banks")["items"]}
+    assert banks["VCB"]["change_pct"] == pytest.approx(1.0)  # không phải −2%
+    assert [banks[s]["tone"] for s in ("VCB", "BID", "CTG")] == ["up", "ceil", "floor"]
+    tech = {it["key"]: it for it in svc.compute(group="stock", sector="Technology Services")["items"]}
+    assert tech["FPT"]["tone"] == "up" and tech["CMG"]["tone"] is None  # CMG chưa có tham chiếu: theo dấu %
+    # Chỉ số ngành: bình quân % phiên của các mã như bảng giá, nên VCB góp +1%.
+    sector = {it["key"]: it for it in svc.compute()["items"]}["Banks"]
+    weights = capped_weights({"VCB": 500e12, "BID": 300e12, "CTG": 200e12})
+    assert sector["change_pct"] == pytest.approx(round(weights["VCB"] * 1 + weights["BID"] * 7 - weights["CTG"] * 7, 2), abs=0.011)
+    assert "tone" not in sector
+
+    # Tham chiếu của phiên khác (chụp hôm trước): bỏ, tính như cũ so với giá đóng cửa trong kho.
+    old = _service(FakeFeed(dict(price), index_value=BENCH[-1], quotes=quotes, quotes_day="2026-12-01"))
+    vcb = next(it for it in old.compute(group="stock", sector="Banks")["items"] if it["key"] == "VCB")
+    assert vcb["change_pct"] == pytest.approx(-2.03, abs=0.01) and vcb["tone"] is None
+
+
+def test_service_session_reference_fills_a_missing_previous_session(store):
+    with store.app_context():
+        store.fill(N - 3)  # kho thiếu phiên hôm qua
+    ref = {sym: _price(sym, N - 2) for sym, *_ in UNIVERSE}
+    quotes = {s: {"price": ref[s] * 1.02, "ref": ref[s], "ceiling": None, "floor": None} for s in ref}
+    feed = FakeFeed({s: q["price"] for s, q in quotes.items()}, index_value=BENCH[-1], quotes=quotes, quotes_day=SESSION_DAY)
+    res = _service(feed).compute(group="stock", sector="Banks")
+    assert {it["key"]: it["change_pct"] for it in res["items"]} == {"VCB": 2.0, "BID": 2.0, "CTG": 2.0}  # không gộp 2 phiên
+
+
+def test_service_stock_without_a_live_price_has_no_session_change(store):
+    live = {sym: _price(sym, N - 2) * 1.01 for sym, *_ in UNIVERSE if sym != "BID"}
+    res = _service(FakeFeed(live, index_value=BENCH[-1])).compute(group="stock", sector="Banks")
+    changes = {it["key"]: it["change_pct"] for it in res["items"]}
+    assert changes["BID"] is None and changes["VCB"] == pytest.approx(1.0)  # không lấy % của phiên hôm qua
+
+
 def test_service_needs_index_for_live(store):
     feed = FakeFeed({sym: 1 for sym, *_ in UNIVERSE}, index_value=None)  # có giá mã nhưng chưa có VNINDEX
     res = _service(feed).compute()
@@ -360,6 +444,26 @@ def test_service_daily_period_samples_tail_hourly(store):
         assert it["points"][-1]["y"] == pytest.approx(d["y"], abs=1e-3)
 
 
+class ReadjustedHourly(AlignedHourly):
+    """Nến giờ đã điều chỉnh theo đợt chia cổ tức mới (thấp hơn 3%), kho nến ngày chưa nạp lại."""
+
+    def candles(self, symbol, resolution, start=None, end=None, is_index=False):
+        out = super().candles(symbol, resolution, start, end, is_index)
+        if resolution == "60" and not is_index:
+            out = {"candles": [dict(c, close=c["close"] * 0.97) for c in out["candles"]]}
+        return out
+
+
+def test_service_hourly_tail_compares_with_the_previous_hourly_close_of_the_same_source(store):
+    svc = RrgService(ReadjustedHourly(), None, exchanges=("HOSE", "HNX"), min_value=1e9, result_ttl=0)
+    res = svc.compute(window=5, tail=12)
+    daily = _service().compute(window=5, tail=1)
+    for it in res["items"]:
+        d = next(x for x in daily["items"] if x["key"] == it["key"])["points"][-1]
+        assert it["points"][-1]["x"] == pytest.approx(d["x"], abs=1e-3)  # không tụt 3% giả
+        assert it["points"][-1]["y"] == pytest.approx(d["y"], abs=1e-3)
+
+
 def test_service_stock_view_leaders_only_from_own_sector(store):
     res = _service().compute(group="stock", sector="Banks", window=5)
     assert "strongest" not in res and set(res["leaders"]) == {"Banks"}
@@ -376,20 +480,30 @@ def test_service_stock_view_leaders_only_from_own_sector(store):
 
 
 def test_pick_leaders_rules():
-    """Leader: thanh khoản đủ, góc Dẫn dắt ngoài vùng trung tính, vượt chỉ số ngành; mã nhỏ vẫn hiện."""
+    """Leader: thanh khoản đủ, góc Dẫn dắt ngoài vùng trung tính, vượt chỉ số ngành, dòng tiền xác nhận; mã nhỏ vẫn hiện."""
     svc = RrgService(None, None, min_value=1e9)
-    uni = {s: {"cap": c} for s, c in (("BIG", 100), ("MID", 50), ("SMALL", 1), ("ILLQ", 2), ("FLAT", 3))}
-    # 3 phiên; chỉ số ngành (vốn hóa, trần 35%) tăng nhẹ. SMALL tăng mạnh nhất.
+    caps = (("BIG", 100), ("MID", 50), ("SMALL", 1), ("ILLQ", 2), ("FLAT", 3), ("DRY", 0.5), ("QUIET", 0.4))
+    uni = {s: {"cap": c} for s, c in caps}
+    # 3 phiên; chỉ số ngành (vốn hóa, trần 35%) tăng nhẹ. SMALL, DRY, QUIET tăng mạnh.
     series = {
         "BIG": [10, 10, 10.1], "MID": [10, 10, 10.1], "SMALL": [10, 10, 11], "ILLQ": [10, 10, 12], "FLAT": [10, 10, 10],
+        "DRY": [10, 10, 11.5], "QUIET": [10, 10, 11.2],
     }
-    full = {"BIG": [(0.1, 0.1)], "MID": [(-1, 1)], "SMALL": [(3, 2)], "ILLQ": [(5, 5)], "FLAT": [(0.05, 0.05)]}
+    full = {
+        "BIG": [(0.1, 0.1)], "MID": [(-1, 1)], "SMALL": [(3, 2)], "ILLQ": [(5, 5)], "FLAT": [(0.05, 0.05)],
+        "DRY": [(4, 3)], "QUIET": [(3.5, 2.5)],
+    }
     items = [{"key": s, "prices": series[s], "_full": full[s]} for s in series]
-    liq = {"BIG": 1e10, "MID": 1e10, "SMALL": 2e9, "ILLQ": 1e8, "FLAT": 1e10}
+    liq = {"BIG": 1e10, "MID": 1e10, "SMALL": 2e9, "ILLQ": 1e8, "FLAT": 1e10, "DRY": 1e10, "QUIET": 1e10}
+    flows = {s: (0.3, 1.4) for s in series}
+    flows["DRY"] = (-0.2, 1.5)  # tiền ra ở phiên giảm nhiều hơn
+    flows["QUIET"] = (0.4, 0.9)  # giá trị khớp thấp hơn trước chu kỳ
+    weights = {"Sec": RrgService._weights(list(series), uni)}
     shown, leaders = svc._pick_leaders(
-        items, ["Sec"], {"Sec": list(series)}, uni, series, [0, 1, 2], 1, 2, liq, 1.0, 1.0
+        items, ["Sec"], {"Sec": list(series)}, uni, series, [0, 1, 2], 1, 2, liq, 1.0, 1.0, weights, flows
     )
-    # ILLQ: kém thanh khoản; MID: RS-Ratio dưới 100 (góc Cải thiện); BIG, FLAT: trong vùng trung tính.
+    # ILLQ: kém thanh khoản; MID: RS-Ratio dưới 100 (góc Cải thiện); BIG, FLAT: trong vùng trung tính;
+    # DRY, QUIET: mạnh nhất nhưng dòng tiền không xác nhận.
     assert leaders == {"Sec": ["SMALL"]}
     assert [it["key"] for it in shown] == ["BIG", "MID", "SMALL"]  # top 2 vốn hóa + leader
     assert shown[2]["leader_rank"] == 1 and shown[2]["vs_sector_pct"] > 0
@@ -551,3 +665,49 @@ def test_soft_keeps_order_and_compresses_outliers():
     assert soft(0.5) == pytest.approx(0.5, abs=0.02)  # gần tâm: gần như không đổi
     assert soft(-3) == pytest.approx(-soft(3))
     assert soft(1) < soft(4) < soft(12) < 5  # vẫn đúng thứ tự, nhưng 12 bị nén còn < 5
+
+
+def test_flow_parts_split_traded_value_by_up_and_down_sessions():
+    t = [i * DAY for i in range(8)]
+    closes = dict(zip(t, [10, 10, 10, 10, 11, 10.5, 11.5, 12]))
+    values = dict(zip(t, [100, 100, 100, 100, 300, 100, 200, 400]))
+    # chu kỳ (t[3], t[7]]: tăng 300 + 200 + 400, giảm 100; 4 phiên trước chu kỳ khớp bình quân 100
+    assert flow_parts(closes, values, t[3], t[7]) == (900, 100, 1000, 4, 100)
+    flow, ratio = money_flow([flow_parts(closes, values, t[3], t[7])])
+    assert flow == pytest.approx(0.8) and ratio == pytest.approx(2.5)
+    # chu kỳ quá ngắn (1 ngày, nến giờ): lấy tối thiểu FLOW_MIN_SESSIONS phiên gần nhất
+    assert flow_parts(closes, values, t[6] + 3600, t[7])[3] == 3
+    # cuối chu kỳ là phiên đang chạy chưa có trong kho: chỉ tính phiên đã đóng cửa
+    assert flow_parts(closes, values, t[3], t[7] + DAY) == flow_parts(closes, values, t[3], t[7])
+    # gộp ngành: cộng giá trị khớp của các mã
+    flat = flow_parts(dict(zip(t, [5] * 8)), dict(zip(t, [50] * 8)), t[3], t[7])
+    assert money_flow([flow_parts(closes, values, t[3], t[7]), flat, None]) == pytest.approx((800 / 1200, (250 + 50) / 150))
+    assert money_flow([]) == (None, None)
+    assert flow_parts({t[0]: 10}, {t[0]: 1}, t[0], t[0]) is None
+
+
+def test_service_reports_weights_and_money_flow(store):
+    res = _service().compute(window=5)
+    items = {it["key"]: it for it in res["items"]}
+    # % vốn hóa các mã trên RRG; SSI (ngành chỉ 1 mã, không vẽ) vẫn tính vào thị trường
+    assert items["Banks"]["market_weight"] == pytest.approx(100 * 1000 / 1212, abs=0.01)
+    assert sum(it["market_weight"] for it in items.values()) == pytest.approx(100 * (1212 - 50) / 1212, abs=0.05)
+    for it in items.values():
+        assert isinstance(it["flow_pct"], int) and -100 <= it["flow_pct"] <= 100
+        assert 0.5 < it["value_ratio"] < 2  # kho thử: khối lượng không đổi, giá trị khớp chỉ đổi theo giá
+        assert "weight" not in it
+    res = _service().compute(group="stock", sector="Banks", window=5)
+    stocks = res["items"]
+    assert res["pillars"] == {"Banks": ["VCB", "BID"]}  # 35% + 35% (trần) vượt một nửa chỉ số ngành
+    assert [it["key"] for it in stocks if it.get("pillar")] == ["VCB", "BID"]
+    assert sum(it["weight"] for it in stocks) == pytest.approx(100, abs=0.2)  # 3 mã ngân hàng đều hiện
+    assert all(it["weight"] <= 35.0 for it in stocks)
+    assert sum(it["market_weight"] for it in stocks) == pytest.approx(items["Banks"]["market_weight"], abs=0.05)
+
+
+def test_pillars_are_the_biggest_weights_up_to_half_the_sector():
+    assert pillars_of({"A": 0.35, "B": 0.2, "C": 0.3, "D": 0.15}) == ["A", "C"]
+    assert pillars_of({"A": 0.6, "B": 0.4}) == ["A"]
+    assert pillars_of({"A": 0.25, "B": 0.25, "C": 0.25, "D": 0.25}) == ["A", "B"]
+    assert pillars_of({}) == []
+    assert pillars_of({"BID": 0.35, "VCB": 0.35, "CTG": 0.3}, {"VCB": 5, "BID": 3, "CTG": 2}) == ["VCB", "BID"]

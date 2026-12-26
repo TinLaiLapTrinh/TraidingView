@@ -127,6 +127,32 @@ def create_app(config_object="app.config.Config"):
         min_value=app.config["RRG_MIN_VALUE"],
     )
 
+    # Chỉ số nhóm ngành (NGANH:BDS_TM...) cho trang biểu đồ: tính từ kho nến khi có người xem.
+    from .services.sector_index import SectorIndexService
+
+    app.extensions["sector_index"] = SectorIndexService()
+
+    # Trang Nhóm ngành: bảng mọi mã theo nhóm, tính từ kho nến khi có người mở rồi giữ một lúc.
+    from .services.groups import GroupBoard
+
+    app.extensions["groups"] = GroupBoard()
+
+    # Trợ lý AI của trang biểu đồ: chỉ tạo client, chưa gọi mạng. Thiếu khóa nào thì model của nhà cung cấp đó không hiện.
+    from .services.assistant import AssistantError, AssistantService
+    from .services.llm import GeminiClient, NvidiaClient
+
+    cfg = app.config
+    app.extensions["assistant"] = AssistantService(
+        {
+            "nvidia": NvidiaClient(cfg["NVIDIA_API_KEY"], cfg["NVIDIA_API_URL"], cfg["ASSISTANT_TIMEOUT"])
+            if cfg["NVIDIA_API_KEY"] else None,
+            "gemini": GeminiClient(cfg["GEMINI_API_KEY"], cfg["GEMINI_API_URL"], cfg["ASSISTANT_TIMEOUT"])
+            if cfg["GEMINI_API_KEY"] else None,
+        },
+        default_model=cfg["ASSISTANT_MODEL"],
+        max_tokens=cfg["ASSISTANT_MAX_TOKENS"],
+    )
+
     @app.context_processor
     def realtime_context():
         return {
@@ -142,12 +168,26 @@ def create_app(config_object="app.config.Config"):
     app.register_blueprint(pages_bp)
     app.register_blueprint(api_bp, url_prefix="/api")
 
+    # Đường dẫn file tĩnh kèm ?v=<giờ sửa file>: sửa JS, CSS xong thì trình duyệt tải bản mới ngay. Không có số này, trình duyệt
+    # có thể dùng bản cũ trong bộ nhớ đệm cho vài file mà tải mới vài file khác, trang chạy lẫn hai phiên bản code.
+    @app.url_defaults
+    def static_version(endpoint, values):
+        if endpoint != "static" or "v" in values or "filename" not in values:
+            return
+        try:
+            values["v"] = int(os.stat(os.path.join(app.static_folder, values["filename"])).st_mtime)
+        except OSError:
+            pass  # file không có: để link như cũ, trình duyệt báo 404
+
     from .cli import register_cli
 
     register_cli(app)
 
+    from .services.dnse import DnseError
+
     @app.errorhandler(TradingViewError)
     @app.errorhandler(HistoryError)
+    @app.errorhandler(DnseError)  # nến chỉ số chỉ có ở DNSE (VNXALLSHARE, VN50GROWTH): DNSE lỗi thì báo, không lùi nguồn khác
     def handle_upstream_error(exc):
         return jsonify(error=str(exc)), 502
 
@@ -158,7 +198,8 @@ def create_app(config_object="app.config.Config"):
     from .services.rrg import RrgError
 
     @app.errorhandler(RrgError)
-    def handle_rrg_error(exc):
+    @app.errorhandler(AssistantError)
+    def handle_unavailable(exc):
         return jsonify(error=str(exc)), 503
 
     @app.errorhandler(404)

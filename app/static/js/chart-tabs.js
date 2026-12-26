@@ -695,6 +695,17 @@
         Object.assign(tab, patch);
         commit();
       },
+      /* Nút gạt "Liên kết mã" đang bật: mọi đồ thị của mọi tab sang mã `next`, mỗi đồ thị giữ khung, chỉ báo, hình vẽ của nó.
+       * Tab trống nhận mã luôn nên thôi là tab trống. Ô đang hiện đổi theo khi chart-layout xếp lại (arrange). */
+      retick(next) {
+        if (state.list.every((t) => t.ticker === next)) return;
+        commit((s) => {
+          for (const t of s.list) {
+            t.ticker = next;
+            delete t.blank;
+          }
+        });
+      },
       /* Những đồ thị đang hiện trong các ô. */
       mark(ids) { shown = [...ids]; },
       say: (message) => toast(message),

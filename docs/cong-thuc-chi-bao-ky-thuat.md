@@ -14,7 +14,7 @@ Mỗi chỉ báo được mô tả theo cùng một khuôn:
 | # | Chỉ báo | Tham số mặc định | Dùng để |
 |---|---------|------------------|---------|
 | 1 | [Ichimoku Trịnh Phát](#1-ichimoku-trịnh-phát) | 9 – 17 – 26 – 26 – 26; 65 – 129 | Xu hướng, hỗ trợ / kháng cự |
-| 2 | [Moving Average](#2-moving-average) (SMA, EMA, WMA, RMA) | n (ví dụ 20, 50, 200) | Làm mượt giá, nhìn xu hướng |
+| 2 | [Moving Average](#2-moving-average) (SMA, EMA, WMA, RMA) | n (mặc định 10; hay dùng 20, 50, 200) | Làm mượt giá, nhìn xu hướng |
 | 3 | [RSI](#3-rsi) | 14 | Sức tăng so với sức giảm |
 | 4 | [MACD](#4-macd) | 12, 26, 9 | Động lượng |
 | 5 | [Aroon](#5-aroon) | 14 | Đỉnh / đáy gần nhất cách đây bao lâu |
@@ -32,7 +32,10 @@ Ngoài 12 chỉ báo của tài liệu gốc, app có thêm:
 |---|---------|------------------|---------|
 | 13 | [MFI](#13-mfi) | 14 | Dòng tiền vào so với dòng tiền ra |
 | 14 | [Vortex Indicator](#14-vortex-indicator) (VI+, VI−) | 14 | Lực đi lên so với lực đi xuống |
-| | [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng) | 17 – 26 – 52 | Các đường và giá có thể đi tới đâu |
+| 15 | [Psychological Line](#15-psychological-line-psy) (PSY) | 12; ngưỡng 75, 25 | Tâm lý hưng phấn hay bi quan |
+| 16 | [Ulcer Index](#16-ulcer-index-ui) (UI) | 10; ngưỡng 5 | Mức sụt giảm so với đỉnh gần nhất |
+| 17 | [Bạch tuộc](#17-bạch-tuộc) (Earth-2) | 15, 10, 27 | Thị trường đang thắt hay đang mở |
+| | [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng) | 9 – 17 – 26 – 26 – 26; 65 – 129 | Các đường và giá có thể đi tới đâu |
 
 ---
 
@@ -112,7 +115,7 @@ Kumo          = vùng giữa SenkouA và SenkouB
 ## 2. Moving Average
 
 - **Dùng để:** làm mượt giá, nhìn xu hướng.
-- **Tham số mặc định:** `n` là số phiên (ví dụ 20, 50, 200). Chuỗi đầu vào mặc định là giá đóng cửa `C`.
+- **Tham số mặc định:** SMA, `n` = 10 phiên (từ 24/12/2026; trước đó 20). `n` thường dùng: 20, 50, 200. Chuỗi đầu vào mặc định là giá đóng cửa `C`.
 
 ### Công thức
 
@@ -353,6 +356,7 @@ Lower  = Middle - 2 * Sigma
 |------|-----------|
 | Chiều cao 1 hàng | (Giá cao nhất − Giá thấp nhất của đoạn đang xem) ÷ 24 |
 | Khối lượng mỗi hàng | Cộng khối lượng các phiên; khối lượng mỗi phiên chia đều theo đoạn Đỉnh–Đáy, phần nào rơi vào hàng nào thì cộng vào hàng đó |
+| Mua / bán của mỗi hàng | Phần khối lượng của phiên tăng (Đóng cửa ≥ Mở cửa, như cột Khối lượng) là mua, của phiên giảm là bán; mua + bán = khối lượng hàng |
 | POC | Giá giữa của hàng có khối lượng lớn nhất |
 | Value Area | Bắt đầu từ hàng POC, lần lượt thêm hàng kề bên (trên hoặc dưới) có khối lượng lớn hơn, đến khi đủ 70% tổng khối lượng |
 | VAH / VAL | Mép trên / mép dưới của Value Area |
@@ -366,6 +370,7 @@ RowHeight = (MaxH - MinL) / 24
 Với mỗi phiên i trong đoạn đang xem:
     Với mỗi hàng r giao với khoảng [L_i, H_i]:
         Vol[r] += V_i * (phần của [L_i, H_i] nằm trong hàng r) / (H_i - L_i)
+        cộng cùng phần đó vào Buy[r] nếu C_i >= O_i, không thì vào Sell[r]
 
 POC = giá giữa của hàng có Vol lớn nhất
 
@@ -376,6 +381,8 @@ Lặp cho đến khi tổng Vol của VA >= 70% tổng Vol:
 VAH = mép trên của VA
 VAL = mép dưới của VA
 ```
+
+Trên biểu đồ (người dùng chọn ngày 22/12/2026): mỗi hàng gồm phần mua màu xanh biển bám mép khung, nối tiếp phần bán màu vàng; hàng trong Value Area rõ hơn. POC là nét liền đỏ tươi, đậm hơn VAH / VAL. Tham số **Vị trí** chọn hồ sơ bám mép phải hay trái; trong nhóm chỉ báo mặc định bám trái để không che đường dự phóng.
 
 ---
 
@@ -496,12 +503,122 @@ VI-  = SUM(VM-, 14) / SUM(TR, 14)
 
 ---
 
+## 15. Psychological Line (PSY)
+
+> Không có trong tài liệu gốc. Công thức người dùng đưa ngày 24/12/2026 (nhóm 3: Tâm lý thị trường).
+
+- **Dùng để:** đo tâm lý qua tỷ lệ phiên tăng; từ 75 trở lên là hưng phấn, từ 25 trở xuống là bi quan.
+- **Tham số mặc định:** N = 12 phiên, ngưỡng trên 75, ngưỡng dưới 25 (đều chỉnh được).
+
+### Công thức
+
+| Bước | Công thức |
+|------|-----------|
+| Phiên tăng | Giá đóng cửa hôm nay > giá đóng cửa phiên trước. Đứng giá không tính là tăng |
+| PSY | 100 × số phiên tăng trong N phiên gần nhất ÷ N |
+
+Giá trị đầu tiên cần N + 1 giá đóng cửa (phiên đầu chưa có phiên trước để so). Giá đi ngang thì PSY = 0. Hiển thị: đường xanh đậm, hai đường nét đứt tại ngưỡng trên và dưới.
+
+### Biểu thức
+
+```text
+UP[t] = 1 nếu C[t] > C[t-1], ngược lại 0
+PSY   = 100 * SUM(UP, N) / N
+```
+
+---
+
+## 16. Ulcer Index (UI)
+
+> Không có trong tài liệu gốc. Công thức người dùng đưa ngày 24/12/2026 (nhóm 3: Tâm lý thị trường).
+
+- **Dùng để:** đo mức sụt giảm bình quân so với đỉnh gần nhất; trên ngưỡng là căng thẳng.
+- **Tham số mặc định:** N = 10 phiên (đổi sang 14 thì gõ 14), ngưỡng 5.
+
+### Công thức
+
+| Bước | Công thức |
+|------|-----------|
+| Đỉnh | Giá đóng cửa cao nhất N phiên gần nhất, tính cả phiên hiện tại |
+| Mức sụt | r = 100 × (Giá đóng cửa − Đỉnh) ÷ Đỉnh, tính riêng tại từng phiên |
+| UI | Căn bậc hai của (tổng r² trong N phiên gần nhất ÷ N) |
+
+Giá trị đầu tiên cần 2N − 1 giá đóng cửa. Giá đi ngang thì UI = 0. Hiển thị: đỏ khi UI > ngưỡng, xanh đậm khi UI ≤ ngưỡng, nét đứt tại ngưỡng. Đoạn nối hai phiên mang màu của phiên sau, như AmiBroker. Ví dụ VN30 tuần: đoạn 13/07 → 20/07/2026 đi từ 4,36 lên 5,20 tô đỏ. Ví dụ N = 5, giá đóng 100, 100, 100, 100, 100, 98, 96, 96, 98: r của 5 phiên cuối là 0, −2, −4, −4, −2, UI = √(40 ÷ 5) = 2,8284.
+
+### Biểu thức
+
+```text
+PEAK[t] = HHV(C, N)
+R[t]    = 100 * (C[t] - PEAK[t]) / PEAK[t]
+UI      = SQRT(SUM(R^2, N) / N)
+```
+
+---
+
+## 17. Bạch tuộc
+
+> Không có trong tài liệu gốc. Người dùng nhờ tra công thức ngày 24/12/2026. Đây là mục **"Earth-2"** (ghi "Copyright 9Trading.com") trong code AFL AmiBroker người dùng Việt Nam chia sẻ: file `Earth-2.afl` ([kakata.vn, 19/12/2021](http://kakata.vn/help-code.t4716.html), trả lời câu hỏi xin "code chỉ báo bạch tuộc") và mục `Earth-2` trong file `CON BACH TUOT.afl` ([kakata.vn, 04/11/2023](http://kakata.vn/chia-se-code-amibroker-bat-day-hieu-qua-con-bach-tuot-trading-the-macd-ver-1-0-by-karthik-marar.t9387.html)). Hai file cùng công thức. Chuyển đúng từng dòng, giữ nguyên hằng số. Không phải "Octopus Indicator" của TradingView.
+
+- **Dùng để:** xem thị trường đang "thắt" (các đường co về 0) hay đang "mở" (tách xa 0). Người dùng chia sẻ cách đọc: thắt lại rồi bắt đầu mở ra thì dễ đảo chiều tăng, nên xem cùng RSI. Đây là cách đọc của người chia sẻ, chưa được kiểm định.
+- **Tham số mặc định:** 15 phiên cho cặp trong, 10 phiên cho cặp ngoài, 27 phiên cho chấm xanh (AFL không có ô chỉnh; web cho chỉnh ba số này, mặc định giữ đúng AFL).
+
+### Công thức
+
+| Phần | Công thức (AFL) | Nói dễ hiểu |
+|------|-----------------|-------------|
+| VAR2 | (Cao + Thấp + 2 × Đóng) ÷ 4 | Giá đại diện của phiên, nặng về giá đóng cửa |
+| Cặp trong, đường trên (B) | EMA((VAR2 − LLV(VAR2, 15)) ÷ (HHV(Thấp, 15) − LLV(VAR2, 15)), 2) × 38 | VAR2 đang cách đáy 15 phiên bao xa. Mẫu số dùng giá **thấp** cao nhất 15 phiên, đúng như AFL |
+| Cặp trong, đường dưới (bot1) | (−EMA(…, 2) + 0,01) × 38 | Gần như đối xứng với đường trên: hai đường luôn cộng lại bằng 0,38 |
+| VAR22 | (Đóng − LLV(Thấp, 10)) ÷ (HHV(Cao, 10) − LLV(Thấp, 10)) × 100 | Giá đóng nằm ở đâu trong biên độ 10 phiên (0 – 100), như Stochastic %K |
+| VAR33, VAR44 | EMA(VAR22, 10); EMA(VAR33, 10) | Làm mượt hai lần |
+| VAR55 | 3 × VAR33 − 2 × VAR44 | Bớt độ trễ của đường đã làm mượt |
+| Cặp ngoài (BridgeT) | EMA(EMA(VAR55, 5), 1) = EMA(VAR55, 5); vẽ BridgeT và −BridgeT | Thang khoảng −100 tới 100 |
+| Màu cặp ngoài | Hồng tím khi BridgeT > BridgeT phiên trước, xanh khi không | Đi lên = đang mở, đi xuống = đang thắt |
+| trend | 5 × EMA(K27, 5) − 3 × EMA(EMA(K27, 5), 3) − EMA(EMA(EMA(K27, 5), 3), 2), K27 như VAR22 nhưng 27 phiên | |
+| Chấm xanh (Buy1) | trend cắt lên 5: hôm nay > 5, hôm qua ≤ 5. Chấm tại mức 0 | |
+| VARA1 | Mẫu giá đóng 4 – 6 phiên: giảm rồi nhích lên (điều kiện AND, OR đúng như AFL) | |
+| VARA4, VARA5 | VARA4 = EMA(%K 5 phiên, 4); VARA5 = EMA(0,66699999 × VARA4 phiên trước + 0,333 × VARA4, 2) | Giữ nguyên 0,66699999 và 0,333 như AFL |
+| Cột xanh (Buy2) | 30 khi VARA1, VARA5 < 24 và Mở cửa < MA(Đóng, 20); không thì 0 (web để trống, cột 0 không thấy). Vẽ cột +30 và −30 | Hay hiện sau đoạn thắt |
+
+Màu theo AFL và mô tả của người dùng: cặp trong đỏ (màu 4), cặp ngoài hồng tím hoặc xanh, cột và chấm xanh lá (màu 8). AFL bản `Earth-2.afl` vẽ cặp ngoài một màu (màu 7); bản `CON BACH TUOT.afl` đổi màu theo điều kiện BridgeT > BridgeT phiên trước (xanh, vàng). Web dùng điều kiện đó với hai màu hồng tím và xanh, theo mô tả "đổi từ xanh nước biển sang hồng" của người dùng AmiBroker. Đổi màu được ở ⚙. Như đường UI, đoạn nối mang màu của phiên sau.
+
+Chỗ chia cho 0 (giá đi ngang cả cửa sổ) để trống, đường làm mượt tính lại từ đầu sau chỗ trống. EMA đầu tiên là SMA như các chỉ báo khác của web; AmiBroker có thể khởi tạo khác, chỉ ảnh hưởng vài chục nến đầu.
+
+Đối chiếu ảnh AmiBroker VN30 tuần ngày 24/12/2026, nến đóng 1681,39 (ảnh chụp lúc 9h36: theo nến 1 phút DNSE, giá chạm 1681,39 khi đáy trong ngày nằm giữa 1679,51 và 1679,77):
+
+| Đường | Ảnh AmiBroker | Web, nến DNSE (đáy tuần 1679,68) | Web, nến VNDirect |
+|-------|---------------|----------------------------------|-------------------|
+| Cặp trong | 0,33948 và 0,0405 | 0,33948 và 0,04052 | 0,33335 và 0,04665 |
+| Cặp ngoài | ±1,33189 | ±1,33189 | từ ±1,48 trở lên |
+
+Công thức khớp AmiBroker tới 5 chữ số khi dùng cùng dữ liệu (test "Đối chiếu AmiBroker" trong `tests/js/indicators.test.js`). Chỗ khác là giá cao, thấp của chỉ số: DNSE và AmiBroker của người dùng giống nhau; VNDirect và TradingView ghi giá thấp thấp hơn ở phần lớn phiên (ví dụ 24/12/2026: 1657,81 so với 1661,39 của DNSE). Từ 24/12/2026 (người dùng chọn), trang biểu đồ lấy nến ngày của chỉ số từ DNSE nên Bạch tuộc trên web khớp AmiBroker; DNSE lỗi thì lùi về VNDirect và ghi chú dưới biểu đồ ghi "Nguồn: VNDirect". PSY và UI chỉ dùng giá đóng cửa nên nguồn nào cũng khớp.
+
+### Biểu thức
+
+```text
+VAR2    = (H + L + 2*C) / 4
+E       = EMA((VAR2 - LLV(VAR2,15)) / (HHV(L,15) - LLV(VAR2,15)), 2)
+B       = E * 38
+BOT1    = (-E + 0.01) * 38
+VAR22   = (C - LLV(L,10)) / (HHV(H,10) - LLV(L,10)) * 100
+VAR33   = EMA(VAR22, 10);  VAR44 = EMA(VAR33, 10)
+BRIDGET = EMA(3*VAR33 - 2*VAR44, 5)            ; vẽ BRIDGET và -BRIDGET
+K27     = (C - LLV(L,27)) / (HHV(H,27) - LLV(L,27)) * 100
+TREND   = 5*EMA(K27,5) - 3*EMA(EMA(K27,5),3) - EMA(EMA(EMA(K27,5),3),2)
+BUY1    = CROSS(TREND, 5)                      ; chấm tại 0
+VARA4   = EMA((C - LLV(L,5)) / (HHV(H,5) - LLV(L,5)) * 100, 4)
+VARA5   = EMA(0.66699999*REF(VARA4,-1) + 0.333*VARA4, 2)
+BUY2    = IF(VARA1 AND VARA5 < 24 AND O < MA(C,20), 30, 0)   ; cột +30 và -30
+```
+
+---
+
 ## Phụ lục: Ichimoku dự phóng
 
 > Không có trong tài liệu gốc. Code ở `app/static/js/indicators/ichimoku-forecast.js`, cùng công thức với `ichimoku_forecast/mo_phong_backtest.py` (bản có backtest). Giải thích dễ hiểu về kịch bản giá: [Kịch bản giá](ly-thuyet-duong-gia-du-phong.md).
 
 - **Dùng để:** xem các đường Ichimoku có thể đi tới đâu, giá dễ chạm vùng nào trước, và đang có chỗ đỡ, chỗ cản nào. Để tham khảo, không phải tín hiệu mua bán.
-- **Tham số mặc định:** Tenkan **17**, Kijun **26**, Senkou B **52** (dài hơn [Ichimoku Trịnh Phát](#1-ichimoku-trịnh-phát) 9 – 17 – 26); dịch mây 26, Chikou 26, dao găm 65 và 129 như cũ. **Dự phóng 10 nến** (H, chỉnh được 1 – 26; trước 20/12/2026 là 26), dùng chung cho mọi đường, kịch bản giá và các khả năng; mây dự phóng 10 nến, không dài hơn H; mây mỏng khi dày dưới 1 ATR; các mốc của một vùng cách nhau tối đa 0,5 ATR.
+- **Tham số mặc định:** giống [Ichimoku Trịnh Phát](#1-ichimoku-trịnh-phát): Tenkan **9**, Kijun **17**, Senkou B **26**, dịch mây 26, Chikou 26, dao găm 65 và 129 (trên web từ 22/12/2026, trước đó 17 – 26 – 52; trang backtest vẫn chạy 17 – 26 – 52 nên các số đo trong phụ lục này là của bộ đó). Cùng màu với Ichimoku Trịnh Phát: Tenkan xanh biển, Kijun nâu đỏ, Chikou xanh lá (đậm nhất), DG65 vàng, DG129 cam. **Dự phóng 10 nến** (H, chỉnh được 1 – 26; trước 20/12/2026 là 26), dùng chung cho mọi đường, kịch bản giá và các khả năng; mây dự phóng 10 nến, không dài hơn H; mây mỏng khi dày dưới 1 ATR; các mốc của một vùng cách nhau tối đa 0,5 ATR.
 - `ATR` = RMA(TR, 14). Mọi khoảng cách đều đo bằng ATR ở nến cuối. `h` = số nến tính từ nến cuối.
 
 ### Công thức
@@ -521,16 +638,19 @@ VI-  = SUM(VM-, 14) / SUM(TR, 14)
 
 Mọi đường vẽ đậm 10 nến đầu, từ nến 11 nhạt và mảnh hơn. Đậm ở đây là theo tầm 10 nến người dùng chọn, không phải theo độ tin cậy: rê chuột vào đường để xem đường đó đáng tin tới nến thứ mấy.
 
+Nét vẽ (người dùng chọn ngày 24/12/2026): các đường trên là trung vị nên đổi từ từ, nối từng nến thì thành đường cong. Nét vẽ đi ngang, chỉ bẻ chéo một nến ở nến h mà MID(n) đổi ngay cả khi giá đứng yên: đỉnh hoặc đáy của n − h nến cũ còn trong cửa sổ khác ở nến h − 1, hoặc h = n (cửa sổ hết nến cũ). Senkou A bẻ ở nến đổi của cả Tenkan và Kijun. Giữa hai nến đổi mà số vẫn trôi quá 3 px thì vẽ một đoạn chéo, ngang rồi chéo, hoặc chéo rồi ngang, lệch số tính ra không quá 6 px. Chỉ đổi nét vẽ, con số dự phóng và độ tin cậy giữ nguyên.
+
 **Kịch bản giá (hai đường trắng)**
 
 Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dưới trước. Dùng chung 200 đoạn mô phỏng (100 đoạn giá cũ và bản lật ngược) và trọng số mây cản của Tenkan, Kijun ở trên.
 
 | Bước | Công thức | Ghi chú |
 |------|-----------|---------|
-| Mốc ưu tiên (1 điểm mỗi mốc) | Kijun của 5 khung; khe mây hoặc mây mỏng của 5 khung, lấy ở giữa khe | Kijun của khung đang xem tính lại trên từng đoạn mô phỏng: chạm khi giá gặp nó mà nó còn cách giá hiện tại từ 0,25 ATR về phía đó. Chỉ dùng khi đang cách giá từ √(H ÷ 26) ATR |
+| Mốc ưu tiên (1 hoặc 0,5 điểm) | Kijun của 5 khung; khe mây hoặc mây mỏng của 5 khung, lấy ở giữa khe. Mốc của ba khung ưu tiên 1 điểm, khung khác 0,5 điểm. Ba khung ưu tiên: H dưới 18 nến lấy khung đang xem và hai khung nhỏ hơn liền kề, từ 18 nến lấy khung đang xem và hai khung lớn hơn liền kề; thiếu thì bù ở đầu hoặc cuối dãy 1 giờ, 4 giờ, Ngày, Tuần, Tháng (đang xem Ngày: tầm 10 nến là 1 giờ, 4 giờ, Ngày; tầm 26 nến là Ngày, Tuần, Tháng). Khung phút, giây xét như 1 giờ | Kijun của khung đang xem tính lại trên từng đoạn mô phỏng: chạm khi giá gặp nó mà nó còn cách giá hiện tại từ 0,25 ATR về phía đó. Chỉ dùng khi đang cách giá từ √(H ÷ 26) ATR. Kijun này luôn 1 điểm |
 | Mốc khác (0,25 điểm mỗi mốc) | DG65, DG129; Senkou B ở chỗ mây phía trước dày từ 1 ATR; đỉnh hoặc đáy cũ gần nhất và vùng phân phối giá gần nhất ở mỗi phía, trong 129 nến; hai dải Bollinger (20, 2) | Vùng phân phối giá: chia khoảng giá của 129 nến thành 24 bậc, lấy bậc có khối lượng từ 1,5 lần trung bình |
 | Vùng | Các mốc cách nhau không quá 0,5 ATR gom thành một vùng; điểm v = tổng điểm các mốc | Chỉ lấy mốc cách giá từ √(H ÷ 26) tới 8 × √(H ÷ 26) ATR: 10 nến là **0,62 – 4,96**, 26 nến là 1 – 8. Quãng giá đi được tỉ lệ với căn bậc hai của số nến; đo với H = 5, 10, 15, 20, 26 thì xác suất đều khớp. Mức của vùng là mép gần giá nhất |
-| Vùng đích mỗi phía | Vùng có v × (tổng trọng số các đoạn chạm vùng) lớn nhất | Không có mốc nào thì lấy mức cách giá max(√(H ÷ 26) ATR, nửa bề rộng dải Bollinger) |
+| Vùng đích mỗi phía | Vùng có khe mây hoặc mây mỏng đứng trước mọi vùng khác: trong các vùng đó lấy vùng có (điểm phần mây) × (tổng trọng số các đoạn chạm vùng) lớn nhất. Không vùng nào có mây thì lấy vùng có v × (tổng trọng số các đoạn chạm vùng) lớn nhất | Người dùng chọn ngày 22/12/2026: đích là chỗ nhiều khung có mây mỏng hoặc khe mây, Kijun cùng chỗ thì vùng nặng điểm hơn. Trendline vẽ tay đứng cùng hàng với vùng mây. Không có mốc nào thì lấy mức cách giá max(√(H ÷ 26) ATR, nửa bề rộng dải Bollinger) |
+| Giá đã qua Kijun | Mỗi khung ưu tiên có Kijun ở phía ngược lại, cách giá 0,25 tới 8 × √(H ÷ 26) ATR: vùng mây phía này thêm 0,5 điểm vào v | Cách đọc của người dùng: giá vượt Kijun rồi hướng về mây thì đáng tin hơn. Đo thì không giúp (xem phần đo luật chọn đích) |
 | Xếp loại từng đoạn | Chạm vùng trên trước, vùng dưới trước, hoặc không chạm bên nào trong H nến | Chạm cả hai trong một nến thì theo giá đóng cửa của nến đó |
 | Ưu tiên | Trọng số đoạn × e^(0,1 × min(3, v)), v là điểm của vùng mà đoạn đó chạm trước | Tenkan, Kijun lấy trung vị bằng đúng trọng số này nên nghiêng cùng phía |
 | Xác suất | P(phía này) = C × [½ × N + ½ × D]. C = tỉ lệ trọng số các đoạn có chạm một bên; N = phần của phía này trong số đó; D = khoảng cách vùng bên kia ÷ tổng hai khoảng cách | 1 − C là khả năng không chạm vùng nào. Chỉ đếm (bỏ D) thì số báo ra quá tự tin |
@@ -732,6 +852,23 @@ Trang backtest dự phóng 26 nến, có thêm Fibonacci và vùng thời gian. 
 
 - **Số đếm Ichimoku chưa giúp đoán lúc nào chính xác hơn:** đỉnh, đáy không rơi vào nến trùng số đếm nhiều hơn nến bất kỳ. Trang backtest và web (từ 21/12/2026) dùng vì người dùng chọn.
 - Fibonacci và Kijun trong vùng đích cũng không làm tỉ lệ đúng tăng rõ ở khung Ngày, Tuần. Khung Tháng có quá ít mốc để kết luận.
+
+#### Luật chọn đích ưu tiên mây (22/12/2026)
+
+Đo ngày 22/12/2026 bằng chính code của web, trên 60 mã HOSE, HNX giao dịch nhiều nhất 2016–2020, nến ngày từ kho 2014–2026, mỗi 5 nến một mốc: khoảng 35.000 mốc mỗi tầm (các mốc gối lên nhau nên số mẫu độc lập ít hơn). Ngưỡng chọn trên dữ liệu trước 2023, kiểm từ 2023. Chỉ có khung Ngày và Tuần, Tháng gộp từ đó; khung 1 giờ, 4 giờ chưa đo được vì web chỉ tải 180 ngày nến giờ.
+
+| | Tầm 10 nến | Tầm 26 nến |
+|------|------|------|
+| Có vùng mây làm đích ở ít nhất một phía | 81% số mốc | 92% số mốc |
+| Kịch bản chính từ 2023, báo → thật | 46 → 48, 55 → 53, 65 → 66, 75 → 72 | 55 → 52, 65 → 64, 75 → 72 |
+| Kết quả thật từ 2023: chạm trên trước / dưới trước / không chạm | 41 / 36 / 23% | |
+| Log loss thấp hơn cách chỉ dùng khoảng cách tới hai đích | 12,6% | 8,6% |
+| Bỏ phần cộng khi giá đã qua Kijun thì | tốt hơn 0,03% | tốt hơn 0,13% |
+
+- Xác suất báo ra vẫn khớp, riêng những lần báo từ 75% thì thật thấp hơn khoảng 3 điểm %.
+- Không so thẳng được với luật cũ: đích khác nên sự kiện cần đoán khác (luật cũ chọn đích gần hơn, chỉ 9% không chạm vùng nào ở tầm 10 nến). Cách chỉ dùng khoảng cách cũng yếu hơn khi có nhiều lần không chạm, nên 12,6% không có nghĩa là tốt gấp đôi luật cũ (5,4%).
+- Phần cộng khi giá đã qua Kijun làm số báo ra kém đi chút ít; vẫn giữ vì là cách đọc người dùng chọn.
+- **Chỉ báo khác không đưa vào công thức.** Đã thử dùng RSI, MACD, DMI, MFI, Aroon, Vortex, Supertrend, RVGI, Bollinger, MA200, vị trí giá so với Kijun và mây, và tín hiệu nến + khối lượng (nến nhấn chìm, búa hoặc sao băng, nến tăng giảm kèm khối lượng từ 1,5 lần trung bình 20 phiên) để nghiêng xác suất, chọn chỉ báo trên 2019–2022. Kiểm 2023 / 2024 / 2025, log loss tầm 10 nến: kém đi 0,37% / 0,01%, tốt hơn 0,46%; tầm 26 nến: kém đi 0,81% / 0,57%, tốt hơn 0,21%. Hệ số của các tín hiệu nến + khối lượng gần 0. Dòng "Tín hiệu" vẫn hiện để tham khảo, không tham gia phần dự phóng.
 
 #### Mốc nào có thật, mốc nào không
 

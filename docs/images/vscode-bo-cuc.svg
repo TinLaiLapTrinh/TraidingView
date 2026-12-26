@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560" font-family="Segoe UI, Arial, sans-serif">
+  <title>Hình minh họa bố cục VS Code khi chạy StockBoard</title>
+  <!-- Nền và thanh tiêu đề -->
+  <rect width="960" height="560" fill="#1e1e1e"/>
+  <rect width="960" height="30" fill="#3c3c3c"/>
+  <g font-size="13" fill="#cccccc">
+    <text x="12" y="20">File</text><text x="50" y="20">Edit</text><text x="88" y="20">Selection</text>
+    <text x="160" y="20">View</text><text x="203" y="20">Go</text><text x="232" y="20">Run</text>
+    <text x="268" y="20" fill="#ffffff" font-weight="600">Terminal</text><text x="358" y="20">Help</text>
+  </g>
+  <text x="640" y="20" font-size="12" fill="#999999" text-anchor="middle">run.py — TradingView — Visual Studio Code</text>
+
+  <!-- Thanh biểu tượng bên trái -->
+  <rect x="0" y="30" width="48" height="506" fill="#333333"/>
+  <rect x="0" y="40" width="2" height="36" fill="#ffffff"/>
+  <g fill="none" stroke="#ffffff" stroke-width="1.6">
+    <rect x="14" y="46" width="14" height="18" rx="1"/><rect x="19" y="51" width="14" height="18" rx="1" fill="#333333"/>
+  </g>
+  <g fill="none" stroke="#858585" stroke-width="1.6">
+    <circle cx="23" cy="103" r="7"/><line x1="28" y1="108" x2="34" y2="114"/>
+    <circle cx="17" cy="146" r="3"/><circle cx="31" cy="146" r="3"/><circle cx="17" cy="164" r="3"/><path d="M17 149v12M31 149c0 8-14 6-14 12"/>
+    <path d="M17 194l14 9-14 9z"/>
+    <rect x="13" y="238" width="9" height="9"/><rect x="25" y="238" width="9" height="9"/><rect x="13" y="250" width="9" height="9"/><rect x="27" y="250" width="9" height="9" transform="rotate(-15 31 254)"/>
+  </g>
+
+  <!-- Cột Explorer -->
+  <rect x="48" y="30" width="220" height="506" fill="#252526"/>
+  <text x="64" y="52" font-size="11" fill="#bbbbbb" letter-spacing="1">EXPLORER</text>
+  <text x="58" y="78" font-size="12" fill="#cccccc" font-weight="700">˅ TRADINGVIEW</text>
+  <g font-size="13" fill="#cccccc">
+    <text x="70" y="102">› .venv</text>
+    <text x="70" y="124">› app</text>
+    <text x="70" y="146">› docs</text>
+    <text x="70" y="168">› migrations</text>
+    <text x="70" y="190">› tests</text>
+    <text x="84" y="212" fill="#e2c08d">.env</text>
+    <text x="84" y="234">.env.example</text>
+    <text x="84" y="256">doc.md</text>
+    <text x="84" y="278">requirements.txt</text>
+    <rect x="48" y="285" width="220" height="22" fill="#37373d"/>
+    <text x="84" y="300" fill="#ffffff">run.py</text>
+  </g>
+
+  <!-- Vùng soạn thảo -->
+  <rect x="268" y="30" width="692" height="32" fill="#252526"/>
+  <rect x="268" y="30" width="96" height="32" fill="#1e1e1e"/>
+  <text x="300" y="51" font-size="13" fill="#ffffff">run.py</text>
+  <g font-family="Consolas, monospace" font-size="13">
+    <g fill="#858585" text-anchor="end"><text x="300" y="88">1</text><text x="300" y="108">2</text><text x="300" y="128">3</text><text x="300" y="148">4</text><text x="300" y="168">5</text><text x="300" y="188">6</text></g>
+    <text x="316" y="88"><tspan fill="#c586c0">import</tspan><tspan fill="#d4d4d4"> os</tspan></text>
+    <text x="316" y="128"><tspan fill="#c586c0">from</tspan><tspan fill="#d4d4d4"> app </tspan><tspan fill="#c586c0">import</tspan><tspan fill="#d4d4d4"> create_app, database_label, db</tspan></text>
+    <text x="316" y="168"><tspan fill="#d4d4d4">app = </tspan><tspan fill="#dcdcaa">create_app</tspan><tspan fill="#d4d4d4">()</tspan></text>
+  </g>
+
+  <!-- Khung Terminal -->
+  <rect x="268" y="320" width="692" height="216" fill="#1e1e1e"/>
+  <line x1="268" y1="320" x2="960" y2="320" stroke="#3c3c3c"/>
+  <g font-size="11" fill="#969696" letter-spacing="0.5">
+    <text x="284" y="342">PROBLEMS</text><text x="364" y="342">OUTPUT</text><text x="432" y="342">DEBUG CONSOLE</text>
+    <text x="544" y="342" fill="#ffffff">TERMINAL</text>
+  </g>
+  <rect x="544" y="348" width="58" height="1.5" fill="#ffffff"/>
+  <g font-size="16" fill="#cccccc"><text x="848" y="344">+</text><text x="866" y="343">˅</text></g>
+  <text x="896" y="342" font-size="11" fill="#969696">cmd</text>
+  <g font-family="Consolas, monospace" font-size="13" fill="#cccccc">
+    <text x="306" y="380"><tspan fill="#4ec9b0">(.venv)</tspan> C:\Users\Ban\TradingView&gt;<tspan fill="#ffffff"> python run.py</tspan></text>
+    <text x="306" y="402"> * DB: sqlite:///...\TradingView\instance\stockboard.db</text>
+    <text x="306" y="424"> * Tự cập nhật dữ liệu: 15:30 mỗi ngày (giờ VN), lỡ giờ thì chạy bù khi mở server</text>
+    <text x="306" y="446"> * Running on <tspan fill="#3794ff" text-decoration="underline">http://127.0.0.1:5000</tspan></text>
+    <text x="306" y="468">Press CTRL+C to quit</text>
+  </g>
+
+  <!-- Thanh trạng thái -->
+  <rect x="0" y="536" width="960" height="24" fill="#007acc"/>
+  <text x="12" y="552" font-size="12" fill="#ffffff">⎇ main</text>
+  <text x="944" y="552" font-size="12" fill="#ffffff" text-anchor="end">Python 3.14.10 ('.venv': venv)</text>
+
+  <!-- Số chú thích (đọc giải thích bên dưới hình trong doc.md) -->
+  <g font-size="13" font-weight="700" text-anchor="middle">
+    <circle cx="190" cy="73" r="11" fill="#e51400"/><text x="190" y="78" fill="#ffffff">1</text>
+    <circle cx="337" cy="15" r="10" fill="#e51400"/><text x="337" y="20" fill="#ffffff">2</text>
+    <circle cx="620" cy="337" r="11" fill="#e51400"/><text x="620" y="342" fill="#ffffff">3</text>
+    <circle cx="830" cy="337" r="11" fill="#e51400"/><text x="830" y="342" fill="#ffffff">4</text>
+    <circle cx="288" cy="375" r="11" fill="#e51400"/><text x="288" y="380" fill="#ffffff">5</text>
+    <circle cx="742" cy="548" r="11" fill="#e51400"/><text x="742" y="553" fill="#ffffff">6</text>
+    <circle cx="40" cy="190" r="11" fill="#e51400"/><text x="40" y="195" fill="#ffffff">7</text>
+  </g>
+</svg>

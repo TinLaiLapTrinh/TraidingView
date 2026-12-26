@@ -22,7 +22,7 @@
     pane: "price",
     params: [
       { key: "type", short: "Loại", label: "Loại đường trung bình", type: "select", default: "SMA", options: TYPES },
-      { key: "period", short: "n", label: "Số phiên (n)", type: "int", default: 20, min: 1, max: 1000 },
+      { key: "period", short: "n", label: "Số phiên (n)", type: "int", default: 10, min: 1, max: 1000 }, // 10 theo yêu cầu người dùng 24/12/2026 (trước là 20)
     ],
     plots: [{ key: "ma", label: (p) => `${p.type} ${p.period}`, color: "#f5a623" }],
     label: (p) => `${p.type} ${p.period}`,

@@ -67,6 +67,40 @@ function debounce(fn, ms) {
   };
 }
 
+/* ---------- Giao diện sáng / tối ----------
+ * Lựa chọn nằm ở localStorage THEME_KEY. Script nhỏ trong <head> của base.html đặt data-theme lên <html> trước khi trang hiện,
+ * nên không chớp nền tối. Ở đây chỉ có nút gạt trên thanh trên cùng (#theme-switch) và màu cho phần vẽ bằng canvas (biểu đồ).
+ * Trang không có thuộc tính data-theme (trang backtest chép common.js) luôn là nền tối.
+ * Đổi giao diện thì bắn sự kiện "themechange" trên window: biểu đồ nghe để tô lại. */
+const THEME_KEY = "stockboard.theme";
+const Theme = {
+  get light() { return document.documentElement.dataset.theme === "light"; },
+  /* Màu của biểu đồ Lightweight Charts, khớp biến CSS --panel, --border, --text của từng giao diện. */
+  get chart() {
+    return Theme.light
+      ? { background: "#ffffff", grid: "#eef0f4", border: "#e0e3eb", text: "#131722", label: "#ffffff" }
+      : { background: "#1e222d", grid: "#2a2e39", border: "#2a2e39", text: "#d1d4dc", label: "#1e222d" };
+  },
+  set(name) {
+    const light = name === "light";
+    if (light === Theme.light) return;
+    document.documentElement.dataset.theme = light ? "light" : "dark";
+    try { localStorage.setItem(THEME_KEY, light ? "light" : "dark"); } catch (_) { /* không nhớ được thì thôi */ }
+    const box = document.getElementById("theme-input");
+    if (box) box.checked = light;
+    dispatchEvent(new Event("themechange"));
+  },
+};
+
+(function initTheme() {
+  const box = document.getElementById("theme-input");
+  if (!box) return;
+  box.checked = Theme.light;
+  box.addEventListener("change", () => Theme.set(box.checked ? "light" : "dark"));
+  // Đổi ở cửa sổ khác cùng trang web: cửa sổ này đổi theo
+  addEventListener("storage", (e) => { if (e.key === THEME_KEY) Theme.set(e.newValue === "light" ? "light" : "dark"); });
+})();
+
 /* ---------- Tìm kiếm mã toàn cục (autocomplete) ---------- */
 (function initSearch() {
   const input = document.getElementById("global-search");

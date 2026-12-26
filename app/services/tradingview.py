@@ -13,14 +13,6 @@ from .cache import TTLCache
 SCANNER_URL = "https://scanner.tradingview.com/{market}/scan"
 SEARCH_URL = "https://symbol-search.tradingview.com/symbol_search/"
 
-# Chỉ số VN thêm vào kết quả tìm kiếm: symbol-search lọc theo cổ phiếu nên gõ "VNINDEX" không ra gì. Chỉ gồm chỉ số có
-# đủ nến ngày ở VNDirect (kiểm tra 21/12/2026; HNXINDEX có giá nhưng không có nến ngày).
-INDEXES = {
-    "HOSE:VNINDEX": "Chỉ số VN-Index",
-    "HOSE:VN30": "Chỉ số VN30",
-    "HOSE:VN100": "Chỉ số VN100",
-}
-
 VN_EXCHANGES = ("HOSE", "HNX", "UPCOM")
 
 # Thị trường cổ phiếu hỗ trợ: key = tên thị trường trong URL scanner.
@@ -71,6 +63,34 @@ DETAIL_FIELDS = {
     "Recommend.All": "recommend",
 }
 
+# Hợp đồng tương lai hàng hóa (trang Hàng hóa, services/commodities.py), thị trường "futures" của scanner.
+# Đối chiếu dữ liệu thật ngày 25/12/2026: currency "USX" là cent Mỹ; update_mode "delayed_streaming_600" là trễ
+# 600 giây (MYX 900, TOCOM 1200); pricescale là 10^số chữ số thập phân (CBOT nông sản dùng phân số: 8).
+FUTURES_FIELDS = {
+    "name": "symbol",
+    "description": "description",
+    "close": "price",
+    "change": "change_pct",
+    "change_abs": "change",
+    "volume": "volume",
+    "open_interest": "open_interest",
+    "Perf.W": "perf_w",
+    "Perf.1M": "perf_1m",
+    "price_52_week_high": "high_52w",
+    "price_52_week_low": "low_52w",
+    "currency": "currency",
+    "pricescale": "pricescale",
+    "update_mode": "update_mode",
+    # Unix giây, giờ thị trường của giá đang trả (đã trễ): luôn cách hiện tại đúng bằng độ trễ khi sàn đang khớp, nhảy
+    # theo mỗi lần giá đổi (đo SGX:CN1!, SHFE:RU1!, OSE:NK2251! ngày 25/12/2026). Cột "update_time" thì không: đứng yên
+    # khi giá đổi, có lúc lùi giờ.
+    "last_bar_update_time": "price_time",
+    "current_session": "session",  # "market", "out_of_session", "holiday"...
+}
+
+# Trang Hàng hóa tự làm mới 5 giây một lần: giữ kết quả futures ngắn hơn CACHE_TTL chung để không cộng thêm độ trễ.
+FUTURES_CACHE_TTL = 5
+
 # Chỉ cho phép sắp xếp theo các cột này (field frontend -> cột TradingView).
 SORTABLE = {
     "symbol": "name",
@@ -89,6 +109,7 @@ class TradingViewClient:
     def __init__(self, timeout=10.0, cache_ttl=15):
         self.timeout = timeout
         self._cache = TTLCache(cache_ttl)
+        self._futures_cache = TTLCache(min(cache_ttl, FUTURES_CACHE_TTL) if cache_ttl > 0 else 0)
         self._session = requests.Session()
         self._session.headers.update(
             {
@@ -204,6 +225,21 @@ class TradingViewClient:
         raw = self._scan("global", self._tickers_payload(tickers, LIST_FIELDS))
         return self._parse_rows(raw, LIST_FIELDS)
 
+    def futures(self, tickers):
+        """Giá hợp đồng tương lai, tickers dạng 'COMEX:SI1!' (hợp đồng gần nhất liên tục).
+
+        Dữ liệu miễn phí nên trễ theo sàn, xem trường update_mode. Mã TradingView không có thì không có dòng trả về.
+        """
+        if not tickers:
+            return []
+        key = tuple(tickers)
+        raw = self._futures_cache.get(key)
+        if raw is None:
+            payload = {"symbols": {"tickers": list(tickers)}, "columns": list(FUTURES_FIELDS)}
+            raw = self._request("POST", SCANNER_URL.format(market="futures"), json=payload)
+            self._futures_cache.set(key, raw)
+        return self._parse_rows(raw, FUTURES_FIELDS)
+
     def symbol(self, ticker):
         """Chi tiết một mã dạng 'HOSE:VNM'. Trả None nếu không tìm thấy."""
         # Endpoint "global" của scanner tra cứu được mã thuộc mọi sàn.
@@ -212,7 +248,8 @@ class TradingViewClient:
         return rows[0] if rows else None
 
     def search(self, text, limit=10):
-        """Gợi ý mã theo từ khóa: chỉ số VN khớp phần đầu (INDEXES), rồi tới symbol-search của TradingView.
+        """Gợi ý mã theo từ khóa từ symbol-search của TradingView (chỉ cổ phiếu: chỉ số VN thêm ở /api/search, xem
+        services/market_index.py).
 
         Mã VN trùng đúng từ khóa đứng trước: gõ "MWG" thì TradingView trả mã của sàn Mỹ đầu tiên, mà phím Enter
         mở kết quả đầu.
@@ -224,14 +261,9 @@ class TradingViewClient:
             results = self._request("GET", SEARCH_URL, params=params)
             self._cache.set(cache_key, results)
         typed = text.strip().upper().replace("-", "").replace(" ", "")
-        out = [
-            {"ticker": ticker, "symbol": symbol, "description": name, "exchange": exchange, "currency": None}
-            for ticker, name in INDEXES.items()
-            for exchange, symbol in [ticker.split(":")]
-            if len(typed) >= 2 and symbol.startswith(typed)
-        ]
+        out = []
         vn_first = sorted(results, key=lambda r: not (r.get("exchange") in VN_EXCHANGES and r.get("symbol") == typed))
-        for r in vn_first[: limit - len(out)]:
+        for r in vn_first[:limit]:
             exchange = r.get("exchange") or r.get("source_id") or ""
             symbol = r.get("symbol", "")
             out.append(

@@ -19,8 +19,8 @@ REST ``https://openapi.dnse.com.vn`` (ký kiểu HTTP Signature, HMAC-SHA256, ba
     ``/price/<mã>/trades``          nhật ký lệnh khớp (from/to unix giây, tối đa ~1 ngày, 1000 lệnh/trang,
                                     lật trang bằng nextPageToken) -> dựng nến giây (DNSE không có kênh nến giây)
 
-Nến 1 giờ trong quá khứ: ``https://services.entrade.com.vn/chart-api/v2/ohlcs`` — API công khai của trang biểu
-đồ DNSE, không cần key nhưng cũng không có cam kết chính thức. Xem ``DnseChartClient``.
+Nến 1 giờ trong quá khứ và nến ngày của chỉ số: ``https://services.entrade.com.vn/chart-api/v2/ohlcs`` — API công khai
+của trang biểu đồ DNSE, không cần key nhưng cũng không có cam kết chính thức. Xem ``DnseChartClient``.
 
 Đơn vị của DNSE (đã đối chiếu với dữ liệu thật ngày 14/12/2026, mã FPT/HOSE và SHS/HNX):
     giá                    nghìn đồng        -> x1000 (khớp đơn vị đầy đủ của TradingView/VNDirect)
@@ -233,14 +233,19 @@ SECOND_RESOLUTIONS = {"1S": 1, "5S": 5, "15S": 15, "30S": 30}
 TRADES_PAGE = 1000  # tối đa của DNSE cho một trang
 TRADES_MAX_PAGES = 40  # ~40.000 lệnh; mã sôi động nhất cả phiên cũng chỉ vài nghìn lệnh
 TAPE_LOOKBACK_DAYS = 7  # tìm phiên gần nhất có giao dịch (qua cuối tuần, nghỉ lễ ngắn)
+# Chiều lệnh khớp (bên chủ động) chỉ có trong REST /price/<mã>/trades: trường side = "BUY" | "SELL"
+# (đối chiếu FPT, SHS ngày 23-24/12/2026). Gói tick WebSocket mẫu ngày 14/12/2026 không có trường này.
+SIDES = {"BUY": "B", "SELL": "S"}
+SIDED_SYNC_EVERY = 3.0  # giây: nhật ký có chiều lệnh (sổ lệnh, mức giá) hỏi lại DNSE tối đa một lần mỗi 3 giây cho mỗi mã
 
 
-def tape_trade(msg):
+def tape_trade(msg, with_side=False):
     """Lệnh khớp (WebSocket ``T="t"`` hoặc REST trades) -> (t_ms, giá, KL, tổng KL lũy kế) hoặc None.
 
     Giá theo đồng, khối lượng theo cổ phiếu. matchQtty và totalVolumeTraded cùng đơn vị lô 10 cp:
     trong một phiên, totalVolumeTraded của lệnh sau = của lệnh trước + matchQtty (đã đối chiếu
     toàn phiên 14/12/2026 của VIC, SHB: không sót lệnh nào).
+    with_side: thêm phần tử thứ năm là bên chủ động "B" (mua) | "S" (bán) | None (nguồn không ghi).
     """
     t = epoch_ms(msg.get("time"))
     price = _scaled(msg.get("matchPrice"), PRICE_UNIT)
@@ -248,6 +253,8 @@ def tape_trade(msg):
     total = _scaled(msg.get("totalVolumeTraded"), VOLUME_UNIT)
     if None in (t, price, qty, total) or price <= 0 or qty <= 0:
         return None
+    if with_side:
+        return (t, price, qty, total, SIDES.get(msg.get("side")))
     return (t, price, qty, total)
 
 
@@ -269,7 +276,7 @@ def aggregate(trades, step):
     Chỉ có nến ở những khoảng có lệnh khớp (không tạo nến rỗng), giống nến giây của TradingView.
     """
     out = []
-    for t, price, qty, _ in trades:
+    for t, price, qty, *_ in trades:
         start = t // 1000 // step * step
         bar = out[-1] if out else None
         if bar and bar["time"] == start:
@@ -294,7 +301,7 @@ class TradeTape:
 
     def __init__(self, day):
         self.day = day
-        self.trades = []  # (t_ms, giá, KL, tổng KL lũy kế)
+        self.trades = []  # (t_ms, giá, KL, tổng KL lũy kế[, bên chủ động])
         self.totals = set()
         self.contig = 0
 
@@ -398,14 +405,20 @@ class DnseRestClient:
 # ---------- Nến 1 giờ trong quá khứ ----------
 CHART_INDEXES = {"HNXINDEX": "HNX", "UPCOMINDEX": "UPCOM"}  # tên chỉ số của app -> tên của DNSE
 HOURLY_LOOKBACK_DAYS = 365 * 3  # nguồn giữ khoảng 3 năm
+DAILY_FROM = 946684800  # 01/01/2000 UTC: lấy hết nến ngày nguồn có (đo 24/12/2026: VNINDEX từ 2005, VN30 từ 05/2020)
 
 
 class DnseChartClient:
-    """Nến 1 giờ (giá điều chỉnh) cho biểu đồ khung 1 giờ, 4 giờ.
+    """Nến 1 giờ (giá điều chỉnh) cho biểu đồ khung 1 giờ, 4 giờ, và nến ngày của chỉ số (Ngày, Tuần, Tháng).
 
-    Dùng thay nến giờ của VNDirect vì VNDirect ghi sai giá mở cửa (đo 19/12/2026: 7% phiên khác giá mở cửa chính
-    thức), có phiên thiếu đợt ATC và chỉ liền mạch 6 tháng. Chỉ lấy khung 1 giờ: nến 30 phút của DNSE mất gần hết
+    Nến giờ: dùng thay nến giờ của VNDirect vì VNDirect ghi sai giá mở cửa (đo 19/12/2026: 7% phiên khác giá mở cửa
+    chính thức), có phiên thiếu đợt ATC và chỉ liền mạch 6 tháng. Chỉ lấy khung 1 giờ: nến 30 phút của DNSE mất gần hết
     buổi sáng ở phần lớn các phiên, còn nến 15 phút chỉ có khoảng 3 tháng.
+
+    Nến ngày của chỉ số: giá cao, thấp của DNSE giống AmiBroker của người dùng, VNDirect và TradingView thì không (người
+    dùng chọn ngày 24/12/2026). Đo 24/12/2026, VN30: giá đóng hai nguồn như nhau, giá thấp VNDirect thấp hơn DNSE ở phần
+    lớn phiên (24/12/2026: 1657,81 so với 1661,39); Bạch tuộc tuần tính từ nến DNSE khớp ảnh AmiBroker tới 5 chữ số.
+    Khối lượng chỉ số của DNSE gần với TradingView hơn VNDirect.
     """
 
     def __init__(self, timeout=10.0, cache_ttl=60):
@@ -426,17 +439,27 @@ class DnseChartClient:
 
     def hourly(self, symbol, start=None, end=None, *, is_index=False):
         """Nến 1 giờ cũ -> mới, cùng dạng với ``HistoryClient.candles`` (time = unix giây UTC, giá đồng hoặc điểm)."""
-        key = (symbol, start, end, is_index)
+        to_ts = end if end is not None else int(time.time())
+        from_ts = start if start is not None else to_ts - HOURLY_LOOKBACK_DAYS * DAY
+        return self._candles(symbol, "1H", from_ts, to_ts, is_index, (start, end))
+
+    def daily(self, symbol, start=None, end=None):
+        """Nến ngày của chỉ số cũ -> mới, giá theo điểm. Nguồn đặt nến lúc 09:00 giờ Việt Nam, làm tròn xuống 00:00 UTC
+        của ngày giao dịch như mọi nến ngày của app."""
+        to_ts = end if end is not None else int(time.time())
+        from_ts = start if start is not None else DAILY_FROM
+        return self._candles(symbol, "1D", from_ts, to_ts, True, (start, end), day_start=True)
+
+    def _candles(self, symbol, resolution, from_ts, to_ts, is_index, asked, day_start=False):
+        key = (symbol, resolution, *asked, is_index)  # khung nằm trong khóa: nến giờ và nến ngày không lẫn nhau
         cached = self._cache.get(key)
         if cached is not None:
             return cached
-        to_ts = end if end is not None else int(time.time())
-        from_ts = start if start is not None else to_ts - HOURLY_LOOKBACK_DAYS * DAY
         if from_ts >= to_ts:
             raise ValueError("from phải nhỏ hơn to")
 
         name = CHART_INDEXES.get(symbol, symbol) if is_index else symbol
-        raw = self._fetch("index" if is_index else "stock", {"symbol": name, "resolution": "1H", "from": from_ts, "to": to_ts})
+        raw = self._fetch("index" if is_index else "stock", {"symbol": name, "resolution": resolution, "from": from_ts, "to": to_ts})
         if not isinstance(raw, dict):
             raise DnseError("DNSE trả về nến không hợp lệ")
         scale = 1 if is_index else PRICE_UNIT
@@ -444,8 +467,9 @@ class DnseChartClient:
         for t, o, h, l, c, v in zip(*(raw.get(k) or [] for k in ("t", "o", "h", "l", "c", "v"))):
             if None in (t, o, h, l, c):
                 continue
+            t = int(t) - int(t) % DAY if day_start else int(t)
             prices = {k: round(p * scale, 2) for k, p in (("open", o), ("high", h), ("low", l), ("close", c))}
-            candles[int(t)] = {"time": int(t), **prices, "volume": int(v or 0)}
+            candles[t] = {"time": t, **prices, "volume": int(v or 0)}
         result = [candles[t] for t in sorted(candles)]
         self._cache.set(key, result)
         return result
@@ -535,7 +559,10 @@ class DnseStream:
         self._quotes = {}  # mã -> trạng thái (đơn vị đầy đủ)
         self._bars = {}  # (mã, khung) -> nến đang chạy gần nhất
         self._tapes = {}  # mã -> TradeTape: nhật ký lệnh khớp của phiên gần nhất (cho nến giây)
-        self._tape_locks = {}  # mã -> Lock: mỗi mã chỉ một lượt tải nhật ký qua REST cùng lúc
+        self._tape_locks = {}  # (mã, sided) -> Lock: mỗi nhật ký chỉ một lượt tải qua REST cùng lúc
+        # mã -> TradeTape có chiều lệnh (5 phần tử), CHỈ lấp từ REST vì gói tick không có chiều lệnh: cho sổ lệnh, mức giá
+        self._sided = {}
+        self._sided_at = {}  # mã -> time.monotonic() lần hỏi REST gần nhất (xem SIDED_SYNC_EVERY)
         self._clock = time.time  # test thay được
         self._ref_loading = set()  # mã đang chờ REST (mỗi mã tối đa một request)
         self._ref_retry_at = {}  # mã -> time.monotonic() được thử lại sau khi REST lỗi
@@ -617,6 +644,28 @@ class DnseStream:
         with self._lock:
             tape = self._tapes.get(symbol)
             return tape.bars(step) if tape else []
+
+    def day_trades(self, symbol):
+        """Lệnh khớp của phiên gần nhất có giao dịch, kèm bên chủ động: (ngày, [(t_ms, giá, KL, tổng KL, "B"|"S"|None)]).
+
+        Nhật ký riêng, chỉ lấp qua REST (lần đầu cả phiên, sau đó phần mới), hỏi DNSE tối đa một lần mỗi
+        SIDED_SYNC_EVERY giây cho mỗi mã dù nhiều người cùng xem. Ném DnseError nếu không gọi được DNSE.
+        """
+        now = time.monotonic()
+        with self._lock:
+            due = now - self._sided_at.get(symbol, float("-inf")) >= SIDED_SYNC_EVERY
+            if due:
+                self._sided_at[symbol] = now
+        if due:
+            try:
+                self._sync_tape(symbol, sided=True)
+            except DnseError:
+                with self._lock:
+                    self._sided_at.pop(symbol, None)  # lỗi: lần sau hỏi lại ngay
+                raise
+        with self._lock:
+            tape = self._sided.get(symbol)
+            return (tape.day, list(tape.trades)) if tape else (None, [])
 
     def status(self):
         with self._lock:
@@ -723,18 +772,19 @@ class DnseStream:
             return []
         return wanting if tape.add([tr]) else []
 
-    def _sync_tape(self, symbol):
+    def _sync_tape(self, symbol, sided=False):
         """(Luồng request) Lấp nhật ký lệnh khớp của mã qua REST.
 
         Đã có nhật ký phiên gần nhất: chỉ tải từ lệnh cuối của đoạn liền mạch tới giờ (và xem hôm nay
         đã có phiên mới chưa). Chưa có: tìm từ hôm nay lùi dần (bỏ qua cuối tuần, ngày nghỉ) tới phiên
-        gần nhất có giao dịch rồi tải cả phiên.
+        gần nhất có giao dịch rồi tải cả phiên. sided: nhật ký có chiều lệnh (self._sided) thay cho nhật ký nến giây.
         """
+        tapes = self._sided if sided else self._tapes
         with self._lock:
-            lock = self._tape_locks.setdefault(symbol, threading.Lock())
+            lock = self._tape_locks.setdefault((symbol, sided), threading.Lock())
         with lock:
             with self._lock:
-                tape = self._tapes.get(symbol)
+                tape = tapes.get(symbol)
                 have_day, covered = (tape.day, tape.covered_ms()) if tape else (None, None)
             now = int(self._clock())
             today = datetime.fromtimestamp(now, VN_TZ).date()
@@ -751,15 +801,16 @@ class DnseStream:
                     start = covered // 1000
                 rows = self._rest.trades(symbol, start, end, self.board)
                 if rows or day == have_day:
-                    self._tape_merge(symbol, day, rows)
+                    self._tape_merge(symbol, day, rows, sided)
                     return
 
-    def _tape_merge(self, symbol, day, rows):
-        trades = [tr for tr in map(tape_trade, rows) if tr and vn_day(tr[0]) == day]
+    def _tape_merge(self, symbol, day, rows, sided=False):
+        tapes = self._sided if sided else self._tapes
+        trades = [tr for tr in (tape_trade(r, with_side=sided) for r in rows) if tr and vn_day(tr[0]) == day]
         with self._lock:
-            tape = self._tapes.get(symbol)
+            tape = tapes.get(symbol)
             if tape is None or day > tape.day:
-                tape = self._tapes[symbol] = TradeTape(day)
+                tape = tapes[symbol] = TradeTape(day)
             elif day < tape.day:
                 return  # WebSocket đã sang phiên mới trong lúc tải
             tape.add(trades)

@@ -91,6 +91,50 @@ def test_snapshot_chunks_and_blocked():
         feed.snapshot(["A"])
 
 
+def _at(monkeypatch, hour, minute, day=22):
+    monkeypatch.setattr(vps, "_vn_now", lambda: vps.datetime(2026, 12, day, hour, minute, tzinfo=vps.VN_TZ))
+
+
+def test_session_refs_only_from_snapshots_taken_during_the_trading_day(monkeypatch):
+    feed = VpsFeed(chunk_delay=0)
+    rows = {"FPT": {"sym": "FPT", "lastPrice": 0, "r": 47.5, "c": 50.8, "f": 44.2}}
+
+    def fake_get(url, timeout):
+        if "getlistindexdetail" in url:
+            return FakeResp(200, [])
+        return FakeResp(200, [rows[s] for s in url.split("/")[-1].split(",")])
+
+    feed._http.get = fake_get
+    _at(monkeypatch, 8, 30)  # sáng sớm: bảng giá có thể còn tham chiếu phiên trước
+    assert vps.ref_day() is None
+    feed.snapshot(["FPT"])
+    assert feed.session_quotes("2026-12-22") == {} and feed.status()["refs_day"] is None
+    assert feed.prices() == {"FPT": 47500}  # giá dùng chung vẫn có
+
+    _at(monkeypatch, 8, 45)
+    assert feed._refs_due() is False  # vừa chụp chưa đủ SNAPSHOT_EVERY
+    feed._last_snapshot -= vps.SNAPSHOT_EVERY
+    assert feed._refs_due() is True
+    feed.snapshot(["FPT"])
+    assert feed.status()["refs_day"] == "2026-12-22" and feed._refs_due() is False
+    want = {"price": 47500, "ref": 47500, "ceiling": 50800, "floor": 44200}  # chưa khớp: giá = tham chiếu
+    assert feed.session_quotes("2026-12-22") == {"FPT": want}
+    feed._merge_stock({"sym": "FPT", "lastPrice": 48.1}, realtime=True)
+    assert feed.session_quotes("2026-12-22")["FPT"] == dict(want, price=48100)
+    assert feed.session_quotes("2026-12-19") == {}
+
+    # Tối: tham chiếu của phiên sau không đè tham chiếu của phiên vừa rồi.
+    _at(monkeypatch, 21, 0)
+    rows["FPT"] = {"sym": "FPT", "lastPrice": 48.1, "r": 48.1, "c": 51.4, "f": 44.8}
+    feed._last_snapshot -= vps.SNAPSHOT_EVERY
+    assert feed._refs_due() is False
+    feed.snapshot(["FPT"])
+    assert feed.session_quotes("2026-12-22")["FPT"] == dict(want, price=48100)
+    _at(monkeypatch, 9, 0, day=23)
+    feed._last_snapshot -= vps.SNAPSHOT_EVERY
+    assert feed._refs_due() is True  # sáng phiên mới: chụp lại
+
+
 # ---------- Vòng lặp kết nối lại ----------
 def _run_loop(feed, outcomes):
     """Chạy _thread_main đồng bộ: mỗi lần kết nối lấy một kết quả trong `outcomes`; ghi lại các lần chờ."""
@@ -255,6 +299,24 @@ def test_feed_against_fake_server_joins_in_chunks():
                 {"action": "join", "list": "D,E,F"},
                 {"action": "join", "list": "FPT"},
             ]
+        finally:
+            feed.close()
+            feed._thread.join(10)
+    assert not feed._thread.is_alive()
+
+
+def test_connected_feed_takes_session_refs_without_reconnecting():
+    with FakeVpsServer() as server:
+        feed = VpsFeed(ws_url=f"ws://127.0.0.1:{server.port}/socket.io/?EIO=4&transport=websocket", chunk_size=1, chunk_delay=0.01)
+        taken = []
+        feed.snapshot = lambda symbols: taken.append(list(symbols))
+        due = iter([False, True])  # lúc mới kết nối chưa tới giờ lấy tham chiếu, sau đó tới giờ
+        feed._refs_due = lambda: next(due, False)
+        try:
+            feed.ensure_running(["A", "B", "FPT"])
+            assert _wait(lambda: len(taken) == 2)  # ảnh chụp lúc kết nối + ảnh chụp tham chiếu trong khi vẫn nối
+            assert _wait(lambda: server.pongs == 1)  # vẫn trả lời ping
+            assert server.connections == 1 and taken[1] == ["A", "B", "FPT"]
         finally:
             feed.close()
             feed._thread.join(10)

@@ -38,6 +38,9 @@
   const HIT = 24; // px — bán kính vùng bắt chuột quanh mỗi điểm
   const TAIL_MAX = 20; // số điểm server trả cho mỗi đuôi; thanh kéo chọn 1..TAIL_MAX
   const PICK_DELAY = 350; // ms — chế độ Cổ phiếu: chờ người dùng tích xong rồi mới hỏi server
+  // Chế độ Cổ phiếu: tối đa chừng này mã vốn hóa lớn nhất mỗi ngành (mức cao nhất server nhận). Người dùng muốn thấy đủ các mã
+  // đầu ngành (23/12/2026); ngành lớn nhất có khoảng 40 mã đạt ngưỡng vốn hóa của RRG. Từ 4 ngành trở lên server tự bớt.
+  const STOCK_LIMIT = 40;
   const QUAD = { leading: "Dẫn dắt", weakening: "Suy yếu", lagging: "Tụt hậu", improving: "Cải thiện" };
   const QUAD_ORDER = ["leading", "improving", "weakening", "lagging"];
   // Chu kỳ = độ dài cửa sổ chuẩn hóa RS-Ratio/RS-Momentum, kèm khung nến tương ứng.
@@ -233,13 +236,27 @@
         const it = (data.items || []).find((x) => x.sector === k);
         return (it && it.sector_name) || k;
       };
+      // Kèm tỉ trọng trong chỉ số ngành: leader vốn hóa lớn kéo ngành (và VNINDEX) nhiều hơn leader vốn hóa nhỏ.
+      const withWeight = (sym) => {
+        const it = (data.items || []).find((x) => x.key === sym);
+        return it && isNum(it.weight) ? `${sym} (${fmt.num(it.weight, 1)}%)` : sym;
+      };
+      const pillars = data.pillars || {};
       const rows = picked.map((k) =>
-        line(span("muted", `${nameOf(k)}: `), leaders[k].length ? strongText(leaders[k].join(", ")) : span("muted", "chưa có mã đạt"))
+        line(
+          span("muted", `${nameOf(k)}: `),
+          leaders[k].length ? strongText(leaders[k].map(withWeight).join(", ")) : span("muted", "chưa có mã đạt"),
+          (pillars[k] || []).length ? span("muted", ` · trụ ngành: `) : "",
+          (pillars[k] || []).length ? strongText(pillars[k].map(withWeight).join(", ")) : ""
+        )
       );
       strongEl.replaceChildren(
-        line(sw, span("", `Leader ngành (tô tím, tối đa ${data.leader_max || 3} mã mỗi ngành):`)),
+        line(sw, span("", `Leader ngành (tô tím, tối đa ${data.leader_max || 3} mã mỗi ngành, trong ngoặc là tỉ trọng trong ngành):`)),
         ...rows,
-        line(span("muted", "Leader = mã của chính ngành, ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ và đủ thanh khoản."))
+        line(span("muted", "Leader = mã của chính ngành, ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ, đủ thanh khoản "
+          + "và có dòng tiền xác nhận (tiền vào phiên tăng nhiều hơn phiên giảm, giá trị khớp cao hơn 20 phiên trước). "
+          + "Trụ ngành = các mã vốn hóa lớn nhất, cộng lại chiếm một nửa chỉ số ngành: kéo ngành và VNINDEX nhiều nhất. "
+          + "Leader là mã mạnh nhất ngành trong chu kỳ, không phải khuyến nghị mua."))
       );
     }
   }
@@ -248,7 +265,7 @@
   function params() {
     const { tf, window } = PERIODS[state.period];
     const p = { group: state.view, tf, tail: TAIL_MAX, window };
-    if (state.view === "stock") p.sector = state.sectors.join(",");
+    if (state.view === "stock") Object.assign(p, { sector: state.sectors.join(","), limit: STOCK_LIMIT });
     return p;
   }
 
@@ -355,6 +372,10 @@
       flashCell(el, now > before ? 1 : -1);
     }
   };
+
+  // Màu % phiên như bảng giá: server gửi tone (trần, sàn, tăng, giảm, tham chiếu) cho mã có giá tham chiếu của phiên;
+  // không có thì theo dấu của %.
+  const toneOf = (it) => it.tone || changeClass(it.change_pct);
 
   const num2 = (v) =>
     isNum(v) ? v.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
@@ -581,6 +602,12 @@
   // Nhãn phụ sau góc phần tư: trung tính / dẫn dắt hẹp.
   const flagText = (it) => (it.neutral ? "trung tính" : it.narrow ? "hẹp" : "");
   const breadthText = (it) => (isNum(it.breadth) ? `${it.up}/${it.counted} mã (${it.breadth}%)` : "—");
+  // Tỉ trọng: mã = % trong chỉ số ngành; ngành = % vốn hóa các mã trên RRG (ngành càng lớn càng kéo VNINDEX).
+  const weightOf = (it) => (state.view === "stock" ? it.weight : it.market_weight);
+  const weightText = (it) => (isNum(weightOf(it)) ? `${fmt.num(weightOf(it), 1)}%` : "—");
+  // Dòng tiền trong chu kỳ: (GTGD phiên tăng - phiên giảm) / tổng GTGD, và GTGD so với 20 phiên trước chu kỳ.
+  const flowText = (it) => (isNum(it.flow_pct) ? `${it.flow_pct > 0 ? "+" : ""}${it.flow_pct}%` : "—");
+  const ratioText = (it) => (isNum(it.value_ratio) ? `×${fmt.num(it.value_ratio, 1)}` : "");
 
   // Điểm điều khiển Bézier của đoạn p1 -> p2 theo spline Catmull-Rom hướng tâm (alpha = 0,5): cong
   // mượt nhưng không vòng xoắn hay vượt quá khi các điểm cách nhau không đều.
@@ -692,7 +719,8 @@
     });
     for (const gi of order) {
       const [hx, hy] = gi.pts[gi.pts.length - 1];
-      const t = txt(gi.it.name, hx + gap, hy + 4, "start", "rrg-label" + (isStrong(gi.it) ? " rrg-label-strong" : ""));
+      const cls = "rrg-label" + (isStrong(gi.it) ? " rrg-label-strong" : "") + (state.view === "stock" && gi.it.pillar ? " rrg-label-pillar" : "");
+      const t = txt(gi.it.name, hx + gap, hy + 4, "start", cls);
       layer.append(t);
       gi.label = t;
       const { width: w, height: h } = t.getBBox();
@@ -736,6 +764,10 @@
         ? "Bấm vào một mã để mở trang chi tiết; chọn “Nhóm ngành” để quay lại."
         : "Bấm vào một ngành để xem cổ phiếu trong ngành.";
     }
+    const wcol = document.getElementById("rrg-col-weight");
+    wcol.title = stock
+      ? "Tỉ trọng của mã trong chỉ số ngành (theo vốn hóa, một mã tối đa 35%): mã lớn kéo ngành và VNINDEX nhiều hơn"
+      : "Tỉ trọng vốn hóa của ngành trong các mã trên RRG: ngành càng lớn càng ảnh hưởng VNINDEX";
     const extra = document.getElementById("rrg-col-extra");
     extra.textContent = stock ? "Ngành · Công ty" : "Độ rộng";
     extra.title = stock ? "" : "Số mã trong nhóm vượt VNINDEX trong chu kỳ / số mã tính";
@@ -746,7 +778,7 @@
       (a, b) => QUAD_ORDER.indexOf(a.quadrant) - QUAD_ORDER.indexOf(b.quadrant) || lastOf(b).x - lastOf(a).x
     );
     if (!items.length) {
-      rowsEl.innerHTML = `<tr><td colspan="6" class="empty">Không có dữ liệu</td></tr>`;
+      rowsEl.innerHTML = `<tr><td colspan="8" class="empty">Không có dữ liệu</td></tr>`;
       return;
     }
     const focused = rowsEl.contains(document.activeElement) ? document.activeElement.closest("tr[data-key]") : null;
@@ -755,9 +787,13 @@
       .map((it) => {
         const p = lastOf(it);
         const sw = `<span class="rrg-color" style="background:${colorOfItem(it)}" aria-hidden="true"></span>`;
-        const badge = isStrong(it)
-          ? ` <span class="rrg-topbadge" title="Leader thứ ${it.leader_rank} của ngành ${esc(it.sector_name || it.sector || "")}">Leader ${it.leader_rank}</span>`
-          : "";
+        const badge =
+          (isStrong(it)
+            ? ` <span class="rrg-topbadge" title="Leader thứ ${it.leader_rank} của ngành ${esc(it.sector_name || it.sector || "")}">Leader ${it.leader_rank}</span>`
+            : "") +
+          (stock && it.pillar
+            ? ` <span class="rrg-pillar" title="Một trong các mã vốn hóa lớn nhất, cộng lại chiếm một nửa chỉ số ngành">Trụ ngành</span>`
+            : "");
         const name = stock
           ? `${sw}<a class="sym-link" href="/symbol/${encodeURIComponent(it.ticker)}">${esc(it.name)}</a>${badge}`
           : `${sw}<span class="sym">${esc(it.name)}</span>`;
@@ -770,7 +806,9 @@
           <td><span class="rrg-sw rrg-sw-${esc(it.quadrant)}"></span>${esc(QUAD[it.quadrant])}${flag}</td>
           <td class="num" data-f="x">${num2(p.x)}</td>
           <td class="num" data-f="y">${num2(p.y)}</td>
-          <td class="num ${changeClass(it.change_pct)}" data-f="pct">${fmt.pct(it.change_pct)}</td>
+          <td class="num ${toneOf(it)}" data-f="pct">${fmt.pct(it.change_pct)}</td>
+          <td class="num" title="${stock && isNum(it.market_weight) ? `${fmt.num(it.market_weight, 2)}% vốn hóa thị trường` : ""}">${weightText(it)}</td>
+          <td class="num" title="Giá trị khớp ${esc(ratioText(it) || "—")} so với 20 phiên trước chu kỳ"><span class="${changeClass(it.flow_pct)}">${flowText(it)}</span> <span class="muted">${ratioText(it)}</span></td>
           ${extraCell}
         </tr>`;
       })
@@ -877,6 +915,9 @@
       title,
       sub ? line(span("muted", sub)) : null,
       isStrong(it) ? line(span("rrg-topbadge", `Leader ${it.leader_rank}`), span("muted", ` của ngành ${it.sector_name || it.sector}`)) : null,
+      it.pillar
+        ? line(span("rrg-pillar", "Trụ ngành"), span("muted", " — nhóm mã vốn hóa lớn nhất, chiếm một nửa chỉ số ngành"))
+        : null,
       head && isNum(it.vs_sector_pct)
         ? line(span(changeClass(it.vs_sector_pct), fmt.pct(it.vs_sector_pct)), span("muted", " so với chỉ số ngành trong chu kỳ"))
         : null,
@@ -887,9 +928,19 @@
       head && it.lead
         ? line(span("muted", "Đóng góp nhiều nhất: "), strongText(it.lead), span("muted", isNum(it.lead_share) ? ` (${it.lead_share}%)` : ""))
         : null,
+      head && isNum(it.weight)
+        ? line(strongText(`${fmt.num(it.weight, 1)}%`), span("muted", " chỉ số ngành · "),
+            strongText(`${fmt.num(it.market_weight, 2)}%`), span("muted", " vốn hóa thị trường"))
+        : head && isNum(it.market_weight)
+          ? line(strongText(`${fmt.num(it.market_weight, 1)}%`), span("muted", " vốn hóa thị trường (các mã trên RRG)"))
+          : null,
+      head && isNum(it.flow_pct)
+        ? line(span("muted", "Dòng tiền "), span(changeClass(it.flow_pct), flowText(it)),
+            span("muted", " · giá trị khớp "), strongText(ratioText(it)), span("muted", " so với 20 phiên trước"))
+        : null,
       line(strongText(num2(p.x)), span("muted", " RS-Ratio")),
       line(strongText(num2(p.y)), span("muted", " RS-Momentum")),
-      head ? line(span(changeClass(it.change_pct), fmt.pct(it.change_pct)), span("muted", " phiên này")) : null,
+      head ? line(span(toneOf(it), fmt.pct(it.change_pct)), span("muted", " phiên này")) : null,
       line(span("muted", when + where)),
     ].filter(Boolean);
     tipEl.replaceChildren(...parts);

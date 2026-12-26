@@ -1,48 +1,78 @@
-/* Hàng nút khối lượng và 5 nhóm chỉ báo dưới thanh công cụ của biểu đồ, cùng bảng cài đặt ⚙ của từng nhóm.
+/* Hàng nút khối lượng và các nhóm chỉ báo dưới thanh công cụ của biểu đồ, cùng bảng cài đặt ⚙ của từng nhóm.
  *
  * Nhóm có gì: js/indicators/groups.js. Bật, tắt, lưu: phần "Khối lượng và các nhóm chỉ báo" của js/chart-indicators.js.
- * Như thanh công cụ, mọi nút ở đây chỉ tác động đồ thị của ô đang chọn, và mỗi đồ thị nhớ riêng.
- * Bảng ⚙ nổi trên biểu đồ, không đẩy biểu đồ xuống; vẫn kéo và phóng biểu đồ được khi bảng đang mở. */
+ * Như thanh công cụ, mọi nút ở đây chỉ tác động đồ thị của ô đang chọn, và mỗi đồ thị nhớ riêng. Riêng thêm, bỏ chỉ báo của nhóm
+ * (✕ và dòng "Thêm vào nhóm" ở bảng ⚙) đổi danh sách nhóm cho mọi biểu đồ (IndicatorGroups.add / remove).
+ * Nút + vuông cuối hàng tạo một nhóm mới cho mọi biểu đồ (người dùng yêu cầu 24/12/2026) rồi mở ⚙ của nó để thêm chỉ báo. ⚙ của mọi
+ * nhóm trừ Khối lượng có ô Tên nhóm, đổi tên ở mọi biểu đồ (nhóm gốc đổi được từ 25/12/2026); nhóm tự tạo có thêm nút xóa nhóm.
+ * Hàng nút dựng lại mỗi khi danh sách nhóm đổi (IndicatorGroups.CHANGE).
+ * Bảng ⚙ nổi trên biểu đồ, không đẩy biểu đồ xuống; vẫn kéo và phóng biểu đồ được khi bảng đang mở.
+ * Khi chia màn hình, nút ƒx trên dòng tên mỗi ô mở một menu nhỏ làm cùng các việc đó cho riêng ô ấy (menu). */
 
 (function () {
   "use strict";
 
-  const { TONES, ITEMS, GROUPS, PARTS, groupOf } = IndicatorGroups;
-  const FORECAST = ITEMS.ichimoku.def;
-  // Ẩn hiện một phần của Ichimoku dự phóng mà không phải mở cài đặt; plot: tên plot của chỉ báo đó.
+  const { TONES, PARTS, groupOf } = IndicatorGroups;
+  const FORECAST = IndicatorGroups.item("ichimoku").def;
+  // Ẩn hiện một phần của Ichimoku dự phóng mà không phải mở cài đặt; plots: tên plot của chỉ báo đó, đường đầu tiên quyết định nút sáng hay
+  // không. tab: đổi cùng lúc mọi đồ thị trong tab đang mở (người dùng yêu cầu 24/12/2026 cho nút Ichimoku), không thì chỉ ô đang chọn.
+  // bare: vẫn dùng được khi dự phóng chạy nền (đường đó có trong priceOnly của ichimoku-forecast.js).
   const CHIPS = [
-    { plot: "pricePath", name: "Giá", line: true, title: "Ẩn hoặc hiện mũi tên giá dự phóng. Các đường Ichimoku vẫn còn" },
-    { plot: "past", name: "Chồng các dự phóng cũ", title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
+    { id: "price", plots: ["pricePath"], name: "Giá", line: true, bare: true, title: "Ẩn hoặc hiện mũi tên giá dự phóng. Các đường Ichimoku vẫn còn" },
+    {
+      id: "ichimoku", plots: ["forecast", "cloudAhead"], name: "Ichimoku", line: true, dash: true, tab: true,
+      title: "Ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab này. Mũi tên giá vẫn còn",
+    },
+    { id: "past", plots: ["past"], name: "Dự phóng cũ", bare: true, title: "Vẽ lại các dự phóng đã tính trong quá khứ, để so với giá thật sau đó. Mỗi dự phóng chỉ dùng nến có tới lúc đó" },
   ];
-  const SECOND = { histogram: [" dương", " âm"], profile: [" ngoài vùng chính", " trong vùng chính"] }; // tên hai màu của một phần vẽ
+  const chipOf = (id) => CHIPS.find((c) => c.id === id);
+  const SECOND = { histogram: [" dương", " âm"] }; // tên hai màu của một phần vẽ, khi chỉ báo không tự đặt (plot.names)
+
+  const START = "ma"; // chỉ báo chọn sẵn ở dòng "Thêm vào nhóm"
 
   const meaning = (r) => (r >= 0.7 ? "cùng chiều rõ" : r >= 0.3 ? "cùng chiều vừa" : r > -0.3 ? "gần như không liên quan" : r > -0.7 ? "ngược chiều vừa" : "ngược chiều rõ");
   const shortOf = (ticker) => ticker.split(":").pop();
 
   /**
-   * create({ bar, panel, cell, resolve })
-   *   bar, panel: chỗ đặt hàng nút và bảng ⚙
+   * create({ bar, chips, panel, cell, cells, stash, resolve })
+   *   bar, panel: chỗ đặt hàng nút nhóm và bảng ⚙; chips: chỗ đặt các nút ẩn hiện phần dự phóng (cạnh nút tầm dự phóng)
    *   cell():     ô biểu đồ đang chọn
+   *   cells():    các ô đang hiện đồ thị của tab đang mở (nút đồng bộ cả tab)
+   *   stash(type, plots, visible): ẩn / hiện các đường đó ở những đồ thị của tab đang mở mà chưa có ô (đang ẩn)
    *   resolve(chữ người dùng gõ) → Promise<"SÀN:MÃ">, không có mã đó thì báo lỗi
-   * Trả về { sync(), close() }. sync: gọi mỗi khi chỉ báo của ô đang chọn đổi, kể cả mỗi lệnh khớp. close: đóng bảng ⚙, false = đang đóng sẵn.
+   * Trả về { sync(), close(), menu(nút) }. sync: gọi mỗi khi chỉ báo của ô đang chọn đổi, kể cả mỗi lệnh khớp. close: đóng menu của ô
+   * hoặc bảng ⚙, false = đang đóng sẵn. menu: mở / đóng menu chỉ báo dưới nút ƒx trên dòng tên của ô đang chọn.
    */
-  function create({ bar, panel, cell, resolve }) {
+  function create({ bar, chips, panel, cell, cells = () => [cell()], stash = () => {}, resolve }) {
     let editing = null; // nhóm đang mở cài đặt
     let drawn = ""; // bảng ⚙ đang vẽ cho những gì: chưa đổi thì không dựng lại, để ô đang gõ dở còn nguyên
     let table = "";
+    let adding = { def: START, params: {} }; // dòng "Thêm vào nhóm": chỉ báo và tham số đang chọn, giữ nguyên khi bảng dựng lại
     const engine = () => cell().indicators;
 
-    bar.innerHTML =
-      `<div class="seg studies" role="group" aria-label="Bật hoặc tắt khối lượng và từng nhóm chỉ báo">` +
-      GROUPS.map(
-        ({ id, name }) =>
-          `<span class="study"><button type="button" data-group="${id}" title="Bật hoặc tắt cả nhóm trên biểu đồ đang chọn">${esc(name)}</button>` +
-          `<button type="button" data-set="${id}" aria-controls="${panel.id}" aria-label="Cài đặt ${esc(name)}" title="Cài đặt tham số và màu">⚙</button></span>`
-      ).join("") +
-      `</div><div class="seg" role="group" aria-label="Ẩn hoặc hiện phần dự phóng">` +
-      CHIPS.map(({ plot, name, line }) => `<button type="button" class="chip" data-plot="${plot}">${line ? `<span class="key" aria-hidden="true"></span>` : ""}${esc(name)}</button>`).join("") +
-      `</div>`;
-    const buttons = [...bar.querySelectorAll("button")];
+    let shape = ""; // các nhóm (id, tên) mà hàng nút đang vẽ: đổi thì dựng lại
+    let buttons = [];
+
+    function drawBar() {
+      const all = IndicatorGroups.list();
+      const now = JSON.stringify(all.map(({ id, name }) => [id, name]));
+      if (now === shape) return;
+      shape = now;
+      bar.innerHTML =
+        `<div class="seg studies" role="group" aria-label="Bật hoặc tắt khối lượng và từng nhóm chỉ báo">` +
+        all.map(
+          ({ id, name }) =>
+            `<span class="study"><button type="button" data-group="${esc(id)}" title="Bật hoặc tắt cả nhóm trên biểu đồ đang chọn">${esc(name)}</button>` +
+            `<button type="button" data-set="${esc(id)}" aria-controls="${panel.id}" aria-label="Cài đặt ${esc(name)}" title="Cài đặt tham số và màu">⚙</button></span>`
+        ).join("") +
+        `<button type="button" class="study-new" data-act="new-group" aria-label="Tạo nhóm chỉ báo mới" title="Tạo nhóm chỉ báo mới, ở mọi biểu đồ">+</button>` +
+        `</div>`;
+      buttons = [...bar.querySelectorAll("[data-group], [data-set]"), ...chips.querySelectorAll("button")];
+    }
+
+    chips.innerHTML = CHIPS.map(({ id, name, line, dash }) =>
+      `<button type="button" class="chip" data-chip="${id}">${line ? `<span class="key${dash ? " dash" : ""}" aria-hidden="true"></span>` : ""}${esc(name)}</button>`).join("");
+    drawBar();
 
     /* ---------- Bảng ⚙ ---------- */
 
@@ -54,8 +84,22 @@
     const tint = (at, value) => `<input type="color" ${at} value="${esc(value)}">`;
     const labelOf = (plot, params) => (typeof plot.label === "function" ? plot.label(params) : plot.label);
 
-    function rowOf(key) {
+    const weightOf = (at, value, name) =>
+      `<select ${at} aria-label="Độ đậm ${esc(name)}" title="Độ đậm nét">` +
+      Object.entries(ChartIndicators.WEIGHTS).map(([level, w]) => `<option value="${level}"${Number(level) === value ? " selected" : ""}>${level} · ${esc(w.name)}</option>`).join("") +
+      `</select>`;
+    // Nút bỏ mục khỏi nhóm, cho mọi biểu đồ; nhóm Khối lượng không có.
+    const dropOf = (key, name) =>
+      IndicatorGroups.editable(editing)
+        ? `<button type="button" class="set-drop" data-remove="${esc(key)}" aria-label="Bỏ ${esc(name)} khỏi nhóm" title="Bỏ khỏi nhóm này, ở mọi biểu đồ">✕</button>`
+        : "";
+    // Tên mục: MA kèm số phiên; nhóm có hai mục cùng loại (RSI 14, RSI 21) thì kèm tham số cho khỏi nhầm.
+    const nameOf = (def, params, twin) => (def.id === "ma" ? `MA ${params.period}` : twin && def.label ? def.label(params) : def.short || def.name);
+
+    function rowOf(key, group) {
       const { def, params, styles, tone } = engine().groups.look(key);
+      const twin = group.items.filter((k) => IndicatorGroups.item(k).def === def.id).length > 1;
+      const title = nameOf(def, params, twin);
       const numbers = def.params.map((p) => {
         const at = attrs(key, "param", p.key);
         if (p.type === "symbol") return field("So với mã", `<input type="text" ${at} value="${esc(shortOf(params[p.key]))}" autocomplete="off" spellcheck="false" placeholder="VCB">`);
@@ -64,10 +108,11 @@
       });
       const colors = def.plots.filter((plot) => styles[plot.key].visible).flatMap((plot) => {
         const name = labelOf(plot, params);
-        const [first, second] = (plot.color2 && SECOND[plot.type]) || ["", " (màu 2)"];
+        const [first, second] = !plot.color2 ? ["", ""] : plot.names ? plot.names.map((n) => ` ${n}`) : SECOND[plot.type] || ["", " (màu 2)"];
+        const weight = styles[plot.key].weight ? weightOf(attrs(key, "weight", plot.key), styles[plot.key].weight, name) : "";
         return [
-          plot.color ? field(name + first, tint(attrs(key, "color", plot.key), styles[plot.key].color)) : "",
-          plot.color2 ? field(name + second, tint(attrs(key, "color2", plot.key), styles[plot.key].color2)) : "",
+          plot.color ? field(name + first, tint(attrs(key, "color", plot.key), styles[plot.key].color) + weight) : "",
+          plot.color2 ? field(name + second, tint(attrs(key, "color2", plot.key), styles[plot.key].color2) + (plot.color ? "" : weight)) : "",
         ];
       });
       const fading = !tone ? [] : [
@@ -76,7 +121,7 @@
           ? [field("Trong suốt tối đa (%)", number(attrs(key, "tone", "faint"), tone.faint, { min: 0, max: 100, type: "int" }))]
           : [field("Dương, cột thấp", tint(attrs(key, "tone", "pale"), tone.pale)), field("Âm, cột thấp", tint(attrs(key, "tone", "pale2"), tone.pale2))]),
       ];
-      return `<div class="set"><b>${esc(def.id === "ma" ? `MA ${params.period}` : def.short || def.name)}</b>${[...numbers, ...fading, ...colors].join("")}</div>`;
+      return `<div class="set"><b>${esc(title)}</b>${dropOf(key, title)}${[...numbers, ...fading, ...colors].join("")}</div>`;
     }
 
     const partOn = (part, styles) => part.keys.some((key) => styles[key].visible);
@@ -84,13 +129,30 @@
     function partsRow() {
       const { params, styles } = engine().groups.look("ichimoku");
       const chips = PARTS.map((part, k) => {
-        const color = styles[part.keys[0]].color;
+        const color = ChartIndicators.ink(styles[part.keys[0]].color); // giao diện sáng: màu trắng đổi sang màu chữ
         return `<button type="button" class="chip" data-part="${k}" aria-pressed="${partOn(part, styles)}"><span class="key" style="--c:${esc(color)}" aria-hidden="true"></span>${esc(part.label(params))}</button>`;
       });
-      return `<div class="set"><b>Ichimoku</b>${chips.join("")}</div>`;
+      return `<div class="set"><b>Ichimoku</b>${dropOf("ichimoku", "Ichimoku")}${chips.join("")}</div>`;
     }
 
-    /* Bảng tương quan của nhóm 3: mỗi dòng một mã đem so với mã đang xem. */
+    /* Dòng cuối bảng ⚙: chọn chỉ báo và tham số rồi thêm vào nhóm, cho mọi biểu đồ. Tham số mã (Tương quan) chọn sau ở dòng của nó. */
+    function addRow() {
+      const defs = Indicators.list().filter((d) => !d.builtin);
+      const def = Indicators.get(adding.def) || defs[0];
+      const params = Indicators.defaults(def, adding.params);
+      const fields = def.params.filter((p) => p.type !== "symbol").map((p) => {
+        const at = `data-add="param" data-key="${esc(p.key)}"`;
+        const options = p.type === "select" && p.options.map((o) => (typeof o === "object" ? o.value : o));
+        return field(p.label, options ? choice(at, options, params[p.key]) : number(at, params[p.key], p));
+      });
+      const list = defs.map((d) => `<option value="${esc(d.id)}"${d === def ? " selected" : ""}>${esc(d.name)}</option>`).join("");
+      return (
+        `<div class="set set-add"><b>Thêm vào nhóm</b><label>Chỉ báo<select data-add="def">${list}</select></label>${fields.join("")}` +
+        `<button type="button" data-act="add-item" title="Thêm vào nhóm này, ở mọi biểu đồ">Thêm</button><span class="set-note" role="status"></span></div>`
+      );
+    }
+
+    /* Bảng tương quan của nhóm 4 (Tương quan): mỗi dòng một mã đem so với mã đang xem. */
     function tableRows() {
       const { groups } = engine();
       const { symbol, period } = groups.look("correlation").params;
@@ -122,17 +184,31 @@
       if (!group) return void (drawn = table = "");
       const { groups } = engine();
       const { ticker, res, tab } = cell();
-      const now = JSON.stringify([editing, tab, ticker, res, group.items.map((key) => { const { params, styles, tone } = groups.look(key); return [params, styles, tone]; })]);
+      const now = JSON.stringify([editing, group.name, tab, ticker, res, IndicatorGroups.edited(editing), group.items.map((key) => { const { params, styles, tone } = groups.look(key); return [key, params, styles, tone]; })]);
       if (now !== drawn) {
         drawn = now;
         table = "";
         const held = panel.contains(document.activeElement) && document.activeElement;
         const pick = held && [...held.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
+        const editable = IndicatorGroups.editable(editing);
+        const made = IndicatorGroups.isMade(editing);
         panel.innerHTML =
-          `<div class="set-head"><b>Cài đặt ${esc(group.name)}</b><button type="button" data-act="reset">Về mặc định</button>` +
-          `<span class="muted">Áp dụng cho biểu đồ ${esc(shortOf(ticker))} đang chọn. Chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt.</span>` +
+          `<div class="set-head"><b>Cài đặt ${esc(group.name)}</b>` +
+          (editable
+            ? `<label class="set-name" title="Đổi tên ở mọi biểu đồ">Tên nhóm <input type="text" data-act="rename" value="${esc(group.name)}" maxlength="40" autocomplete="off" spellcheck="false"></label>`
+            : "") +
+          (made
+            ? `<button type="button" data-act="delete-group" title="Xóa nhóm này ở mọi biểu đồ; chỉ báo của nhóm được gỡ khỏi biểu đồ đang bật nhóm">Xóa nhóm</button>`
+            : "") +
+          `<button type="button" data-act="reset" title="Tham số, màu, độ đậm về mặc định, trên biểu đồ này">Về mặc định</button>` +
+          (IndicatorGroups.edited(editing) ? `<button type="button" data-act="restore" title="Bỏ các chỉ báo đã thêm, lấy lại các chỉ báo đã bỏ, ở mọi biểu đồ">Lấy lại danh sách gốc</button>` : "") +
+          `<span class="muted">${editable
+            ? `Tham số, màu, độ đậm: riêng biểu đồ ${esc(shortOf(ticker))} đang chọn. Thêm, bỏ (✕) chỉ báo: mọi biểu đồ.`
+            : `Áp dụng cho biểu đồ ${esc(shortOf(ticker))} đang chọn.`} Chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt.</span>` +
           `<button type="button" class="push" data-act="close">Đóng</button></div>` +
-          group.items.map((key) => (key === "ichimoku" ? partsRow() : rowOf(key))).join("") +
+          group.items.map((key) => (key === "ichimoku" ? partsRow() : rowOf(key, group))).join("") +
+          (group.items.length ? "" : `<p class="muted">Nhóm chưa có chỉ báo nào.</p>`) +
+          (editable ? addRow() : "") +
           (group.items.includes("correlation") ? pairsBox() : "");
         if (pick) panel.querySelector(pick)?.focus(); // bảng vừa dựng lại: trả con trỏ bàn phím về ô cũ
       }
@@ -142,24 +218,125 @@
       }
     }
 
-    function sync() {
+    /* ---------- Menu chỉ báo trên dòng tên của từng ô (màn hình chia ô) ----------
+     * Cùng việc với hàng nút trên: bật tắt nhóm, mở ⚙ của nhóm, thêm chỉ báo; nhưng bấm ngay trên ô nhỏ, khỏi phải lên thanh trên.
+     * Nút của ô đã chọn ô đó trước khi gọi menu(), nên mọi việc ở đây vẫn làm trên ô đang chọn. */
+
+    const card = bar.closest(".hist-card");
+    const menuBox = document.createElement("div");
+    menuBox.className = "draw-menu cell-menu";
+    menuBox.setAttribute("role", "menu");
+    menuBox.setAttribute("aria-label", "Chỉ báo của ô này");
+    menuBox.hidden = true;
+    card.appendChild(menuBox);
+    let menuFor = null; // nút đã mở menu
+
+    function menu(anchor) {
+      if (menuFor === anchor) return void closeMenu();
+      closeMenu();
+      menuFor = anchor;
+      menuBox.innerHTML =
+        IndicatorGroups.list().map(
+          ({ id, name }) =>
+            `<div class="cm-row"><button type="button" role="menuitemcheckbox" data-group="${esc(id)}" aria-checked="false">${esc(name)}</button>` +
+            `<button type="button" role="menuitem" data-set="${esc(id)}" aria-label="Cài đặt ${esc(name)}" title="Cài đặt tham số và màu">⚙</button></div>`
+        ).join("") +
+        `<hr><button type="button" role="menuitem" data-act="picker"><span class="fx" aria-hidden="true">ƒx</span> Thêm chỉ báo…</button>`;
+      menuBox.hidden = false;
+      anchor.setAttribute("aria-expanded", "true");
+      syncMenu();
+      // Thả xuống dưới nút, mép phải thẳng mép phải nút; ô nằm sát đáy thì lật lên trên.
+      const [a, b] = [anchor.getBoundingClientRect(), card.getBoundingClientRect()];
+      const { offsetWidth: w, offsetHeight: h } = menuBox;
+      menuBox.style.left = `${Math.max(4, Math.min(a.right - b.left - w, b.width - w - 4))}px`;
+      const below = a.bottom - b.top + 2;
+      menuBox.style.top = `${below + h > b.height && a.top - b.top - h - 2 >= 0 ? a.top - b.top - h - 2 : below}px`;
+      menuBox.querySelector("button").focus();
+    }
+
+    function closeMenu(focus) {
+      if (!menuFor) return false;
+      menuBox.hidden = true;
+      menuFor.setAttribute("aria-expanded", "false");
+      if (focus) menuFor.focus();
+      menuFor = null;
+      return true;
+    }
+
+    function syncMenu() {
+      if (!menuFor) return;
+      if (!cell().el.contains(menuFor)) return void closeMenu(); // đã chọn ô khác
       const { groups } = engine();
-      const shown = engine().find(FORECAST);
+      for (const b of menuBox.querySelectorAll("[data-group]")) b.setAttribute("aria-checked", String(groups.isOn(b.dataset.group)));
+    }
+
+    menuBox.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button) return;
+      const { group, set, act } = button.dataset;
+      if (group) engine().groups.toggle(group); // menu để mở, bật tắt tiếp nhóm khác được; dấu ✓ đổi theo sync
+      else if (set) {
+        closeMenu();
+        open(set);
+      } else if (act === "picker") {
+        closeMenu();
+        engine().openPicker();
+      }
+    });
+    menuBox.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation(); // Esc này chỉ đóng menu, chưa thu nhỏ biểu đồ toàn màn hình
+      closeMenu(true);
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (menuFor && !menuBox.contains(e.target) && !menuFor.contains(e.target)) closeMenu();
+    });
+
+    /* Ichimoku dự phóng mà nút `chip` đọc trạng thái: của ô đang chọn; nút đồng bộ cả tab mà ô này chưa bật dự phóng thì của ô khác. */
+    function sourceOf(chip) {
+      const own = engine().find(FORECAST);
+      if (own || !chip.tab) return own;
+      for (const c of cells()) {
+        const found = c.indicators.find(FORECAST);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    function sync() {
+      syncMenu();
+      const { groups } = engine();
       for (const b of buttons) {
-        const { group, set, plot } = b.dataset;
+        const { group, set } = b.dataset;
         if (set) {
           b.setAttribute("aria-expanded", String(set === editing));
           continue;
         }
-        const on = group ? groups.isOn(group) : !!shown && shown.styles[plot].visible;
+        const chip = !group && chipOf(b.dataset.chip);
+        const shown = chip && sourceOf(chip);
+        const background = shown && shown.quiet && !chip.bare; // dự phóng chạy nền: phần Ichimoku không vẽ, nút đó không có tác dụng
+        const on = group ? groups.isOn(group) : !!shown && !background && shown.styles[chip.plots[0]].visible;
         b.classList.toggle("active", on);
         b.setAttribute("aria-pressed", String(on));
-        if (plot) {
-          b.disabled = !shown;
-          b.title = shown ? CHIPS.find((c) => c.plot === plot).title : "Dự phóng đang tắt: bấm 10 hoặc 26 ở mục Dự phóng để bật";
+        if (chip) {
+          b.disabled = !shown || background;
+          b.title = !shown
+            ? "Dự phóng đang tắt: bấm số phiên ở mục Dự phóng để bật"
+            : background ? "Ichimoku đang chạy nền, chỉ hiện mũi tên giá: bật một nhóm có Ichimoku (Nhóm 1, 2, 4) để hiện các đường" : chip.title;
         }
       }
       drawPanel();
+    }
+
+    /* Bật / tắt một nút phần dự phóng: ở ô đang chọn, hoặc ở mọi đồ thị trong tab nếu là nút đồng bộ cả tab. */
+    function flip(chip) {
+      const shown = sourceOf(chip);
+      if (!shown) return;
+      const visible = !shown.styles[chip.plots[0]].visible;
+      if (!chip.tab) return engine().show(FORECAST, chip.plots, visible);
+      for (const c of cells()) c.indicators.show(FORECAST, chip.plots, visible); // ô chưa bật dự phóng thì show() bỏ qua
+      stash(FORECAST, chip.plots, visible);
+      sync(); // ô khác đổi thì không gọi sync hộ
     }
 
     function open(id) {
@@ -168,6 +345,7 @@
     }
 
     function close() {
+      if (closeMenu(true)) return true;
       if (!editing) return false;
       const button = bar.querySelector(`[data-set="${editing}"]`);
       open(null);
@@ -177,12 +355,18 @@
 
     /* ---------- Bấm, gõ ---------- */
 
-    bar.addEventListener("click", (e) => {
-      const { group, set, plot } = (e.target.closest("button") || e.target).dataset;
+    const press = (e) => {
+      const { group, set, chip, act } = (e.target.closest("button") || e.target).dataset;
       if (group) engine().groups.toggle(group); // đổi xong ô tự gọi sync
       else if (set) open(set === editing ? null : set);
-      else if (plot) engine().show(FORECAST, plot, !engine().find(FORECAST).styles[plot].visible);
-    });
+      else if (chip) flip(chipOf(chip));
+      else if (act === "new-group") {
+        open(IndicatorGroups.createGroup()); // hàng nút đã dựng lại khi nghe CHANGE; nhóm mới chưa có gì, mở ⚙ để thêm chỉ báo
+        panel.querySelector('[data-act="rename"]')?.select();
+      }
+    };
+    bar.addEventListener("click", press);
+    chips.addEventListener("click", press);
 
     const invalid = (input, why) => {
       input.setAttribute("aria-invalid", String(!!why));
@@ -216,16 +400,32 @@
       if (await addPair(input, say)) input.value = "";
     }
 
+    /* Thêm chỉ báo đang chọn ở dòng cuối vào nhóm đang mở. Mọi ô nghe sự kiện IndicatorGroups.CHANGE rồi tự vẽ thêm, bảng tự dựng lại. */
+    function addItem() {
+      const note = panel.querySelector(".set-add .set-note");
+      if (panel.querySelector('.set-add [aria-invalid="true"]')) return void (note.textContent = "Sửa ô tham số đang báo đỏ trước đã.");
+      if (!IndicatorGroups.add(editing, adding.def, adding.params)) note.textContent = "Nhóm đã có chỉ báo này với đúng tham số đó.";
+    }
+
     const showParts = (parts, visible) =>
       engine().groups.edit("ichimoku", { styles: Object.fromEntries(parts.flatMap((part) => part.keys).map((key) => [key, { visible }])) });
 
     panel.addEventListener("click", (e) => {
       const button = e.target.closest("button");
       if (!button) return;
-      const { act, part, show, drop } = button.dataset;
+      const { act, part, show, drop, remove } = button.dataset;
       const { groups } = engine();
       if (act === "close") close();
       else if (act === "add") addTyped();
+      else if (act === "add-item") addItem();
+      else if (act === "restore") IndicatorGroups.restore(editing);
+      else if (act === "delete-group") {
+        if (confirm(`Xóa ${groupOf(editing).name} ở mọi biểu đồ? Chỉ báo của nhóm này sẽ được gỡ khỏi các biểu đồ đang bật nó.`)) {
+          IndicatorGroups.deleteGroup(editing); // bảng ⚙ đóng khi nghe CHANGE
+          bar.querySelector('[data-act="new-group"]').focus();
+        }
+      }
+      else if (remove) IndicatorGroups.remove(editing, remove);
       else if (act === "reset") {
         for (const key of groupOf(editing).items) {
           if (key === "ichimoku") showParts(PARTS, true); // chỉ các phần có trong bảng này; tầm dự phóng, màu là lựa chọn ở chỗ khác
@@ -240,12 +440,32 @@
       if (e.key === "Enter" && e.target.matches(".pair-add")) addTyped();
     });
 
+    /* Ô của dòng "Thêm vào nhóm": đổi chỉ báo thì dựng lại riêng dòng đó; tham số sai thì báo đỏ, chưa thêm được. */
+    function changeAdding(input) {
+      if (input.dataset.add === "def") {
+        adding = { def: input.value, params: {} };
+        panel.querySelector(".set-add").outerHTML = addRow();
+        return panel.querySelector('.set-add [data-add="def"]').focus();
+      }
+      const spec = Indicators.get(adding.def).params.find((p) => p.key === input.dataset.key);
+      const { ok, value } = Indicators.check(spec, input.value);
+      invalid(input, ok ? "" : `Cần số từ ${spec.min} tới ${spec.max}`);
+      if (ok) adding.params = { ...adding.params, [spec.key]: value };
+      panel.querySelector(".set-add .set-note").textContent = "";
+    }
+
     panel.addEventListener("change", async (e) => {
       const input = e.target;
-      const { item, param, color, color2, tone } = input.dataset;
+      const { item, param, color, color2, tone, weight } = input.dataset;
+      if (input.dataset.add) return changeAdding(input);
+      if (input.dataset.act === "rename") {
+        if (!IndicatorGroups.renameGroup(editing, input.value)) input.value = groupOf(editing).name; // tên trống: giữ tên cũ
+        return;
+      }
       if (!item) return;
       const { groups } = engine();
       if (color || color2) return groups.edit(item, { styles: { [color || color2]: { [color ? "color" : "color2"]: input.value } } });
+      if (weight) return groups.edit(item, { styles: { [weight]: { weight: Number(input.value) } } });
       const spec = tone === "faint" ? { type: "int", min: 0, max: 100 } : param && groups.look(item).def.params.find((p) => p.key === param);
       if (!spec) return groups.edit(item, { tone: { [tone]: input.value } }); // kiểu làm nhạt, gam nhạt: chỉ chọn được giá trị đúng
       if (spec.type === "symbol") {
@@ -258,7 +478,14 @@
       if (ok) groups.edit(item, tone ? { tone: { [tone]: value } } : { params: { [param]: value } }); // chưa đúng thì giữ số cũ
     });
 
-    return { sync, close };
+    // Nhóm vừa thêm bỏ chỉ báo, vừa tạo, đổi tên, xóa (ở đây hay cửa sổ khác): dựng lại hàng nút, bảng ⚙ đang mở; nhóm đang mở đã xóa thì đóng.
+    addEventListener(IndicatorGroups.CHANGE, () => {
+      drawBar();
+      if (editing && !groupOf(editing)) editing = null;
+      sync();
+    });
+
+    return { sync, close, menu };
   }
 
   window.ChartGroups = { create };
