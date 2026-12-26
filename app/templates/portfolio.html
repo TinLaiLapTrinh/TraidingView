@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Quản lý danh mục · StockBoard{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/portfolio.css') }}">{% endblock %}
+
+{% block content %}
+{# Trang quản trị (thiết kế người dùng chốt 26/12/2026): bên trái 2 tab Từng khách, Tổng hợp; cột phải Việc cần xử lý.
+   Dữ liệu: /api/portfolio/..., /api/clients..., /api/client-positions/... (routes/portfolio.py); vẽ bằng js/portfolio.js. #}
+<div class="pf" id="pf-app">
+  <header class="pf-top">
+    <h1>Quản lý danh mục</h1>
+    <span class="muted" id="pf-date" aria-live="polite"></span>
+    <div class="pf-top-tools">
+      <div class="pf-search" role="search">
+        <svg class="pf-search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+          <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <input id="pf-search" type="search" autocomplete="off" spellcheck="false" maxlength="100"
+          placeholder="Tra mã khách, mã cổ phiếu, ghi chú, việc…" aria-label="Tra cứu"
+          role="combobox" aria-autocomplete="list" aria-controls="pf-search-list" aria-expanded="false">
+        <div id="pf-search-list" class="pf-search-list" role="listbox" aria-label="Kết quả tra cứu" hidden></div>
+      </div>
+      {# Bộ lọc đã lưu ở trang Bộ lọc (người dùng yêu cầu 26/12/2026): đánh dấu mã đạt ✓ / không đạt ✗ cạnh tên mã. Lựa chọn lưu trên
+         server (cột Danh mục trong popup Bộ lọc đã lưu), không phải ô lọc tín hiệu cũ đã bỏ. #}
+      <label class="pf-sfilter" title="Bộ lọc đã lưu ở trang Bộ lọc: mã đạt hiện ✓, không đạt hiện ✗ cạnh tên mã (tính theo nến đóng cửa trong kho)">
+        <span class="muted">Bộ lọc</span>
+        <select id="pf-saved-filter" aria-label="Bộ lọc đã lưu dùng cho trang này"><option value="">Không dùng</option></select>
+      </label>
+      <button type="button" id="pf-reload" title="Tính lại tín hiệu theo nến mới nhất trong kho">Làm mới</button>
+      <button type="button" id="pf-logout" hidden>Đăng xuất</button>
+    </div>
+  </header>
+  <div id="error" class="alert" role="alert" hidden></div>
+
+  <section class="pf-card pf-login" id="pf-login" hidden aria-labelledby="pf-login-h">
+    <h2 id="pf-login-h">Đăng nhập</h2>
+    <p class="muted">Mật khẩu đặt ở PORTFOLIO_PASSWORD trong file .env.</p>
+    <form id="pf-login-form" class="pf-row">
+      <input id="pf-password" type="password" autocomplete="current-password" required aria-label="Mật khẩu" placeholder="Mật khẩu">
+      <button type="submit" class="btn-primary">Đăng nhập</button>
+    </form>
+  </section>
+
+  <div class="pf-layout" id="pf-main" hidden>
+    <main class="pf-card pf-board">
+      <nav class="pf-tabs" role="tablist" aria-label="Danh mục">
+        <button type="button" role="tab" id="pf-tab-clients-btn" data-tab="clients" aria-controls="pf-tab-clients" aria-selected="true" class="active">Từng khách</button>
+        <button type="button" role="tab" id="pf-tab-summary-btn" data-tab="summary" aria-controls="pf-tab-summary" aria-selected="false">Tổng hợp</button>
+        <span class="pf-legend" id="pf-legend" aria-label="Chú thích tín hiệu"></span>
+      </nav>
+
+      <section id="pf-tab-clients" role="tabpanel" aria-labelledby="pf-tab-clients-btn">
+        {# Chọn khách (người dùng chốt 26/12/2026): ô gõ tay có danh sách thả xuống, gõ tới đâu gợi ý tới đó;
+           dưới là 5 khách xem gần nhất. Khách ghim sao hiện đầy đủ bên dưới khách đang chọn. #}
+        <div class="pf-pick-row">
+          <div class="pf-pick" id="pf-pick">
+            <input id="pf-pick-input" type="text" autocomplete="off" spellcheck="false" maxlength="32"
+              placeholder="Gõ hoặc chọn mã khách" aria-label="Chọn khách" title="Bấm để xem danh sách khách, gõ để lọc nhanh"
+              role="combobox" aria-autocomplete="list" aria-controls="pf-pick-list" aria-expanded="false">
+            <button type="button" id="pf-pick-toggle" class="pf-pick-toggle" tabindex="-1" aria-label="Mở danh sách khách">▾</button>
+            <div id="pf-pick-list" class="pf-pick-list" role="listbox" aria-label="Danh sách khách" hidden></div>
+          </div>
+          <button type="button" id="pf-client-add" class="pf-client-add">+ Thêm khách</button>
+          <span class="pf-prio-legend" id="pf-prio-legend" aria-label="Chú thích màu ưu tiên"></span>
+        </div>
+        <div class="pf-recent" id="pf-recent" aria-label="Khách xem gần đây"></div>
+        <form id="pf-client-form" class="pf-row" hidden>
+          <input id="pf-client-code" required maxlength="32" placeholder="Mã khách, ví dụ KH001" aria-label="Mã khách">
+          <input id="pf-client-note" maxlength="2000" placeholder="Ghi chú (tùy chọn)" aria-label="Ghi chú khách" class="pf-grow">
+          <button type="submit" class="btn-primary">Lưu khách</button>
+          <button type="button" id="pf-client-cancel">Hủy</button>
+        </form>
+        <div id="pf-client-body"><p class="muted">Đang tải…</p></div>
+      </section>
+
+      <section id="pf-tab-summary" role="tabpanel" aria-labelledby="pf-tab-summary-btn" hidden>
+        <p class="muted pf-hint">Mỗi mã một dòng dù nhiều khách cùng giữ. Bấm tiêu đề cột để sắp xếp, bấm ô tín hiệu để xem chi tiết.
+          Ghi chú riêng tự lưu khi rời ô.</p>
+        <div id="pf-summary-body"></div>
+      </section>
+    </main>
+
+    <aside class="pf-card pf-tasks" aria-labelledby="pf-tasks-h">
+      <header class="pf-head">
+        <h2 id="pf-tasks-h">Việc cần xử lý</h2>
+        <label class="pf-check"><input type="checkbox" id="pf-hide-done"> Ẩn việc xong</label>
+        <button type="button" id="pf-task-add">+ Thêm</button>
+      </header>
+      <form id="pf-task-form" class="pf-task-form" hidden></form>
+      <p class="muted pf-hint">Kéo thẻ (hoặc bấm ▲▼) để xếp thứ tự ưu tiên.</p>
+      <div id="pf-task-list" class="pf-task-list"><p class="muted">Đang tải…</p></div>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='js/portfolio.js') }}"></script>{% endblock %}

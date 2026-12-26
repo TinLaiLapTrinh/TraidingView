@@ -7,9 +7,10 @@ từng dòng. Xem docs/ke-hoach-bo-loc-chi-bao.md (mục 3, 12.1).
 import datetime as dt
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
 
 from .. import db
-from ..models import Candle, Fundamental, Symbol
+from ..models import Candle, ForeignFlow, Fundamental, Symbol
 
 _CHUNK = 1000  # số dòng mỗi câu INSERT (tránh câu lệnh quá lớn)
 
@@ -61,6 +62,49 @@ def upsert_symbols(items):
     )
 
 
+def move_listings(current):
+    """Mã đã đổi sàn: tắt dòng ở sàn cũ, chép nhóm ngành và dữ liệu cơ bản sang dòng ở sàn mới. Trả danh sách mã đã chuyển.
+
+    current: {mã trần: 'SÀN:MÃ' đang niêm yết}. Khóa của bảng symbols là 'SÀN:MÃ' nên khi 299 mã HNX sang HOSE (28/12/2026),
+    lần nạp danh sách mã chỉ thêm dòng HOSE:SHS mà vẫn để HNX:SHS đang bật: mã bị đếm hai lần. Chưa commit."""
+    rows = {}
+    for sym in db.session.scalars(select(Symbol).where(Symbol.active.is_(True))):
+        rows.setdefault(sym.symbol, {})[sym.ticker] = sym
+    moved = []
+    for code, by_ticker in rows.items():
+        target = current.get(code)
+        if not target or all(t == target for t in by_ticker):
+            continue
+        new = by_ticker.get(target) or db.session.get(Symbol, target)
+        for ticker, old in by_ticker.items():
+            if ticker == target:
+                continue
+            if new is None:
+                new = Symbol(ticker=target, symbol=code, exchange=target.split(":", 1)[0], type=old.type, name=old.name)
+                db.session.add(new)
+            new.active = True
+            new.group_name = new.group_name or old.group_name
+            old.active = False
+            before = db.session.get(Fundamental, ticker)
+            if before is not None and db.session.get(Fundamental, target) is None:
+                db.session.add(Fundamental(ticker=target, **{f: getattr(before, f) for f in _FUND_FIELDS}))
+        moved.append(code)
+    db.session.flush()
+    return moved
+
+
+def moved_tickers():
+    """{'HNX:SHS': 'HOSE:SHS'}: ticker ở sàn cũ (đã tắt) -> ticker đang bật của cùng mã."""
+    old = aliased(Symbol)
+    return dict(
+        db.session.execute(
+            select(old.ticker, Symbol.ticker)
+            .join(Symbol, Symbol.symbol == old.symbol)
+            .where(old.active.is_(False), Symbol.active.is_(True), Symbol.ticker != old.ticker)
+        ).all()
+    )
+
+
 def upsert_candles(symbol, candles):
     """candles: list {time, open, high, low, close, volume} (như services/history.py)."""
     rows = [
@@ -82,6 +126,10 @@ _FUND_FIELDS = [
     "pe", "pb", "ps", "ev_ebitda", "peg", "dividend_yield", "market_cap", "sector",
     "industry", "roe", "roa", "eps", "eps_growth", "revenue_growth", "net_margin",
     "debt_to_equity",
+    # thêm 26/12/2026 (bộ lọc kiểu Vietstock / FireAnt)
+    "gross_margin", "operating_margin", "roic", "current_ratio", "quick_ratio", "beta", "bvps", "p_fcf", "payout_ratio",
+    "net_income_growth", "net_income_growth_q", "revenue_growth_q", "eps_growth_q", "revenue", "net_income",
+    "total_assets", "total_equity", "total_debt", "free_cash_flow", "shares_outstanding", "float_shares",
 ]
 
 
@@ -163,6 +211,18 @@ def candle_tails(days, *columns):
     return maxt, rows
 
 
+def last_closes(symbols):
+    """{symbol: giá đóng cửa (đồng) của nến mới nhất trong kho} cho các mã đưa vào (trang Tín hiệu: giá hiện tại của mục đã đóng
+    khi không có giá realtime)."""
+    symbols = sorted(set(symbols))
+    if not symbols:
+        return {}
+    last = (select(Candle.symbol, func.max(Candle.time).label("t")).where(Candle.symbol.in_(symbols))
+            .group_by(Candle.symbol).subquery())
+    return dict(db.session.execute(
+        select(Candle.symbol, Candle.close).join(last, (Candle.symbol == last.c.symbol) & (Candle.time == last.c.t))).all())
+
+
 def candle_closes(symbol, start):
     """{time: close} của một mã từ `start` (unix giây) trở đi."""
     return dict(db.session.execute(select(Candle.time, Candle.close).where(Candle.symbol == symbol, Candle.time >= start)).all())
@@ -194,3 +254,36 @@ def tickers_without_fundamentals():
             .order_by(Symbol.ticker)
         )
     )
+
+
+# ---------- Khối ngoại (bảng foreign_flows, services/collector.refresh_foreign) ----------
+FOREIGN_FIELDS = ["buy_value", "sell_value", "net_value", "buy_volume", "sell_volume", "total_room", "current_room"]
+
+
+def upsert_foreign(time, items):
+    """Ghi khối ngoại một phiên: items [{symbol, ...FOREIGN_FIELDS}], time = unix giây 00:00 UTC của phiên."""
+    rows = [{"symbol": it["symbol"], "time": time, **{f: it.get(f) for f in FOREIGN_FIELDS}} for it in items]
+    return _bulk_upsert(ForeignFlow.__table__, rows, FOREIGN_FIELDS)
+
+
+def foreign_day_counts(since):
+    """{time: số mã} của các phiên đã có khối ngoại từ `since` (dùng index theo time)."""
+    return dict(db.session.execute(
+        select(ForeignFlow.time, func.count()).where(ForeignFlow.time >= since).group_by(ForeignFlow.time)).all())
+
+
+def foreign_tails(since):
+    """Khối ngoại từ `since` của mọi mã: dòng (symbol, time, net_value, total_room, current_room), theo mã rồi time."""
+    return db.session.execute(
+        select(ForeignFlow.symbol, ForeignFlow.time, ForeignFlow.net_value, ForeignFlow.total_room, ForeignFlow.current_room)
+        .where(ForeignFlow.time >= since).order_by(ForeignFlow.symbol, ForeignFlow.time)).all()
+
+
+# Mã thanh khoản cao luôn có nến mỗi phiên: lấy danh sách phiên từ đây, nhảy trên khóa chính (symbol, time) của candles.
+SESSION_PROBES = ("FPT", "HPG", "VNM", "SSI", "VCB", "MWG")
+
+
+def trading_days(since):
+    """Các phiên (unix giây 00:00 UTC) có trong kho nến từ `since`, tăng dần."""
+    return sorted(db.session.execute(
+        select(Candle.time).where(Candle.symbol.in_(SESSION_PROBES), Candle.time >= since).distinct()).scalars())

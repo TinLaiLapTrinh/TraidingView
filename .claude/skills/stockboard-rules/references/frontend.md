@@ -15,6 +15,7 @@ Trang chi tiết: `vendor` → `indicators/core.js` → các chỉ báo → `ind
 | Chèn dữ liệu vào `innerHTML` | `esc()` | `common.js` |
 | Gọi API | `api("screener", {...})`, lỗi ném ra kèm `err.status` | `common.js` |
 | Định dạng số | `fmt.price`, `fmt.signed`, `fmt.pct`, `fmt.num`, `fmt.compact` | `common.js` |
+| Ô nhập số (giá, khối lượng, tiền) | `<input type="text" data-num>` (`data-num="int"` nếu số nguyên), đặt sẵn bằng `vnNum.input(v)`, đọc bằng `vnNum.parse(text)`: tự chèn dấu chấm ngăn nghìn khi gõ, dấu phẩy thập phân. Không dùng `Number(input.value)` ("1.000" thành 1) | `common.js` |
 | Màu tăng/giảm | `changeClass(v)`; có trần/sàn thì `Realtime.colorClass(q)` | `common.js`, `realtime.js` |
 | Kiểm tra số | `isNum(v)` | `common.js` |
 | Báo lỗi trên trang | `showError(msg)`, cần phần tử `#error` | `common.js` |

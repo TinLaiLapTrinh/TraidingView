@@ -65,6 +65,14 @@ class Config:
     # mở server. "off" = tắt. Chỉ run.py bật (xem services/autoupdate.py), CLI và test không chạy.
     AUTO_UPDATE_AT = os.getenv("AUTO_UPDATE_AT", "15:30")
 
+    # Trang Tín hiệu: luồng nền lọc lại 15–30 phút một lần trong phiên (services/signals.py). Chỉ run.py bật; 0 = tắt.
+    SIGNAL_SCAN = os.getenv("SIGNAL_SCAN", "1") == "1"
+
+    # Quản lý danh mục khách: mật khẩu đăng nhập của một người dùng (routes/portfolio.py). Trống = không hỏi đăng nhập (người
+    # dùng chọn 25/12/2026: tạm thời chưa cần), ai dùng máy chạy server đều xem được dữ liệu khách. Nên đặt thêm SECRET_KEY:
+    # không có thì mỗi lần khởi động lại server phải đăng nhập lại.
+    PORTFOLIO_PASSWORD = os.getenv("PORTFOLIO_PASSWORD", "")
+
     # Sàn mà widget biểu đồ miễn phí của TradingView từ chối ("Mã giao dịch này chỉ có
     # trên TradingView") rồi tự đổi sang mã mặc định (Apple). Đã kiểm tra: HOSE bị chặn,
     # HNX và UPCOM thì không. Các sàn khác chưa kiểm tra — thêm vào đây nếu gặp lỗi tương tự.

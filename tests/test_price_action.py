@@ -126,3 +126,42 @@ def test_context_has_price_action_section():
     assert "### Số liệu Price Action" in index and "Lọc thanh khoản" not in index  # chỉ số: KL × giá không phải giá trị khớp
     intraday = build_context("HOSE:FPT", clean_view({"res": "60", "candles": candles}), now=T0)
     assert "khung trong phiên chỉ để tham khảo" in intraday and "Lọc thanh khoản" not in intraday
+
+
+def smc_series(flip):
+    """Dãy giá có nhiều lần phá cấu trúc, cùng dãy với tests/js/smc.test.js; flip: lật ngược (300 − giá) để có cả chiều tăng."""
+    import math
+
+    out, prev = [], 100.0
+    for k in range(260):
+        close = (100 + 15 * math.sin(k / 9) + 6 * math.sin(k / 3.1) + 0.05 * k + 9 * math.tanh((k % 41 - 20) / 2) * (k % 82 < 41)
+                 - 9 * math.tanh((k % 31 - 15) / 2) * (k % 62 >= 31))
+        close = 300 - close if flip else close
+        o = prev if k else close
+        out.append([k * 86400, o, max(o, close) + 1 + (k % 3) * 0.5, min(o, close) - 1 - (k % 2) * 0.5, close, 1000])
+        prev = close
+    return out
+
+
+def test_structure_and_zones_match_the_smc_drawing_on_the_chart():
+    """Cùng số với static/js/indicators/smc.js (CHoCH, BOS, OB vẽ trên trang backtest)."""
+    from app.services.wyckoff import atr
+
+    names = {"BOS (tiếp diễn)": "bos", "đảo chiều cấu trúc": "choch", "phá cấu trúc đầu tiên": "first"}
+    cases = (
+        (0, 100, -1, [[19, 1, "first", 108.5134, 8], [41, -1, "choch", 102.0546, 37], [45, -1, "bos", 98.2897, 41], [82, -1, "bos", 110.4786, 75]],
+         [["FVG", -1, 107.5388, 113.7685, 82], ["order block", -1, 114.0557, 117.4024, 80]]),
+        (1, 60, 1, [[19, -1, "first", 191.9866, 7], [41, 1, "choch", 198.1864, 35], [45, 1, "bos", 202.2103, 41]],
+         [["FVG", 1, 195.416, 198.2184, 41], ["order block", 1, 191.5261, 195.416, 40]]),
+    )
+    for flip, cut, trend, breaks, zones in cases:
+        some = smc_series(flip)[: cut + 1]
+        struct = pa.structure(some, pa.pivots(some))
+        assert struct["trend"] == trend
+        assert [[b["i"], b["way"], names[b["kind"]], b["pivot"]] for b in struct["breaks"]] == [[i, w, k, p] for i, w, k, _, p in breaks]
+        assert [b["level"] for b in struct["breaks"]] == pytest.approx([x[3] for x in breaks], abs=1e-4)
+        found = pa.zones(some, atr(some), struct)
+        assert [(z["kind"], z["way"], z["i"]) for z in found] == [(k, w, i) for k, w, _, _, i in zones]
+        assert [v for z in found for v in (z["low"], z["high"])] == pytest.approx([v for z in zones for v in z[2:4]], abs=1e-4)
+    kinds = [b["kind"] for b in pa.structure(smc_series(0), pa.pivots(smc_series(0)))["breaks"]]
+    assert [names[k] for k in kinds].count("choch") == 7 and len(kinds) == 12

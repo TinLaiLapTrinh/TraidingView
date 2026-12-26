@@ -36,6 +36,7 @@ Ngoài 12 chỉ báo của tài liệu gốc, app có thêm:
 | 16 | [Ulcer Index](#16-ulcer-index-ui) (UI) | 10; ngưỡng 5 | Mức sụt giảm so với đỉnh gần nhất |
 | 17 | [Bạch tuộc](#17-bạch-tuộc) (Earth-2) | 15, 10, 27 | Thị trường đang thắt hay đang mở |
 | | [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng) | 9 – 17 – 26 – 26 – 26; 65 – 129 | Các đường và giá có thể đi tới đâu |
+| | [Chỉ báo chỉ dùng trong bộ lọc](#phụ-lục-chỉ-báo-chỉ-dùng-trong-bộ-lọc) (Stochastic, ADX, ATR, OBV, CMF) | | Bộ lọc nhiều điều kiện |
 
 ---
 
@@ -613,6 +614,73 @@ BUY2    = IF(VARA1 AND VARA5 < 24 AND O < MA(C,20), 30, 0)   ; cột +30 và -30
 
 ---
 
+## Phụ lục: Chỉ báo chỉ dùng trong bộ lọc
+
+> Không có trên biểu đồ, chỉ có bản Python ở `app/services/indicators.py` (thêm ngày 25/12/2026 cho bộ lọc, xem [bo-loc-va-tin-hieu.md](bo-loc-va-tin-hieu.md)). Các chỉ báo khác của bộ lọc dùng đúng công thức các mục trên và đã đối chiếu với bản JavaScript (`tests/test_filters.py`).
+
+| Chỉ báo | Tham số mặc định | Biểu thức |
+|---|---|---|
+| Stochastic chậm | 14, 3, 3 | `%K thô = 100 * (C - LLV(L,n)) / (HHV(H,n) - LLV(L,n))` (biên độ 0 thì 50); `%K = SMA(%K thô, 3)`; `%D = SMA(%K, 3)` |
+| ADX | 14 | `ADX = RMA(DX, n)`, DX như [DMI](#6-dmi) |
+| ATR | 14 | `ATR = RMA(TR, n)` |
+| OBV | — | `OBV[t] = OBV[t-1] + V` nếu `C > C[t-1]`, `- V` nếu `C < C[t-1]`, giữ nguyên nếu bằng; phiên đầu 0 |
+| CMF | 20 | `hệ số = ((C - L) - (H - C)) / (H - L)` (H = L thì 0); `CMF = SUM(hệ số * V, n) / SUM(V, n)`, từ −1 tới 1 |
+| %B Bollinger | 20, 2 | `%B = 100 * (C - dải dưới) / (dải trên - dải dưới)`: 0 ở dải dưới, 100 ở dải trên (thêm 26/12/2026) |
+| Bollinger mở rộng | 20, 2 | độ rộng `(trên - dưới) / giữa` phiên cuối ≥ k lần độ rộng nhỏ nhất N phiên trước |
+| Phân kỳ | RSI 14 / MFI 14 / MACD | đáy (đỉnh) xoay 3 nến hai bên của giá trong `lookback` phiên: hai đáy gần nhất, giá đáy sau thấp hơn mà chỉ báo cao hơn là phân kỳ tăng (đỉnh: ngược lại); đáy sau cách phiên cuối ≤ `within` phiên |
+| Sức mạnh giá RS | 63/126/189/252 phiên | `điểm = 0,4 * %thay đổi 63 phiên + 0,2 * (%126 + %189 + %252)`; xếp hạng `1 + 98 * thứ tự / (số mã - 1)` trong mọi cổ phiếu đủ 252 phiên |
+| Mạnh hơn VN-Index | 20 | `% thay đổi n phiên của mã - % thay đổi của VN-Index`, trên n + 1 phiên chung (ghép theo ngày) |
+
+Bản Python của chỉ báo có trên biểu đồ, thêm 26/12/2026 cho bộ lọc: WMA (`wma`, trọng số n…1 như `TA.wma`, trượt O(n)), MA theo
+loại SMA/EMA/WMA/RMA (`ma`), Tương quan (`correlation`, như [correlation.js](../app/static/js/indicators/correlation.js)), Bạch tuộc
+(`bachtuoc`, như mục 17; đối chiếu AmiBroker VN30 tuần 24/12/2026: |cặp ngoài| 1,33189, cặp trong 0,04052, `tests/test_filters.py`).
+Sửa công thức bên JavaScript thì sửa cả bản Python.
+
+### Điểm mua Ichimoku Trịnh Phát (trang Tín hiệu)
+
+> Theo tài liệu đào tạo ITP (người dùng gửi 26/12/2026), người dùng chốt cách đọc cùng ngày. Code: `app/services/ichimoku_tp.py`
+> (hằng số ở `DEFAULTS`), tiêu chí `ichimoku_tp` của bộ lọc. Tenkan = MID(9), Kijun = MID(17), Span A = (Tenkan + Kijun) / 2 và
+> Span B = MID(26) dịch 26 nến tới trước, Chikou = C dịch 26 nến lùi, DG65 = MID(65), DG129 = MID(129), MID(n) = (HHV(H, n) +
+> LLV(L, n)) / 2. Ao sen = vùng giữa Tenkan và Kijun. Khoảng cách đo bằng ATR14 ở phiên đang xét. Số đo: [bo-loc-va-tin-hieu.md](bo-loc-va-tin-hieu.md) mục 5.
+
+| Phần | Biểu thức |
+|---|---|
+| 2 kiếm chập | `Tenkan = Kijun` (trùng hẳn, người dùng chọn) |
+| Dao găm phẳng | DG giữ nguyên giá ≥ 5 phiên liền |
+| Mây / ao sen dày | Bề dày ≥ 1 ATR |
+| Chikou thoáng (bắt buộc) | Ở vị trí Chikou (t − 26) và 5 vị trí kế tiếp: không có mây / ao sen dày nào có đỉnh trên Chikou và đáy ≤ Chikou + 1 ATR, không có dao găm phẳng trong (Chikou, Chikou + 1 ATR] |
+| Mua tại dao găm | Chạm: `L ≤ DG + 0,25 ATR`, `C ≥ DG − 0,25 ATR`, DG phẳng, `HHV(H, 20 phiên trước) − DG ≥ 5 ATR` (rơi mạnh). Mua ngay phiên chạm. Cắt lỗ: đóng cửa dưới `DG × 0,96` |
+| Song kiếm hợp bích | 2 kiếm chập ở phiên trước; phiên này đóng cửa vượt đỉnh xoay gần nhất (N = 3, đã biết) lần đầu; Tenkan và Kijun không giảm, ít nhất một đường tăng. Cắt lỗ: đáy nền `LLV(L)` từ đỉnh tới phiên trước; thoát khi đóng cửa dưới Kijun |
+| Vượt mây | Trong 3 phiên gần nhất có phiên C vượt lên trên `max(đỉnh mây, đỉnh ao sen)` ở vị trí Chikou (phiên trước còn ≤), nay vẫn ở trên. Thoát khi C dưới đỉnh mây ở vị trí Chikou (Chikou chui mây) |
+| Breakout | Song kiếm hợp bích mà 2 kiếm chập suốt nền (từ đỉnh tới phiên trước, ≥ 5 phiên) và C trên mây, ao sen ở vị trí Chikou. "Mạnh" khi `DG65 = Kijun` (theo ngưỡng 2 kiếm chập) và DG65 không giảm. Cắt lỗ, thoát như song kiếm |
+| Cường độ yếu | Chạm (trong 10 phiên gần nhất): `Kijun − Tenkan ≥ 2 ATR`, giá chạm dao găm phẳng hoặc đỉnh mây dày như trên. Mua ở phiên đầu tiên có một tín hiệu đảo chiều (RSI vượt lên 30, MFI vượt lên 20, MACD cắt lên Signal, giá trở lại trong BB dưới, DI+ cắt lên DI−, Aroon Up cắt lên Down, SuperTrend (12, 2) đảo tăng, RVGI 10 cắt lên Signal, VI+ cắt lên VI− (12)); đóng cửa thủng cắt lỗ trước đó thì bỏ. Cắt lỗ: dưới hỗ trợ 4% |
+| Không còn dao găm kháng cự (bước 4) | Song kiếm, vượt mây, breakout chỉ tính khi `C > DG65` và `C > DG129` (thêm 26/12/2026 sau khi đo, `DEFAULTS["roof"]`) |
+| Mục tiêu (luôn đặt) | Mốc gần nhất phía trên C của bậc đầu tiên có mốc: (1) cản cứng = vùng ≥ 2 đỉnh / đáy xoay (N = 3, đã biết, trong 250 phiên) gom trong 0,5 ATR, lấy mép dưới vùng; hoặc DG65 / DG129 > C; (2) đỉnh xoay > C, hoặc `HHV(H, 250)` > C (không tính nến đang xét); (3) nhịp đo = `P + (P − LLV(L) từ P)` với P là đỉnh xoay gần nhất đã vượt, nếu ≤ C thì `C + (P − LLV(L))`. Giá chạm mục tiêu thì bán 1/2 ở mục tiêu; phần còn lại bán khi có tín hiệu thoát của chiến lược, dao găm / cường độ yếu thêm `C < Kijun` sau khi đã bán 1/2. Lời / lỗ = `(giá bán 1/2 + giá) / 2 ÷ giá vào − 1`. Trang Tín hiệu (26/12/2026) không dùng cắt lỗ của từng chiến lược ở trên mà cắt lỗ chung `giá vào × 0,96` làm tròn bước giá (HOSE < 10.000: 10, < 50.000: 50, còn lại 100; HNX, UPCoM 100), giá chạm là bán |
+| Chiến lược chính | Mã đạt nhiều chiến lược: theo thứ tự breakout, song kiếm, vượt mây, dao găm, cường độ yếu |
+
+### Điểm mua khác của bộ lọc, mục gia tăng
+
+> Người dùng chốt ngày 26/12/2026. Code: `app/services/trade_levels.py` (mốc, ngưỡng), `filter_criteria.py` mục "entry" (tiêu chí).
+> Đỉnh/đáy xoay N = 3 như Price Action (`price_action.pivots`). Ngưỡng là giá trị khởi điểm, chưa đo tỉ lệ thắng. Từ 26/12/2026
+> trang Tín hiệu không dùng năm điểm mua này nữa (chỉ Ichimoku ở trên); cắt lỗ, cản, mục tiêu dưới đây còn dùng cho mục gia tăng.
+
+| Mốc / tiêu chí | Biểu thức |
+|---|---|
+| Trendline dưới | Nối hai đáy xoay gần nhất trong 120 phiên, đáy sau cao hơn đáy trước; còn hiệu lực khi chưa phiên nào (sau đáy thứ hai) đóng cửa dưới đường |
+| Chạm trendline có lực đỡ | `L ≤ đường + 0,25 * ATR14`, `C ≥ đường`, `(C - L) / (H - L) ≥ 0,5` |
+| Hỗ trợ cứng | Mọi đỉnh và đáy xoay trong 250 phiên, gom các mốc cách nhau ≤ 0,5 ATR14; vùng có ≥ 2 mốc là hỗ trợ cứng, giá = trung bình các mốc |
+| Giảm mạnh về hỗ trợ cứng | `HHV(H, 10) - L ≥ 3 * ATR14`, `L ≤ vùng + 0,25 * ATR14`, `C ≥ vùng`, `(C - L) / (H - L) ≥ 0,5` |
+| Đang rơi, dòng tiền vào | Phiên trước: `C < SMA(C, 20)` và `HHV(H, 10) - C ≥ 2 * ATR14`; phiên cuối: `V ≥ 1,5 * TB20`, `C > O`, đóng ở nửa trên biên độ |
+| Rơi mạnh về dao găm | `DG = (HHV(H, n) + LLV(L, n)) / 2`, n = 65 hoặc 129; `HHV(H, 10) - L ≥ 3 * ATR14`, `L ≤ DG + 0,25 * ATR14`, `C ≥ DG`, `(C - L) / (H - L) ≥ 0,5`, DG dưới đỉnh 10 phiên |
+| Outband dưới | Đóng cửa dưới dải Bollinger dưới (20, 2), tiêu chí `bb_position` |
+| Mua gia tăng | `V ≥ 4 * TB20` và nến mạnh: tăng ≥ 3%, đóng ở 30% trên cùng biên độ |
+| VPVR (bản Python) | Như [VPVR](#10-vpvr), 120 phiên, 50 hàng, Value Area 70%; vùng giao dịch nhiều = hàng có KL ≥ 1,5 lần trung bình các hàng và là đỉnh cục bộ |
+| Cắt lỗ (mục gia tăng, mục cũ) | `giá vào - 2 * ATR14 lúc báo` |
+| Cản | Đỉnh xoay, đỉnh 52 tuần, mép dưới order block / FVG giảm của SMC, VPVR POC / VAH / vùng giao dịch nhiều, DG65, DG129, Kijun (17), hai mép mây ở nến cuối (Senkou A = (Tenkan 9 + Kijun 17) / 2 và Senkou B = MID(26), cả hai tính 26 phiên trước), BB trên |
+| Mục tiêu mua gia tăng | Cản thấp nhất mà `≥ giá vào + 1,5 * 2 * ATR14` (cản gần hơn bỏ qua); không có thì đúng mức đó |
+
+---
+
 ## Phụ lục: Ichimoku dự phóng
 
 > Không có trong tài liệu gốc. Code ở `app/static/js/indicators/ichimoku-forecast.js`, cùng công thức với `ichimoku_forecast/mo_phong_backtest.py` (bản có backtest). Giải thích dễ hiểu về kịch bản giá: [Kịch bản giá](ly-thuyet-duong-gia-du-phong.md).
@@ -657,7 +725,37 @@ Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dư
 | Số nến tới đích | Trung vị có trọng số của nến chạm đầu tiên | |
 | Kịch bản chính | Phía có xác suất lớn hơn; không có nếu khả năng không chạm vùng nào còn lớn hơn | Độ tin cậy: từ 70% là cao, từ 60% là khá, dưới nữa là thấp. Khung Tháng luôn ghi thấp vì số báo ra cao hơn thực tế |
 
-Đường trắng là mũi tên đi thẳng tới đích rồi dừng, ghi xác suất làm tròn 5%; to và đậm là kịch bản chính, nhỏ là kịch bản khác (chỉ vẽ khi từ 25%). Mã có dưới 30 đoạn giá cũ (83 nến khi H = 10) thì không có kịch bản.
+Kịch bản chạm vùng chỉ ghi ở chú thích (dòng "Chạm vùng trước"), không vẽ. Mã có dưới 30 đoạn giá cũ (83 nến khi H = 10) thì không có kịch bản.
+
+**Mũi tên giá** (đường trắng, từ 25/12/2026; trước đó là mũi tên tới đích của kịch bản chạm vùng). `mo_phong_backtest.py` có cùng công thức (`destinations`, `arrows_of`, test đối chiếu số với web); trang kết quả chấm mũi tên trên giá đóng cửa thật ở nến 26.
+
+| Bước | Cách tính | Ghi chú |
+|---|---|---|
+| Giá cuối mỗi đoạn | c = giá + ATR × (giá đóng cửa ở nến H của đoạn, tính bằng ATR), cùng trọng số cuối như trên | |
+| Điểm của mức X | Tổng trọng số các đoạn có \|c − X\| ≤ tol × c, chia tổng trọng số. tol mặc định 3% | Đúng định nghĩa "trúng": giá thật phiên H trong ±tol quanh X |
+| Mũi tên chính | X điểm cao nhất trong vùng vận động ở nến H. Chỉ cần thử điểm giữa các mốc c × (1 ± tol) liền nhau nên tìm được đúng cực đại; nhiều mức bằng điểm thì lấy mức giữa | Luôn nằm trong vùng vận động |
+| Mũi tên phụ | X điểm cao nhất kế tiếp mà khoảng trúng [X ÷ (1 + tol), X ÷ (1 − tol)] không chồng mũi tên trước; tối đa `arrows` mũi tên (mặc định 3), vẽ khi từ `least`% (mặc định 10%). % hiện ra = min(số thô, % mũi tên chính) | Số thô trung bình đã khớp (báo ~20% thì trúng ~20%). Lần số thô vượt % đã hiệu chỉnh của mũi tên chính thì mũi tên chính vẫn trúng nhiều hơn (H = 20: 20,8 so với 19,0/100); hạ về bằng làm % sát thật hơn ở mọi tầm, cả 2024–2026 |
+| Hiệu chỉnh | Chỉ mũi tên chính, khung Ngày, tol 3%: a + b × số thô, giới hạn 1–99%. H = 5: giữ số thô; H = 10: 0,040 + 0,763p; H = 15: 0,057 + 0,674p; H = 20: 0,045 + 0,618p; giữa các mốc nội suy, trên 20 dùng hệ số của 20 | Khớp trên 2020–2023, kiểm trên 2024–2026: số thô ở H ≥ 10 cao hơn thực tế. Hiệu chỉnh H = 5 và mũi tên phụ làm số kém đi nên không dùng |
+| Nét vẽ | Đi thẳng từ giá hiện tại tới X ở nến H. Mũi tên chính nét đứt đậm (10 nến đầu đậm, sau nhạt); mũi tên phụ mảnh, nhạt dần (độ đậm 1; 0,7; 0,5; 0,35). Đầu mũi tên ghi xác suất làm tròn 5% | |
+
+Đo 120 mã khung Ngày 2020–2026, cứ 10 phiên đo một lần (19.169 lần mỗi tầm): mũi tên chính trúng ±3% ở 50 / 35 / 29 / 23% sau H = 5 / 10 / 15 / 20, coi như giá đứng yên trúng 50 / 36 / 30 / 25%, tức **không hơn đoán giá đứng yên**; ít nhất một mũi tên trúng 72 / 65 / 60 / 53%; vùng vận động 80% chứa giá thật 79–80%.
+
+**Dự đoán AI: dự phóng cung cầu** (từ 26/12/2026, người dùng chọn: dự phóng theo quy luật cung cầu, đọc biểu đồ bằng SMC, kiểm lại bằng Ichimoku Trịnh Phát, có xác suất, không dùng giả định đã đo và loại; chỉ có trên trang `mo_phong_backtest.py`, tính sẵn bằng Python ở `ai_of`, quy luật và mốc ở `ichimoku_forecast/cung_cau.py`, chưa vẽ trên web).
+
+| Phần | Cách tính | Ghi chú |
+|---|---|---|
+| Tầm N | Chọn ở ⚙ Dự đoán: 5 / 10 / 15 / 20 / 26 nến, mặc định 26 | |
+| Hướng | 20 quy luật cung cầu (`cung_cau.RULES`), mỗi quy luật một cặp điều kiện từ RSI 14, MFI 14, Bollinger 20, kênh hồi quy 20, vùng giá trị 60 phiên, nền 20 phiên, nến xả khối lượng, hiệu suất 20 phiên, upthrust, hỗ trợ cứng, dao găm và xu hướng Ichimoku Trịnh Phát, Chikou; phần lớn kèm mây tuần cùng chiều (giá đóng cửa tuần đã đóng so với mây 9-26-52 dịch 26 tuần, như học máy Kaizen). Từ hai quy luật cùng chiều là mức tin 2, một quy luật là mức 1; không có quy luật nào mà học máy Kaizen tin cao cùng chiều mây tuần cũng là mức 1; còn lại là cân bằng (mức 0) | Chọn trên 2014–2019 (≥ 58%, ≥ 100 lần), giữ khi 2020–2022 ≥ 62%, kiểm một lần trên 2023–2026; dưới 55% ở 2023–2026 thì bỏ. Chỉ khung Ngày (`AI_FRAME`) |
+| Mục tiêu | Ichimoku Trịnh Phát: lên = `target_of` (cản cứng > đỉnh gần nhất > nhịp đo), xuống = `support_of` (hỗ trợ cứng hoặc dao găm > đáy gần nhất > nhịp đo xuống). Mây dày ≥ 1 ATR hoặc vật cản chặn Chikou nằm giữa thì dừng ở đó | |
+| Lộ trình (`ai_route`) | Đi thẳng tới mục tiêu với tốc độ nhịp đẩy SMC của mã (`leg_pace`, 300 nến); mây tuần cùng chiều thì đi tiếp tới mục tiêu kế tiếp, không thì đứng. Không có mục tiêu: đi một quãng nhịp đẩy. Cân bằng: đường đứng yên. Mỗi chặng uốn smoothstep | Đã đo và bỏ: về vùng ngược chiều gần trước (giá chạm vùng đó trước 38–40%, đi ngẫu nhiên 48%), tới mục tiêu thì lùi (56% vẫn vượt mục tiêu), cân bằng thì về mốc gần rồi quay lại (kém đi ngẫu nhiên) |
+| Mốc bên kia | Mốc cung cầu gần nhất ngược chiều, cách giá từ 0,25 ATR: OB/FVG (`price_action.zones`), Kijun, mép mây, dao găm, hỗ trợ/cản cứng (`trade_levels.hard_supports`) | |
+| Dải | Đối xứng quanh đường, nửa bề dày `AI_BAND[mức tin][nến]` (ATR) sao cho 75% giá thật nằm trong | |
+| Xác suất | `AI_SIDE`: % đúng phía sau N nến (2023–2026); `AI_REACH`: % chạm mục tiêu trong 26 nến theo khoảng cách; `AI_FIRST`: % chạm mục tiêu (cân bằng: mốc gần) trước mốc bên kia theo tỉ lệ khoảng cách | |
+| Hình vẽ | Đường nét đứt tím (đậm tới nến 10 rồi nhạt), nhãn `T+N giá (±%) · đúng hướng ≈x%` (cân bằng: `· cân bằng`), dải tím, vạch chấm ở mục tiêu, mục tiêu kế tiếp, mốc cung/cầu gần nhất, nhãn quy luật đang đúng ở nến mốc | |
+
+Đo 26/12/2026, 120 mã khung Ngày 2016–2026, mỗi 2 phiên một mốc (148.823 mốc). Mức 2 chiếm 1–2% số mốc, mức 1 chiếm 3–4%, cân bằng 94–95%. Đúng hướng 2023–2026 ở T+5 / T+10 / T+15 / T+20 / T+26: mức 2 là 55,1 / 58,8 / 59,0 / 55,5 / 54,4%, mức 1 là 55,7 / 56,8 / 56,6 / 54,7 / 53,4% (2016–2022: mức 2 là 56,3 / 62,7 / 62,3 / 61,3 / 62,3%). Đường cùng nhịp với giá thật (tương quan > 0), mức 2: 60 / 62% ở T+10 / T+26 trong 2016–2022, 56 / 58% trong 2023–2026. Dải chứa giá thật 73% (2016–2022) và 78% (2023–2026). Chạm mục tiêu trong 26 nến: 92–93% khi cách dưới 1 ATR, 77–81% khi 1–2 ATR, 59–66% khi 2–4 ATR. Đã đo và bỏ thêm: chạm trendline dưới, đường cầu thì bật (47–52%); học máy trên 80 cột cung cầu (vùng, kênh, cân bằng, nỗ lực–kết quả) 51–52% sau 10 phiên; bản trước (DMI–Aroon, MACD sớm, mây ngày, SMC dẫn hướng) mức tin −1 đến 1 chỉ 49–52%.
+
+**SMC: CHoCH, BOS, order block** (từ 26/12/2026, nút “SMC: CHoCH, OB” trên trang `mo_phong_backtest.py`; `indicators/smc.js`, cùng số với `app/services/price_action.py`). Đỉnh, đáy xoay cao (thấp) hơn 3 nến mỗi bên, chỉ biết chắc sau 3 nến. Giá đóng cửa vượt đỉnh xoay gần nhất chưa bị phá là phá lên, thủng đáy xoay là phá xuống: CHoCH khi ngược xu hướng đang có, BOS khi cùng chiều. Order block: nến ngược màu cuối cùng trong 5 nến trước nến dịch chuyển mạnh (thân ≥ 1,5 ATR14, hoặc 3 nến cộng lại ≥ 2 ATR14, đóng cửa ở 25% cuối biên độ) của một lần phá cấu trúc trong 120 nến gần nhất; vùng là biên độ nến đó, hết hiệu lực khi giá đóng cửa vượt mép xa; giữ tối đa 2 vùng mỗi chiều. Vùng thanh khoản (`levels`, chỉ bản Python; đích của Dự đoán AI): đỉnh/đáy bằng nhau lệch ≤ 0,25 ATR14 và cực trị 52 tuần (ưu tiên 1), đỉnh/đáy xoay trong 120 nến chưa bị râu quét (ưu tiên 2), số tròn cách giá ≤ 2 ATR14 (ưu tiên 3), tối đa 4 mức gần giá nhất mỗi phía. Ngưỡng là giá trị khởi điểm, chưa kiểm định: mô tả cấu trúc, không phải tín hiệu.
 
 **Phần còn lại**
 
@@ -674,8 +772,8 @@ Hai kịch bản: giá chạm vùng phía trên trước, hoặc vùng phía dư
 | Vùng đỡ / vùng cản | Từ 2 mốc trở lên cách nhau không quá 0,5 ATR, nằm dưới / trên giá | Chỉ vẽ. Mốc: DG65, DG129, Kijun, hai mép mây, đỉnh và đáy cũ trong 129 nến. Vẽ 2 vùng gần nhất mỗi phía |
 | Đỉnh / đáy cũ | Cao / thấp nhất trong 5 nến mỗi bên | Chỉ biết chắc sau 5 nến |
 | Trendline tự nối | Nối 2 đỉnh gần nhất, nối 2 đáy gần nhất | Chỉ vẽ, mặc định ẩn. Cùng cao dần = tăng, cùng thấp dần = giảm |
-| Vùng thời gian | Đếm 9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257 từ 3 đỉnh và 3 đáy gần nhất đã xác nhận, nến đỉnh/đáy là nến số 1. Điểm của nến h = số lần đếm rơi vào h ± 1, cộng 1 nếu khe mây hoặc mây mỏng của khung đang xem cũng ở đó. Lấy tối đa 3 nến điểm cao nhất, từ h = 3, cách nhau ít nhất 4 nến | Nến mà mũi tên giá dừng: vùng gần nhất với lúc mô phỏng chạm đích, ưu tiên nến không đòi giá đi quá 1 ATR mỗi nến. Không đổi xác suất |
-| Đích của mũi tên giá | Đích có Kijun của khung đang xem: Kijun dự phóng ở nến tới đích, nếu còn cách giá từ 0,25 ATR về phía đó. Không thì mép vùng đích gần giá. Đi ngang: dừng ở vùng thời gian xa nhất | Đường đi thẳng từ giá hiện tại tới đích rồi dừng, 10 nến đầu đậm, nến 11 – 26 nhạt |
+| Vùng thời gian | Đếm 9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257 từ 3 đỉnh và 3 đáy gần nhất đã xác nhận, nến đỉnh/đáy là nến số 1. Điểm của nến h = số lần đếm rơi vào h ± 1, cộng 1 nếu khe mây hoặc mây mỏng của khung đang xem cũng ở đó. Lấy tối đa 3 nến điểm cao nhất, từ h = 3, cách nhau ít nhất 4 nến | Nến kịch bản chạm vùng tới đích (dòng "Chạm vùng trước"): vùng gần nhất với lúc mô phỏng chạm đích, ưu tiên nến không đòi giá đi quá 1 ATR mỗi nến. Không đổi xác suất |
+| Mức đích của kịch bản chạm vùng | Đích có Kijun của khung đang xem: Kijun dự phóng ở nến tới đích, nếu còn cách giá từ 0,25 ATR về phía đó. Không thì mép vùng đích gần giá | Giá ghi ở dòng "Chạm vùng trước". Trước 25/12/2026 là chỗ mũi tên trắng dừng |
 | Các dự phóng cũ | Tính lại toàn bộ dự phóng tại các nến cách nhau H, chỉ với nến có tới lúc đó; nến khung khác cũng chỉ lấy nến đã đóng cửa | Chỉ vẽ, mặc định ẩn, tối đa 40 mốc. Lệch ghi theo ATR ở mốc đó. Không tính trendline vẽ tay |
 | Fibonacci | Mức 0,236; 0,382; 0,5; 0,618; 0,786 giữa đáy và đỉnh gần nhất đã xác nhận | Mỗi mức là một mốc 0,25 điểm của kịch bản giá |
 | Trendline vẽ tay | Công cụ “Đường xu hướng” ở thanh vẽ: đường thẳng qua hai điểm người xem bấm, kéo dài thêm H nến. Điểm đặt trên nến sau mốc dự báo được dời về mốc, giữ nguyên đường; lùi mốc về trước điểm cuối thì không tính. Chưa vẽ thì không có trendline nào trong phép tính | Là một mốc di chuyển của kịch bản giá, 3 điểm, nên đổi cả Tenkan, Kijun. Chưa đo trên quá khứ |

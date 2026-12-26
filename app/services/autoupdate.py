@@ -100,12 +100,23 @@ def _sectors():
     return f"{len(done)} nhóm"
 
 
+def _foreign():
+    """Sau bước nến (phiên mới đã có trong kho): khối ngoại của các phiên còn thiếu trong 10 phiên gần nhất."""
+    res = collector.refresh_foreign(current_app.extensions["history"], sessions=FOREIGN_SESSIONS)
+    if res["fail"] and not res["ok"] and not res["skip"]:
+        raise RuntimeError(f"không nạp được phiên nào ({res['fail']} lỗi)")
+    return f"nạp {res['ok']} phiên, có sẵn {res['skip']}, lỗi {res['fail']}"
+
+
+FOREIGN_SESSIONS = 10  # mỗi ngày chỉ thiếu phiên mới; 10 phiên để bù khi server tắt vài hôm
+
 STEPS = (
     ("danh sách mã", _universe),
     ("cơ bản + vốn hóa", _fundamentals),
     ("nhóm ngành", _groups),
     ("nến ngày", _candles),
     ("chỉ số ngành", _sectors),
+    ("khối ngoại", _foreign),
 )
 
 

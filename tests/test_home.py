@@ -1,0 +1,327 @@
+"""Test trang chủ Tổng quan (services/home.py, /api/home/...) với nguồn giả, không gọi mạng."""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app import create_app, db
+from app.config import Config
+from app.models import Candle, Fundamental, Symbol
+from app.services import home, store
+from app.services.history import HistoryError
+
+
+def raw(code, day, close=100.0, change=0.0, nm=1e12, pt=0.0, adv=0, dec=0, flat=0, ceil=0, floor=0, high=None, low=None):
+    return {"code": code, "date": day, "time": "15:12:08", "close": close, "change": change, "pctChange": change / (close - change) * 100,
+            "high": high or close, "low": low or close, "nmValue": nm, "ptValue": pt, "advances": adv, "declines": dec, "noChange": flat,
+            "ceilingStocks": ceil, "floorStocks": floor}
+
+
+V24 = raw("VNINDEX", "2026-12-24", 1571.11, -34.48, 1.04264329212e13, 2.65e12, 41, 277, 34, 5, 11, 1597.47, 1566.05)
+V23 = raw("VNINDEX", "2026-12-23", 1605.59, -14.0, 6.69199984085e12, 4.15e12, 87, 209, 63, 1, 10, 1619.31, 1597.58)
+
+
+def test_vietnamese_numbers():
+    assert home.vn(1571.11, 2) == "1.571,11"
+    assert home.vn(-0.001, 2, True) == "0,00"
+    assert home.bn(-229.83e9, True) == "−230 tỷ"
+    assert home.bn(1.5e9) == "1,5 tỷ"
+
+
+def test_floor_counts_include_ceiling_and_floor_stocks():
+    row = home.floor_row(V24)
+    assert (row["up"], row["flat"], row["down"], row["ceil"], row["floor"]) == (46, 34, 288, 5, 11)  # trùng số báo chí 24/12/2026
+    vn30 = home.floor_row(raw("VN30", "2026-12-24", adv=4, dec=26))
+    assert vn30["ceil"] is None and vn30["floor"] is None and vn30["up"] == 4
+
+
+def test_hnx_is_closed_after_its_last_session_not_flat():
+    rows = [V24, V23, raw("HNX", "2026-12-24", 245.72, 0, nm=0), raw("HNX", "2026-12-23", 245.72, 1.48, 4.8e11, adv=45),
+            raw("UPCOM", "2026-12-24", 119.49, -0.72, 3e11)]
+    table = home.floors_table(rows, {("HOSE", "2026-12-24"): 1.6e11})
+    assert table["session"] == "2026-12-24"
+    assert [r["code"] for r in table["rows"]] == ["VNINDEX", "UPCOM"]
+    assert table["hnx"] == {"date": "2026-12-23", "close": 245.72, "moved": "2026-12-28", "ticker": "HNX:HNXINDEX"}
+    assert table["rows"][0]["foreign"] == 1.6e11
+    before = home.floors_table([V23, raw("HNX", "2026-12-23", 245.72, 1.48, 4.8e11)])
+    assert before["hnx"] is None and [r["code"] for r in before["rows"]] == ["VNINDEX", "HNX"]
+
+
+def test_session_before_opening_is_the_previous_one():
+    table = home.floors_table([raw("VNINDEX", "2026-12-25", 1571.11, 0, nm=0), V24, V23])
+    assert table["session"] == "2026-12-24"
+
+
+def stock(sym, pct, cap=1e12, match=1e10, group="Ngân hàng", exchange="HOSE", **kw):
+    return {"symbol": sym, "ticker": f"{exchange}:{sym}", "exchange": exchange, "name": sym, "group": group, "cap": cap, "price": 10000.0,
+            "pct": pct, "tone": "up" if pct > 0 else "down" if pct < 0 else "flat", "volume": 1e6, "match": match, "deal": 0.0, **kw}
+
+
+def test_stock_rows_keep_match_and_deal_apart_and_mark_limits():
+    prices = [
+        {"code": "AAA", "floor": "HOSE", "type": "STOCK", "basicPrice": 10, "ceilingPrice": 10.7, "floorPrice": 9.3, "close": 10.7, "nmValue": 5e9, "ptValue": 9e9, "nmVolume": 5},
+        {"code": "E1", "floor": "HOSE", "type": "ETF", "basicPrice": 10, "close": 11},
+        {"code": "BBB", "floor": "UPCOM", "type": "STOCK", "basicPrice": 10, "ceilingPrice": 11.5, "floorPrice": 8.5, "close": 8.5},
+    ]
+    a, b = home.stock_rows(prices, {"AAA": ("Thép", "Công ty A", 1e12)})
+    assert (a["tone"], a["match"], a["deal"], a["price"], round(a["pct"], 2)) == ("ceil", 5e9, 9e9, 10700, 7.0)
+    assert (b["tone"], b["group"], b["match"]) == ("floor", "Khác", 0)
+
+
+def test_impact_adds_up_to_the_index_change():
+    # 2 mã HOSE vốn hóa 3:1, chỉ số 1000: VIC −4% => −30 điểm, BID +2% => +5 điểm. Mã UPCOM không tính.
+    stocks = [stock("VIC", -4, 3e12, group="Họ Vin"), stock("BID", 2, 1e12), stock("ACV", 9, 9e12, exchange="UPCOM")]
+    m = home.impact(stocks, 975.0, -25.0)
+    assert [(x["symbol"], x["points"]) for x in m["down"] + m["up"]] == [("VIC", -30.0), ("BID", 5.0)]
+    assert m["gap_ok"] and m["estimate"] == -25.0 and m["vin"] == -30.0 and m["ex_vin"] == 5.0
+    assert not home.impact(stocks, 990.0, -10.0)["gap_ok"]
+    assert home.impact([stock("X", 1, cap=None)], 100, 1) is None
+
+
+def test_sector_share_change_compares_with_past_sessions():
+    stocks = [stock("A", 1, match=3e9, group="Thép"), stock("B", -1, match=1e9, group="Điện")]
+    rows = {r["group"]: r for r in home.sector_table(stocks, {"A": 5e8}, {"A": 10, "B": 10})}
+    assert rows["Thép"]["share"] == 75 and rows["Thép"]["share_change"] == 25 and rows["Điện"]["share_change"] == -25
+    assert rows["Thép"]["foreign"] == 5e8 and rows["Thép"]["lead"] == "A"
+    assert home.sector_table(stocks)[0]["share_change"] is None
+
+
+def test_quick_lists_drop_illiquid_stocks():
+    stocks = [stock("A", 6, match=2e9), stock("B", 9, match=1e8), stock("C", -3, match=9e9), stock("D", 0.0, match=2e9, deal=5e10)]
+    lists = {x["key"]: [i["symbol"] for i in x["items"]] for x in home.quick_lists(stocks, {"A": -1e9, "C": 2e9}, {"C": 2e5})}
+    assert lists["gain"] == ["A"] and lists["lose"] == ["C"] and lists["deal"] == ["D"]
+    assert lists["surge"] == ["C"] and lists["fbuy"] == ["C"] and lists["fsell"] == ["A"]
+
+
+def test_drawdown_thresholds_and_breadth():
+    flat = [100.0] * 250
+    d = home.drawdowns({"A": flat[:-2] + [90, 80], "B": flat[:-2] + [72, 70], "C": flat, "NEW": [1, 2]}, ["A", "B", "C", "NEW"])
+    assert round(home.CALL_DROP, 1) == 16.7 and round(home.FORCE_DROP, 1) == 28.6
+    assert d["pool"] == 3 and [i["symbol"] for i in d["items"]] == ["B", "A", "C"]
+    assert d["call"] == [2, 1] and d["force"] == [1, 0]  # B −28% phiên trước chưa tới 28,6%
+    b = home.breadth({"UP": [float(i) for i in range(1, 251)], "DOWN": [float(i) for i in range(250, 0, -1)]})
+    assert b["ma20"] == 50 and b["high"] == 1 and b["low"] == 1
+
+
+def days(n, close=lambda i: 1600.0, **kw):
+    """n phiên mới -> cũ."""
+    end = datetime(2026, 12, 24)
+    out = []
+    for i in range(n):
+        c = close(i)
+        out.append(home.floor_row(raw("VNINDEX", (end - timedelta(days=i)).date().isoformat(), c, 1.0, 1e13, high=c + 10, low=c - 10, **kw)))
+    return out
+
+
+def test_levels_never_overlap():
+    falling = home.levels(days(25, lambda i: 1500 + 5 * i))  # mới nhất thấp nhất
+    assert falling["a"] == 1490 and falling["c"] == 1547.5 and "MA20" in falling["c_from"]
+    rising = home.levels(days(25, lambda i: 1700 - 5 * i))
+    assert rising["c"] == 1710 and rising["a"] == 1595 and rising["a"] < rising["price"] < rising["c"]
+    assert home.levels(days(10)) is None
+
+
+def test_streak():
+    assert home.streak([5, 1, -2]) == 2 and home.streak([-1, -1, -1]) == -3 and home.streak([0, 1]) == 0 and home.streak([]) == 0
+
+
+def test_headline_and_cards_match_the_24_december_session():
+    cur, prev = home.floor_row(V24), home.floor_row(V23)
+    assert home.headline(cur, prev, False) == "VN-Index mất 34,5 điểm (−2,15%), khớp lệnh tăng 56% so với phiên trước"
+    assert "288 mã giảm so với 46 mã tăng" in home.headline(cur, prev, True)  # trong phiên không so với cả phiên trước
+    imp = {"down": [{"symbol": s, "points": -5.0} for s in "ABCDE"], "up": [], "vin": -9.0, "ex_vin": -25.5}
+    foreign = {"date": "2026-12-24", "net": 1.67e11}
+    cards = home.why_cards(cur, [cur, prev], False, imp, [], foreign, None)
+    assert [c["title"] for c in cards] == ["Vài mã lớn chi phối", "Bán lan rộng", "Khớp lệnh tăng khi giá giảm"]
+    assert "Khớp lệnh tăng khi giá giảm" not in [c["title"] for c in home.why_cards(cur, [cur, prev], True, imp, [], foreign, None)]
+    out = home.not_because(cur, imp, foreign, None)
+    assert out[0] == "khối ngoại: phiên này mua ròng 167 tỷ" and "25,5 điểm" in out[1]
+    assert home.not_because(cur, None, {"date": "2026-12-23", "net": 1e11}, None) == []  # số của phiên khác thì không dùng
+
+
+def test_breadth_and_money_flow_cards():
+    cur = home.floor_row(V24)
+    wide = {"count": 412, "low": 116, "high": 3, "ma20": 17.7, "ma200": 15.7}
+    sector = {"group": "Chứng khoán", "pct": -1.7, "share": 16.1, "share_change": 3.4, "up": 1, "down": 20}
+    cards = {c["title"]: c for c in home.why_cards(cur, [cur], True, None, [sector], None, None, wide)}
+    assert cards["Nhiều mã thủng đáy 52 tuần"]["value"] == "116 / 412 mã"
+    assert "3,4 điểm %" in cards["Ngành hút tiền hơn thường lệ"]["text"]
+    calm = home.why_cards(cur, [cur], True, None, [{**sector, "share_change": 0.4}], None, None, {**wide, "low": 9})
+    assert not {"Nhiều mã thủng đáy 52 tuần", "Ngành hút tiền hơn thường lệ"} & {c["title"] for c in calm}
+
+
+def test_one_session_is_not_a_streak():
+    texts = lambda nets: " ".join(s["if"] for s in home.outlook(days(25), nets)["signals"])  # noqa: E731
+    assert "khối ngoại" not in texts([1e9, -1e9]) and "khối ngoại" in texts([1e9, 2e9])
+
+
+def test_versioned_static_files_are_cached_and_warm_never_fails(app):
+    c = app.test_client()
+    assert "immutable" in c.get("/static/js/home.js?v=1").headers["Cache-Control"]
+    assert "immutable" not in (c.get("/static/js/home.js").headers.get("Cache-Control") or "")
+    svc = app.extensions["home"]
+    svc.warm()
+    assert "depth" in svc._cache
+    svc._cache.clear()
+    svc.history.down = True
+    svc.warm()
+
+
+def test_events_are_checked():
+    assert home.clean_events([{"date": "2027-01-02", "text": " b "}, {"date": "2026-12-28", "text": "a"}])[0]["text"] == "a"
+    for bad in ("x", [{"date": "28/12", "text": "a"}], [{"date": "2026-12-28", "text": ""}], [1]):
+        with pytest.raises(ValueError):
+            home.clean_events(bad)
+
+
+# ---------- Dịch vụ và API ----------
+class FakeHistory:
+    def __init__(self):
+        self.calls, self.down = [], False
+
+    def market_prices(self, codes, size=20):
+        self.calls.append(codes)
+        if self.down:
+            raise HistoryError("vndirect down")
+        if codes == ["VNINDEX"]:
+            older = [raw("VNINDEX", (datetime(2026, 12, 22) - timedelta(days=i)).date().isoformat(), 1620.0, 1, 8e12, high=1630, low=1610) for i in range(40)]
+            return [V24, V23, *older]
+        return [raw("VN30", "2026-12-24", 1661.39, -38.89, adv=4, dec=26), raw("HNX", "2026-12-24", 245.72, 0, nm=0),
+                raw("HNX", "2026-12-23", 245.72, 1.48, 4.8e11), raw("UPCOM", "2026-12-24", 119.49, -0.72, 3e11)]
+
+    def foreign_by_floor(self, size=9):
+        return {("HOSE", "2026-12-24"): 1.667e11, ("HOSE", "2026-12-23"): -2.2e11, ("UPCOM", "2026-12-24"): 2.2e10}
+
+    def session_prices(self, day, fields=None):
+        self.calls.append((day, bool(fields)))
+        if self.down:
+            raise HistoryError("vndirect down")
+        base = {"type": "STOCK", "ceilingPrice": 99, "floorPrice": 1, "nmVolume": 1e6, "ptValue": 0}
+        return [{**base, "code": "VIC", "floor": "HOSE", "basicPrice": 10, "close": 9.7, "nmValue": 5e10},
+                {**base, "code": "SHS", "floor": "HOSE", "basicPrice": 10, "close": 10.2, "nmValue": 2e10}]
+
+    def session_foreign(self, day):
+        return {"VIC": -3e9, "SHS": 1e9}
+
+    def proprietary_flow(self, code, days):
+        return [{"date": "2026-12-23", "net_value": 6e11}]
+
+    def ratios_latest(self, code, codes):
+        return {"PRICE_TO_EARNINGS": 9.89, "PRICE_TO_BOOK": 1.68}
+
+    def candles(self, code, resolution, start=None, end=None, is_index=False):
+        t0 = int(datetime(2026, 12, 23, 2, 15, tzinfo=timezone.utc).timestamp())
+        out = [{"time": t0 + i * 300, "open": 1600, "high": 1600, "low": 1600, "close": 1600 + i, "volume": 100} for i in range(5)]
+        return {"candles": out + [{**c, "time": c["time"] + 86400, "volume": 150} for c in out[:3]]}
+
+
+class FakeTV:
+    def world(self, tickers):
+        return [{"ticker": "TVC:DJI", "price": 50544.0, "change": 433.0, "change_pct": 0.86, "price_time": None, "session": None, "update_mode": None},
+                {"ticker": "TVC:US10Y", "price": 5.03, "change": 0.01, "change_pct": 0.2, "price_time": 1798160000, "session": "market", "update_mode": "streaming"}]
+
+    def futures(self, tickers):
+        return [{"ticker": "ICEEUR:BRN1!", "price": 70.0, "change": 1.0, "change_pct": 1.4, "update_mode": "delayed_streaming_600"}]
+
+
+@pytest.fixture
+def app(tmp_path):
+    cfg = type("TestConfig", (Config,), {
+        "DB_BACKEND": "sqlite", "SQLITE_PATH": str(tmp_path / "home.db"), "VPS_ENABLED": False, "DNSE_API_KEY": "",
+    })
+    app = create_app(cfg)
+    clock = datetime(2026, 12, 24, 16, 0, tzinfo=home.VN_TZ)
+    app.extensions["home"] = home.HomeService(FakeTV(), FakeHistory(), str(tmp_path), now=lambda: clock)
+    with app.app_context():
+        db.create_all()
+        db.session.add_all([
+            Symbol(ticker="HOSE:VIC", symbol="VIC", exchange="HOSE", type="stock", name="Vingroup", group_name="Họ Vin", active=True),
+            Symbol(ticker="HNX:SHS", symbol="SHS", exchange="HNX", type="stock", name="SHS", group_name="Chứng khoán", active=True),
+            Fundamental(ticker="HOSE:VIC", market_cap=int(9e14)), Fundamental(ticker="HNX:SHS", market_cap=int(1e13), pe=8.0),
+        ])
+        t0 = int(datetime(2026, 3, 1, tzinfo=timezone.utc).timestamp())
+        for sym in ("VIC", "SHS"):
+            db.session.add_all([Candle(symbol=sym, time=t0 + i * 86400, open=1, high=1, low=1, close=100, volume=1) for i in range(290)])
+        db.session.commit()
+        yield app
+
+
+def test_every_block_answers(app):
+    c = app.test_client()
+    market = c.get("/api/home/market").get_json()
+    assert market["session"] == "2026-12-24" and not market["live"] and market["hnx"]["close"] == 245.72 and not market["moved"]
+    story = c.get("/api/home/story").get_json()
+    assert story["headline"].startswith("VN-Index mất 34,5 điểm") and len(story["kpis"]) == 4 and len(story["outlook"]["scenarios"]) == 3
+    assert not c.get("/api/home/board").get_json()["compared"]
+    depth = c.get("/api/home/depth").get_json()
+    assert depth["drawdown"]["pool"] == 2 and depth["valuation"]["pe"] == 9.89 and depth["breadth"]["count"] == 2
+    board = c.get("/api/home/board?watch=vic,XXX").get_json()
+    assert board["compared"] and board["quotes"].keys() == {"VIC"} and board["quotes"]["VIC"][:2] == ["HOSE", 9700]
+    assert board["sectors"][0]["ticker"].startswith("NGANH:")
+    # Một nguồn cho khối ngoại: ô số chính, bảng từng sàn và bảng 5 phiên phải bằng nhau.
+    assert story["kpis"][3]["value"] == "+167 tỷ" and market["rows"][0]["foreign"] == depth["foreign"][-1]["net"] == 1.667e11
+    world = c.get("/api/home/world").get_json()["regions"]
+    assert world[0]["items"][0]["name"] == "Dow Jones" and [i["name"] for i in world[1]["items"]] == ["Mỹ 10 năm", "Dầu Brent"]
+    chart = c.get("/api/home/chart/vnindex?days=1").get_json()
+    assert len(chart["candles"]) == 3 and chart["ref"] == 1605.59 and chart["pace"] == 50.0
+    assert c.get("/api/home/chart/ABC").status_code == 400 and c.get("/api/home/nope").status_code == 404
+
+
+def test_source_down_keeps_the_last_numbers(app):
+    c, svc = app.test_client(), app.extensions["home"]
+    assert c.get("/api/home/market").status_code == 200
+    svc.history.down = True
+    svc._cache = {k: (0, v[1]) for k, v in svc._cache.items()}
+    body = c.get("/api/home/market")
+    assert body.status_code == 200 and body.get_json()["stale"] and body.get_json()["rows"][0]["close"] == 1571.11
+    svc._cache.clear()
+    assert c.get("/api/home/market").status_code == 502
+
+
+def test_past_sessions_are_fetched_once_and_kept_on_disk(app):
+    svc = app.extensions["home"]
+    svc.depth()
+    past = [x for x in svc.history.calls if isinstance(x, tuple) and x[1]]
+    assert len(past) == home.AVG_SESSIONS and "2026-12-24" not in [d for d, _ in past]
+    again = home.HomeService(FakeTV(), FakeHistory(), svc.folder, now=svc._now)
+    again.depth()
+    assert not [x for x in again.history.calls if isinstance(x, tuple) and x[1]]
+
+
+def test_events_can_be_edited(app):
+    c = app.test_client()
+    assert c.get("/api/home/events").get_json()["items"][0]["date"] == "2026-12-28"
+    assert c.put("/api/home/events", json={"items": [{"date": "2027-01-21", "text": "Đáo hạn phái sinh"}]}).status_code == 200
+    assert c.get("/api/home/events").get_json()["items"] == [{"date": "2027-01-21", "text": "Đáo hạn phái sinh"}]
+    assert c.put("/api/home/events", json={"items": "x"}).status_code == 400
+
+
+def test_stock_that_changed_floor_is_moved_not_duplicated(app):
+    c = app.test_client()
+    c.get("/api/home/board")  # nguồn giá báo SHS đã khớp ở HOSE
+    rows = {t: (a, g) for t, a, g in db.session.query(Symbol.ticker, Symbol.active, Symbol.group_name).filter(Symbol.symbol == "SHS")}
+    assert rows == {"HNX:SHS": (False, "Chứng khoán"), "HOSE:SHS": (True, "Chứng khoán")}
+    assert db.session.get(Fundamental, "HOSE:SHS").pe == 8.0
+    assert c.get("/api/moved").get_json() == {"tickers": {"HNX:SHS": "HOSE:SHS"}}
+    assert c.get("/symbol/HNX:SHS").headers["Location"].endswith("/symbol/HOSE:SHS")
+    assert store.move_listings({"SHS": "HOSE:SHS"}) == []
+
+
+def test_universe_refresh_moves_listings(app):
+    class Listing:
+        def list_stocks(self, floors=None):
+            return [{"code": "VIC", "floor": "HOSE", "type": "STOCK"}, {"code": "SHS", "floor": "HOSE", "type": "STOCK"}]
+
+    from app.services import collector
+
+    collector.refresh_universe_vn(Listing())
+    assert sorted(store.active_symbols()) == ["SHS", "VIC"]
+
+
+def test_home_is_the_front_page_and_price_board_moves(app):
+    c = app.test_client()
+    front = c.get("/").get_data(as_text=True)
+    assert 'id="hm-map"' in front and 'class="tab active">Tổng quan</a>' in front
+    board = c.get("/bang-gia").get_data(as_text=True)
+    assert 'id="grid"' in board and 'class="tab active">Bảng giá</a>' in board
+    assert 'href="/bang-gia" title="Về bảng giá"' in c.get("/symbol/HOSE:VIC").get_data(as_text=True)

@@ -35,7 +35,6 @@
     { type: "volume" }, // chỉ báo mặc định (builtin): luôn có, ẩn được nhưng không xóa
   ];
   const FORECAST_OFF = "stockboard.forecastOff";
-  const OUTLOOK = "tong-hop"; // chỉ báo Tổng hợp hướng giá: đang bật thì trợ lý AI nhận phiếu và vùng vận động của nó
   const SIDES = ["W", "M"]; // khung thời gian của hai khung phụ khi mở lần đầu
 
   /* ---------- Menu chuột phải trên biểu đồ ----------
@@ -385,6 +384,10 @@
   for (const b of aheadButtons) {
     b.addEventListener("click", () => active.indicators.turn(FORECAST, Number(b.dataset.ahead) ? { ahead: Number(b.dataset.ahead) } : null));
   }
+  // ⚙ cuối thanh: bảng cài đặt chia mục của dự phóng (ô đang chọn); đang tắt thì bật dự phóng 10 phiên trước.
+  // ?.: server chạy không debug giữ bản symbol.html cũ (chưa có nút) tới khi khởi động lại, còn JS luôn là bản mới; thiếu nút
+  // mà gọi thẳng thì lỗi dừng cả phần khởi tạo phía sau (thanh nhóm chỉ báo, nút Giá, Ichimoku).
+  $("forecast-gear")?.addEventListener("click", () => active.indicators.settings(FORECAST, { ahead: 10 }));
 
   /* ---------- Khối lượng, các nhóm chỉ báo ---------- */
 
@@ -609,11 +612,11 @@
     ChartCell.saveViews();
   });
 
-  /* Trợ lý AI (assistant.js) đọc ô đang chọn để dựng ngữ cảnh: mã, khung, loại giá, nến, số liệu dự phóng và Tổng hợp nếu đang bật. */
+  /* Trợ lý AI (assistant.js) đọc ô đang chọn để dựng ngữ cảnh: mã, khung, loại giá, nến, số liệu dự phóng (kèm phần Tổng hợp) nếu đang bật. */
   window.ChartPage = {
     get active() { return active; },
     forecastRows: () => (active && active.indicators.find(FORECAST)?.rows) || [],
-    outlookRows: () => (active && active.indicators.find(OUTLOOK)?.rows) || [],
+    outlookRows: () => (active && active.indicators.find(FORECAST)?.card?.rows) || [], // phần Tổng hợp của dự phóng
     get info() { return chartInfo; }, // thanh Thông tin nạp sau file này: đọc bản cuối, sau đó nghe sự kiện "chartinfo"
   };
 })();

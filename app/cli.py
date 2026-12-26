@@ -4,6 +4,7 @@
     flask refresh-candles [--limit N] [--full] [--symbols TMB,CLM]   # nến ngày -> candles
     flask refresh-fundamentals [--caps-only]     # cơ bản -> fundamentals; --caps-only: chỉ lấp vốn hóa trống
     flask refresh-sectors [--codes BDS_TM,NGAN_HANG]   # chỉ số nhóm ngành tính sẵn -> sectors, sector_candles
+    flask refresh-foreign [--sessions 60] [--force]   # khối ngoại từng phiên (VNDirect) -> foreign_flows
     flask dnse-watch FPT HPG [--seconds N]       # xem giá realtime DNSE trên terminal
     flask db-info                                # DB đang dùng (MySQL/SQLite) + số dòng mỗi bảng
 
@@ -201,6 +202,18 @@ def refresh_sectors_cmd(codes):
     click.echo(f"Xong {len(done)} nhóm sau {time.monotonic() - started:.0f} giây")
 
 
+@click.command("refresh-foreign")
+@click.option("--sessions", default=60, show_default=True, help="Số phiên gần nhất của kho nến cần có khối ngoại")
+@click.option("--force", is_flag=True, help="Nạp lại cả phiên đã có")
+@with_appcontext
+def refresh_foreign_cmd(sessions, force):
+    """Khối ngoại mua bán từng phiên của mọi mã (VNDirect, mỗi phiên một lần gọi) -> foreign_flows. Bộ lọc dùng cho tiêu chí
+    khối ngoại N phiên, % sở hữu nước ngoài, room còn lại."""
+    started = time.monotonic()
+    res = collector.refresh_foreign(current_app.extensions["history"], sessions=sessions, force=force, progress=click.echo)
+    click.echo(f"Xong sau {time.monotonic() - started:.0f} giây: nạp {res['ok']} phiên, có sẵn {res['skip']}, lỗi {res['fail']}")
+
+
 @click.command("db-info")
 @with_appcontext
 def db_info_cmd():
@@ -233,3 +246,4 @@ def register_cli(app):
     app.cli.add_command(refresh_fundamentals_cmd)
     app.cli.add_command(refresh_candles_cmd)
     app.cli.add_command(dnse_watch_cmd)
+    app.cli.add_command(refresh_foreign_cmd)

@@ -84,6 +84,28 @@ def create_app(config_object="app.config.Config"):
         cache_ttl=app.config["HISTORY_CACHE_TTL"],
     )
 
+    # Số lãi suất realtime (trang Lãi suất, /api/rates/stream): chỉ tạo đối tượng, CHƯA kết nối. Websocket báo giá
+    # TradingView mở khi có người xem đầu tiên, đóng khi không còn ai xem.
+    from .services import rates
+    from .services.dulieukinhte import DlktClient, DlktError
+    from .services.stockbiz import StockbizClient, StockbizError
+    from .services.cafef import CafefClient, CafefError
+    from .services.bankreports import BankReportsClient, BankReportsError
+    from .services.tradingview import QuoteStream
+
+    app.extensions["rate_quotes"] = QuoteStream(rates.TICKERS)
+    # Số NHNN, HNX (Dữ Liệu Kinh Tế) và lãi suất tiết kiệm (Stockbiz) của trang Lãi suất: chỉ đọc khi có người xem.
+    # Mọi điểm NHNN/HNX đã đọc được lưu thêm vào instance/ để lịch sử dài dần (trang công khai chỉ có ~31 kỳ).
+    app.extensions["dulieukinhte"] = DlktClient(
+        timeout=app.config["REQUEST_TIMEOUT"],
+        archive_path=os.path.join(app.instance_path, "lai-suat-dulieukinhte.json"),
+    )
+    app.extensions["stockbiz"] = StockbizClient(timeout=app.config["REQUEST_TIMEOUT"])
+    # Dự phòng của Stockbiz (chỉ lãi suất tại quầy); /api/rates/deposits ghi rõ khi phải dùng.
+    app.extensions["cafef"] = CafefClient(timeout=app.config["REQUEST_TIMEOUT"])
+    # Số báo cáo tài chính quý từng ngân hàng (lãi cho vay, chi phí vốn bình quân): trang tĩnh ~2,8 MB, chờ lâu hơn.
+    app.extensions["bankreports"] = BankReportsClient(timeout=max(30, app.config["REQUEST_TIMEOUT"]))
+
     from .services.dnse import DnseChartClient
 
     # Nến 1 giờ của DNSE: không cần key, khác với giá realtime bên dưới.
@@ -127,6 +149,21 @@ def create_app(config_object="app.config.Config"):
         min_value=app.config["RRG_MIN_VALUE"],
     )
 
+    # Bộ lọc và trang Tín hiệu: đuôi nến trong bộ nhớ + giá trong phiên của VPS (REST), nạp khi lọc lần đầu.
+    from .services.filters import FilterData
+
+    app.extensions["filter_data"] = FilterData(vps=feed)
+
+    # Bộ lọc người dùng đã lưu (instance/saved_filters.json), dùng chung cho trang Bộ lọc, Tín hiệu, Quản lý danh mục.
+    from .services.saved_filters import SavedFilters
+
+    app.extensions["saved_filters"] = SavedFilters(app.instance_path)
+
+    # Trang Tín hiệu: cấu hình ở instance/signals.json, danh sách ở bảng signal_entries. Luồng quét nền do run.py bật.
+    from .services.signals import SignalService
+
+    app.extensions["signals"] = SignalService(app.instance_path)
+
     # Chỉ số nhóm ngành (NGANH:BDS_TM...) cho trang biểu đồ: tính từ kho nến khi có người xem.
     from .services.sector_index import SectorIndexService
 
@@ -136,6 +173,11 @@ def create_app(config_object="app.config.Config"):
     from .services.groups import GroupBoard
 
     app.extensions["groups"] = GroupBoard()
+
+    # Trang chủ Tổng quan thị trường: chỉ tạo đối tượng, gọi nguồn khi có người mở trang.
+    from .services.home import HomeService
+
+    app.extensions["home"] = HomeService(app.extensions["tradingview"], app.extensions["history"], app.instance_path)
 
     # Trợ lý AI của trang biểu đồ: chỉ tạo client, chưa gọi mạng. Thiếu khóa nào thì model của nhà cung cấp đó không hiện.
     from .services.assistant import AssistantError, AssistantService
@@ -164,9 +206,11 @@ def create_app(config_object="app.config.Config"):
 
     from .routes.api import bp as api_bp
     from .routes.pages import bp as pages_bp
+    from .routes.portfolio import bp as portfolio_bp
 
     app.register_blueprint(pages_bp)
     app.register_blueprint(api_bp, url_prefix="/api")
+    app.register_blueprint(portfolio_bp)  # trang /quan-ly-danh-muc và /api/portfolio/..., /api/clients...
 
     # Đường dẫn file tĩnh kèm ?v=<giờ sửa file>: sửa JS, CSS xong thì trình duyệt tải bản mới ngay. Không có số này, trình duyệt
     # có thể dùng bản cũ trong bộ nhớ đệm cho vài file mà tải mới vài file khác, trang chạy lẫn hai phiên bản code.
@@ -179,6 +223,16 @@ def create_app(config_object="app.config.Config"):
         except OSError:
             pass  # file không có: để link như cũ, trình duyệt báo 404
 
+    @app.after_request
+    def static_cache(response):
+        """Link có ?v= đổi theo giờ sửa file nên trình duyệt giữ được lâu: mở trang không phải tải lại JS, CSS."""
+        if request.endpoint == "static" and request.args.get("v") and response.status_code == 200:
+            response.cache_control.no_cache = None
+            response.cache_control.public = True
+            response.cache_control.max_age = 30 * 86400
+            response.cache_control.immutable = True
+        return response
+
     from .cli import register_cli
 
     register_cli(app)
@@ -186,6 +240,10 @@ def create_app(config_object="app.config.Config"):
     from .services.dnse import DnseError
 
     @app.errorhandler(TradingViewError)
+    @app.errorhandler(DlktError)
+    @app.errorhandler(StockbizError)
+    @app.errorhandler(CafefError)
+    @app.errorhandler(BankReportsError)
     @app.errorhandler(HistoryError)
     @app.errorhandler(DnseError)  # nến chỉ số chỉ có ở DNSE (VNXALLSHARE, VN50GROWTH): DNSE lỗi thì báo, không lùi nguồn khác
     def handle_upstream_error(exc):

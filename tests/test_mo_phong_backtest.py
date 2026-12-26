@@ -162,17 +162,268 @@ def test_wide_line_is_the_expected_midpoint_when_price_swings_both_ways(walk):
             assert ways["N"][li][h - 1] == pytest.approx(c + (mean_max(up, size) - mean_max(down, size)) / 2 + drift, abs=atr * 1e-4)
 
 
-def plan(up, down, still, at=4):
-    """Kịch bản tối giản: hai vùng cách giá 2 và 3 ATR, mốc đứng yên."""
+def plan(up, down, still, at=4, dest=()):
+    """Kịch bản tối giản: hai vùng cách giá 2 và 3 ATR, mốc đứng yên. dest: mũi tên giá [(ATR quanh giá, %)]."""
     aims = [{"way": way, "away": away, "fixed": away, "own": False, "chance": chance, "at": at, "arrive": at, "goal": way * away}
             for way, away, chance in ((1, 2.0, up), (-1, 3.0, down))]
-    return {"aims": aims, "still": still, "range": [-1.0, 1.0]}
+    return {"aims": aims, "still": still, "range": [-1.0, 1.0], "dest": [{"off": off, "chance": chance} for off, chance in dest]}
 
 
-def test_main_path_goes_straight_to_the_likelier_zone_then_stays():
-    assert mp.path_of(plan(0.5, 0.3, 0.2)) == pytest.approx([0.5, 1.0, 1.5] + [2.0] * 23)
-    assert mp.path_of(plan(0.3, 0.5, 0.2)) == pytest.approx([-0.75, -1.5, -2.25] + [-3.0] * 23)
-    assert mp.path_of(plan(0.3, 0.3, 0.4)) == [0.0] * mp.H  # dễ xảy ra nhất là không chạm vùng nào
+def test_main_path_goes_straight_to_the_main_price_arrow_at_the_last_bar():
+    # Kịch bản chạm vùng trên dễ hơn nhưng đường giá đi theo mũi tên giá chính, như web
+    assert mp.path_of(plan(0.5, 0.3, 0.2, dest=[(-2.6, 0.2), (1.3, 0.15)])) == pytest.approx([-0.1 * h for h in range(1, 27)])
+    assert mp.path_of(plan(0.5, 0.3, 0.2)) == [0.0] * mp.H  # không có mũi tên giá: đứng yên
+
+
+def test_price_arrows_point_where_the_close_lands_most_often_without_overlapping():
+    # Giá 100, ATR 10: năm đoạn kết thúc quanh 110, ba đoạn quanh 90, hai đoạn ở 130
+    close = [1.0, 1.02, 0.98, 1.01, 0.99, -1.0, -1.01, -0.99, 3.0, 3.0]
+    found = mp.destinations(close, [1.0] * 10, 100.0, 10.0, (80.0, 135.0))
+    assert [d["chance"] for d in found] == pytest.approx([0.5, 0.3, 0.2])
+    assert all(abs(found[0]["price"] - c) <= 0.03 * c for c in (110, 110.2, 109.8, 110.1, 109.9))
+    windows = sorted((d["price"] / 1.03, d["price"] / 0.97) for d in found)
+    assert all(a[1] < b[0] for a, b in zip(windows, windows[1:]))  # khoảng trúng không chồng nhau
+    assert mp.destinations(close, [0.0] * 10, 100.0, 10.0, (80.0, 135.0)) == []
+
+
+def test_main_arrow_is_calibrated_and_backup_arrows_never_show_more():
+    found = [{"price": 110.0, "chance": 0.30}, {"price": 90.0, "chance": 0.28}, {"price": 130.0, "chance": 0.05}]
+    out = mp.arrows_of("D", found, 100.0, 10.0)
+    main = 0.0449 + 0.6184 * 0.30  # H = 26 dùng hệ số đo ở 20 phiên, như web
+    assert [d["chance"] for d in out] == pytest.approx([main, main])  # 28% bị chặn ở % mũi tên chính; 5% dưới LEAST bị bỏ
+    assert [d["raw"] for d in out] == [0.30, 0.28] and [d["off"] for d in out] == pytest.approx([1.0, -1.0])
+    assert [d["chance"] for d in mp.arrows_of("W", found, 100.0, 10.0)] == [0.30, 0.28]  # khung khác giữ số thô
+
+
+def test_cloud_score_adds_four_parts_and_needs_two_to_have_a_way():
+    row = (110.0, 100.0, 1, 1, 90.0)  # đỉnh mây, đáy mây, Tenkan so Kijun, màu mây tương lai, giá 26 nến trước
+    assert mp.cloud_score(row, 115.0) == 1  # trên mây, Tenkan trên Kijun, mây tương lai tăng, Chikou trên giá cũ
+    assert mp.cloud_score((110.0, 100.0, -1, 1, 110.0), 105.0) == 0  # trong mây, cộng lại −1: chưa có hướng
+    assert mp.cloud_score((110.0, 100.0, -1, -1, 90.0), 95.0) == -1
+    assert mp.cloud_score(None, 95.0) == 0
+
+
+class StubBook:
+    """Book giả: mốc cầu dưới giá, mốc cung trên giá, mục tiêu Ichimoku theo giá hỏi (giá hỏi -> mục tiêu kế tiếp), quy luật đang đúng."""
+
+    def __init__(self, sup=(), res=(), goals=(), found=(), gate=None):
+        self.sup, self.res, self.goals, self.found = list(sup), list(res), list(goals), list(found)
+        self.gate = [gate] * 40
+
+    def supports(self, i, price, zones):
+        return [x for x in self.sup if x[0] < price]
+
+    def resistances(self, i, price, zones):
+        return [x for x in self.res if x[0] > price]
+
+    def target(self, i, price, way):
+        ahead = [g for g in self.goals if (g[0] - price) * way > 0]
+        return min(ahead, key=lambda g: abs(g[0] - price)) if ahead else (None, None)
+
+    def rules(self, i):
+        return self.found
+
+
+PACE = {"trend": 1, "zones": [], "levels": [], "pace": {"push": 0.5, "pull": 0.4, "size": 1.0, "back": 0.4}}
+
+
+def test_ai_route_goes_straight_to_the_ichimoku_target_and_on_when_the_week_agrees():
+    book = StubBook(sup=[(98.0, "FVG tăng"), (96.0, "OB tăng"), (85.0, "Kijun")], res=[(104.0, "FVG giảm")],
+                    goals=[(108.0, "đỉnh gần nhất"), (130.0, "cản cứng (3 lần chạm)")])
+    r = mp.ai_route(1, PACE, book, 30, 100.0, 10.0, gate=0)
+    # đi thẳng 0,8 ATR tới 108 với 0,5 ATR/nến: 1,6 nến, uốn mềm, rồi đứng ở mục tiêu (bỏ chặng về vùng cầu trước và chặng lùi)
+    t = 1 / 1.6
+    assert r["goal"] == (108.0, "đỉnh gần nhất") and r["next"] is None
+    assert [r["route"][h - 1] for h in (1, 2, 26)] == pytest.approx([0.8 * t * t * (3 - 2 * t), 0.8, 0.8])
+    # mốc bên kia: vùng cầu gần nhất phía dưới; 98 cách 0,2 ATR (< TOUCH) coi như giá đang ở đó nên bỏ
+    assert r["other"] == (96.0, "OB tăng") and (r["d1"], r["d2"]) == pytest.approx((0.8, 0.4))
+    more = mp.ai_route(1, PACE, book, 30, 100.0, 10.0, gate=1)  # mây tuần cùng chiều, còn nến: đi tiếp tới mục tiêu kế tiếp
+    assert more["next"] == (130.0, "cản cứng (3 lần chạm)")
+    assert more["route"][1] < 3.0 and more["route"][5] == pytest.approx(3.0) and more["route"][-1] == pytest.approx(3.0)  # 1,6 + 4,4 nến
+
+
+def test_ai_route_without_a_target_and_downward():
+    loose = mp.ai_route(1, PACE, StubBook(sup=[(85.0, "Kijun")]), 30, 100.0, 10.0, gate=0)
+    assert loose["goal"] is None and loose["route"][1:] == pytest.approx([1.0] * (mp.H - 1))  # không có mục tiêu: một quãng nhịp đẩy
+    assert loose["d1"] is None and loose["other"] == (85.0, "Kijun")
+    down = mp.ai_route(-1, PACE, StubBook(res=[(104.0, "FVG giảm")], goals=[(95.0, "đáy gần nhất")]), 30, 100.0, 10.0, gate=0)
+    assert down["goal"] == (95.0, "đáy gần nhất") and down["other"] == (104.0, "FVG giảm")
+    assert [down["route"][h - 1] for h in (1, 26)] == pytest.approx([-0.5, -0.5])
+
+
+def test_ai_route_in_balance_stays_flat_and_names_the_nearer_level():
+    book = StubBook(sup=[(96.0, "OB tăng")], res=[(103.0, "Kijun")], goals=[(120.0, "đỉnh gần nhất")])
+    r = mp.ai_route(0, PACE, book, 30, 100.0, 10.0, gate=1)
+    assert r["route"] == [0.0] * mp.H and r["next"] is None
+    assert r["goal"] == (103.0, "Kijun") and r["other"] == (96.0, "OB tăng") and (r["d1"], r["d2"]) == pytest.approx((0.3, 0.4))
+    empty = mp.ai_route(0, PACE, StubBook(), 30, 100.0, 10.0, gate=None)
+    assert empty["route"] == [0.0] * mp.H and empty["goal"] is None and empty["d1"] is None
+
+
+def test_ai_odds_picks_the_bin_and_falls_back_to_the_nearest_measured_one():
+    table = {1: (90.0, 70.0, None, None, None)}
+    assert mp.ai_odds(table, (1.0, 2.0, 4.0, 6.0), 1, 0.5) == 90.0
+    assert mp.ai_odds(table, (1.0, 2.0, 4.0, 6.0), 1, 1.5) == 70.0
+    assert mp.ai_odds(table, (1.0, 2.0, 4.0, 6.0), 1, 9.0) == 70.0  # nhóm xa quá ít mẫu: lấy nhóm gần nhất có số
+    assert mp.ai_odds(table, (1.0,), 1, None) is None
+
+
+def ai_series(found=(), gate=None, close=100.0, frame="D"):
+    n = 40
+    book = StubBook(sup=[(96.0, "OB tăng")], res=[(104.0, "FVG giảm")], goals=[(115.0, "đỉnh gần nhất"), (90.0, "đáy gần nhất")],
+                    found=found, gate=gate)
+    return SimpleNamespace(close=[close] * n, atr=[10.0] * n, book=book, frame=frame)
+
+
+def test_ai_takes_its_way_only_from_tested_rules_or_trusted_ml(monkeypatch):
+    monkeypatch.setattr(mp, "smc_of", lambda s, i: PACE)
+    ups = [k for k, rule in enumerate(mp.cung_cau.RULES) if rule[0] > 0]
+    downs = [k for k, rule in enumerate(mp.cung_cau.RULES) if rule[0] < 0]
+    a = mp.ai_of(ai_series(found=ups[:2], gate=1), 30)
+    assert (a["way"], a["src"], a["tier"], a["rules"]) == (1, "rules", 2, ups[:2]) and a["goal"] == (115.0, "đỉnh gần nhất")
+    assert all(hi - x == pytest.approx(w) and x - lo == pytest.approx(w)
+               for x, (lo, hi), w in zip(a["path"], a["edges"], mp.AI_BAND[2]))  # đường nằm giữa dải
+    assert a["reach"] == mp.ai_odds(mp.AI_REACH, mp.REACH_BINS, 2, 1.5) and a["first"] is not None
+    assert mp.ai_of(ai_series(found=ups[:1], gate=1), 30)["tier"] == 1
+    hourly = mp.ai_of(ai_series(found=ups[:2], gate=1, frame="1h"), 30)
+    assert (hourly["way"], hourly["tier"], hourly["path"]) == (0, 0, [0.0] * mp.H)  # quy luật chỉ đo trên khung Ngày
+    d = mp.ai_of(ai_series(found=downs[:1], gate=-1), 30)
+    assert (d["way"], d["tier"], d["goal"]) == (-1, 1, (90.0, "đáy gần nhất"))
+    mixed = mp.ai_of(ai_series(found=[ups[0], downs[0]], gate=1), 30)
+    assert (mixed["way"], mixed["tier"], mixed["src"], mixed["reach"]) == (0, 0, "", None)  # hai chiều cùng lúc: cân bằng
+    m = mp.ai_of(ai_series(gate=1), 30, ml=1)
+    assert (m["way"], m["src"], m["tier"]) == (1, "ml", 1)  # học máy tin cao cùng chiều mây khung lớn
+    assert mp.ai_of(ai_series(gate=-1), 30, ml=1)["way"] == 0  # ngược mây khung lớn: không dùng
+    assert mp.ai_of(ai_series(), 30)["way"] == 0
+
+
+def test_leg_pace_takes_the_median_of_alternating_swings_and_falls_back_when_few():
+    swings = [{"i": 0, "price": 100.0, "kind": "L"}, {"i": 3, "price": 108.0, "kind": "H"}, {"i": 4, "price": 110.0, "kind": "H"},
+              {"i": 5, "price": 109.0, "kind": "H"}, {"i": 6, "price": 105.0, "kind": "L"}, {"i": 10, "price": 120.0, "kind": "H"},
+              {"i": 12, "price": 114.0, "kind": "L"}, {"i": 16, "price": 126.0, "kind": "H"}]
+    struct = {"breaks": [{"i": 2, "way": 1}, {"i": 9, "way": 1}, {"i": 15, "way": 1}]}
+    pace = mp.leg_pace(swings, struct, [10.0] * 20)
+    # nhịp đẩy 100→110 (4 nến, đỉnh 108 rồi 110 liền nhau: giữ 110), 105→120, 114→126: 0,25 / 0,375 / 0,3 ATR/nến, quãng 1 / 1,5 / 1,2
+    assert pace["push"] == pytest.approx(0.3) and pace["size"] == pytest.approx(1.2)
+    assert pace["pull"] == mp.LEG_SPEED["pull"] and pace["back"] == mp.LEG_BACK  # chỉ 2 nhịp hồi: dùng số chung
+
+
+def test_ai_score_checks_the_close_way_and_band_at_each_reach():
+    quiet = (105, 95, 100)
+    s = flat_series([quiet] * 4 + [(112, 105, 108)] + [quiet] * 5)  # nến 5 đóng cửa 108, nến 10 đóng cửa 100
+    total = {n: [0, 0, 0, 0] for n in mp.CURVES}
+    edges = [(-1.0, 1.0)] * 9 + [(0.2, 1.0)] * (mp.H - 9)
+    mp.score_ai(total, s, {0: {"way": 1, "tier": 1, "path": [0.6] * mp.H, "edges": edges}}, 0)
+    assert total[5] == [1, 1, 1, 1]  # 108 đúng hướng lên, trong dải 90–110
+    assert total[10] == [1, 0, 0, 0]  # giá đứng yên: không tính hướng; 100 ngoài dải 102–110
+    assert total[15][0] == 0  # chưa đủ nến
+    still = {n: [0, 0, 0, 0] for n in mp.CURVES}
+    mp.score_ai(still, s, {0: {"way": 0, "tier": 0, "path": [0.0] * mp.H, "edges": edges}}, 0)
+    assert still[5] == [1, 0, 0, 1]  # cân bằng: chỉ chấm dải
+
+
+def weekdays(closes, start=dt.date(2015, 1, 5)):
+    """Nến ngày thứ Hai – thứ Sáu từ `start`, đỉnh đáy ±1 quanh giá đóng cửa: [(time, open, high, low, close, volume)]."""
+    rows, day = [], start
+    for c in closes:
+        while day.weekday() >= 5:
+            day += dt.timedelta(days=1)
+        t = int(dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc).timestamp())
+        rows.append((t, c, c + 1, c - 1, c, 1000))
+        day += dt.timedelta(days=1)
+    return rows
+
+
+def gate_of(rows):
+    t, _, h, l, c, _ = zip(*rows)
+    return mp.cung_cau.week_gate(t, h, l, c)
+
+
+def test_week_gate_reads_the_last_closed_week_against_the_shifted_weekly_cloud():
+    up = weekdays([100 + k * 0.5 for k in range(600)])
+    gate = gate_of(up)
+    assert gate[0] is None and gate[300] is None  # chưa đủ 52 + 26 tuần đã đóng
+    assert gate[-1] == 1 and gate_of(weekdays([400 - k * 0.5 for k in range(600)]))[-1] == -1
+    for end in (450, 452, 455, 599):  # đầu tuần, giữa tuần: chỉ dùng tuần đã đóng, cắt bớt tương lai không đổi kết quả
+        assert gate_of(up[: end + 1]) == gate[: end + 1]
+    turns = [k for k in range(1, len(up)) if gate[k] != gate[k - 1]]
+    assert turns and all(dt.datetime.fromtimestamp(up[k][0], dt.timezone.utc).weekday() == 0 for k in turns)  # chỉ đổi khi tuần mới bắt đầu
+
+
+def bare_book(have, gate):
+    book = object.__new__(mp.cung_cau.Book)
+    book.gate = [gate] * 10
+    book.conditions = lambda i: set(have)
+    return book
+
+
+def test_book_rules_need_every_condition_and_the_weekly_cloud_when_gated():
+    rules = mp.cung_cau.RULES
+    gated = next(k for k, r in enumerate(rules) if r[1] and r[0] > 0)
+    free = next(k for k, r in enumerate(rules) if not r[1])
+    assert gated in bare_book(rules[gated][2], 1).rules(5)
+    assert gated not in bare_book(rules[gated][2], -1).rules(5) and gated not in bare_book(rules[gated][2], None).rules(5)
+    assert gated not in bare_book(rules[gated][2][:1], 1).rules(5)  # thiếu một điều kiện
+    assert free in bare_book(rules[free][2], None).rules(5)
+    assert all(r[5][0] >= 55.0 for r in rules)  # các quy luật dưới 55% ở 2023–2026 đã bị loại, không giữ lại
+    assert all(mp.cung_cau.rule_short(k) and mp.cung_cau.rule_text(k) for k in range(len(rules)))
+
+
+def stub_frame(atr=10.0, cloud=None):
+    n = 300
+    return SimpleNamespace(atr=[atr] * n, piv=[], dg={65: [None] * n, 129: [None] * n}, l=[90.0] * n, h=[110.0] * n,
+                           ready=lambda i: True, cloud=lambda i: cloud)
+
+
+def test_support_of_mirrors_target_of_for_the_way_down():
+    f = stub_frame()
+    f.piv = [{"i": 100, "price": 80.0, "kind": "L"}, {"i": 150, "price": 84.0, "kind": "L"}, {"i": 200, "price": 82.0, "kind": "L"},
+             {"i": 180, "price": 120.0, "kind": "H"}]
+    # 80, 82, 84 cách nhau trong 0,5 ATR? 84 − 80 = 4 ≤ 5: một vùng hỗ trợ cứng 3 lần chạm, lấy mép trên 84
+    assert mp.cung_cau.support_of(f, 250, 100.0) == (84.0, "hỗ trợ cứng (3 lần chạm)")
+    f.dg[65][250] = 88.0
+    assert mp.cung_cau.support_of(f, 250, 100.0) == (88.0, "dao găm 65")  # dao găm gần hơn
+    f2 = stub_frame()
+    f2.piv = [{"i": 200, "price": 70.0, "kind": "L"}]
+    assert mp.cung_cau.support_of(f2, 250, 100.0) == (90.0, "đáy 52 tuần")  # một đáy chưa thành vùng: lấy đáy gần hơn
+
+
+def test_book_target_stops_at_a_thick_cloud_or_a_chikou_blocker(monkeypatch):
+    book = object.__new__(mp.cung_cau.Book)
+    book.f = stub_frame(cloud=(110.0, 125.0))  # mây 110–125, dày 1,5 ATR
+    monkeypatch.setattr(mp.cung_cau.itp, "target_of", lambda f, i, price: (130.0, "cản cứng (2 lần chạm)"))
+    monkeypatch.setattr(mp.cung_cau.itp, "chikou_clear", lambda f, i, p: (True, None))
+    assert book.target(250, 100.0, 1) == (110.0, "mây dày")
+    book.f = stub_frame(cloud=(110.0, 115.0))  # mây mỏng: không chặn
+    assert book.target(250, 100.0, 1) == (130.0, "cản cứng (2 lần chạm)")
+    monkeypatch.setattr(mp.cung_cau.itp, "chikou_clear", lambda f, i, p: (False, {"low": 118.0, "kind": "Kijun"}))
+    assert book.target(250, 100.0, 1) == (118.0, "Kijun chặn Chikou")
+    monkeypatch.setattr(mp.cung_cau.itp, "target_of", lambda f, i, price: (None, None))
+    assert book.target(250, 100.0, 1) == (None, None)
+
+
+def test_ai_does_not_see_the_future(walk):
+    week = lambda c: (c["time"] // 86400 + 3) // 7  # noqa: E731
+
+    def series(rows):
+        weeks = mp.merge(rows, week)
+        if len(rows) < len(walk) and week(walk[len(rows)]) == weeks[-1]["key"]:
+            weeks = weeks[:-1]  # tuần chưa xong lúc này: như calendar_frame, chưa dùng
+        return mp.Series("X", rows, len(rows), {}, [mp.closed_at("D", c) for c in rows], "D", {"W": mp.cloud_rows("W", weeks)})
+
+    full = series(walk)
+    for end in (280, 300, 317):
+        assert mp.ai_of(series(walk[: end + 1]), end) == mp.ai_of(full, end)
+
+
+def test_price_arrow_score_checks_the_close_after_26_bars():
+    quiet = (105, 95, 100)
+    p = plan(0.5, 0.3, 0.2)
+    p["dest"] = [{"price": 110.0, "chance": 0.3}, {"price": 95.0, "chance": 0.2}]
+    s = flat_series([quiet] * 25 + [(112, 105, 108)])  # nến 26 đóng cửa 108: cách 110 không quá 3% của 108
+    total = [0, 0, 0, 0, 0.0, 0, 0, 0.0]
+    mp.score_dest(total, s, {0: ([], [], "", None, {"plan": p}), 1: ([], [], "", None, {"plan": p})}, 0)  # mốc 1 chưa đủ 26 nến sau
+    assert total == pytest.approx([1, 1, 0, 1, 0.3, 1, 0, 0.2])
 
 
 def test_everything_is_about_the_next_26_bars(walk):
@@ -311,9 +562,26 @@ def test_same_numbers_as_the_web_version():
          (1438.4476, 0.34212, 12, 15, 1438.4476, "vùng phân phối giá", ""),
          (1265.173, 0.412716, 9, 15, 1265.173, "Kijun 1 giờ + Kijun 4 giờ + vùng phân phối giá", "")),
     )
+    arrows = {  # mũi tên giá [giá, % hiện ra, % mô phỏng] và vùng vận động [thấp, cao] ở nến 1, 10, 26
+        160: ([[1291.3654, 0.232876, 0.303972], [1203.0733, 0.232876, 0.25582], [1508.5228, 0.128858, 0.128858]],
+              [[1232.0306, 1249.941], [1173.0284, 1359.5736], [1152.4191, 1513.4731]]),
+        219: ([[1139.4103, 0.169656, 0.20174], [1245.8286, 0.169656, 0.193523], [977.4203, 0.109073, 0.109073]],
+              [[1181.1373, 1201.5987], [1080.067, 1291.393], [952.8737, 1401.2371]]),
+        230: ([[1126.823, 0.210077, 0.267105], [1227.5365, 0.20584, 0.20584], [1028.1267, 0.132672, 0.132672]],
+              [[1170.5342, 1188.3046], [1076.6988, 1244.8715], [957.7634, 1272.4256]]),
+        275: ([[1317.4822, 0.155433, 0.17874], [1129.1286, 0.152986, 0.152986], [1455.8519, 0.141941, 0.141941]],
+              [[1207.1917, 1234.0504], [1092.4603, 1359.6084], [962.294, 1498.5743]]),
+        299: ([[1418.5126, 0.208451, 0.264475], [1518.2792, 0.208451, 0.226311], [1247.6991, 0.172142, 0.172142]],
+              [[1315.4631, 1337.358], [1240.619, 1443.5717], [1190.0807, 1555.6638]]),
+    }
     for i, tenkan, kijun, odds, still, span, *aims in scenes:
         s, (ways, _, cloud, scene) = at(i)
         c, atr, found = s.close[i], s.atr[i], scene["plan"]
+        dest, band = arrows[i]
+        assert [d["price"] for d in found["dest"]] == pytest.approx([d[0] for d in dest], abs=1e-3)
+        assert [v for d in found["dest"] for v in (d["chance"], d["raw"])] == pytest.approx([v for d in dest for v in d[1:]], abs=1e-5)
+        assert [max(0.0, c + atr * v) for h in (1, 10, 26) for v in found["band"][h - 1]] == pytest.approx(sum(band, []), abs=1e-3)
+        assert mp.path_of(found)[-1] * atr + c == pytest.approx(dest[0][0], abs=1e-3)
         for line, want in zip(ways["M"], (tenkan, kijun)):
             assert [line[h - 1] for h in (1, 10, 26)] == pytest.approx(want, abs=1e-3)
         assert scene["pass"] == pytest.approx(odds, abs=1e-5)
@@ -556,6 +824,15 @@ def test_page_borrows_the_layout_picker_and_split_bars_from_the_web_app():
     for kind, rows in kinds.items():
         cells = [name.strip(' "') for name in places[kind].split(",")]
         assert len(cells) == sum(map(int, rows.split(","))) == len(set(cells)) and "main" in cells
+
+
+def test_page_embeds_every_file_a_web_script_needs_before_it():
+    """Trang không có require: file nào một file nhúng cần lúc nạp thì phải được nhúng trước nó."""
+    seen = set()
+    for path in mp.PAGE_JS:
+        for need in re.findall(r'require\("\./([\w/-]+\.js)"\)', path.read_text(encoding="utf-8")):
+            assert (path.parent / need).resolve() in seen, f"{path.name} cần {need}"
+        seen.add(path.resolve())
 
 
 def test_template_has_one_slot_for_each_part_the_script_fills_in():

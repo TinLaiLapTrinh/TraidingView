@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Tín hiệu · StockBoard{% endblock %}
+
+{% block content %}
+{# Trang Tín hiệu: server luôn tự lọc điểm mua và theo dõi (services/signals.py), trang chỉ hiện kết quả từ /api/signals.
+   Hai thẻ: đang theo dõi, đã loại gần đây. Bấm vào mã: dữ liệu đã báo và lịch sử thay đổi (địa chỉ #HOSE:FPT); ô ↗ mở biểu đồ ở tab
+   mới. Thông báo khi có mục mới / bán 1/2 / đóng nằm ở js/signal-watch.js (chạy trên mọi trang). #}
+<div id="sg-error" class="alert" hidden></div>
+
+<div id="sg-list">
+  <div class="sg-bar">
+    <div class="sg-tabs" role="tablist" aria-label="Danh sách tín hiệu">
+      <button type="button" role="tab" class="sg-tab on" data-tab="active" aria-selected="true">Đang theo dõi
+        <span class="sg-count" id="sg-n-active">0</span></button>
+      <button type="button" role="tab" class="sg-tab" data-tab="closed" aria-selected="false">Đã loại gần đây
+        <span class="sg-count" id="sg-n-closed">0</span></button>
+    </div>
+    <div class="sg-summary" id="sg-summary"></div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="grid sg-grid">
+      <thead id="sg-head"></thead>
+      <tbody id="sg-rows"><tr><td class="empty">Đang tải…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<section id="sg-detail" class="sg-detail" hidden aria-live="polite"></section>
+
+<div class="muted fl-foot sg-foot">
+  <div id="sg-status"></div>
+  <p>Bấm vào mã để xem dữ liệu đã báo và lịch sử thay đổi; ô ↗ mở biểu đồ ở tab mới. Hỗ trợ màu vàng, kháng cự màu đỏ, giá hiện
+    tại màu trắng (RT là giá realtime DNSE). Bấm ✎ ở góc số mục tiêu để sửa tay (xóa trống là trả về số tự tính); bấm vào ghi chú
+    để sửa. Lời / lỗ so với giá vào, đã bán 1/2 thì tính trên giá bình quân hai nửa. Danh sách là kết quả sàng lọc tự động, không
+    phải khuyến nghị mua bán.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/signals.js') }}"></script>
+{% endblock %}

@@ -18,8 +18,9 @@
  *     đỉnh/đáy cũ rơi dần khỏi cửa sổ n nến, và giá dao động nên lập đỉnh, đáy mới ở cả hai phía,
  *     cách giá một đoạn nửa chuẩn bề rộng 0,4·ATR·√h sau h nến. MID(n) = trung điểm hai mức kỳ vọng đó.
  *     Senkou B và dao găm cộng thêm một nửa phần do đà: giá đi tiếp theo độ dốc 20 nến, mỗi nến yếu đi còn 90%.
- *   Mọi mũi tên dự phóng đậm 10 nến đầu, từ nến 11 mảnh và nhạt hơn (người dùng chọn). Đoạn đáng tin theo backtest của từng
- *     đường thì ghi ở câu giải thích khi rê chuột.
+ *   Mọi đường dự phóng nét đứt, đậm 10 nến đầu, từ nến 11 mảnh và nhạt hơn (người dùng chọn). Chỉ mũi tên giá màu trắng có đầu
+ *     mũi tên (người dùng yêu cầu 25/12/2026): đường Ichimoku, đường tới khe mây là mức giá của đường đó, không phải hướng giá,
+ *     nên vẽ nét đứt không đầu mũi tên. Đoạn đáng tin theo backtest của từng đường thì ghi ở câu giải thích khi rê chuột.
  *   Nét vẽ đường Ichimoku dự phóng đi ngang, chỉ bẻ chéo ở nến mà đỉnh hay đáy cũ rơi khỏi cửa sổ n nến (stepsOf), như đường trong
  *     lịch sử. Số dự phóng là trung vị nên đổi từ từ, nối từng nến thì thành đường cong. Chỉ đổi nét vẽ, con số giữ nguyên.
  *   Kịch bản giá (scenarioOf): không đoán một đường, mà đếm trong các kịch bản của cách M xem giá chạm vùng nào TRƯỚC.
@@ -37,13 +38,18 @@
  *     3. Xác suất = trung bình của tỉ lệ kịch bản và tỉ lệ khoảng cách (vùng gần hơn dễ chạm trước hơn): chỉ 200 kịch bản nên
  *        tỉ lệ đếm được còn nhiễu, trộn như vậy thì số báo ra khớp với quá khứ (báo 64% thì đúng khoảng 63%).
  *        Riêng khung Tháng quá ít dữ liệu: báo 64% mà chỉ đúng 52%, nên độ tin cậy luôn ghi là thấp.
- *     Hình vẽ: mũi tên tới đích của từng phía và mũi tên đi ngang (không chạm vùng nào), kèm xác suất. Kịch bản dễ xảy ra nhất luôn
- *     có, kịch bản khác chỉ vẽ khi từ 25% (pathsOf).
+ *     Kịch bản chạm vùng nào trước không còn vẽ thành mũi tên (25/12/2026): nó vẫn chọn vùng đích, nghiêng trọng số các kịch bản
+ *     và ghi ở chú thích (dòng "Chạm vùng trước").
+ *   Mũi tên giá (người dùng chọn 25/12/2026, gộp mũi tên Tổng hợp và đường giữa vùng vào đây): mỗi mũi tên chỉ một mức giá ở phiên
+ *     thứ N (p.ahead), luôn trong vùng vận động; % là khả năng giá đóng cửa phiên N cách đầu mũi tên trong ±p.tol% (tính trên các
+ *     kịch bản đã cân trọng số). Mức trúng nhiều nhất là mũi tên chính, vẽ đậm; các mức sau không trùng phần trúng với mức trước,
+ *     vẽ mảnh và nhạt dần, từ p.least% mới vẽ, tối đa p.arrows mũi tên (destinations). Mũi tên phụ là kịch bản dự phòng để bớt
+ *     chủ quan, không bao giờ ghi % cao hơn mũi tên chính (xem CALIB).
  *     Vùng thời gian và Fibonacci (ctx.timing, web và trang backtest đều bật): đếm 9, 17, 26... từ đỉnh, đáy gần nhất để biết mũi
  *     tên dừng ở nến nào (turnsOf, arriveAt), thêm mức Fibonacci vào các mốc 0,25 điểm. Đưa lên web theo yêu cầu của người
  *     dùng, KHÔNG phải vì đoán đúng hơn: đo trên quá khứ chưa thấy đúng hơn.
  *     Bollinger chỉ làm đích và báo dải đang co hay phình: đo 5 khung, vị trí trong dải không báo trước được hướng.
- *   Khoảng 80%: 8 trên 10 kịch bản nằm trong đó. Mặc định ẩn hình, chỉ ghi số ở chú thích.
+ *   Vùng vận động: p.cover% kịch bản (mặc định 80%) nằm trong đó ở từng nến tới.
  *   Mây mỏng: chỗ mây dày dưới 1 ATR hoặc đổi màu trong các nến dự phóng, xét đủ 5 khung dù đang xem khung nào.
  *   Khe mây:  giá vừa vượt mây, mây trong các nến dự phóng đổi màu ở chỗ mỏng → giá có thể hướng về chỗ đó.
  *   Dao găm:  DG dưới giá = hỗ trợ, trên giá = kháng cự.
@@ -126,7 +132,7 @@
   const FIB = [0.236, 0.382, 0.5, 0.618, 0.786];
 
   const BOLD = 10; // mọi mũi tên đậm 10 nến đầu, dù TRUST bên dưới ngắn hay dài hơn; phần sau chỉ có khi người dùng chọn dự phóng xa hơn
-  const SHOWN = 0.25; // mũi tên giá không phải kịch bản dễ xảy ra nhất: chỉ vẽ khi từ 25%, ít hơn thì chỉ làm rối hình (trang backtest cũng vậy)
+  const FADES = [1, 1, 0.7, 0.5, 0.35]; // độ đậm của mũi tên giá theo thứ hạng (từ mũi tên thứ 2 đã vẽ mảnh, xem thin)
 
   // Đường MID(n) giữ được ≥ 75% số lần lệch dưới 1 ATR tới nến thứ mấy: [n, nến]. Đo trên tối đa 100 mã HOSE, HNX từ 2013.
   // Khung phút/giờ dùng số của khung Ngày.
@@ -550,7 +556,7 @@
     }, null);
   }
 
-  /* Chỗ mũi tên giá dừng: nến arrive và mức goal (ATR quanh giá). Đích có mốc di chuyển (trendline vẽ tay, rồi tới Kijun của khung đang
+  /* Chỗ kịch bản chạm vùng tới đích (dòng "Chạm vùng trước"): nến arrive và mức goal (ATR quanh giá). Đích có mốc di chuyển (trendline vẽ tay, rồi tới Kijun của khung đang
    * xem) thì dừng đúng trên đường đó ở nến ấy, miễn là nó còn nằm về phía đó của giá; không thì ở mép vùng gần giá. */
   function landing(x, moving, weights, turns) {
     const turn = arriveAt(turns, x.at, x.away);
@@ -561,6 +567,37 @@
   }
 
   const average = (a, b) => a.map((v, k) => (v + b[k]) / 2);
+
+  /* Mũi tên giá: [{ price, chance }], trúng nhiều nhất đứng đầu. ends: giá đóng cửa cuối tầm của từng kịch bản (ATR quanh giá) và
+   * trọng số; zone: vùng vận động ở nến cuối tầm; tol: sai số (0,03 = ±3%); most: tối đa mấy mũi tên; least: mũi tên phụ từ mức này.
+   * Mức X trúng kịch bản có giá thật c khi |X − c| ≤ tol·c (như số đo "trong ±3% giá thật"). Phần trúng chỉ đổi khi X đi qua
+   * c·(1 − tol) hoặc c·(1 + tol), nên thử điểm giữa của mọi đoạn giữa hai mốc đó trong vùng là tìm được đúng mức trúng nhiều nhất.
+   * Nhiều đoạn liền nhau cùng trúng nhiều nhất thì lấy đoạn giữa. Mũi tên sau không được có phần trúng chồng lên mũi tên trước, nên
+   * các % là những chuyện tách rời nhau, cộng lại không quá 100%. */
+  function destinations(ends, price, atr, zone, tol, most, least) {
+    const total = ends.weights.reduce((a, w) => a + w, 0);
+    if (!(total > 0)) return [];
+    const real = ends.close.map((x) => Math.max(0, price + atr * x));
+    const cuts = [zone.from, zone.to];
+    for (const c of real) for (const x of [c * (1 - tol), c * (1 + tol)]) if (x > zone.from && x < zone.to) cuts.push(x);
+    cuts.sort((a, b) => a - b);
+    const grid = cuts.length > 1 ? cuts.slice(1).map((x, k) => (cuts[k] + x) / 2) : [zone.from];
+    const hit = grid.map((x) => real.reduce((a, c, m) => (Math.abs(x - c) <= tol * c ? a + ends.weights[m] : a), 0) / total);
+    const [lo, hi] = [(x) => x / (1 + tol), (x) => x / (1 - tol)]; // giá thật trúng mức x nằm trong [lo, hi]
+    const free = grid.map(() => true);
+    const out = [];
+    while (out.length < most) {
+      let best = -1;
+      for (let k = 0; k < grid.length; k++) if (free[k] && (best < 0 || hit[k] > hit[best] + 1e-12)) best = k;
+      if (best < 0 || (out.length && hit[best] < least)) break;
+      let end = best;
+      while (end + 1 < grid.length && free[end + 1] && Math.abs(hit[end + 1] - hit[best]) < 1e-12) end++;
+      const k = Math.floor((best + end) / 2);
+      out.push({ price: grid[k], chance: hit[k] });
+      for (let j = 0; j < grid.length; j++) if (lo(grid[j]) <= hi(grid[k]) && hi(grid[j]) >= lo(grid[k])) free[j] = false;
+    }
+    return out;
+  }
 
   /* { tenkan, kijun, dg1, dg2 } → p.ahead giá trị tới; { senkouA, senkouB } → kumoOf(p) giá trị; null nếu đường chưa đủ nến.
    * cloud: mây phía trước (cloudToCome) kèm through, khả năng giá xuyên hẳn qua mây; null nếu không mô phỏng được.
@@ -593,6 +630,7 @@
     out.pass = { dg1: null, dg2: null };
     out.scene = null;
     out.range = null;
+    out.ends = null;
     out.drawn = [];
     if (samples) {
       const { weights, through } = weigh(samples, ahead);
@@ -613,10 +651,12 @@
       const final = out.scene.weights;
       if (turns) for (const x of out.scene.aims) Object.assign(x, landing(x, moving, final, turns));
       for (const key of SIMULATED) out[key] = out[key] && out[key].map((row) => price + atr * weightedMedian(row, final));
+      const cover = p.cover ?? 80; // %: chia 200 cho ra đúng 0,1 và 0,9 ở mặc định (học máy dùng vùng này làm đặc trưng)
       out.range = Array.from({ length: p.ahead }, (_, k) => {
-        const [from, to] = quantiles(samples.map(({ close }) => close[k]), final, [0.1, 0.9]);
+        const [from, to] = quantiles(samples.map(({ close }) => close[k]), final, [(100 - cover) / 200, (100 + cover) / 200]);
         return { from: Math.max(0, price + atr * from), to: price + atr * to };
       });
+      out.ends = { close: samples.map(({ close }) => close[p.ahead - 1]), weights: final }; // giá cuối tầm của từng kịch bản, cho mũi tên giá
     }
     out.senkouA = out.tenkan && out.kijun ? average(out.tenkan, out.kijun) : null;
     for (const key of ["senkouA", "senkouB"]) out[key] = out[key] && out[key].slice(0, kumoOf(p));
@@ -927,39 +967,66 @@
     return { order, main: order[0].chance >= still ? order[0] : null };
   }
 
-  /* Các mũi tên giá cần vẽ, dễ xảy ra nhất đứng đầu: [{ x: vùng đích, null = đi ngang; chance, end: số nến tới đầu mũi tên }].
-   * Đi ngang thì dừng ở vùng thời gian xa nhất, không có thì hết tầm dự báo. */
-  function pathsOf(scene, turns, p) {
-    const still = { x: null, chance: scene.still, end: Math.max(0, ...(turns || []).map((t) => t.h)) || p.ahead };
-    const all = [...mainOf(scene).order.map((x) => ({ x, chance: x.chance, end: x.arrive ?? x.at })), still];
-    return all.sort((a, b) => b.chance - a.chance).filter(({ chance }, k) => !k || chance >= SHOWN);
+  // Mũi tên giá chính đo trên quá khứ (khung Ngày, mặc định ±3%): { tầm: [trúng ±3%, đoán giá đứng yên trúng ±3%] } trên 100 lần.
+  // 120 mã thanh khoản, 2020–2026, mỗi mã cách 10 phiên một lần đo (19.169 lần mỗi tầm), chỉ dùng nến có tới lúc đó (25/12/2026).
+  // Mũi tên chính trúng ngang đoán giá đứng yên: ở sai số ±3% chưa dự phóng tốt hơn được. "Có ít nhất một mũi tên trúng": 72, 65,
+  // 60, 53/100 ở tầm 5, 10, 15, 20.
+  const MEASURED = { 5: [50, 50], 10: [35, 36], 15: [29, 30], 20: [23, 25] };
+  // Hiệu chỉnh % của mũi tên giá chính (khung Ngày, ±3%): % thật ≈ a + b × % mô phỏng. Học trên 2020–2023, kiểm 2024–2026: ở tầm
+  // 10, 15, 20 số mô phỏng báo cao hơn thật 5–8 điểm, hiệu chỉnh còn lệch 1–2 điểm. Tầm 5 và mũi tên phụ số mô phỏng đã khớp
+  // (lệch dưới 1,5 điểm), hiệu chỉnh lại làm lệch hơn, nên giữ nguyên ([0, 1]). Mũi tên phụ không ghi cao hơn mũi tên chính
+  // (người dùng yêu cầu: mũi tên trúng nhiều nhất là dự phóng chính): ở các lần số thô của mũi tên phụ vượt số đã hiệu chỉnh của
+  // mũi tên chính, mũi tên chính vẫn trúng nhiều hơn (tầm 20: 20,8 so với 19,0/100), và hạ về bằng số mũi tên chính làm % sát thật
+  // hơn ở mọi tầm, cả trên 2024–2026 (đo 25/12/2026).
+  const CALIB = { 5: [0, 1], 10: [0.0397, 0.7634], 15: [0.0569, 0.6741], 20: [0.0449, 0.6184] };
+
+  /* Hàm đổi % mô phỏng sang % hiện ra của mũi tên thứ k (chỉ mũi tên chính được hiệu chỉnh), hoặc null khi chưa đo (khung khác
+   * Ngày, sai số khác 3%). Tầm nằm giữa hai tầm đã đo thì nội suy; ngắn hơn / dài hơn tầm đã đo thì lấy tầm gần nhất. */
+  function calibrationOf(res, p) {
+    if (res !== "D" || (p.tol ?? 3) !== 3) return null;
+    const spans = Object.keys(CALIB).map(Number).sort((a, b) => a - b);
+    const n = Math.min(spans[spans.length - 1], Math.max(spans[0], p.ahead));
+    const hi = spans.find((x) => x >= n);
+    const lo = [...spans].reverse().find((x) => x <= n);
+    const w = hi === lo ? 0 : (n - lo) / (hi - lo);
+    const [a, b] = CALIB[lo].map((v, j) => v + w * (CALIB[hi][j] - v));
+    return (raw, k) => (k ? raw : Math.min(0.99, Math.max(0.01, a + b * raw)));
+  }
+
+  /* Câu giải thích của một mũi tên giá. */
+  function destNote(d, k, price, res, p) {
+    const tol = p.tol ?? 3;
+    const way = d.price > price * (1 + tol / 100) ? "cao hơn" : d.price < price * (1 - tol / 100) ? "thấp hơn" : "quanh";
+    const m = res === "D" && tol === 3 ? MEASURED[p.ahead] : null;
+    return (
+      `Giá đóng cửa phiên thứ ${p.ahead} cách đầu mũi tên trong ±${tol}%: ${oddsOf(d.chance)} (đếm trên các đoạn giá cũ giống lúc này, ` +
+      `cân theo các mốc Ichimoku). Đầu mũi tên ${way} giá hiện tại.` +
+      (k ? " Mũi tên phụ không trùng phần trúng với mũi tên trước nên các % không chồng lên nhau." : "") +
+      (m ? ` Đo trên quá khứ: mũi tên chính trúng ±3% ${m[0]}/100 lần (đoán giá đứng yên: ${m[1]}/100).` : "") +
+      " Mũi tên chỉ nơi đến, giá không đi thẳng như vậy."
+    );
   }
 
   /* Chữ luôn hiện ở đầu mũi tên giá. Khung Tháng ghi rõ là ít dữ liệu: số báo ra ở khung này cao hơn thực tế. */
   const tagOf = (chance, res, top) => `≈${Math.round(chance * 20) * 5}%${res === "M" && top ? " · ít dữ liệu" : ""}`;
 
-  function sceneRows({ scene }, level, res, p) {
-    if (!scene) return [{ label: "Kịch bản giá", text: "chưa đủ nến để mô phỏng" }];
-    const { order, main } = mainOf(scene);
-    const rows = order.map((x) => ({
-      label: x === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản",
-      value: level(x),
-      text: `${arrow(x.way)} ${oddsOf(x.chance)}, trong khoảng ${x.at} nến: ${namesOf(x.marks, res)}`,
+  /* Dòng chú thích của mũi tên giá, vùng vận động và kịch bản chạm vùng nào trước. round: làm tròn giá để hiện. */
+  function sceneRows({ ahead, dest, price, level, res, p }, round) {
+    if (!ahead.scene) return [{ label: "Mũi tên giá", text: "chưa đủ nến để mô phỏng" }];
+    const tol = p.tol ?? 3;
+    const rows = dest.map((d, k) => ({
+      label: k ? "Mũi tên phụ" : "Mũi tên chính",
+      value: round(d.price),
+      text:
+        `${arrow(Math.abs(d.price / price - 1) <= tol / 100 ? 0 : d.price - price)} giá phiên ${p.ahead} trong ±${tol}%: ${oddsOf(d.chance)}` +
+        (res === "M" && !k ? " (khung Tháng quá ít dữ liệu, chỉ để tham khảo)" : ""),
     }));
-    const trust = res === "M" ? "thấp: khung Tháng quá ít dữ liệu, chỉ để tham khảo" : !main ? "thấp, dễ đi ngang nhất" : main.chance >= SURE[1] ? "cao" : main.chance >= SURE[0] ? "khá" : "thấp, hai phía gần ngang nhau";
-    rows.push({ label: "Độ tin cậy", text: `${trust}; ${oddsOf(scene.still)} không chạm vùng nào trong ${p.ahead} nến` });
+    const { from, to } = ahead.range[ahead.range.length - 1];
+    rows.push({ label: `${p.cover ?? 80}% số lần trong`, value: round(from), to: round(to) });
+    const { order } = mainOf(ahead.scene);
+    const touch = order.map((x) => `${arrow(x.way)} ${sizeOf(round(level(x)))} ${oddsOf(x.chance)} (khoảng ${x.at} nến: ${namesOf(x.marks, res)})`);
+    rows.push({ label: "Chạm vùng trước", text: [...touch, `không chạm vùng nào ${oddsOf(ahead.scene.still)}`].join("; ") });
     return rows;
-  }
-
-  /* Câu giải thích của một kịch bản. */
-  function sceneNote(x, res) {
-    const walls = [...new Set(x.walls.map((m) => m.name))];
-    return (
-      `Giá chạm vùng này trước vùng phía ${x.way > 0 ? "dưới" : "trên"}: ${oddsOf(x.chance)}, thường trong ${x.at} nến đầu. Vùng gồm ${namesOf(x.marks, res)}.` +
-      (walls.length ? ` Trên đường gặp ${walls.join(", ")}: giá dễ chững ở đó.` : "") +
-      (x.turn ? ` Mũi tên dừng ở nến thứ ${x.arrive}, chỗ các số đếm Ichimoku (9, 17, 26...) từ đỉnh, đáy gần nhất rơi vào.` : "") +
-      " Mũi tên chỉ nơi đến, giá không đi thẳng như vậy."
-    );
   }
 
   /* Dòng "Bollinger": hai mép dải, dải đang co hay phình, giá ở đâu trong dải. null = chưa đủ nến. */
@@ -1072,8 +1139,7 @@
         name: `${label[key]} dự phóng`,
         note: (at) => `${guessOf(key, ahead.cloud, p)} ${trustNote(at - (i0 - last), sure, atr, price)}`,
         bold: Math.min(BOLD, values.length),
-        dash: true,
-        arrow: true,
+        dash: true, // không đầu mũi tên: chỉ mũi tên giá trắng có (xem đầu file)
         straight: true, // vẽ thành vài đoạn ngang / chéo thẳng như đường trong lịch sử (người dùng chọn ngày 22/12/2026)
         steps, // ...và chỉ bẻ chéo ở nến mà công thức đổi (24/12/2026), xem stepsOf
         fit: true,
@@ -1084,31 +1150,37 @@
     out.pricePath = null;
     out.priceRange = null;
     const level = (x) => Math.max(0, price + (x.goal ?? x.way * x.away) * atr); // goal: chỉ có khi tính vùng thời gian
+    let dest = [];
     if (ahead.scene) {
-      const { main } = mainOf(ahead.scene);
-      const scene = pathsOf(ahead.scene, turns, p).map(({ x, chance, end }, k) => {
-        const to = x ? level(x) : price;
-        return {
-          points: Array.from({ length: end + 1 }, (_, h) => ({ i: last + h, price: price + ((to - price) * h) / end })),
-          tag: tagOf(chance, res, !k),
-          label: x ? `Kịch bản ${arrow(x.way)} ${oddsOf(chance)}:` : `Đi ngang ${oddsOf(chance)}:`,
-          name: !x ? "Kịch bản đi ngang" : x === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản giá",
-          note: x ? sceneNote(x, res) : `Giá không chạm vùng đích nào trong ${p.ahead} nến: ${oddsOf(chance)}. Mũi tên vẽ ngang mức giá hiện tại, thực tế giá vẫn dao động quanh đó.`,
-          bold: BOLD,
-          thin: k > 0, // chỉ kịch bản dễ xảy ra nhất được vẽ dày
+      const tol = (p.tol ?? 3) / 100;
+      // % hiện ra đã hiệu chỉnh theo số đo quá khứ (CALIB); mũi tên phụ lọc theo % hiện ra, như người dùng đặt ở "Vẽ từ"
+      const fix = calibrationOf(res, p);
+      dest = destinations(ahead.ends, price, atr, ahead.range[p.ahead - 1], tol, p.arrows ?? 3, 0)
+        .map((d, k) => ({ ...d, raw: d.chance, chance: fix ? fix(d.chance, k) : d.chance }))
+        .map((d, k, all) => (k ? { ...d, chance: Math.min(d.chance, all[0].chance) } : d)) // mũi tên chính luôn ghi % cao nhất
+        .filter((d, k) => !k || d.chance >= (p.least ?? 10) / 100);
+      out.pricePath = {
+        lines: dest.map((d, k) => ({
+          points: Array.from({ length: p.ahead + 1 }, (_, h) => ({ i: last + h, price: price + ((d.price - price) * h) / p.ahead })),
+          tag: tagOf(d.chance, res, !k),
+          label: `${k ? "Mũi tên phụ" : "Mũi tên chính"} ${oddsOf(d.chance)}, giá phiên ${p.ahead}`,
+          name: k ? "Mũi tên giá phụ" : "Mũi tên giá chính",
+          note: destNote(d, k, price, res, p),
+          bold: BOLD, // 10 nến đầu đậm, sau đó nhạt (người dùng chọn)
+          thin: k > 0, // chỉ mũi tên trúng nhiều nhất được vẽ dày
+          fade: FADES[Math.min(k, FADES.length - 1)],
           dash: true,
           arrow: true,
           fit: true,
-        };
-      });
-      out.pricePath = { lines: scene };
+        })),
+      };
       out.priceRange = {
         bands: [
           {
             points: [{ from: price, to: price }, ...ahead.range].map((r, h) => ({ i: last + h, ...r })),
             fit: { from: price - FIT * atr, to: price + FIT * atr },
-            name: "Khoảng giá dự phóng",
-            note: "8 trên 10 kịch bản có giá nằm giữa hai mép của khoảng này. Đo trên quá khứ cũng khoảng 8 trên 10 lần.",
+            name: "Vùng vận động",
+            note: `${(p.cover ?? 80) / 10} trên 10 kịch bản có giá nằm giữa hai mép của vùng này. Đo trên quá khứ với vùng 80%: cũng khoảng 8 trên 10 lần.`,
           },
         ],
       };
@@ -1133,7 +1205,6 @@
               name: "Đường tới khe mây",
               note: `Giá vừa vượt mây, mây phía trước mỏng và đổi màu sau ${gap.k} nến. Đo trên quá khứ, giá đi về khe không nhiều hơn đi hướng ngược lại.`,
               dash: true,
-              arrow: true,
               fit: true,
             },
           ],
@@ -1193,7 +1264,15 @@
 
     const now = { dg1: out.dg1[last], dg2: out.dg2[last] };
     out.past = ctx && ctx.past ? { lines: pastOf(candles, p, ctx, out) } : null;
-    out.info = { res, p, price, atr, now, ahead, turns, level, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p) };
+    const hit = res === "D" && (p.tol ?? 3) === 3 ? MEASURED[p.ahead] || null : null; // số đo của mũi tên chính, chỉ có ở khung Ngày, ±3%
+    out.info = { res, p, price, atr, now, ahead, turns, level, dest, hit, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p) };
+
+    // Tổng hợp hướng giá (tong-hop.js): phiếu các phương pháp, học máy, ô nhỏ. Mũi tên và đường giữa vùng của nó gộp vào mũi tên giá
+    // trắng ngày 25/12/2026 (người dùng yêu cầu). Chỉ tính khi đang vẽ trên biểu đồ (có ctx.closes để lấy VNINDEX); dự phóng cũ, test,
+    // backtest bỏ qua cho nhẹ.
+    const extra = globalThis.TongHop && ctx && typeof ctx.closes === "function" ? globalThis.TongHop.outlook(candles, out.info, p, ctx) : null;
+    out.outlook = null; // plot chỉ để bật tắt ô nhỏ, không vẽ gì
+    out.info.outlook = extra ? extra.info : null;
     return out;
   }
 
@@ -1270,15 +1349,28 @@
     return lines;
   }
 
+  /* Mục "Đo trên quá khứ" của bảng cài đặt: số đo của từng phần, để người dùng biết nên tin tới đâu. */
+  function measuredTable() {
+    const band = { 5: 80, 10: 79, 15: 79, 20: 79 }; // vùng vận động 80% chứa giá thật (120 mã, khung Ngày, 2020–2026)
+    const rows = Object.keys(band).map((h) => {
+      const m = MEASURED[h];
+      return [`${h} nến`, m ? `${m[0]}/100` : "—", m ? `${m[1]}/100` : "—", `${band[h]}/100`];
+    });
+    const ml = globalThis.HocMayModel && globalThis.HocMayModel.measured;
+    const notes = [
+      "120 mã thanh khoản, khung Ngày; mỗi lần đo chỉ dùng nến có tới lúc đó. Khung khác chưa đo.",
+      "Hướng gộp của ô Tổng hợp (phiếu các phương pháp): đúng chiều sau N phiên khoảng 50/100.",
+      "Kịch bản chạm vùng nào trước (dòng Chạm vùng trước): báo 65% thì đúng khoảng 66% (tầm 10 nến, 60 mã 2014–2026).",
+    ];
+    if (ml) notes.push(`Học máy, tin cao (chạm +1 ATR trước −1 ATR trong 10 phiên): đúng ${ml.strong.dev.pct}/100 (${ml.devYears}), ${ml.strong.check.pct}/100 (${ml.checkYears}).`);
+    return { head: ["Tầm", "Mũi tên chính trúng ±3%", "Đoán giá đứng yên trúng ±3%", "Vùng vận động 80% chứa giá"], rows, notes };
+  }
+
   function legend(out) {
     if (!out.info) return [];
-    const { res, p, price, now, ahead, level, gap, support, resistance, trend, frames, bands, signals } = out.info;
+    const { res, p, price, now, ahead, gap, support, resistance, trend, frames, bands, signals } = out.info;
     const round = (v) => (v >= 10000 ? Math.round(v) : v); // giá cổ phiếu tính bằng đồng: bỏ số lẻ
-    const rows = sceneRows(ahead, (x) => round(level(x)), res, p);
-    if (ahead.range) {
-      const { from, to } = ahead.range[ahead.range.length - 1];
-      rows.push({ label: "80% số lần trong", value: round(from), to: round(to) });
-    }
+    const rows = sceneRows(out.info, round);
     rows.push(cloudRow(ahead.cloud, res, p));
     const pass = passRow(ahead, now, price, res, p);
     if (pass) rows.push(pass);
@@ -1316,18 +1408,50 @@
     frames: true,
     // Dự phóng chạy nền (người dùng yêu cầu 24/12/2026): bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku thì vẫn tính đủ,
     // nhưng chỉ vẽ các phần này; các đường Ichimoku ẩn đi. Xem priceOnly, quiet trong chart-indicators.js.
-    priceOnly: ["pricePath", "priceRange", "past", "drawnAhead"],
+    priceOnly: ["pricePath", "priceRange", "outlook", "past", "drawnAhead"],
+    needs: () => ["HOSE:VNINDEX"], // phiếu VNINDEX và tương quan của phần Tổng hợp
+    // Ô nhỏ Tổng hợp ở góc khung giá; ẩn hiện theo plot "outlook" (nút Giá, tab Hiển thị).
+    card: (out, p) => (out.info && out.info.outlook && globalThis.TongHop ? globalThis.TongHop.card(out.info.outlook, p) : null),
+    cardPlot: "outlook",
     params: [
       ...base.params,
-      { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 10, min: 1, max: 26 },
+      { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 10, min: 1, max: 26, hint: "N: mũi tên giá chỉ giá ở nến thứ N; 10 nến đầu vẽ đậm" },
       { key: "kumo", short: "Mây tới", label: "Mây dự phóng, nối sau phần mây đã biết (nến, không dài hơn số nến dự phóng)", type: "int", default: 10, min: 1, max: 26 },
       { key: "thin", short: "Mây mỏng", label: "Mây mỏng khi dày dưới (ATR)", type: "number", default: 1, min: 0.1, max: 5, step: 0.1 },
       { key: "zone", short: "Vùng", label: "Vùng đỡ/cản: các mốc cách nhau tối đa (ATR)", type: "number", default: 0.5, min: 0.1, max: 3, step: 0.1 },
+      { key: "tol", short: "Sai số", label: "Mũi tên giá: sai số tính là trúng (±%)", type: "number", default: 3, min: 0.5, max: 15, step: 0.5, hint: "giá đóng cửa nến thứ N cách đầu mũi tên trong khoảng này là trúng" },
+      { key: "arrows", short: "Số mũi tên", label: "Mũi tên giá: tối đa (mũi tên)", type: "int", default: 3, min: 1, max: 5, hint: "mũi tên chính luôn vẽ; các mũi tên sau vẽ mảnh, nhạt dần" },
+      { key: "least", short: "Vẽ từ", label: "Mũi tên phụ: chỉ vẽ khi khả năng trúng từ (%)", type: "int", default: 10, min: 1, max: 50, hint: "mũi tên phụ ít khả năng hơn mức này thì bỏ cho đỡ rối" },
+      { key: "cover", short: "Độ phủ", label: "Vùng vận động: chứa bao nhiêu % kịch bản", type: "int", default: 80, min: 50, max: 95, hint: "vùng 80% đo trên quá khứ chứa giá thật khoảng 80/100 lần" },
+    ],
+    // Bảng cài đặt chia mục (nút ⚙ cuối thanh Dự phóng, người dùng yêu cầu 25/12/2026 "một bảng khoa học"): mỗi mục một tab gồm tham số
+    // và phần vẽ của nó; mục có table chỉ để đọc. Tham số, phần vẽ không nằm trong mục nào thì hiện ở mục đầu (chart-indicators.js).
+    sections: [
+      {
+        title: "Dự phóng giá",
+        note: "Mũi tên chỉ mức giá ở nến thứ N, luôn nằm trong vùng vận động. % là khả năng giá đóng cửa nến đó cách đầu mũi tên trong ±sai số. Mũi tên trúng nhiều nhất vẽ đậm, các mũi tên sau mảnh và nhạt dần.",
+        params: ["ahead", "tol", "arrows", "least", "cover"],
+        plots: ["pricePath", "priceRange", "outlook", "past"],
+      },
+      {
+        title: "Ichimoku",
+        note: "Bộ số và đường dự phóng của Tenkan, Kijun, mây, dao găm. Đổi bộ số thì vùng đích, kịch bản và mũi tên giá đều tính lại.",
+        params: [...base.params.map((x) => x.key), "kumo"],
+        plots: [...base.plots.map((x) => x.key), "forecast", "cloudAhead"],
+      },
+      {
+        title: "Mốc và vùng",
+        note: "Các mốc giá dùng để chọn vùng đích và cân trọng số kịch bản.",
+        params: ["thin", "zone"],
+        plots: ["thinClouds", "gap", "zones", "trendlines", "drawnAhead", "bandUpper", "bandLower"],
+      },
+      { title: "Đo trên quá khứ", table: () => measuredTable() },
     ],
     plots: [
       ...base.plots.map((x) => (COLORS[x.key] ? { ...x, color: COLORS[x.key] } : x)),
-      { key: "priceRange", label: "Khoảng giá dự phóng (80% số lần)", type: "draw", color: "#ffffff", visible: false, reach: (p) => p.ahead },
-      { key: "pricePath", label: "Kịch bản giá", type: "draw", weight: 4, color: "#ffffff", reach: (p) => p.ahead },
+      { key: "priceRange", label: (p) => `Vùng vận động (${p.cover ?? 80}% kịch bản)`, type: "draw", color: "#ffffff", reach: (p) => p.ahead },
+      { key: "pricePath", label: (p) => `Mũi tên giá (giá nến thứ ${p.ahead}, ±${p.tol ?? 3}%)`, type: "draw", weight: 4, color: "#ffffff", reach: (p) => p.ahead },
+      { key: "outlook", label: "Ô Tổng hợp", type: "draw" },
       { key: "forecast", label: "Đường Ichimoku dự phóng", type: "draw", weight: 3, reach: (p) => p.ahead },
       {
         key: "cloudAhead",

@@ -11,7 +11,7 @@ from .. import db
 from ..services import market_index, sector_index, stock_panel
 from ..services.dnse import BAR_RESOLUTIONS, SECOND_RESOLUTIONS, DnseError
 from ..services.history import HistoryError
-from ..services.tradingview import MARKETS
+from ..services.tradingview import MARKETS, TradingViewError
 from ..services.vps import VpsError
 
 bp = Blueprint("api", __name__)
@@ -24,6 +24,7 @@ SSE_KEEPALIVE = 15  # giây: gửi dòng chú thích để proxy/trình duyệt 
 RRG_PUSH_INTERVAL = 1.0  # giây: RRG realtime đẩy tối đa một lần mỗi giây (mỗi lần tính ~50 ms)
 MAX_GROUP_QUERY = 50  # ký tự: từ khóa lọc của trang Nhóm ngành
 MAX_GROUP_OFFSET = 1000  # nhóm: chặn offset vô lý (hiện có 40 nhóm)
+CURVE_WORKERS = 5  # luồng lấy song song lịch sử các kỳ hạn của đường cong lãi suất (đo 26/12/2026: 9 kỳ hạn TPCP ~2,8 s)
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +116,50 @@ def groups_list():
     return jsonify(groups_svc.board_page(current_app.extensions["groups"].data(), q, offset, limit))
 
 
+# ---------- Trang chủ (services/home.py) ----------
+def home_service():
+    return current_app.extensions["home"]
+
+
+@bp.get("/home/<block>")
+def home_block(block):
+    """GET /api/home/world | market | board | depth | story | events — từng khối của trang chủ, khối nào lỗi nguồn chỉ khối đó báo lỗi.
+
+    world: chỉ số thế giới; market: thống kê từng sàn; board: bản đồ, mã kéo đè, ngành, danh sách nhanh; depth: mức giảm từ đỉnh,
+    độ rộng, khối ngoại, định giá; story: tiêu đề, ô số chính, nhận định theo quy tắc; events: lịch sự kiện.
+    """
+    svc = home_service()
+    blocks = {"world": svc.world, "market": svc.market, "board": svc.board, "depth": svc.depth, "story": svc.story}
+    if block == "events":
+        return jsonify(items=svc.events())
+    if block not in blocks:
+        return jsonify(error="Không có khối này"), 404
+    if block == "board":  # ?watch=VIC,HPG: chỉ gửi giá các mã đang theo dõi, không gửi cả ~1.540 mã
+        return jsonify(svc.board([s for s in request.args.get("watch", "").upper().split(",") if s][:200]))
+    return jsonify(blocks[block]())
+
+
+@bp.get("/home/chart/<code>")
+def home_chart(code):
+    """GET /api/home/chart/VNINDEX?days=1|5 — nến 5 phút trong ngày của VNINDEX, VN30, UPCOM, kèm giá đóng cửa phiên trước (ref)."""
+    return jsonify(home_service().chart(code.upper(), _int_arg("days", 1, 1, 5)))
+
+
+@bp.put("/home/events")
+def home_save_events():
+    """PUT /api/home/events {items: [{date: "2026-12-28", text}]} — thay cả lịch sự kiện."""
+    body = request.get_json(silent=True)
+    return jsonify(items=home_service().save_events(body.get("items") if isinstance(body, dict) else None))
+
+
+@bp.get("/moved")
+def moved():
+    """GET /api/moved — {"HNX:SHS": "HOSE:SHS"}: mã đã đổi sàn, để trình duyệt sửa danh mục theo dõi, tab, hình vẽ đã lưu."""
+    from ..services import store
+
+    return jsonify(tickers=store.moved_tickers())
+
+
 @bp.get("/markets")
 def markets():
     return jsonify(
@@ -167,6 +212,189 @@ def commodities():
         .all()
     )
     return jsonify(source="TradingView", **cm.board(quotes, cm.resolve_related(rows)))
+
+
+@bp.get("/rates")
+def rates():
+    """GET /api/rates — danh sách lãi suất theo mục (trang /lai-suat): điều hành NHNN, OMO, liên ngân hàng, TPCP, ngân
+    hàng thương mại, Mỹ, thế giới.
+
+    Mỗi mục: key, name, desc, items. Mỗi dòng: key, name, ticker (mã TradingView hoặc null), kind, step, live (có số
+    realtime), value (%/năm), digits, change_bp (bp, so với phiên/kỳ trước), as_of (ngày của số; số realtime là null).
+    `missing`: khóa không có số. `errors`: nguồn lỗi (TradingView, Dữ Liệu Kinh Tế), các nguồn còn lại vẫn trả; mọi nguồn
+    đều lỗi -> 502. `default`: đường chính và đường so sánh khi mở trang lần đầu; `max_compare`: số đường so sánh tối đa.
+    """
+    from ..services import rates as rt
+
+    errors, quotes = [], []
+    try:
+        quotes = tv().rates(rt.TICKERS)
+    except TradingViewError as exc:
+        errors.append(f"TradingView: {exc}")
+    tables, dlkt_errors = current_app.extensions["dulieukinhte"].tables(rt.TABLES_USED)
+    errors += dlkt_errors
+    if not quotes and not tables:
+        return jsonify(error="; ".join(errors) or "Không có số liệu"), 502
+    return jsonify(errors=errors, **rt.board(quotes, tables))
+
+
+def _rate_bars(item):
+    """Nến ngày của một loại lãi suất theo nguồn của nó (TradingView hoặc Dữ Liệu Kinh Tế)."""
+    from ..services import rates as rt
+    from ..services.dulieukinhte import DlktError
+
+    if item.ticker:
+        return tv().daily_history(item.ticker)
+    points = rt.dlkt_points(item, {item.table: current_app.extensions["dulieukinhte"].table(item.table)})
+    if points is None:
+        raise DlktError(f"Dữ Liệu Kinh Tế không còn chuỗi {item.sid} ({item.name}): có thể đã đổi cấu trúc bảng")
+    return rt.bars_of(points)
+
+
+@bp.get("/rates/history/<key>")
+def rate_history(key):
+    """GET /api/rates/history/vn-10y — lịch sử một loại lãi suất (đồ thị đường) và thông tin cơ bản.
+
+    points: [{time (unix giây, 00:00 UTC của ngày), value (%/năm)}] tăng dần; step: true thì vẽ bậc thang (chỉ đổi ở ngày
+    công bố); live: có số realtime; source: {name, url}; prev_label: "so với" gì. stats: xem rates.stats. Khóa lạ -> 400;
+    nguồn lỗi -> 502.
+    """
+    from ..services import rates as rt
+
+    item = rt.get(key)
+    # đang có người xem realtime thì ghép số mới nhất (chỉ mã TradingView)
+    quote = current_app.extensions["rate_quotes"].quote(item.ticker) if item.ticker else None
+    return jsonify(**rt.history(item, _rate_bars(item), quote))
+
+
+@bp.get("/rates/omo")
+def rate_omo():
+    """GET /api/rates/omo — thanh khoản thị trường mở (NHNN qua Dữ Liệu Kinh Tế): bơm/hút ròng từng phiên, cộng dồn 5 và
+    20 phiên, OMO và tín phiếu đang lưu hành (tỷ đồng), lãi suất trúng thầu mỗi kỳ hạn. Xem rates.omo. Nguồn lỗi -> 502."""
+    from ..services import rates as rt
+
+    return jsonify(**rt.omo(current_app.extensions["dulieukinhte"].table("omo")))
+
+
+@bp.get("/rates/deposits")
+def rate_deposits():
+    """GET /api/rates/deposits — lãi suất tiết kiệm các ngân hàng (Stockbiz): kênh online, counter (tại quầy), mỗi ngân
+    hàng kèm ngày áp dụng; tóm tắt mỗi kỳ hạn (thấp, cao nhất, trung vị, bình quân Big4). Xem rates.deposit_board.
+
+    Stockbiz lỗi thì lấy bảng tại quầy của CafeF và ghi lý do vào trường ``fallback`` (giao diện hiện rõ). Cả hai lỗi -> 502."""
+    from ..services import rates as rt
+    from ..services.cafef import CafefError
+    from ..services.stockbiz import StockbizError
+
+    try:
+        return jsonify(**rt.deposit_board(current_app.extensions["stockbiz"].deposits()))
+    except StockbizError as exc:
+        primary = str(exc)
+    try:
+        raw = current_app.extensions["cafef"].deposits()
+    except CafefError as exc:
+        raise CafefError(f"{primary}; dự phòng cũng lỗi: {exc}") from exc
+    note = f"{primary}. Đang dùng CafeF: chỉ có lãi suất tại quầy, không có ngày áp dụng từng ngân hàng."
+    return jsonify(**rt.deposit_board(raw, source=rt.CAFEF, fallback=note))
+
+
+@bp.get("/rates/curve/<kind>")
+def rate_curve(kind):
+    """GET /api/rates/curve/tpcp | lnh — đường cong lãi suất theo kỳ hạn: mức mới nhất và mức 1 tuần, 1 tháng, 1 năm trước
+    (rates.curve). Lấy song song lịch sử các kỳ hạn (TradingView giữ 300 giây); kỳ hạn lỗi thì để trống và ghi vào
+    errors, mọi kỳ hạn lỗi -> 502."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ..services import rates as rt
+    from ..services.dulieukinhte import DlktError
+
+    items = rt.curve_items(kind)  # kind lạ -> ValueError -> 400
+    app = current_app._get_current_object()
+
+    def fetch(item):
+        with app.app_context():
+            try:
+                return _rate_bars(item), None
+            except (TradingViewError, DlktError) as exc:
+                return None, exc
+
+    with ThreadPoolExecutor(max_workers=CURVE_WORKERS) as pool:
+        results = list(pool.map(fetch, items))
+    failed = [(it, exc) for it, (_, exc) in zip(items, results) if exc]
+    errors = [f"{it.name}: {exc}" for it, exc in failed]
+    if len(failed) == len(items):
+        raise type(failed[0][1])("; ".join(errors))
+    return jsonify(errors=errors, **rt.curve(kind, {it.key: bars for it, (bars, _) in zip(items, results)}))
+
+
+@bp.get("/rates/banks")
+def rate_banks():
+    """GET /api/rates/banks — lợi suất tài sản sinh lời, chi phí vốn, NIM từng ngân hàng ở quý mới nhất (báo cáo tài chính,
+    Vietnam Bank Reports), kèm thay đổi so với quý trước. Xem rates.bank_yields. Nguồn lỗi -> 502."""
+    from ..services import rates as rt
+
+    return jsonify(**rt.bank_yields(current_app.extensions["bankreports"].raw()))
+
+
+@bp.get("/rates/stream")
+def rate_stream():
+    """GET /api/rates/stream?keys=vn-tai-cap-von,fed — Server-Sent Events, số lãi suất realtime (websocket báo giá
+    TradingView, một kết nối cho cả app).
+
+    Sự kiện `status`: {state: idle|connecting|connected|error, error}. Sự kiện `rate`: một dòng danh sách {key, value,
+    change_bp, time (unix giây của số cuối, số vĩ mô là null), session} mỗi khi số đổi; mở luồng thì gửi ngay số đã có.
+    Sự kiện `line` (chỉ các khóa trong `keys`: những đường đang vẽ, tối đa 1 + MAX_COMPARE): {key, point {time, value},
+    stats} như /api/rates/history sau khi ghép số realtime. Khóa không có số realtime (số NHNN, HNX qua Dữ Liệu Kinh Tế)
+    được nhận nhưng không có sự kiện `line`. Khóa lạ -> 400.
+    """
+    from ..services import rates as rt
+
+    keys = list(dict.fromkeys(k.strip() for k in (request.args.get("keys") or "").split(",") if k.strip()))
+    if len(keys) > 1 + rt.MAX_COMPARE:
+        raise ValueError(f"Tối đa {1 + rt.MAX_COMPARE} đường mỗi lần")
+    charted = {rt.get(k).ticker for k in keys} - {None}
+    by_ticker = {it.ticker: it for it in rt.ITEMS if it.ticker}
+    feed = current_app.extensions["rate_quotes"]
+    client = tv()
+    sub = feed.subscribe()
+
+    def event(ticker):
+        quote = feed.quote(ticker)
+        item = by_ticker.get(ticker)
+        if quote is None or item is None:
+            return ""
+        out = _sse("rate", rt.live_row(item, quote))
+        if ticker in charted:
+            try:  # lịch sử thường đã nằm trong bộ nhớ (trang vừa tải); lỗi thì vẫn gửi dòng danh sách
+                out += _sse("line", rt.line(item, client.daily_history(ticker), quote))
+            except TradingViewError as exc:
+                log.warning("Lãi suất realtime: không lấy được lịch sử %s: %s", ticker, exc)
+        return out
+
+    def events():
+        try:
+            yield "retry: 3000\n\n"
+            last_status = feed.status()
+            yield _sse("status", last_status)
+            for ticker in feed.tickers:  # số đã có trong bộ nhớ: gửi ngay
+                yield event(ticker)
+            while True:
+                dirty, status_changed = sub.wait(SSE_KEEPALIVE)
+                if status_changed and feed.status() != last_status:
+                    last_status = feed.status()
+                    yield _sse("status", last_status)
+                for ticker in dirty:
+                    yield event(ticker)
+                if not dirty and not status_changed:
+                    yield ": keep-alive\n\n"
+        finally:
+            feed.unsubscribe(sub)
+
+    resp = Response(events(), mimetype="text/event-stream")
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["X-Accel-Buffering"] = "no"
+    resp.call_on_close(lambda: feed.unsubscribe(sub))  # trình duyệt đóng trước khi generator kịp chạy
+    return resp
 
 
 def _symbol_info(ticker):
@@ -430,23 +658,191 @@ def panel_trades(ticker):
     return jsonify(ticker=ticker, source="DNSE", **stock_panel.summarize_trades(trades, exchange, day))
 
 
-@bp.get("/filter")
-def filter_screen():
-    """GET /api/filter?type=price_cross_sma&period=5&direction=up
-
-    Lọc cổ phiếu trong nước theo điều kiện kỹ thuật, tính trên kho nến nội bộ.
-    """
+def _filter_run(spec, live, symbols=None):
+    """Chạy bộ lọc; kho nến trống thì 503 thay vì 500. symbols: chỉ xét các mã này và trả đủ kết quả từng mã ở `tracked`."""
     from ..services import filters
 
+    try:
+        if symbols is None:
+            return jsonify(filters.run(spec, live=live))
+        return jsonify(filters.run(spec, live=live, only=symbols, track=symbols))
+    except LookupError as exc:
+        return jsonify(error=str(exc)), 503
+
+
+MAX_FILTER_SYMBOLS = 500  # trang Quản lý danh mục gửi mọi mã trong danh mục khách
+
+
+def _filter_symbols(raw):
+    """["HOSE:FPT", "vnm"] -> ["FPT", "VNM"] (dạng mã của kho nến); sai thì ValueError."""
+    if not isinstance(raw, list) or len(raw) > MAX_FILTER_SYMBOLS or not all(isinstance(x, str) for x in raw):
+        raise ValueError(f"symbols phải là danh sách tối đa {MAX_FILTER_SYMBOLS} mã")
+    out = []
+    for x in raw:
+        sym = x.strip().upper().split(":")[-1]
+        if not re.fullmatch(r"[A-Z0-9]{1,20}", sym):
+            raise ValueError(f"Mã không hợp lệ: {x!r}")
+        out.append(sym)
+    return sorted(set(out))
+
+
+def saved_filters_svc():
+    return current_app.extensions["saved_filters"]
+
+
+@bp.get("/filters/saved")
+def saved_filters_list():
+    """GET /api/filters/saved — bộ lọc đã lưu theo thứ tự: {items: [{id, no, name, spec, text, count, created, updated, uses}],
+    uses: {signals, portfolio} (id bộ lọc đang dùng cho từng chức năng hoặc null), max, functions}."""
+    return jsonify(saved_filters_svc().overview())
+
+
+@bp.post("/filters/saved")
+def saved_filters_create():
+    """POST /api/filters/saved  {"name": "Ngân hàng vượt mây", "spec": {"conditions": [...], "logic": "all", ...}} — lưu thành
+    bộ lọc mới ở cuối danh sách; không gửi tên thì đặt "Bộ lọc N". Trả bộ lọc vừa lưu và danh sách mới."""
+    body = _json_body()
+    item = saved_filters_svc().create(body.get("spec"), body.get("name"))
+    return jsonify(item=item, **saved_filters_svc().overview()), 201
+
+
+@bp.put("/filters/saved/<int:fid>")
+def saved_filters_update(fid):
+    """PUT /api/filters/saved/3  {"name": "..."} đổi tên, {"spec": {...}} ghi đè điều kiện, gửi cả hai cũng được."""
+    body = _json_body()
+    if "name" not in body and "spec" not in body:
+        raise ValueError("Gửi name và/hoặc spec")
+    item = saved_filters_svc().update(fid, name=body.get("name"), spec=body.get("spec"))
+    return jsonify(item=item, **saved_filters_svc().overview())
+
+
+@bp.delete("/filters/saved/<int:fid>")
+def saved_filters_delete(fid):
+    """DELETE /api/filters/saved/3 — xóa; chức năng đang dùng bộ lọc này thì thôi dùng."""
+    saved_filters_svc().delete(fid)
+    return jsonify(saved_filters_svc().overview())
+
+
+@bp.put("/filters/saved/order")
+def saved_filters_order():
+    """PUT /api/filters/saved/order  {"ids": [3, 1, 2]} — đặt lại số thứ tự (phải đủ mọi bộ lọc)."""
+    saved_filters_svc().reorder(_json_body().get("ids"))
+    return jsonify(saved_filters_svc().overview())
+
+
+@bp.put("/filters/saved/uses")
+def saved_filters_uses():
+    """PUT /api/filters/saved/uses  {"signals": 3} hoặc {"portfolio": null} — chọn bộ lọc dùng cho trang Tín hiệu (lọc thêm ứng
+    viên điểm mua) hoặc trang Quản lý danh mục (đánh dấu mã đạt / không đạt)."""
+    saved_filters_svc().set_uses(_json_body())
+    return jsonify(saved_filters_svc().overview())
+
+
+@bp.get("/filter")
+def filter_screen():
+    """GET /api/filter?type=price_cross_sma&period=5&direction=up — dạng cũ (một điều kiện giá cắt SMA), giữ cho link cũ.
+
+    Chạy bằng engine mới với tiêu chí price_cross_ma (SMA, trong 1 phiên). Lọc nhiều điều kiện: POST /api/filter/run."""
     ftype = request.args.get("type", "price_cross_sma")
     if ftype != "price_cross_sma":
-        raise ValueError(f"Loại bộ lọc chưa hỗ trợ: {ftype}")
-    period = _int_arg("period", 5, 1, 400)
+        raise ValueError(f"Loại bộ lọc chưa hỗ trợ: {ftype} (dùng POST /api/filter/run)")
+    period = _int_arg("period", 5, 2, 200)
     direction = request.args.get("direction", "up")
-    items = filters.price_cross_sma(period, direction=direction)
-    return jsonify(
-        type=ftype, period=period, direction=direction, count=len(items), items=items
-    )
+    if direction not in ("up", "down"):
+        raise ValueError("direction phải là 'up' hoặc 'down'")
+    spec = {"conditions": [{"id": "price_cross_ma", "params": {"kind": "SMA", "n": period, "direction": direction, "within": 1}}]}
+    return _filter_run(spec, live=False)
+
+
+@bp.get("/filter/catalog")
+def filter_catalog():
+    """GET /api/filter/catalog — danh mục tiêu chí (ba nhóm Kỹ thuật, Cơ bản, Dòng tiền), bộ lọc mẫu, sàn, nhóm ngành.
+
+    Mỗi tiêu chí: id, group, section, label, desc, unit, needs (fundamental | live | null), params [{key, label, type
+    (int | float | choice), default, min, max, step, options, optional}]. Đủ để giao diện (hoặc trợ lý AI) dựng điều kiện."""
+    from ..services import filters
+    from ..services.filter_criteria import public_catalog
+    from ..services.groups import GROUP_NAMES
+
+    return jsonify(**public_catalog(), exchanges=list(filters.EXCHANGES), sectors=GROUP_NAMES,
+                   limits={"conditions": filters.MAX_CONDITIONS, "results": filters.MAX_LIMIT})
+
+
+@bp.post("/filter/run")
+def filter_run():
+    """POST /api/filter/run  {"conditions": [{"id": "rsi_range", "params": {"min": 50, "max": 70}}], "logic": "all",
+    "exchanges": ["HOSE"], "groups": ["Ngân hàng"], "limit": 200, "live": "auto"}  hoặc  {"preset": "breakout_volume"}
+
+    hoặc  {"saved": 3, "symbols": ["FPT", "HOSE:VNM"]}
+
+    logic: all (thỏa tất cả) | any (ít nhất một) | min (ít nhất min_match); điều kiện có "required": true thì luôn phải đạt.
+    live: auto (giá trong phiên VPS khi đang giờ giao dịch), true, false (chỉ nến cuối ngày của kho).
+    saved: chạy bộ lọc đã lưu số đó (/api/filters/saved). symbols: chỉ xét các mã này (tối đa 500), `tracked` có kết quả từng mã
+    kể cả mã không đạt (trang Quản lý danh mục đánh dấu mã trong danh mục).
+    Trả mã đạt sắp theo điểm (số điều kiện đạt) rồi GTGD TB20; giá theo đồng, xem filters.run."""
+    body = _json_body()
+    live = body.pop("live", "auto")
+    if live not in ("auto", True, False):
+        raise ValueError("live phải là auto, true hoặc false")
+    symbols = _filter_symbols(body.pop("symbols")) if body.get("symbols") is not None else None
+    if body.get("saved") is not None:
+        fid = body.pop("saved")
+        if isinstance(fid, bool) or not isinstance(fid, int):
+            raise ValueError("saved phải là số của bộ lọc đã lưu")
+        item = saved_filters_svc().get(fid)
+        body = {**item["spec"], "name": f"{item['no']}. {item['name']}", **({"limit": body["limit"]} if "limit" in body else {})}
+    return _filter_run(body, live, symbols)
+
+
+def signals_svc():
+    return current_app.extensions["signals"]
+
+
+def _signals_call(fn, *args):
+    """Lỗi riêng của trang Tín hiệu -> mã HTTP: chưa có bảng 503."""
+    from ..services.signals import SignalError
+
+    try:
+        return fn(*args)
+    except SignalError as exc:
+        return jsonify(error=str(exc)), 503
+    except LookupError as exc:
+        return jsonify(error=str(exc)), 503
+
+
+@bp.get("/signals")
+def signals_overview():
+    """GET /api/signals — trang Tín hiệu (luôn tự động, không có cấu hình): luật (rules), các mục đang theo dõi và 20 mục gần nhất
+    đã loại (chốt lời hoàn toàn hoặc chấm dứt), lần quét gần nhất, lần xem giá realtime gần nhất (state.live_check).
+
+    entries: id, ticker, kind (buy | add), status (active | target = chốt lời hoàn toàn | removed = chấm dứt), price (giá vào),
+    support, resistance, stop (cắt lỗ giá vào − 4%), target, target_auto, last_price (giá lúc quét / giá đóng), now_price (đang
+    theo dõi: như last_price; đã đóng: giá đóng cửa mới nhất trong kho) (đồng), atr, target_src, target_manual, half_price (đã bán
+    1/2 ở giá này, đồng), half_at, change (% so với giá vào, dương là lời; đã bán 1/2 thì trên giá bình quân hai nửa), note,
+    exit_rule (cách thoát), signaled_at, removed_at (ISO UTC), history ([{at, kind, text}] lịch sử thay đổi, cũ -> mới).
+    Trình duyệt hỏi mỗi phút để báo."""
+    return _signals_call(lambda: jsonify(signals_svc().overview()))
+
+
+@bp.delete("/signals/<int:entry_id>")
+def signals_remove(entry_id):
+    """DELETE /api/signals/12 — xóa một mục khỏi danh sách tín hiệu."""
+    return _signals_call(lambda: (signals_svc().remove(entry_id), jsonify(signals_svc().overview()))[1])
+
+
+@bp.put("/signals/<int:entry_id>/note")
+def signals_note(entry_id):
+    """PUT /api/signals/12/note  {"note": "..."} — người dùng tự sửa ghi chú của một mục (tối đa 255 ký tự, rỗng = xóa)."""
+    note = _json_body().get("note", "")
+    return _signals_call(lambda: (signals_svc().set_note(entry_id, note), jsonify(signals_svc().overview()))[1])
+
+
+@bp.put("/signals/<int:entry_id>/target")
+def signals_target(entry_id):
+    """PUT /api/signals/12/target  {"target": 31500} — người dùng sửa tay mục tiêu (đồng) của mục đang theo dõi;
+    {"target": null} trả về mục tiêu tự tính."""
+    target = _json_body().get("target")
+    return _signals_call(lambda: (signals_svc().set_target(entry_id, target), jsonify(signals_svc().overview()))[1])
 
 
 def _sse(event, data):

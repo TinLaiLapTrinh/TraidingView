@@ -132,7 +132,12 @@ def test_price_cross_sma_reads_the_latest_session(app):
         db.session.add(Symbol(ticker="HOSE:EEE", symbol="EEE", exchange="HOSE", type="stock", name="Công ty EEE"))
         _candles("EEE", [50_000.0] * 30 + [60_000.0], end=LAST)  # phiên cuối vượt SMA5 = 52.000
         db.session.commit()
-        found = filters.price_cross_sma(5, "up")
+        def cross(direction):
+            spec = {"conditions": [{"id": "price_cross_ma", "params": {"kind": "SMA", "n": 5, "direction": direction, "within": 1}}]}
+            return filters.run(spec, live=False)["items"]
+
         # AAA đã vượt SMA5 từ phiên trước nên không tính; BBB chưa đủ 6 phiên; DDD ngừng giao dịch.
-        assert [(it["ticker"], it["close"], it["sma"]) for it in found] == [("HOSE:EEE", 60_000.0, 52_000.0)]
-        assert filters.price_cross_sma(5, "down") == []
+        found = cross("up")
+        assert [(it["ticker"], it["close"]) for it in found] == [("HOSE:EEE", 60_000.0)]
+        assert found[0]["checks"][0]["text"] == "Giá cắt lên SMA5 (phiên cuối)"
+        assert cross("down") == []

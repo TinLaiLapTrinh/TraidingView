@@ -1,7 +1,7 @@
 /* Trợ lý AI: phần không đụng DOM, chạy được cả trong Node để test (tests/js/assistant.test.js).
  *
  *   snapshot({ res, adjusted, candles, forecast, outlook, quote })  số liệu ô biểu đồ đang xem, gửi server làm ngữ cảnh
- *                forecast, outlook: dòng chú thích của Ichimoku dự phóng và của Tổng hợp hướng giá, [{ label, text }], nếu đang bật
+ *                forecast, outlook: dòng chú thích của Ichimoku dự phóng và phần Tổng hợp của nó, [{ label, text }], nếu đang bật
  *                (trường `view` của POST /api/assistant/chats, server kiểm tra lại ở clean_view trong services/assistant.py)
  *   indicatorRows(candles)  giá trị các chỉ báo chuẩn tại nến cuối, tính bằng chính Indicators của biểu đồ (cùng công thức)
  *   markdown(text)          chữ Markdown của mô hình → HTML an toàn: thoát mọi thẻ HTML trước, chỉ dựng lại vài định dạng

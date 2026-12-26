@@ -8,8 +8,9 @@ migration (migration chỉ dựng/sửa bảng).
 
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Double, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, Column, Date, DateTime, Double, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects import mysql
+from sqlalchemy.orm import relationship
 
 from . import db
 
@@ -98,7 +99,51 @@ class Fundamental(db.Model):
     revenue_growth = Column(Double)                           # % YoY
     net_margin = Column(Double)                               # %
     debt_to_equity = Column(Double)
+    # Thêm 26/12/2026 cho bộ lọc kiểu Vietstock / FireAnt (TradingView, đã dò có số cho mã VN; ngân hàng thiếu biên LN gộp,
+    # thanh toán nhanh). Tiền theo đồng; % là phần trăm; "_q" = quý gần nhất so với cùng kỳ năm trước, còn lại 4 quý gần nhất.
+    gross_margin = Column(Double)                             # %
+    operating_margin = Column(Double)                         # %
+    roic = Column(Double)                                     # %
+    current_ratio = Column(Double)                            # lần
+    quick_ratio = Column(Double)                              # lần
+    beta = Column(Double)                                     # 1 năm, so với thị trường
+    bvps = Column(Double)                                     # VND, giá trị sổ sách mỗi cổ phiếu
+    p_fcf = Column(Double)                                    # giá ÷ dòng tiền tự do mỗi cổ phiếu
+    payout_ratio = Column(Double)                             # %, cổ tức ÷ lợi nhuận
+    net_income_growth = Column(Double)                        # % YoY, 4 quý
+    net_income_growth_q = Column(Double)                      # % YoY, quý gần nhất
+    revenue_growth_q = Column(Double)                         # % YoY, quý gần nhất
+    eps_growth_q = Column(Double)                             # % YoY, quý gần nhất
+    revenue = Column(Double)                                  # VND, 4 quý
+    net_income = Column(Double)                               # VND, 4 quý
+    total_assets = Column(Double)                             # VND
+    total_equity = Column(Double)                             # VND
+    total_debt = Column(Double)                               # VND, nợ vay
+    free_cash_flow = Column(Double)                           # VND, 4 quý
+    shares_outstanding = Column(Double)                       # cổ phiếu đang lưu hành
+    float_shares = Column(Double)                             # cổ phiếu tự do chuyển nhượng
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class ForeignFlow(db.Model):
+    """Giao dịch khối ngoại từng phiên của từng mã (VNDirect finfo /v4/foreigns, nạp bằng `flask refresh-foreign`).
+
+    Giá trị theo đồng (nguồn trả đồng, không phải nghìn đồng: FPT 25/12/2026 mua 125 tỷ), khối lượng theo cổ phiếu.
+    total_room: số cổ phiếu tối đa nhà đầu tư nước ngoài được nắm; current_room: phần còn được mua. Nước ngoài đang nắm
+    = total_room − current_room. Có index theo `time` vì bộ lọc đọc N phiên gần nhất của mọi mã (bảng nhỏ, ~1.600 dòng mỗi phiên).
+    """
+
+    __tablename__ = "foreign_flows"
+
+    symbol = Column(String(20), primary_key=True)             # "FPT" (không tiền tố sàn, như candles)
+    time = Column(Integer, primary_key=True, index=True)      # unix giây UTC 00:00 của ngày giao dịch
+    buy_value = Column(Double)
+    sell_value = Column(Double)
+    net_value = Column(Double)
+    buy_volume = Column(BigInteger)
+    sell_volume = Column(BigInteger)
+    total_room = Column(BigInteger)
+    current_room = Column(BigInteger)
 
 
 class AssistantChat(db.Model):
@@ -164,3 +209,110 @@ class SectorCandle(db.Model):
     low = Column(Double, nullable=False)
     close = Column(Double, nullable=False)
     volume = Column(BigInteger, nullable=False, default=0)    # tổng khối lượng các mã thành viên (cổ phiếu)
+
+
+class SignalEntry(db.Model):
+    """Một mục trên trang Tín hiệu (services/signals.py). Người dùng chốt 26/12/2026: một mã có thể có nhiều mục (mục "gia tăng"
+    nằm trên mục cũ, giá vào, hỗ trợ, kháng cự mới); trang hiện mọi mục đang theo dõi và signals.MAX_CLOSED mục đã đóng gần nhất.
+
+    % thay đổi = last_price ÷ price − 1: dương là lời, âm là lỗ; đã bán 1/2 (half_price) thì giá bình quân hai nửa
+    (half_price + last_price) ÷ 2 thay cho last_price. Mục đã đóng giữ last_price lúc đóng (giá đóng)."""
+
+    __tablename__ = "signal_entries"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    ticker = Column(String(32), nullable=False, index=True)   # "HOSE:FPT"
+    kind = Column(String(8), nullable=False, default="buy")   # buy (điểm mua) / add (mua gia tăng)
+    strategy = Column(String(16))  # chiến lược Ichimoku chính của điểm mua (ichimoku_tp.PRIMARY); None: mục gia tăng, mục cũ
+    status = Column(String(16), nullable=False, default="active")  # active (đang theo dõi) / target (chốt lời hoàn toàn) / removed (chấm dứt)
+    price = Column(Double, nullable=False)                    # giá vào (đồng): giá lúc báo
+    support = Column(Double)                                  # hỗ trợ (đồng), đáy xoay gần nhất dưới giá vào
+    resistance = Column(Double)                               # kháng cự (đồng), đỉnh xoay gần nhất trên giá vào
+    last_price = Column(Double)                               # giá lúc quét gần nhất (đồng)
+    atr = Column(Double)                                      # ATR14 lúc báo (đồng)
+    stop = Column(Double)                                     # cắt lỗ (đồng): giá vào − 4%, làm tròn bước giá (signals.stop_of)
+    target = Column(Double)                                   # mục tiêu đang dùng (đồng): tự tính hoặc người dùng sửa
+    target_auto = Column(Double)                              # mục tiêu tự tính (để trả lại khi người dùng xóa số tự sửa)
+    target_src = Column(String(64))                           # nguồn mục tiêu tự tính: "dao găm 65", "VPVR POC"...
+    target_manual = Column(Boolean, nullable=False, default=False)  # người dùng tự sửa mục tiêu
+    half_price = Column(Double)  # điểm mua Ichimoku: giá chạm mục tiêu thì bán 1/2 ở mục tiêu (đồng); None: chưa bán
+    half_at = Column(DateTime)   # UTC, lúc bán 1/2; phần còn lại giữ tới tín hiệu yếu (signals._exit)
+    note = Column(String(255))                                # lý do vào; khi đóng thì lý do đóng đứng trước
+    signaled_at = Column(DateTime, nullable=False, default=_utcnow, index=True)  # UTC
+    removed_at = Column(DateTime)                             # UTC, lúc đóng (chốt lời hoàn toàn hoặc chấm dứt)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+    # Lịch sử thay đổi (báo, cắt lỗ, mục tiêu, bán 1/2, đóng, ghi chú), cũ -> mới; xóa mục thì xóa theo
+    events = relationship("SignalEvent", cascade="all, delete-orphan", lazy="selectin", order_by="SignalEvent.id")
+
+
+class SignalEvent(db.Model):
+    """Một thay đổi của mục trên trang Tín hiệu (người dùng yêu cầu 26/12/2026: bấm vào mã xem dữ liệu đã báo và lịch sử thay
+    đổi). Chữ viết sẵn tiếng Việt, giá theo đồng."""
+
+    __tablename__ = "signal_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    entry_id = Column(Integer, ForeignKey("signal_entries.id", ondelete="CASCADE"), nullable=False, index=True)
+    at = Column(DateTime, nullable=False)        # UTC
+    kind = Column(String(16), nullable=False)    # buy / add (báo), stop, target, half, close, note
+    text = Column(String(255), nullable=False)
+
+
+# ---------- Quản lý danh mục (trang quản trị; services/clients.py, quy tắc ở services/portfolio_rules.py) ----------
+# Thiết kế người dùng chốt 26/12/2026. Giá là đồng. Xóa khách thì xóa hết mã và việc gắn với khách (clients.delete_client).
+
+class Client(db.Model):
+    """Một khách: chỉ có mã (KH001) và ghi chú; người dùng tự giữ bảng đối chiếu tên, số tài khoản bên ngoài."""
+
+    __tablename__ = "clients"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    code = Column(String(32), nullable=False, unique=True)    # "KH001"
+    note = Column(Text)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class ClientPosition(db.Model):
+    """Một mã khách đang giữ, người dùng nhập và sửa trực tiếp. Mỗi khách một dòng mỗi mã."""
+
+    __tablename__ = "client_positions"
+    __table_args__ = (UniqueConstraint("client_id", "symbol", name="uq_client_positions_symbol"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    symbol = Column(String(20), nullable=False)               # "FPT" (dạng của bảng candles)
+    qty = Column(BigInteger)                                  # khối lượng, cổ phiếu
+    avg_cost = Column(Double)                                 # giá vốn, đồng
+    stop_loss = Column(Double)                                # giá cắt lỗ, đồng: đóng cửa dưới mức này thì báo Thủng cắt lỗ
+    take_profit = Column(Double)                              # giá chặn lãi, đồng: chạm thì ghi chú
+    note = Column(String(500))
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class SymbolNote(db.Model):
+    """Ghi chú riêng của người dùng cho một mã ở tab Tổng hợp (chung cho mọi khách)."""
+
+    __tablename__ = "portfolio_symbol_notes"
+
+    symbol = Column(String(20), primary_key=True)             # "FPT"
+    note = Column(Text, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class PortfolioTask(db.Model):
+    """Một việc ở cột Việc cần xử lý. Thứ tự do người dùng tự xếp (position nhỏ đứng trên); sửa, xóa tùy ý."""
+
+    __tablename__ = "portfolio_tasks"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    title = Column(String(200), nullable=False)
+    content = Column(Text)
+    client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), index=True)  # có thể trống: việc chung
+    symbol = Column(String(20))                               # có thể trống
+    due_date = Column(Date)
+    status = Column(String(16), nullable=False, default="chua_lam")  # portfolio_rules.TASK_STATUSES
+    position = Column(Integer, nullable=False, default=0, index=True)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)

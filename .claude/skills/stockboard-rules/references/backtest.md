@@ -33,6 +33,10 @@ Thêm tín hiệu mới thì thêm test theo mẫu `test_forecast_does_not_see_t
 
 `static/js/indicators/ichimoku-forecast.js` là bản chạy trên trình duyệt, không có cách C (hồi quy Ridge). Sửa công thức chung (`PHI`, `SLOPE_N`, `NEAR`, `SWING`, cách dự phóng) thì sửa cả hai. Các bảng `TRUST`, `PRICE_RANGE` và `METHOD` trong bản JavaScript là số đo từ backtest: đổi công thức thì phải đo lại, không chỉnh tay.
 
+Mũi tên giá (`destinations`, `arrows_of`, `TOL`, `ARROWS`, `LEAST`, `CALIB`) giống hệt bản web; `test_same_numbers_as_the_web_version` và test JS "cùng số với bản Python" giữ hai bản chung số. Dự đoán AI (dự phóng cung cầu, từ 26/12/2026: `ai_of`, `ai_route`, `ai_odds`, `leg_pace`; quy luật và mốc ở `ichimoku_forecast/cung_cau.py`, dùng `ichimoku_tp.py`, `trade_levels.py`, `indicators.py` của app) chỉ có bản Python: trang tính sẵn từng mốc (khóa `ai` của `pack`: mốc, đường, mép dưới, mép trên của dải) rồi chỉ vẽ, nên đường AI không đổi theo đường xu hướng vẽ tay. Quy luật chỉ dùng ở khung Ngày (`AI_FRAME`). Bảng `AI_SIDE`, `AI_FIRST`, `AI_REACH`, `AI_BAND`, `AI_INSIDE` và `cung_cau.RULES` là số đo trên 120 mã khung Ngày; đổi quy luật, lộ trình hoặc dải thì đo lại, không đưa lại các giả định đã đo và bỏ (ghi trong docstring `ai_route`), và sửa skill `du-doan-gia` (script của nó gọi `ai_of`). `CALIB` là số đo: đổi công thức thì đo lại.
+
+Trang kết quả nhúng nguyên các file JS của web (`PAGE_JS`) và không có `require`: file web cần thêm file nào lúc nạp thì thêm file đó vào `PAGE_JS`, đứng trước (có test `test_page_embeds_every_file_a_web_script_needs_before_it`).
+
 Chỉ đưa cách dự phóng mới lên web khi nó hơn bản cũ và hơn mốc giá đứng yên trên dữ liệu không dùng để chỉnh ngưỡng.
 
 ## Gộp khung

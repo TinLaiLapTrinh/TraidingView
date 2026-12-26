@@ -1,50 +1,96 @@
 {% extends "base.html" %}
 {% block title %}Bộ lọc cổ phiếu · StockBoard{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/filter.css') }}">{% endblock %}
 
 {% block content %}
-<section class="filter-panel">
-  <h2 class="filter-h">Bộ lọc kỹ thuật</h2>
-
-  <div class="filter-cond">
-    <span class="cond-label">Giá hiện tại cắt</span>
-    <select id="direction" class="cond-select">
-      <option value="up">lên</option>
-      <option value="down">xuống</option>
-    </select>
-    <span class="cond-label">đường SMA</span>
-    <div class="chips" id="sma-chips">
-      <button type="button" class="chip active" data-period="5">SMA(5)</button>
-      <button type="button" class="chip" data-period="10">SMA(10)</button>
-      <button type="button" class="chip" data-period="15">SMA(15)</button>
-      <button type="button" class="chip" data-period="20">SMA(20)</button>
-      <button type="button" class="chip" data-period="45">SMA(45)</button>
+{# Bộ lọc nhiều điều kiện, ba nhóm Kỹ thuật / Cơ bản / Dòng tiền và tab Nhóm chỉ báo (theo nhóm chỉ báo của biểu đồ). Danh mục tiêu chí
+   lấy từ /api/filter/catalog, lọc qua POST /api/filter/run (services/filters.py). Trạng thái bộ lọc nằm trên URL (?q=..., ?saved=3);
+   bộ lọc đã lưu nằm trên server (/api/filters/saved, services/saved_filters.py), xem và sửa trong popup "Bộ lọc đã lưu". #}
+<section class="filter-panel fl">
+  <header class="fl-top">
+    <div class="fl-title">
+      <h2 class="filter-h">Bộ lọc cổ phiếu</h2>
+      <span class="fl-current" id="fl-current" hidden></span>
     </div>
-    <button type="button" id="run-filter" class="btn-primary">Lọc</button>
-  </div>
+    <div class="fl-actions">
+      <label class="field"><span>Bộ lọc mẫu</span><select id="fl-preset"><option value="">— Chọn mẫu —</option></select></label>
+      <button type="button" id="fl-open-saved" aria-haspopup="dialog" title="Bảng các bộ lọc đã lưu: mở, đổi tên, sắp thứ tự, dùng cho trang khác">
+        Bộ lọc đã lưu <span class="fl-count" id="fl-saved-count">0</span></button>
+      <button type="button" id="fl-save" title="Lưu vào bộ lọc đang mở; chưa mở bộ lọc nào thì lưu thành bộ mới">Lưu</button>
+      <button type="button" id="fl-clear">Xóa điều kiện</button>
+    </div>
+  </header>
+  <p class="muted fl-preset-desc" id="fl-preset-desc"></p>
 
-  <div class="filter-status muted" id="f-status" aria-live="polite"></div>
+  <div class="fl-body">
+    <aside class="fl-catalog" aria-label="Danh mục tiêu chí">
+      <div class="fl-tabs" role="tablist" id="fl-tabs"></div>
+      <input type="search" id="fl-search" placeholder="Tìm tiêu chí: rsi, macd, roe, khối ngoại…" aria-label="Tìm tiêu chí">
+      <div class="fl-list" id="fl-list"></div>
+    </aside>
+
+    <div class="fl-main">
+      <div class="fl-conds" id="fl-conds"></div>
+      <div class="fl-options">
+        <label class="field"><span>Kết hợp điều kiện</span>
+          <select id="fl-logic">
+            <option value="all">Thỏa tất cả</option>
+            <option value="min">Thỏa ít nhất K điều kiện</option>
+            <option value="any">Thỏa ít nhất một</option>
+          </select>
+        </label>
+        <label class="field" id="fl-min-wrap" hidden><span>K</span><input type="number" id="fl-min" min="1" value="1" class="fl-num"></label>
+        <div class="field"><span>Sàn</span><div class="chips" id="fl-exchanges"></div></div>
+        <label class="field"><span>Nhóm ngành</span><select id="fl-sector"><option value="">Tất cả</option></select></label>
+        <label class="fl-check" title="Trong giờ giao dịch: ghép nến hôm nay từ bảng giá VPS. Ngoài giờ luôn dùng nến cuối ngày.">
+          <input type="checkbox" id="fl-live" checked> Giá trong phiên (VPS)
+        </label>
+        <button type="button" id="fl-run" class="btn-primary">Lọc</button>
+      </div>
+      <div class="filter-status muted" id="f-status" aria-live="polite"></div>
+    </div>
+  </div>
 </section>
 
 <div id="f-error" class="alert" hidden></div>
+<div id="f-warn" class="fl-warn" hidden></div>
 
 <div class="table-wrap">
-  <table class="grid" id="f-grid">
-    <thead>
-      <tr>
-        <th>Mã</th>
-        <th>Tên</th>
-        <th>Ngành</th>
-        <th>Sàn</th>
-        <th class="num">Giá</th>
-        <th class="num">SMA</th>
-        <th class="num">Khối lượng</th>
-      </tr>
-    </thead>
+  <table class="grid fl-grid" id="f-grid">
+    <thead id="f-head"></thead>
     <tbody id="f-rows"></tbody>
   </table>
 </div>
+<p class="muted fl-foot">Giá theo đồng, nến ngày đã điều chỉnh. Điểm = số điều kiện đạt. Hỗ trợ, kháng cự theo đỉnh đáy xoay gần nhất.
+  Kết quả lọc là công cụ sàng lọc, không phải khuyến nghị mua bán.</p>
+
+{# Popup bộ lọc đã lưu: bảng nhỏ, số thứ tự = thứ tự dòng. Cột Tín hiệu / Danh mục: bộ lọc trang đó đang dùng (mỗi trang một bộ). #}
+<dialog class="fl-dlg" id="fl-dlg" aria-labelledby="fl-dlg-title">
+  <div class="fl-dlg-head">
+    <h3 id="fl-dlg-title">Bộ lọc đã lưu <span class="muted" id="fl-dlg-count"></span></h3>
+    <button type="button" class="fl-x" id="fl-dlg-close" aria-label="Đóng">✕</button>
+  </div>
+  <div class="fl-dlg-body">
+    <table class="fl-saved">
+      <thead>
+        <tr>
+          <th class="fl-s-no">#</th><th>Tên</th><th class="fl-s-n">Điều kiện</th>
+          <th class="fl-s-use" title="Trang Tín hiệu lọc thêm ứng viên điểm mua bằng bộ lọc này">Tín hiệu</th>
+          <th class="fl-s-use" title="Trang Quản lý danh mục đánh dấu mã đạt / không đạt bộ lọc này">Danh mục</th>
+          <th class="fl-s-act"></th>
+        </tr>
+      </thead>
+      <tbody id="fl-saved-rows"></tbody>
+    </table>
+  </div>
+  <div class="fl-dlg-foot">
+    <button type="button" id="fl-save-new" class="btn-primary">Lưu bộ lọc đang dựng thành bộ mới</button>
+    <span class="muted">Bấm tên để đổi tên · ▲▼ đổi thứ tự · Tín hiệu / Danh mục: bấm để chọn, bấm lại để bỏ</span>
+  </div>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/indicators/groups.js') }}"></script>
 <script src="{{ url_for('static', filename='js/filter.js') }}"></script>
 {% endblock %}

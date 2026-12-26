@@ -18,7 +18,11 @@
   // không. tab: đổi cùng lúc mọi đồ thị trong tab đang mở (người dùng yêu cầu 24/12/2026 cho nút Ichimoku), không thì chỉ ô đang chọn.
   // bare: vẫn dùng được khi dự phóng chạy nền (đường đó có trong priceOnly của ichimoku-forecast.js).
   const CHIPS = [
-    { id: "price", plots: ["pricePath"], name: "Giá", line: true, bare: true, title: "Ẩn hoặc hiện mũi tên giá dự phóng. Các đường Ichimoku vẫn còn" },
+    // Giá: cả phần dự phóng giá, gồm mũi tên giá, vùng vận động và ô Tổng hợp (mũi tên Tổng hợp, đường giữa vùng gộp vào mũi tên giá 25/12/2026).
+    {
+      id: "price", plots: ["pricePath", "priceRange", "outlook"], name: "Giá", line: true, bare: true,
+      title: "Ẩn hoặc hiện phần dự phóng giá: mũi tên, vùng vận động, ô Tổng hợp. Các đường Ichimoku vẫn còn",
+    },
     {
       id: "ichimoku", plots: ["forecast", "cloudAhead"], name: "Ichimoku", line: true, dash: true, tab: true,
       title: "Ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab này. Mũi tên giá vẫn còn",
@@ -449,7 +453,7 @@
       }
       const spec = Indicators.get(adding.def).params.find((p) => p.key === input.dataset.key);
       const { ok, value } = Indicators.check(spec, input.value);
-      invalid(input, ok ? "" : `Cần số từ ${spec.min} tới ${spec.max}`);
+      invalid(input, ok ? "" : `Cần số từ ${fmt.num(spec.min, 4)} tới ${fmt.num(spec.max, 4)}`);
       if (ok) adding.params = { ...adding.params, [spec.key]: value };
       panel.querySelector(".set-add .set-note").textContent = "";
     }
@@ -474,7 +478,7 @@
         return;
       }
       const { ok, value } = Indicators.check(spec, input.value);
-      invalid(input, ok ? "" : `Cần số từ ${spec.min} tới ${spec.max}`);
+      invalid(input, ok ? "" : `Cần số từ ${fmt.num(spec.min, 4)} tới ${fmt.num(spec.max, 4)}`);
       if (ok) groups.edit(item, tone ? { tone: { [tone]: value } } : { params: { [param]: value } }); // chưa đúng thì giữ số cũ
     });
 

@@ -578,9 +578,10 @@
 
   /* Hình vẽ tự do. Vị trí ngang là chỉ số nến i (i ≥ số nến = nến tương lai), không phải thời gian.
    * name, note (chuỗi hoặc hàm của số nến kể từ nến cuối): tên và câu giải thích khi rê chuột, dùng được cho cả ba loại.
-   *   lines: [{ points: [{ i, price }], ref, alt, dash, dot, bold, thin, arrow, straight, steps, label, tag, fit }]
+   *   lines: [{ points: [{ i, price }], ref, alt, dash, dot, bold, thin, fade, arrow, straight, steps, label, tag, fit }]
    *          ref: lấy màu và ẩn/hiện theo đường chỉ báo có key này (độ đậm vẫn theo plot của hình vẽ); alt: dùng màu thứ hai;
    *          dot: chấm tròn ở đầu đường, chỗ bắt đầu dự phóng; bold: số nến đầu vẽ đậm, phần sau (kể cả đầu mũi tên) vẽ nhạt; thin: cả đường mảnh và dịu hơn đường chính;
+   *          fade: nhân độ đậm (0–1), mũi tên xếp sau nhạt dần;
    *          arrow: mũi tên ở cuối; straight: gộp thành vài đoạn thẳng, ngang hoặc chéo (straighten); steps: chỉ số điểm mà đường
    *          bẻ chéo, còn lại đi ngang (stepLine, thay cho straight); label: nhãn cuối đường,
    *          tự kèm giá, chỉ hiện khi rê chuột vào;
@@ -645,7 +646,10 @@
       const bold = line.bold === undefined ? pts.length - 1 : Math.min(line.bold, pts.length - 1);
       const path = line.steps ? stepLine(pts, line.steps, [bold]) : line.straight ? straighten(pts, [bold]) : pts; // các đỉnh sẽ nối thẳng với nhau
       const split = line.steps || line.straight ? path.findIndex((p) => p.k === bold) : bold;
-      const { draw, alpha, tail } = line.thin ? { draw: weight.draw * 0.6, alpha: weight.alpha * 0.75, tail: weight.tail * 0.75 } : weight;
+      const look = line.thin ? { draw: weight.draw * 0.6, alpha: weight.alpha * 0.75, tail: weight.tail * 0.75 } : weight;
+      const fade = line.fade ?? 1; // mũi tên giá xếp sau nhạt dần theo thứ hạng (ichimoku-forecast.js, FADES)
+      const { draw } = look;
+      const [alpha, tail] = [look.alpha * fade, look.tail * fade];
       const stroke = (from, to, width, alpha) => {
         if (to <= from) return;
         ctx.lineWidth = width;
@@ -772,9 +776,9 @@
 
   const DRAWERS = { profile: drawProfile, levels: drawLevels, draw: drawShapes }; // các kiểu vẽ bằng primitive
 
-  /* Ô nhỏ nổi trên biểu đồ của chỉ báo có def.card (Tổng hợp): { tone, title, lines, foot }. tone: 1 tăng, −1 giảm, 0 chưa rõ (màu tiêu đề).
-   * folded: chỉ còn dòng tiêu đề. */
-  function cardHtml(info, folded) {
+  /* Ô nhỏ nổi trên biểu đồ của chỉ báo có def.card (Tổng hợp): { tone, title, lines, foot, ask }. tone: 1 tăng, −1 giảm, 0 chưa rõ
+   * (màu tiêu đề). folded: chỉ còn dòng tiêu đề. ask: chữ của nút mở trợ lý AI, chỉ hiện khi askable (trợ lý đang bật trên trang). */
+  function cardHtml(info, folded, askable) {
     const tone = info.tone > 0 ? "up" : info.tone < 0 ? "down" : "flat";
     const fold = folded ? "Mở ô" : "Thu gọn ô";
     return (
@@ -783,7 +787,8 @@
       (folded
         ? ""
         : `<ul class="ind-card-body">${(info.lines || []).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` +
-          (info.foot ? `<div class="ind-card-foot">${esc(info.foot)}</div>` : ""))
+          (info.foot ? `<div class="ind-card-foot">${esc(info.foot)}</div>` : "") +
+          (info.ask && askable ? `<button type="button" class="ind-card-ask" data-act="ask">${esc(info.ask)}</button>` : ""))
     );
   }
 
@@ -1507,7 +1512,7 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 11;
+  const VERSION = 12;
 
   // Bản 9: hai Ichimoku chỉ dùng một bộ số, một bộ màu và độ đậm (xem ichimoku.js).
   const ICHIMOKU_PERIODS = ["tenkan", "kijun", "senkouB", "shift", "chikou", "dg1", "dg2"];
@@ -1531,12 +1536,14 @@
    * Trước bản 10 (22/12/2026, người dùng yêu cầu): hai màu của VPVR là ngoài / trong vùng chính, nay là mua / bán (xanh biển,
    * vàng) nên màu cũ bỏ đi; đường POC đỏ cũ trùng màu nến giảm về đỏ tươi mới, màu tự chọn khác thì giữ.
    * Trước bản 11 (24/12/2026, người dùng yêu cầu): Ichimoku dự phóng của người dùng (bật bằng nút Dự phóng, không thuộc nhóm) luôn vẽ đủ
-   * các đường Ichimoku. Nay nó là dự phóng chạy nền: không nhóm nào đang bật có Ichimoku thì chỉ hiện mũi tên giá. */
+   * các đường Ichimoku. Nay nó là dự phóng chạy nền: không nhóm nào đang bật có Ichimoku thì chỉ hiện mũi tên giá.
+   * Trước bản 12 (25/12/2026, người dùng yêu cầu): có chỉ báo "Tổng hợp" (tong-hop) riêng trong hộp ƒx; nay gộp vào Ichimoku dự phóng nên
+   * bỏ khỏi bản lưu. Vùng vận động (khoảng giá 80%) của dự phóng mặc định hiện lại, bản lưu cũ cũng hiện theo một lần, tắt đi thì giữ. */
   function readList(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
     const version = list && (value.version || 0);
     if (!list || version >= VERSION) return list;
-    return list.map((spec) => {
+    return list.filter((spec) => !(version < 12 && spec && spec.type === "tong-hop")).map((spec) => {
       const def = spec && Indicators.get(spec.type);
       if (!def) return spec;
       const out = { ...spec };
@@ -1558,6 +1565,7 @@
         if (version < 5 && spec.styles) out.styles = { ...spec.styles, priceRange: undefined };
         if (version < 7 && out.styles && out.styles.trendlines) out.styles = { ...out.styles, trendlines: { ...out.styles.trendlines, visible: undefined } };
         if (out.params && version < 9) out.params = unset(out.params, ICHIMOKU_PERIODS, () => undefined);
+        if (version < 12 && out.styles && out.styles.priceRange) out.styles = { ...out.styles, priceRange: { ...out.styles.priceRange, visible: undefined } };
       }
       if ((def.id === "ichimoku-forecast" || def.id === "ichimoku") && out.styles && version < 9) {
         out.styles = unset(out.styles, ICHIMOKU_LINES, (st) => st && { ...st, color: undefined, weight: undefined });
@@ -1880,7 +1888,8 @@
       const taken = new Map(); // pane → chiều cao các ô đã đặt
       for (const inst of instances) {
         if (!inst.def.card) continue;
-        const info = inst.attached && !inst.hidden ? inst.cardInfo : null;
+        const plot = inst.def.cardPlot && inst.def.plots.find((x) => x.key === inst.def.cardPlot); // plot giữ việc ẩn hiện ô
+        const info = inst.attached && !inst.hidden && (!plot || inst.isShown(plot)) ? inst.cardInfo : null;
         if (!inst.card) {
           inst.card = document.createElement("div");
           inst.card.className = "ind-card";
@@ -1892,7 +1901,7 @@
         const idx = info ? inst.paneIndex() : -1;
         inst.card.hidden = idx < 0;
         if (idx < 0) continue;
-        const html = cardHtml(info, inst.folded);
+        const html = cardHtml(info, inst.folded, !!(root.ASSISTANT && root.ASSISTANT.enabled));
         if (html !== inst.cardShown) {
           inst.card.innerHTML = html;
           inst.cardShown = html;
@@ -2112,6 +2121,11 @@
     }
 
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => positionPaneLegends()).observe(wrap);
+
+    // Nút "Hỏi AI" của ô nhỏ: assistant.js mở khung trợ lý và phân tích mã đang xem (ngữ cảnh có dòng của ô).
+    wrap.addEventListener("click", (e) => {
+      if (e.target.closest(".ind-card [data-act='ask']")) document.dispatchEvent(new CustomEvent("assistant-ask"));
+    });
 
     wrap.addEventListener("click", (e) => {
       const fold = e.target.closest(".ind-card [data-act='fold']");
@@ -2551,7 +2565,7 @@
     document.body.appendChild(dlg);
     let editing = null; // { inst, snapshot, tab }
 
-    function paramRow(p, value) {
+    function paramControl(p, value) {
       const data = `data-param="${esc(p.key)}"`;
       let control;
       if (p.type === "select") {
@@ -2570,7 +2584,52 @@
         ].join(" ");
         control = `<input type="number" inputmode="decimal" ${data} value="${esc(value)}" ${attrs}>`;
       }
-      return `<label class="is-row"><span>${esc(p.label)}</span>${control}</label>`;
+      return control;
+    }
+
+    const paramRow = (p, value) => `<label class="is-row"><span>${esc(p.label)}</span>${paramControl(p, value)}</label>`;
+
+    /* Bảng cài đặt chia mục (def.sections, hiện chỉ Ichimoku dự phóng): mỗi mục một tab. Mục thường: lời giải thích, bảng tham số
+     * (tên + ý nghĩa, ô nhập, khoảng cho phép và mặc định), rồi các phần vẽ. Mục có table: bảng số chỉ để đọc. Tham số, phần vẽ
+     * không thuộc mục nào thì hiện ở mục đầu, để không bao giờ bị giấu. */
+    function sectionsOf(def) {
+      const used = new Set(def.sections.flatMap((x) => [...(x.params || []), ...(x.plots || [])]));
+      return def.sections.map((x, k) => ({
+        ...x,
+        params: [...(x.params || []), ...(k ? [] : def.params.map((q) => q.key).filter((key) => !used.has(key)))],
+        plots: [...(x.plots || []), ...(k ? [] : def.plots.map((q) => q.key).filter((key) => !used.has(key)))],
+      }));
+    }
+
+    function sectionHtml(inst, section, params, styles) {
+      const def = inst.def;
+      const note = section.note ? `<p class="is-note">${esc(section.note)}</p>` : "";
+      if (section.table) {
+        const { head, rows, notes = [] } = section.table();
+        return (
+          note +
+          `<table class="is-table"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>` +
+          `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>` +
+          (notes.length ? `<ul class="is-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "")
+        );
+      }
+      const list = section.params.map((key) => def.params.find((q) => q.key === key)).filter(Boolean);
+      const range = (q) => (q.min !== undefined && q.max !== undefined ? `${fmt.num(q.min, 4)} – ${fmt.num(q.max, 4)}` : "");
+      const table = list.length
+        ? `<table class="is-table"><thead><tr><th>Tham số</th><th>Giá trị</th><th>Khoảng · mặc định</th></tr></thead><tbody>` +
+          list
+            .map(
+              (q) =>
+                `<tr><td><label for="is-${esc(q.key)}">${esc(q.label)}</label>${q.hint ? `<small>${esc(q.hint)}</small>` : ""}</td>` +
+                `<td>${paramControl(q, params[q.key]).replace("<input ", `<input id="is-${esc(q.key)}" `).replace("<select ", `<select id="is-${esc(q.key)}" `)}</td>` +
+                `<td class="muted">${esc([range(q), `mặc định ${q.default}`].filter(Boolean).join(" · "))}</td></tr>`
+            )
+            .join("") +
+          `</tbody></table>`
+        : "";
+      const plots = section.plots.map((key) => def.plots.find((q) => q.key === key)).filter(Boolean);
+      const shown = plots.length ? `<h4 class="is-sub">Hiển thị</h4>${plots.map((plot) => styleRow(inst, plot, styles[plot.key], params)).join("")}` : "";
+      return note + table + shown;
     }
 
     function styleRow(inst, plot, st, params) {
@@ -2605,6 +2664,26 @@
     function renderSettings(params, styles, place) {
       const { inst, tab } = editing;
       const def = inst.def;
+      dlg.classList.toggle("is-wide", Boolean(def.sections));
+      if (def.sections) {
+        const sections = sectionsOf(def);
+        dlg.innerHTML =
+          `<form method="dialog" novalidate>` +
+          `<div class="is-head"><h3>Cài đặt ${esc(def.name)}</h3>` +
+          `<button type="button" class="icon-btn" data-act="cancel" aria-label="Đóng">${ICONS.close}</button></div>` +
+          placeRowHtml(inst, place) +
+          `<div class="is-tabs" role="tablist">` +
+          sections.map((x, k) => `<button type="button" role="tab" data-tab="s${k}" aria-selected="${tab === `s${k}`}">${esc(x.title)}</button>`).join("") +
+          `</div>` +
+          sections.map((x, k) => `<div class="is-panel" data-panel="s${k}"${tab === `s${k}` ? "" : " hidden"}>${sectionHtml(inst, x, params, styles)}</div>`).join("") +
+          `<div class="is-foot"><button type="button" data-act="defaults">Mặc định</button>` +
+          `<span class="is-status" aria-live="polite"></span>` +
+          `<button type="button" data-act="cancel">Hủy</button>` +
+          `<button type="button" data-act="apply">Áp dụng</button>` +
+          `<button type="submit" class="primary">OK</button></div></form>`;
+        validateSettings();
+        return;
+      }
       dlg.innerHTML =
         `<form method="dialog" novalidate>` +
         `<div class="is-head"><h3>${esc(def.name)}</h3>` +
@@ -2691,7 +2770,7 @@
     const settingsOf = (inst) => ({ params: inst.params, styles: inst.styles, place: inst.place });
 
     function openSettings(inst) {
-      editing = { inst, snapshot: JSON.parse(JSON.stringify(settingsOf(inst))), tab: "inputs" };
+      editing = { inst, snapshot: JSON.parse(JSON.stringify(settingsOf(inst))), tab: inst.def.sections ? "s0" : "inputs" };
       renderSettings(inst.params, inst.styles, inst.place);
       dlg.showModal();
       const first = dlg.querySelector("[data-param]");
@@ -2842,15 +2921,22 @@
       },
       openPicker,
       turn,
+      /* Mở bảng cài đặt của chỉ báo loại này (nút ⚙ cuối thanh Dự phóng). Chưa có hoặc đang ẩn thì bật trước với params. */
+      settings(type, params) {
+        const inst = firstOf(type);
+        if (!inst || inst.hidden) turn(type, params);
+        const on = firstOf(type);
+        if (on) openSettings(on);
+      },
       show,
       redraw,
       groups,
-      /* { params, styles, quiet, rows: [{ label, text }] } của chỉ báo loại này, rows là các dòng cố định của chú thích, quiet: đang chạy nền
-       * (chỉ vẽ mũi tên giá); null = không có hoặc đang ẩn. */
+      /* { params, styles, quiet, rows: [{ label, text }], card } của chỉ báo loại này, rows là các dòng cố định của chú thích, quiet: đang chạy nền
+       * (chỉ vẽ mũi tên giá), card: nội dung ô nhỏ (def.card) hoặc null; null = không có hoặc đang ẩn. */
       find(type) {
         const inst = firstOf(type);
         return inst && !inst.hidden
-          ? { params: inst.params, styles: inst.styles, quiet: inst.quiet, rows: inst.statics.map((s) => ({ label: s.label, text: inst.staticText(s) })) }
+          ? { params: inst.params, styles: inst.styles, quiet: inst.quiet, rows: inst.statics.map((s) => ({ label: s.label, text: inst.staticText(s) })), card: inst.cardInfo }
           : null;
       },
       futureBars,

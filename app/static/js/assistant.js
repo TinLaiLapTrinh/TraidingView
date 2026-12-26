@@ -756,6 +756,12 @@
   // Đổi mã trên biểu đồ: đầu khung và gợi ý "Phân tích <mã mới>" theo.
   document.addEventListener("symbolchange", syncHead);
 
+  // Nút "Hỏi AI" trên ô Tổng hợp của Dự phóng giá (chart-indicators.js): người dùng tự bấm thì mới gọi mô hình.
+  document.addEventListener("assistant-ask", () => {
+    open();
+    startAnalysis();
+  });
+
   /* ---------- Mở trang: hỏi lại các tin chưa xong lúc rời trang trước ---------- */
 
   async function resume() {

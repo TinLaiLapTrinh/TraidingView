@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
-const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex", "psy", "ulcer", "bachtuoc", "tong-hop"];
+const ALL = ["volume", "ichimoku", "ichimoku-forecast", "ma", "rsi", "macd", "aroon", "dmi", "rvgi", "supertrend", "bollinger", "vpvr", "correlation", "fibonacci", "mfi", "vortex", "psy", "ulcer", "bachtuoc"];
 for (const name of ALL) require(JS + `indicators/${name}.js`);
 const { makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, toneColor, readTone, readGroups, pickerState, ink, withAlpha, WEIGHTS } = require(JS + "chart-indicators.js");
 const IndicatorGroups = require(JS + "indicators/groups.js");
@@ -260,18 +260,28 @@ test("Bản lưu trước bản 9: Ichimoku dự phóng về đúng 9 – 17 –
   for (const id of ["ichimoku", "ichimoku-forecast"]) assert.deepEqual(open(9, {}, id).slice(0, 7), [9, 17, 26, 26, 26, 65, 129]);
 });
 
-test("Khoảng giá dự phóng 80% mặc định ẩn, bản lưu cũ cũng ẩn theo một lần; bật lại thì giữ, kiểu các đường khác không đổi", () => {
+test("Vùng vận động (khoảng giá 80%) mặc định hiện, bản lưu trước bản 12 hiện theo một lần; tắt sau đó thì giữ, kiểu các đường khác không đổi", () => {
   const def = Indicators.get("ichimoku-forecast");
-  const saved = { priceRange: { visible: true }, kijun: { visible: false } };
-  const open = (version) => {
+  const open = (version, visible) => {
+    const saved = { priceRange: { visible }, kijun: { visible: false } };
     const [spec] = readList({ version, list: [{ type: def.id, params: { tenkan: 9, kijun: 17, senkouB: 26 }, styles: saved }] });
     const styles = mergeStyles(def, {}, spec.styles);
     return [styles.priceRange.visible, styles.kijun.visible, Indicators.defaults(def, spec.params).kijun];
   };
-  assert.deepEqual(open(3), [false, false, 17]);
-  assert.deepEqual(open(4), [false, false, 17]);
-  assert.deepEqual(open(5), [true, false, 17]);
-  assert.equal(mergeStyles(def, {}, {}).priceRange.visible, false);
+  assert.deepEqual(open(4, true), [true, false, 17]);
+  assert.deepEqual(open(11, false), [true, false, 17]); // từng mặc định ẩn (bản 5 tới 11): hiện lại một lần
+  assert.deepEqual(open(12, false), [false, false, 17]);
+  assert.equal(mergeStyles(def, {}, {}).priceRange.visible, true);
+});
+
+test("Bản lưu trước bản 12 bỏ chỉ báo Tổng hợp riêng (đã gộp vào Ichimoku dự phóng), chỉ báo khác giữ nguyên", () => {
+  assert.equal(Indicators.get("tong-hop"), undefined); // không còn trong hộp ƒx
+  assert.deepEqual(readList({ version: 11, list: [{ type: "tong-hop" }, { type: "rsi" }] }).map((x) => x.type), ["rsi"]);
+  const def = Indicators.get("ichimoku-forecast");
+  for (const key of ["priceRange", "pricePath", "outlook"]) assert.ok(def.priceOnly.includes(key), key); // dự phóng chạy nền vẫn hiện
+  // Mũi tên Tổng hợp và đường giữa vùng gộp vào mũi tên giá trắng (25/12/2026): không còn là phần vẽ riêng
+  for (const key of ["priceMid", "lean"]) assert.ok(!def.plots.some((x) => x.key === key) && !def.priceOnly.includes(key), key);
+  assert.equal(def.cardPlot, "outlook");
 });
 
 test("Bản lưu có dự phóng 26 nến (mặc định cũ) chuyển sang 10 nến một lần; số người dùng tự đặt thì giữ", () => {
@@ -755,8 +765,32 @@ test("Ichimoku dự phóng: cùng số với bản Python (tests/test_mo_phong_b
       [1438.4476, 0.34212, 12, 15, 1438.4476, "vùng phân phối giá", ""],
       [1265.173, 0.412716, 9, 15, 1265.173, "Kijun 1 giờ, 4 giờ + vùng phân phối giá", ""]],
   ];
+  // Mũi tên giá [giá, % hiện ra, % mô phỏng] và vùng vận động [thấp, cao] ở nến 1, 10, 26
+  const arrows = {
+    161: [[[1291.3654, 0.232876, 0.303972], [1203.0733, 0.232876, 0.25582], [1508.5228, 0.128858, 0.128858]],
+      [[1232.0306, 1249.941], [1173.0284, 1359.5736], [1152.4191, 1513.4731]]],
+    220: [[[1139.4103, 0.169656, 0.20174], [1245.8286, 0.169656, 0.193523], [977.4203, 0.109073, 0.109073]],
+      [[1181.1373, 1201.5987], [1080.067, 1291.393], [952.8737, 1401.2371]]],
+    231: [[[1126.823, 0.210077, 0.267105], [1227.5365, 0.20584, 0.20584], [1028.1267, 0.132672, 0.132672]],
+      [[1170.5342, 1188.3046], [1076.6988, 1244.8715], [957.7634, 1272.4256]]],
+    276: [[[1317.4822, 0.155433, 0.17874], [1129.1286, 0.152986, 0.152986], [1455.8519, 0.141941, 0.141941]],
+      [[1207.1917, 1234.0504], [1092.4603, 1359.6084], [962.294, 1498.5743]]],
+    300: [[[1418.5126, 0.208451, 0.264475], [1518.2792, 0.208451, 0.226311], [1247.6991, 0.172142, 0.172142]],
+      [[1315.4631, 1337.358], [1240.619, 1443.5717], [1190.0807, 1555.6638]]],
+  };
   for (const [n, tenkan, kijun, pass, still, range, ...aims] of scenes) {
-    const { ahead: a, price, atr } = seenAt(n);
+    const { ahead: a, price, atr, dest } = seenAt(n);
+    const [wantDest, wantBand] = arrows[n];
+    assert.equal(dest.length, wantDest.length);
+    dest.forEach((d, k) => {
+      within(d.price, wantDest[k][0], 1e-3);
+      within(d.chance, wantDest[k][1], 1e-5);
+      within(d.raw, wantDest[k][2], 1e-5);
+    });
+    [1, 10, 26].forEach((h, k) => {
+      within(a.range[h - 1].from, wantBand[k][0], 1e-3);
+      within(a.range[h - 1].to, wantBand[k][1], 1e-3);
+    });
     [1, 10, 26].forEach((h, k) => {
       within(a.tenkan[h - 1], tenkan[k], 1e-3);
       within(a.kijun[h - 1], kijun[k], 1e-3);
@@ -772,8 +806,8 @@ test("Ichimoku dự phóng: cùng số với bản Python (tests/test_mo_phong_b
       assert.deepEqual([aim.at, aim.arrive], [at, arrive]);
       within(price + aim.goal * atr, goal, 1e-3);
       assert.equal([...new Set(aim.walls.map((w) => w.name))].join(", "), walls);
-      const line = Indicators.get("ichimoku-forecast").legend(outAt(n)).find((r) => /^Kịch bản/.test(r.label) && r.text.startsWith(q ? "↓" : "↑"));
-      assert.ok(line.text.endsWith(`nến: ${names}`), line.text);
+      const touch = Indicators.get("ichimoku-forecast").legend(outAt(n)).find((r) => r.label === "Chạm vùng trước");
+      assert.ok(touch.text.includes(`nến: ${names})`), touch.text);
     });
   }
   assert.equal(ahead.cloud.side, 1);
@@ -787,7 +821,7 @@ test("Ichimoku dự phóng: cùng số với bản Python (tests/test_mo_phong_b
   }
 });
 
-test("Ichimoku dự phóng: vùng thời gian đếm đúng bộ số từ 3 đỉnh, 3 đáy gần nhất; đích dừng ở nến trùng số đếm, mũi tên vẽ tới đúng đó; không bật thì không có", () => {
+test("Ichimoku dự phóng: vùng thời gian đếm đúng bộ số từ 3 đỉnh, 3 đáy gần nhất; đích dừng ở nến trùng số đếm; không bật thì không có", () => {
   const COUNTS = [9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257];
   const seen = { turn: 0, kijun: 0, fib: 0 };
   for (let seed = 1; seed <= 40; seed++) {
@@ -814,12 +848,7 @@ test("Ichimoku dự phóng: vùng thời gian đếm đúng bộ số từ 3 đ�
       }
       seen.fib += x.marks.some((m) => m.name.startsWith("Fibonacci"));
     }
-    for (const line of pricePath.lines) {
-      const end = line.points[line.points.length - 1];
-      const x = ahead.scene.aims.find((a) => line.name !== "Kịch bản đi ngang" && a.way > 0 === end.price > candles[last].close);
-      assert.equal(end.i - last, x ? x.arrive : Math.max(...turns.map((t) => t.h), turns.length ? 0 : 26));
-      within(end.price, candles[last].close + (x ? x.goal * atr : 0), 1e-9);
-    }
+    for (const line of pricePath.lines) assert.equal(line.points[line.points.length - 1].i - last, 26); // mũi tên giá luôn chỉ giá ở nến thứ N
     const plain = Indicators.compute("ichimoku-forecast", candles, { ...BACKTEST, ahead: 26 }, { res: "D" }).info;
     assert.equal(plain.turns, null);
     assert.ok(plain.ahead.scene.aims.every((x) => x.arrive === undefined && !x.marks.some((m) => m.name.startsWith("Fibonacci"))));
@@ -1187,10 +1216,10 @@ test("Ichimoku dự phóng: mã mới niêm yết, ít nến vẫn tính đượ
   assert.equal(def.legend(forecastOf(fakeCandles(40))).find((r) => r.label === "Khe mây").text, "chưa đủ nến");
 });
 
-test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từng đoạn giá; Kijun, mây mỏng của nhiều khung trùng nhau thì nặng điểm hơn", () => {
+test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từng đoạn giá; mũi tên giá chỉ mức trúng ±3% nhiều nhất ở nến thứ N; Kijun, mây mỏng của nhiều khung trùng nhau thì nặng điểm hơn", () => {
   const def = Indicators.get("ichimoku-forecast");
   const seen = new Set();
-  let [shared, flat, hidden, jumped, plus] = [0, 0, 0, 0, 0];
+  let [shared, flat, hidden, jumped, plus, capped] = [0, 0, 0, 0, 0, 0];
   for (let seed = 1; seed <= 30; seed++) {
     const candles = fakeCandles(300, seed).map((c, k) => ({ ...c, volume: 1000 + 137 * ((k * seed) % 11) }));
     const last = candles.length - 1;
@@ -1215,40 +1244,58 @@ test("Ichimoku dự phóng: hai kịch bản giá đúng như đếm trên từn
       plus += b.plus > 0;
     });
 
-    // Mũi tên: thẳng từ giá tới vùng đích, đi ngang thì hết tầm; luôn có kịch bản dễ xảy ra nhất, kịch bản khác từ 25% mới vẽ.
-    const order = [...aims].sort((a, b) => b.chance - a.chance);
-    const main = order[0].chance >= still ? order[0] : null;
-    const ways = [...order.map((a) => ({ a, chance: a.chance, at: a.at, to: price + a.way * a.away * atr })), { a: null, chance: still, at: reach, to: price }]
-      .sort((x, y) => y.chance - x.chance).filter((w, k) => !k || w.chance >= 0.25);
-    assert.equal(out.pricePath.lines.length, ways.length);
-    out.pricePath.lines.forEach((line, k) => {
-      const { a, chance, at, to } = ways[k];
+    // Mũi tên giá: chỉ giá ở nến thứ N, trong vùng vận động. % = phần kịch bản (đếm tay, đã cân trọng số) có giá đóng cửa nến N
+    // cách đầu mũi tên trong ±3% giá thật. Mũi tên chính trúng nhiều nhất; mũi tên sau không chồng phần trúng, từ 10% mới vẽ, tối đa 3.
+    const zone = ahead.range[reach - 1];
+    const total = want.paths.reduce((a, x) => a + x.final, 0);
+    const share = (tip) => want.paths.reduce((a, x) => {
+      const c = Math.max(0, price + atr * x.bars[reach - 1].close);
+      return Math.abs(tip - c) <= 0.03 * c + 1e-9 ? a + x.final : a;
+    }, 0) / total;
+    const lines = out.pricePath.lines;
+    assert.ok(lines.length >= 1 && lines.length <= 3);
+    // Chỉ mũi tên giá trắng có đầu mũi tên; đường Ichimoku dự phóng, đường tới khe mây là nét đứt không đầu mũi tên.
+    assert.ok(out.forecast.lines.length && out.forecast.lines.every((l) => l.dash && !l.arrow));
+    assert.ok(!out.gap || out.gap.lines.every((l) => l.dash && !l.arrow));
+    const tips = lines.map((line) => line.points[line.points.length - 1].price);
+    lines.forEach((line, k) => {
       const [from, end] = [line.points[0], line.points[line.points.length - 1]];
-      assert.deepEqual([from.i, from.price, end.i, line.points.length], [last, price, last + at, at + 1]);
-      within(end.price, to, 1e-9);
-      assert.deepEqual([line.bold, line.thin, line.arrow, line.tag], [10, k > 0, true, `≈${Math.round(chance * 20) * 5}%`]);
-      assert.equal(line.name, !a ? "Kịch bản đi ngang" : a === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản giá");
-      flat += !a;
-      hidden += k === ways.length - 1 && ways.length < 3;
+      assert.deepEqual([from.i, from.price, end.i, line.points.length], [last, price, last + reach, reach + 1]);
+      assert.ok(end.price >= zone.from - 1e-9 && end.price <= zone.to + 1e-9, "đầu mũi tên trong vùng vận động");
+      const { raw, chance } = out.info.dest[k]; // raw: phần trúng đếm được; chance: % hiện ra, đã hiệu chỉnh theo số đo quá khứ
+      within(share(end.price), raw, 1e-9);
+      if (k) assert.ok(chance >= 0.1 - 1e-12 && raw <= out.info.dest[k - 1].raw + 1e-12);
+      // Mũi tên phụ không ghi % cao hơn mũi tên chính (mũi tên chính đã hiệu chỉnh nên có lúc số thô của mũi tên phụ cao hơn).
+      if (k) within(chance, Math.min(raw, out.info.dest[0].chance), 1e-12);
+      capped += k > 0 && raw > out.info.dest[0].chance;
+      assert.deepEqual([line.bold, line.thin, line.fade, line.arrow, line.dash, line.tag], [10, k > 0, [1, 1, 0.7][k], true, true, `≈${Math.round(chance * 20) * 5}%`]);
+      assert.equal(line.name, k ? "Mũi tên giá phụ" : "Mũi tên giá chính");
     });
+    for (let j = 0; j <= 400; j++) assert.ok(share(zone.from + ((zone.to - zone.from) * j) / 400) <= out.info.dest[0].raw + 1e-9); // không mức nào trúng hơn
+    tips.forEach((a, k) => tips.slice(k + 1).forEach((b) => assert.ok(Math.min(a, b) / 0.97 < Math.max(a, b) / 1.03, "phần trúng không chồng nhau")));
+    flat += lines.length === 1;
+    hidden += lines.length > 1;
 
     const rows = def.legend(out);
-    const percent = (v) => { const c = Math.round(v * 20) * 5; return c < 5 ? "dưới 5%" : `khoảng ${c}%`; };
-    order.forEach((a, k) => {
-      assert.equal(rows[k].label, a === main ? "Kịch bản chính" : main ? "Kịch bản ngược" : "Kịch bản");
-      assert.ok(rows[k].text.startsWith(`${a.way > 0 ? "↑" : "↓"} ${percent(a.chance)}, trong khoảng ${a.at} nến: `), rows[k].text);
-      within(rows[k].value, price + a.way * a.away * atr, 1e-9);
+    const percent = (v) => { const c = Math.round(v * 20) * 5; return c < 5 ? "dưới 5%" : c > 95 ? "trên 95%" : `khoảng ${c}%`; };
+    lines.forEach((line, k) => {
+      assert.equal(rows[k].label, k ? "Mũi tên phụ" : "Mũi tên chính");
+      within(rows[k].value, tips[k], 1e-9);
+      assert.ok(rows[k].text.endsWith(`giá phiên ${reach} trong ±3%: ${percent(out.info.dest[k].chance)}`), rows[k].text);
     });
-    const trust = !main ? /^thấp, dễ đi ngang nhất/ : main.chance >= 0.7 ? /^cao/ : main.chance >= 0.6 ? /^khá/ : /^thấp, hai phía gần ngang nhau/;
-    assert.equal(rows[2].label, "Độ tin cậy");
-    assert.match(rows[2].text, trust);
-    assert.ok(rows[2].text.endsWith(`${percent(still)} không chạm vùng nào trong ${reach} nến`));
-    // Khung Tháng: đo lại thì số báo ra cao hơn thực tế, nên không bao giờ ghi là khá hay cao.
+    assert.equal(rows[lines.length].label, "80% số lần trong");
+    const touch = rows[lines.length + 1];
+    assert.equal(touch.label, "Chạm vùng trước");
+    const order = [...aims].sort((a, b) => b.chance - a.chance);
+    order.forEach((a) => assert.ok(touch.text.includes(`${a.way > 0 ? "↑" : "↓"} `) && touch.text.includes(`${percent(a.chance)} (khoảng ${a.at} nến: `), touch.text));
+    assert.ok(touch.text.endsWith(`không chạm vùng nào ${percent(still)}`), touch.text);
+    // Khung Tháng: đo lại thì số báo ra cao hơn thực tế, nên ghi rõ là ít dữ liệu.
     const month = forecastOf(candles, {}, "M");
-    assert.match(def.legend(month)[2].text, /^thấp: khung Tháng quá ít dữ liệu/);
+    assert.match(def.legend(month)[0].text, /khung Tháng quá ít dữ liệu, chỉ để tham khảo\)$/);
     month.pricePath.lines.forEach((line, k) => assert.match(line.tag, k ? /^≈\d+%$/ : /^≈\d+% · ít dữ liệu$/));
   }
-  assert.ok(flat > 0 && hidden > 0, `mẫu thử phải có cả lúc đi ngang (${flat}) lẫn lúc bỏ bớt kịch bản (${hidden})`);
+  assert.ok(flat > 0 && hidden > 0, `mẫu thử phải có cả lúc chỉ một mũi tên (${flat}) lẫn lúc nhiều mũi tên (${hidden})`);
+  assert.ok(capped > 0, "mẫu thử phải có lúc mũi tên phụ bị hạ về bằng % mũi tên chính");
   for (const name of ["Kijun", "mây mỏng", "khe mây", "DG65", "DG129", "Senkou B mây dày", "đỉnh cũ", "đáy cũ", "vùng phân phối giá", "dải trên Bollinger", "dải dưới Bollinger"]) {
     assert.ok(seen.has(name), `mẫu thử chưa gặp ${name}`);
   }
@@ -1266,7 +1313,7 @@ test("Ichimoku dự phóng: kịch bản giá rút ngắn theo số nến dự p
 
   const young = forecastOf(fakeCandles(80));
   assert.deepEqual([young.pricePath, young.priceRange, young.info.ahead.scene], [null, null, null]);
-  assert.deepEqual(def.legend(young)[0], { label: "Kịch bản giá", text: "chưa đủ nến để mô phỏng" });
+  assert.deepEqual(def.legend(young)[0], { label: "Mũi tên giá", text: "chưa đủ nến để mô phỏng" });
 
   const out = forecastOf(candles);
   const bands = Indicators.compute("bollinger", candles, {});
@@ -2034,4 +2081,21 @@ test("Giao diện sáng: đường trắng, xám nhạt đổi sang màu chữ; 
   } finally {
     delete globalThis.Theme;
   }
+});
+
+test("Ichimoku dự phóng: bảng cài đặt chia mục chứa đủ mọi tham số và phần vẽ, mỗi thứ đúng một lần; mục số đo đủ cột", () => {
+  const def = Indicators.get("ichimoku-forecast");
+  const params = def.sections.flatMap((x) => x.params || []);
+  const plots = def.sections.flatMap((x) => x.plots || []);
+  assert.deepEqual([...params].sort(), def.params.map((x) => x.key).sort());
+  assert.deepEqual([...plots].sort(), def.plots.map((x) => x.key).sort());
+  assert.equal(def.sections[0].title, "Dự phóng giá");
+  assert.deepEqual(def.sections[0].params, ["ahead", "tol", "arrows", "least", "cover"]);
+  const { head, rows, notes } = def.sections.find((x) => x.table).table();
+  assert.equal(rows.length, 4);
+  rows.forEach((r) => assert.equal(r.length, head.length));
+  assert.ok(notes.length >= 3 && notes.every((n) => typeof n === "string" && n.length > 10));
+  // Tham số mới có mặc định đúng như người dùng chọn: ±3%, tối đa 3 mũi tên, vùng 80%
+  const p = Indicators.defaults(def, {});
+  assert.deepEqual([p.tol, p.arrows, p.least, p.cover], [3, 3, 10, 80]);
 });

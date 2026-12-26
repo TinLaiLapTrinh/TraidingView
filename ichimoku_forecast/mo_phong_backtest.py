@@ -30,8 +30,11 @@ trong 200 đoạn giá mô phỏng có bao nhiêu đoạn chạm vùng đó trư
 dùng chọn), kế đó mới tới dao găm, Senkou B mây dày, đỉnh/đáy cũ, vùng phân phối giá và hai dải Bollinger. Xác suất báo ra khớp
 với quá khứ, nhưng chủ yếu vì vùng gần hơn thường được chạm trước: sau 26 nến giá lên hay xuống vẫn gần như tung đồng xu.
 
-Đường giá đi thẳng tới một đích rồi dừng (landing). Mức giá: vùng đích; vùng có Kijun của khung đang xem thì dừng đúng trên Kijun dự
-phóng. Nến tới đích: vùng thời gian Ichimoku (turns_of), tức nến có nhiều số đếm COUNTS từ các đỉnh, đáy gần nhất rơi vào nhất. Mức
+Mũi tên giá (từ 25/12/2026, cùng công thức với web): mức giá mà giá đóng cửa nến thứ H dễ nằm trong ±3% nhất (destinations), tối
+đa 3 mũi tên không trùng phần trúng. Mũi tên chính hiệu chỉnh % theo số đo khung Ngày (CALIB), mũi tên dự phòng không ghi % cao
+hơn nó (arrows_of). Đường giá chính đi thẳng tới mũi tên chính ở nến H; trước đó nó đi tới đích của kịch bản chạm vùng rồi dừng.
+Kịch bản vẫn ghi mức đích (vùng có Kijun của khung đang xem thì đúng trên Kijun dự phóng) và nến tới đích: vùng thời gian Ichimoku
+(turns_of), tức nến có nhiều số đếm COUNTS từ các đỉnh, đáy gần nhất rơi vào nhất. Mức
 Fibonacci giữa đáy và đỉnh gần nhất là một mốc phụ. Đo trên 100 mã khung ngày: nến trùng số đếm có đỉnh hoặc đáy 33,2% số lần, nến
 bất kỳ 33,9%; lúc giá chạm đích lệch nến đếm được 3 nến (trung vị), lệch nến lấy thẳng từ mô phỏng 2 nến. Số đếm chưa giúp đoán lúc
 nào chính xác hơn, dùng vì người dùng chọn.
@@ -90,6 +93,7 @@ import gzip
 import json
 import math
 import os
+import statistics
 import sys
 import time
 from bisect import bisect_left, bisect_right
@@ -102,20 +106,24 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from app.services import indicators as ta  # noqa: E402
+from app.services import price_action  # noqa: E402
 from app.services.history import HistoryClient, HistoryError  # noqa: E402
 from app.services.rrg import capped_weights, composite_index, forward_fill, quadrant, rrg_series  # noqa: E402
 from app.services.tradingview import TradingViewClient  # noqa: E402
+from app.services.wyckoff import atr as wyckoff_atr  # noqa: E402
+from ichimoku_forecast import cung_cau  # noqa: E402
 
 OUT_DIR = Path(__file__).resolve().parent / "ket_qua"
 CHART_LIB = ROOT / "app" / "static" / "vendor" / "lightweight-charts.standalone.production.js"
 # Nhúng vào trang, đúng thứ tự phải nạp: bốn file đầu cùng công thức với file này, để tính lại khi có trendline vẽ tay; kế đó là
-# các chỉ báo của 6 nhóm, chỉ để xem; cuối cùng là bộ công cụ vẽ (chart-drawings.js), các kiểu chia khung (chart-layout.js) của web
+# các chỉ báo của 6 nhóm và SMC (CHoCH, BOS, OB), chỉ để xem; cuối cùng là bộ công cụ vẽ (chart-drawings.js), các kiểu chia khung (chart-layout.js) của web
 # và những file chúng cần.
 PAGE_JS = [ROOT / "app" / "static" / "js" / f"{name}.js" for name in (
     *(f"indicators/{name}" for name in (
         "core", "ichimoku", "bollinger", "ichimoku-forecast",
         "volume", "ma", "rsi", "mfi", "macd", "dmi", "aroon", "rvgi", "vortex", "supertrend", "vpvr", "correlation",
-        "psy", "ulcer", "bachtuoc")),
+        "psy", "ulcer", "bachtuoc", "smc", "groups")),  # groups: chart-indicators.js cần IndicatorGroups lúc nạp
     "common", "chart-tabs", "chart-indicators", "chart-drawings", "chart-layout")]
 # Thanh công cụ vẽ và kiểu dáng của nó: lấy nguyên từ web để hai nơi luôn giống nhau. (file, chữ bắt đầu, chữ ngay sau đoạn cần lấy)
 DRAW_BAR = (ROOT / "app" / "templates" / "symbol.html", '<div class="draw-bar"', '<div class="hist-grid"')
@@ -161,7 +169,31 @@ BEYOND = 0.5
 ZONE = 0.5  # các mốc cách nhau tối đa chừng này thì gom thành một vùng
 PULL, MOST = 0.1, 3  # kịch bản tới vùng v điểm nặng thêm e^(PULL·v), tính tối đa MOST điểm
 BLEND = 0.5  # phần của mô phỏng trong xác suất, còn lại là tỉ lệ khoảng cách
-SHOW = 25  # %: ba khả năng của giá (lên, xuống, đi ngang), khả năng nào từ 1 trên 4 mới vẽ; dễ xảy ra nhất thì luôn vẽ
+# Mũi tên giá (như web, ichimoku-forecast.js destinations, người dùng chọn 25/12/2026): mỗi mũi tên chỉ một mức giá ở nến thứ H,
+# % là khả năng giá đóng cửa nến đó cách đầu mũi tên trong ±TOL. Mức trúng nhiều nhất là mũi tên chính; mũi tên dự phòng không chồng
+# khoảng trúng của mũi tên trước, từ LEAST mới vẽ, tối đa ARROWS mũi tên, không bao giờ ghi % cao hơn mũi tên chính.
+TOL = 0.03  # web p.tol mặc định 3%
+ARROWS = 3  # web p.arrows
+LEAST = 0.10  # web p.least: 10%
+# Hiệu chỉnh % mũi tên chính, như CALIB của web: chỉ khung Ngày, ±3%; % thật ≈ a + b × % mô phỏng, nội suy theo tầm, ngoài 5 – 20 thì
+# lấy hệ số của mốc gần nhất. Web đo trên bộ 9 – 17 – 26, tầm 5 – 20 nến; tầm 26 với bộ 17 – 26 – 52 ở đây chưa đo riêng.
+CALIB = {5: (0.0, 1.0), 10: (0.0397, 0.7634), 15: (0.0569, 0.6741), 20: (0.0449, 0.6184)}
+COVER = (0.1, 0.9)  # vùng vận động: khoảng chứa 80% kịch bản ở từng nến (web p.cover = 80)
+# Dự đoán AI (người dùng yêu cầu 26/12/2026, xem ai_of): MỘT đường giá T+N theo cung cầu, không có dải; tầm chọn ở ⚙ của trang, một
+# trong CURVES, mặc định CURVE.
+CURVES = (5, 10, 15, 20, 26)
+CURVE = 26  # người dùng 26/12/2026: "dự phóng 26 phiên"
+SMC_BARS = 300  # SMC tính trên 300 nến gần nhất; trang vẽ CHoCH, BOS, OB trên đúng cửa sổ đó để lộ trình khớp hình vẽ
+AI_CLOUD = (9, 17, 26, 26)  # mây Trịnh Phát như biểu đồ web người dùng đang đọc: Tenkan, Kijun, Senkou B, số nến dịch
+AI_UP = {"15m": "1h", "1h": "4h", "4h": "D", "D": "W", "W": "M"}  # khung lớn hơn kế tiếp: mây cùng chiều thì tin hơn
+# Nhịp SMC quá khứ (đỉnh, đáy xoay xen kẽ của price_action.pivots; đo 26/12/2026 trên 120 mã khung ngày 2013–2026, 57.269 nhịp):
+# nhịp đẩy (có lần phá cấu trúc cùng chiều) trung vị 8 nến, 4,34 ATR, 0,58 ATR/nến; nhịp hồi (không phá) trung vị 4 nến, 2,22 ATR,
+# 0,55 ATR/nến. Dự đoán AI lấy tốc độ của chính mã trên SMC_BARS nến (leg_pace); loại nhịp nào ít hơn MIN_LEGS nhịp thì dùng số chung.
+LEG_SPEED = {"push": 0.58, "pull": 0.55}
+LEG_SIZE = 4.34  # quãng nhịp đẩy trung vị (ATR): không còn vùng phía trước thì nhịp tự do đi chừng này
+LEG_BACK = 2.22  # quãng nhịp hồi trung vị (ATR): nhịp hồi sau nhịp tự do, nhịp phản ứng không có vùng gần (nhiều nhất nửa nhịp vừa đi)
+MIN_LEGS = 3
+AI_ZONES = 3  # Dự đoán AI giữ tối đa 3 vùng cung, 3 vùng cầu gần giá nhất (sau khi gộp vùng chồng nhau)
 # Vùng thời gian Ichimoku (xem turns_of): đếm nến từ đỉnh, đáy cũ để biết giá dễ tới đích ở nến nào. Số lấy từ
 # docs/ky-thuat-ve-duong-du-doan.md mục 3, không dò theo kết quả.
 COUNTS = (9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257)
@@ -610,10 +642,11 @@ def landing(aim, kijun, weights, turns):
 
 
 def plan_of(s, i, scene, kijun):
-    """Các kịch bản tại nến i -> ({aims: [vùng trên, vùng dưới], still: xác suất không chạm vùng nào, range, turns}, trọng số cuối).
+    """Các kịch bản tại nến i -> ({aims: [vùng trên, vùng dưới], still, range, band, dest, turns}, trọng số cuối).
 
     Mỗi vùng thêm chance: xác suất được chạm trước, at: nến mà một nửa số đoạn của phía đó đã chạm, walls: mốc cản giữa đường,
-    arrive, goal: chỗ mũi tên giá dừng (landing). range: khoảng chứa 80% đoạn giá ở nến H. turns: turns_of.
+    arrive, goal: chỗ kịch bản chạm vùng tới đích (landing). still: xác suất không chạm vùng nào. band: vùng vận động (80% đoạn giá) ở
+    từng nến, range = band ở nến H, ATR quanh giá. dest: mũi tên giá (arrows_of). turns: turns_of.
     kijun: lines_of của Kijun. Trọng số cuối dùng chung cho Tenkan, Kijun.
     """
     weights, half = scene["weights"], (s.bands[0][i] - s.bands[1][i]) / 2 / s.atr[i]
@@ -633,7 +666,7 @@ def plan_of(s, i, scene, kijun):
     final = [w if q is None else w * pull[q] for w, q in zip(weights, side)]
     share = [sum(w for w, q in zip(final, side) if q == k) for k in (0, 1)]
     moved = (share[0] + share[1]) / sum(final)
-    out, turns = [], turns_of(s, i, thin_cloud(s, i))
+    out, turns, c, atr = [], turns_of(s, i, thin_cloud(s, i)), s.close[i], s.atr[i]
     for q, a in enumerate(aims):
         near = aims[1 - q]["away"] / (a["away"] + aims[1 - q]["away"])
         mine = [(k, w) for k, w, p in zip(a["touch"], final, side) if p == q]
@@ -642,7 +675,165 @@ def plan_of(s, i, scene, kijun):
                     "chance": moved and moved * (BLEND * share[q] / (share[0] + share[1]) + (1 - BLEND) * near),
                     "at": quantile(*zip(*mine), 0.5) if mine else H, "walls": list(dict.fromkeys(between))})
         out[q].update(landing(out[q], kijun, final, turns))
-    return {"aims": out, "still": 1 - moved, "turns": turns, "range": [quantile(scene["close"][-1], final, part) for part in (0.1, 0.9)]}, final
+    band = [[quantile(row, final, part) for part in COVER] for row in scene["close"]]  # vùng vận động ở từng nến, ATR quanh giá
+    zone = (max(0.0, c + atr * band[-1][0]), c + atr * band[-1][1])
+    dest = arrows_of(s.frame, destinations(scene["close"][-1], final, c, atr, zone), c, atr)
+    return {"aims": out, "still": 1 - moved, "turns": turns, "range": band[-1], "band": band, "dest": dest}, final
+
+
+def destinations(close, weights, price, atr, zone, tol=TOL, most=ARROWS):
+    """Như destinations của web: các mức giá mà giá đóng cửa nến thứ H dễ nằm trong ±tol nhất, mức trúng nhiều nhất đứng đầu.
+
+    close: giá đóng cửa nến H của từng đoạn (ATR quanh giá); weights: trọng số cuối; zone: (thấp, cao) của vùng vận động, tính bằng giá.
+    Mức x trúng đoạn giá c khi |x − c| ≤ tol·c. Chỉ cần thử điểm giữa các mốc c·(1 ± tol) liền nhau nên tìm được đúng cực đại; nhiều mức
+    bằng nhau thì lấy mức giữa; mức sau không chồng khoảng trúng [x/(1+tol), x/(1−tol)] của mức trước. -> [{price, chance}], số thô.
+    Web thử từng đoạn ở từng mức; ở đây xếp đoạn theo giá rồi cộng dồn trọng số (nhanh hơn hàng trăm lần, cùng kết quả: tập đoạn trúng
+    một mức luôn liền nhau theo giá, hai mép xét lại bằng đúng phép so của web).
+    """
+    total = sum(weights)
+    if not total > 0:
+        return []
+    rows = sorted(zip((max(0.0, price + atr * x) for x in close), weights))
+    real = [c for c, _ in rows]
+    sums = list(accumulate((w for _, w in rows), initial=0.0))
+    cuts = sorted([zone[0], zone[1], *(x for c in real for x in (c * (1 - tol), c * (1 + tol)) if zone[0] < x < zone[1])])
+    grid = [(a + b) / 2 for a, b in zip(cuts, cuts[1:])] if len(cuts) > 1 else [zone[0]]
+    meets = lambda x, k: abs(x - real[k]) <= tol * real[k]  # noqa: E731 — đúng phép so của web
+    hit = []
+    for x in grid:
+        lo, hi = bisect_left(real, x / (1 + tol)), bisect_right(real, x / (1 - tol))
+        while lo > 0 and meets(x, lo - 1):
+            lo -= 1
+        while lo < hi and not meets(x, lo):
+            lo += 1
+        while hi < len(real) and meets(x, hi):
+            hi += 1
+        while hi > lo and not meets(x, hi - 1):
+            hi -= 1
+        hit.append((sums[hi] - sums[lo]) / total)
+    free, out = [True] * len(grid), []
+    while len(out) < most:
+        best = -1
+        for k, h in enumerate(hit):
+            if free[k] and (best < 0 or h > hit[best] + 1e-12):
+                best = k
+        if best < 0:
+            break
+        end = best
+        while end + 1 < len(grid) and free[end + 1] and abs(hit[end + 1] - hit[best]) < 1e-12:
+            end += 1
+        k = (best + end) // 2
+        out.append({"price": grid[k], "chance": hit[k]})
+        lo, hi = grid[k] / (1 + tol), grid[k] / (1 - tol)
+        for j, x in enumerate(grid):
+            if x / (1 + tol) <= hi and x / (1 - tol) >= lo:
+                free[j] = False
+    return out
+
+
+def calibrated(frame, chance, ahead=H, tol=TOL):
+    """% hiện ra của mũi tên chính, như calibrationOf của web: chỉ khung Ngày với sai số 3%; khung khác giữ số thô."""
+    if frame != "D" or tol != 0.03:
+        return chance
+    spans = sorted(CALIB)
+    n = min(spans[-1], max(spans[0], ahead))
+    hi, lo = next(x for x in spans if x >= n), next(x for x in reversed(spans) if x <= n)
+    w = 0 if hi == lo else (n - lo) / (hi - lo)
+    a, b = (u + w * (v - u) for u, v in zip(CALIB[lo], CALIB[hi]))
+    return min(0.99, max(0.01, a + b * chance))
+
+
+def arrows_of(frame, found, price, atr):
+    """Mũi tên giá từ destinations, như web: hiệu chỉnh mũi tên chính, mũi tên dự phòng không ghi % cao hơn nó, từ LEAST mới giữ.
+    -> [{price, off: ATR quanh giá, chance: % hiện ra, raw: số thô}]."""
+    out = []
+    for k, d in enumerate(found):
+        chance = calibrated(frame, d["chance"]) if not k else min(d["chance"], out[0]["chance"])
+        if k and chance < LEAST:
+            continue
+        out.append({"price": d["price"], "off": (d["price"] - price) / atr, "chance": chance, "raw": d["chance"]})
+    return out
+
+
+# ---------- Dự đoán AI: SMC dẫn hướng, mây chỉnh, tín hiệu đảo chiều (người dùng chọn 26/12/2026) ----------
+def smc_of(s, i):
+    """SMC ở nến i, chỉ từ SMC_BARS nến gần nhất (price_action.py; trang vẽ bằng indicators/smc.js trên cùng cửa sổ):
+    {trend, zones, levels}, giá như nến."""
+    lo = max(0, i - SMC_BARS + 1)
+    candles = [[0, s.open[k], s.high[k], s.low[k], s.close[k], s.volume[k]] for k in range(lo, i + 1)]
+    swings_, atrs = price_action.pivots(candles), wyckoff_atr(candles)
+    struct = price_action.structure(candles, swings_)
+    return {"trend": struct["trend"], "zones": price_action.zones(candles, atrs, struct), "levels": price_action.levels(candles, swings_, atrs),
+            "pace": leg_pace(swings_, struct, s.atr[lo:i + 1])}
+
+
+def leg_pace(swings_, struct, atr):
+    """Nhịp SMC trong cửa sổ: đỉnh, đáy xoay xen kẽ (cùng loại liền nhau thì giữ điểm xa hơn); nhịp đẩy là nhịp có lần phá cấu trúc cùng
+    chiều, còn lại là nhịp hồi. atr: ATR từng nến của cửa sổ. -> {push, pull: tốc độ trung vị (ATR/nến), size, back: quãng trung vị
+    của nhịp đẩy, nhịp hồi (ATR)}; loại nào ít hơn MIN_LEGS nhịp thì lấy số chung LEG_SPEED, LEG_SIZE, LEG_BACK."""
+    alt = []
+    for p in swings_:
+        if alt and alt[-1]["kind"] == p["kind"]:
+            if (p["price"] - alt[-1]["price"]) * (1 if p["kind"] == "H" else -1) > 0:
+                alt[-1] = p
+        elif not alt or alt[-1]["i"] != p["i"]:
+            alt.append(p)
+    speeds, sizes = {"push": [], "pull": []}, {"push": [], "pull": []}
+    for a, b in zip(alt, alt[1:]):
+        if not atr[a["i"]]:
+            continue
+        way, move = (1 if b["price"] > a["price"] else -1), abs(b["price"] - a["price"]) / atr[a["i"]]
+        kind = "push" if any(a["i"] < x["i"] <= b["i"] and x["way"] == way for x in struct["breaks"]) else "pull"
+        speeds[kind].append(move / (b["i"] - a["i"]))
+        sizes[kind].append(move)
+    out = {k: statistics.median(v) if len(v) >= MIN_LEGS else LEG_SPEED[k] for k, v in speeds.items()}
+    out["size"] = statistics.median(sizes["push"]) if len(sizes["push"]) >= MIN_LEGS else LEG_SIZE
+    out["back"] = statistics.median(sizes["pull"]) if len(sizes["pull"]) >= MIN_LEGS else LEG_BACK
+    return out
+
+
+def ai_zones(s, i, smc):
+    """Vùng cung cầu còn mới ở nến i (giá như nến): vùng cổ điển tính sẵn (s.sd: khung ngày sinh trong cung_cau.LOOK nến, khung tuần
+    trong cung_cau.LOOK_WEEK tuần), cộng order block, FVG của SMC (smc_of) mà giá đã rời đi và chưa quay lại chạm mép gần. Vùng đang
+    được chạm lần đầu ở chính nến i vẫn tính (đó là lần test đầu tiên). Bỏ vùng giá đã đóng cửa qua mép xa. -> [{way, prox, dist, week,
+    kind, i}] đã gộp vùng chồng nhau."""
+    c, lo, found = s.close[i], max(0, i - SMC_BARS + 1), []
+    for z in s.sd:
+        age = i - z["from"]
+        if 0 <= age <= (cung_cau.LOOK_WEEK * 5 if z["week"] else cung_cau.LOOK) and (z["touch"] is None or z["touch"] >= i):
+            found.append({k: z[k] for k in ("way", "prox", "dist", "week", "kind", "i")})
+    for z in smc["zones"]:
+        j, way = lo + z["i"], z["way"]
+        prox, dist = (z["high"], z["low"]) if way > 0 else (z["low"], z["high"])
+        zone = {"way": way, "prox": prox, "dist": dist, "week": False, "kind": "OB" if z["kind"] == "order block" else "FVG", "i": j}
+        if z["kind"] == "FVG":
+            left = j + 1  # nến sau nến dịch chuyển là mép của FVG
+        else:
+            left = next((k for k in range(j + 1, i + 1) if (s.low[k] > prox if way > 0 else s.high[k] < prox)), None)
+        if left is None or left >= i:
+            continue
+        touch = cung_cau.first_touch(zone, s.hl, left + 1, i)
+        if touch is None or touch == i:
+            found.append(zone)
+    found = [z for z in found if (c - z["dist"]) * z["way"] >= 0]
+    return cung_cau.merge(found)
+
+
+def ai_of(s, i):
+    """Dự đoán AI ở nến i: MỘT đường giá H nến theo cung cầu, người dùng chọn 26/12/2026 (xem cung_cau.py): vùng cung cầu cổ điển +
+    SMC còn mới, đa khung (ai_zones); xu hướng là lần phá cấu trúc gần nhất của SMC trên SMC_BARS nến; tốc độ theo nhịp SMC quá khứ
+    của mã (leg_pace); đường do cung_cau.project vẽ. Chỉ giữ AI_ZONES vùng gần giá nhất mỗi phía, cách giá trong cung_cau.FAR ATR.
+    -> {trend, zones: [{way, prox, dist, week, kind, i}] (giá như nến), legs (cung_cau.project; zone là chỉ số trong zones), path: giá ở
+    nến 1…H, ATR quanh giá}."""
+    c, atr = s.close[i], s.atr[i]
+    smc = smc_of(s, i)
+    near = [z for z in ai_zones(s, i, smc) if abs(z["prox"] - c) <= cung_cau.FAR * atr]
+    zones = []
+    for way in (-1, 1):
+        zones += sorted((z for z in near if z["way"] == way), key=lambda z: abs(z["prox"] - c))[:AI_ZONES]
+    offs = [dict(z, prox=(z["prox"] - c) / atr, dist=(z["dist"] - c) / atr) for z in zones]
+    out = cung_cau.project(smc["trend"], offs, smc["pace"], H)
+    return {"trend": smc["trend"], "zones": zones, "legs": out["legs"], "path": out["path"]}
 
 
 def main_aim(plan):
@@ -653,13 +844,12 @@ def main_aim(plan):
 
 
 def path_of(plan):
-    """Đường của kịch bản chính, ATR quanh giá: đi thẳng tới goal ở nến arrive. Mũi tên trên trang dừng ở đó; các nến sau giữ
-    nguyên mức ấy chỉ để chấm điểm (sau khi chạm, giá giữa vẫn quanh đó)."""
-    best, _ = main_aim(plan)
-    if best == 2:
+    """Đường giá chính, ATR quanh giá: mũi tên giá chính đi thẳng từ giá hiện tại tới mức của nó ở nến H, như web (từ 25/12/2026;
+    trước đó là đường tới đích của kịch bản chạm vùng). Không có mũi tên nào thì đứng yên."""
+    if not plan["dest"]:
         return [0.0] * H
-    aim = plan["aims"][best]
-    return [aim["goal"] * min(1, h / aim["arrive"]) for h in range(1, H + 1)]
+    goal = plan["dest"][0]["off"]
+    return [goal * h / H for h in range(1, H + 1)]
 
 
 # ---------- Dữ liệu một mã ----------
@@ -674,8 +864,8 @@ class Series:
     zones: Kijun và mây mỏng của năm khung (zone_rows), ends: lúc từng nến ở đây đóng cửa. frame: khung của mã này.
     """
 
-    def __init__(self, name, candles, begin=START, zones=None, ends=None, frame=""):
-        self.name, self.frame, self.zones, self.ends = name, frame, zones or {}, ends
+    def __init__(self, name, candles, begin=START, zones=None, ends=None, frame="", clouds=None):
+        self.name, self.frame, self.zones, self.ends, self.clouds = name, frame, zones or {}, ends, clouds or {}
         self.day = [c["key"] if "key" in c else utc_day(c["time"]).isoformat() for c in candles]
         self.index = {d: i for i, d in enumerate(self.day)}
         self.open = [float(c["open"]) for c in candles]
@@ -702,6 +892,15 @@ class Series:
         self._cut_segments()
         self.swings = swings(self)
         self.bands = bollinger(close)
+        # Dự đoán AI (ai_of): vùng cung cầu cổ điển tính sẵn trên cả chuỗi (cung_cau.base_zones chỉ nhìn nến tới nến bứt phá), kèm nến
+        # đầu tiên giá quay lại chạm mép gần (vùng còn mới khi chưa chạm). Khung Ngày thêm vùng khung tuần, chỉ từ tuần đã đóng.
+        rows = [(c.get("time", 0), o, h, l, cl, v) for c, o, h, l, cl, v in zip(candles, self.open, high, low, close, self.volume)]
+        self.hl = list(zip(high, low))
+        self.sd = cung_cau.base_zones(rows, wyckoff_atr(rows))
+        for z in self.sd:
+            z.update({"from": z["out"], "touch": cung_cau.first_touch(z, self.hl, z["out"] + 1), "week": False})
+        if frame == "D":
+            self.sd += cung_cau.week_zones(rows)
 
         self.flat = [None] * len(close)  # cách A tại mỗi phiên: [đường][h-1]
         self.x = [None] * len(close)  # tín hiệu tại mỗi phiên
@@ -714,6 +913,15 @@ class Series:
         """Kijun và mây mỏng của năm khung, chỉ từ nến đã đóng lúc nến i đóng -> [(khung, Kijun, thin_cloud hoặc None)]."""
         at = [(frame, rows, bisect_right(closed, self.ends[i])) for frame, (closed, rows) in self.zones.items()]
         return [(frame, *rows[k - 1]) for frame, rows, k in at if k]
+
+    def up_cloud(self, i):
+        """Điểm mây (cloud_score) của khung lớn hơn kế tiếp lúc nến i đóng, chỉ từ nến đã đóng của khung đó; None khi không có khung đó."""
+        up = AI_UP.get(self.frame)
+        if up not in self.clouds:
+            return None
+        closed, rows = self.clouds[up]
+        k = bisect_right(closed, self.ends[i])
+        return cloud_score(rows[k - 1], self.close[i]) if k else 0
 
     def _cut_segments(self):
         """Mọi đoạn giá H nến cho cách M, tính bằng ATR quanh giá ở nến j ngay trước đoạn. Đoạn j cần nến tới j + H.
@@ -980,6 +1188,38 @@ def zone_rows(frame, candles):
     return [closed_at(frame, candles[i]) for i in ready], [(kijun[i], thin_cloud(s, i)) for i in ready]
 
 
+def cloud_lines(high, low, close):
+    """Mây Trịnh Phát (AI_CLOUD) ở từng nến -> [(đỉnh mây, đáy mây, Tenkan so Kijun, màu mây tương lai, giá đóng cửa 26 nến trước)
+    hoặc None khi chưa đủ nến]. Mây ở nến k là Senkou tính từ 26 nến trước, như trên biểu đồ; màu tương lai là Senkou tính ở nến k."""
+    tenkan, kijun, span_a, span_b = ta.ichimoku(high, low, *AI_CLOUD)
+    b_now, back = ta.midpoint(high, low, AI_CLOUD[2]), AI_CLOUD[3]
+    side = lambda v: (v > 0) - (v < 0)  # noqa: E731
+    out = []
+    for k in range(len(close)):
+        if k < back or None in (tenkan[k], kijun[k], span_a[k], span_b[k], b_now[k]):
+            out.append(None)
+            continue
+        out.append((max(span_a[k], span_b[k]), min(span_a[k], span_b[k]), side(tenkan[k] - kijun[k]),
+                    side((tenkan[k] + kijun[k]) / 2 - b_now[k]), close[k - back]))
+    return out
+
+
+def cloud_rows(frame, candles):
+    """cloud_lines của một khung kèm lúc từng nến đóng: ([lúc nến đóng], [hàng của cloud_lines])."""
+    high, low, close = ([float(c[k]) for c in candles] for k in ("high", "low", "close"))
+    return [closed_at(frame, c) for c in candles], cloud_lines(high, low, close)
+
+
+def cloud_score(row, price):
+    """Hướng của mây so với giá price: cộng bốn phần, mỗi phần 1 / −1 / 0 (giá trên / dưới / trong mây, Tenkan so Kijun, màu mây
+    tương lai, Chikou: giá so giá 26 nến trước); từ ±2 mới tính là có hướng -> 1 / −1 / 0."""
+    if not row:
+        return 0
+    top, bottom, tk, ahead, past = row
+    total = (price > top) - (price < bottom) + tk + ahead + (price > past) - (price < past)
+    return 0 if abs(total) < 2 else 1 if total > 0 else -1
+
+
 def band_events(frame, candles):
     """Các lúc dải Bollinger của một khung vừa mở hoặc vừa đóng -> [(từ lúc nào, tới lúc nào, 1 mở / -1 đóng)].
 
@@ -1121,6 +1361,55 @@ def score_scene(total, s, cuts, first):
         total["range"][1] += 1
 
 
+def score_dest(total, s, cuts, first):
+    """Đối chiếu mũi tên giá với giá đóng cửa thật ở nến H; trúng: |mức − giá thật| ≤ TOL × giá thật, như web.
+
+    total: [số mốc, mũi tên chính trúng, giá đứng yên trúng, ít nhất một mũi tên trúng, tổng % mũi tên chính báo ra,
+    số mũi tên dự phòng, số lần chúng trúng, tổng % chúng báo ra].
+    """
+    for i, (*_, scene) in cuts.items():
+        plan = scene["plan"]
+        if i < first or i + H >= len(s.close) or not plan or not plan["dest"]:
+            continue
+        real, dest = s.close[i + H], plan["dest"]
+        hits = [abs(d["price"] - real) <= TOL * real for d in dest]
+        total[0] += 1
+        total[1] += hits[0]
+        total[2] += abs(s.close[i] - real) <= TOL * real
+        total[3] += any(hits)
+        total[4] += dest[0]["chance"]
+        for d, ok in zip(dest[1:], hits[1:]):
+            total[5] += 1
+            total[6] += ok
+            total[7] += d["chance"]
+
+
+def score_ai(total, s, ais, first):
+    """Đối chiếu đường Dự đoán AI với giá đóng cửa thật (người dùng chọn 26/12/2026: sai lệch trung bình và đúng nhịp, không dùng dải).
+
+    total: {tầm n: [số mốc, tổng sai lệch của đường, tổng sai lệch của đường đứng yên, số mốc đường sát giá thật hơn đường đứng yên, số
+    mốc có nhịp đầu, số mốc nhịp đầu đúng hướng]}; sai lệch: trung bình |đường − giá đóng cửa thật| ở nến 1…n, % giá lúc dự báo; nhịp đầu
+    đúng hướng: giá đóng cửa ở cuối nhịp đầu (nhịp dài hơn n thì ở nến n) nằm về phía nhịp đó đi.
+    """
+    for i, ai in ais.items():
+        c, atr = s.close[i], s.atr[i]
+        for n in CURVES:
+            if i < first or i + n >= len(s.close):
+                continue
+            row, real = total[n], s.close[i + 1: i + n + 1]
+            err = sum(abs(c + atr * v - x) for v, x in zip(ai["path"], real)) / n / c * 100
+            still = sum(abs(c - x) for x in real) / n / c * 100
+            row[0] += 1
+            row[1] += err
+            row[2] += still
+            row[3] += err < still
+            if ai["legs"]:
+                leg = ai["legs"][0]
+                end = min(n, max(1, round(leg["h1"])))
+                row[4] += 1
+                row[5] += (s.close[i + end] - c) * leg["way"] > 0
+
+
 # ---------- Chấm điểm ----------
 KEYS = ("tenkan", "kijun", "spanA", "spanB", "dg65", "dg129", "price")
 
@@ -1236,7 +1525,7 @@ def pack_zones(name, rows):
     return [[end, exact(kijun * scale), *spot(z)] for end, (kijun, z) in zip(*rows)]
 
 
-def pack(frame, s, cuts, first, score, gaps, ends):
+def pack(frame, s, cuts, first, score, gaps, ends, ais):
     """Dữ liệu một mã cho trang: số nguyên (giá × scale), dự phóng lưu dạng chênh lệch so với giá đóng cửa.
 
     Riêng giá cao, thấp, đóng cửa và Kijun giữ phần lẻ, xem exact.
@@ -1245,7 +1534,7 @@ def pack(frame, s, cuts, first, score, gaps, ends):
     start = max(0, first - CONTEXT_BARS)
     r = lambda v: None if v is None else round(v * scale)  # noqa: E731
     full = lambda v: None if v is None else exact(v * scale)  # noqa: E731
-    fc, picks, clouds, scenes, passes, turns = [], [], [], [], [], []
+    fc, picks, clouds, scenes, passes, turns, dests, bands, ai_rows = [], [], [], [], [], [], [], [], []
     percent = lambda v: None if v is None else round(100 * v)  # noqa: E731
     for i in range(first, len(s.close)):
         lines, path, pick, cloud, scene = cuts[i]
@@ -1260,6 +1549,16 @@ def pack(frame, s, cuts, first, score, gaps, ends):
         # Vùng thời gian: [số nến nữa, mây mỏng cũng ở đó?, rồi từng số đếm: đỉnh/đáy cách đây mấy nến (âm = đáy), đếm tới số mấy]
         turns.append(plan and [[t["h"], int(t["cloud"]), *(v for j, n, top in t["from"] for v in ((i - j) * (1 if top else -1), n))] for t in plan["turns"]])
         passes.append([percent(v) for v in scene["pass"]])
+        # Mũi tên giá: [giá ở nến H, % hiện ra, % mô phỏng] (phần nghìn), chính đứng đầu. Vùng vận động: thấp, cao ở từng nến, so với giá.
+        dests.append(plan and [[r(d["price"]), round(1000 * d["chance"]), round(1000 * d["raw"])] for d in plan["dest"]])
+        bands.append(plan and [r(max(0.0, s.close[i] + v * s.atr[i])) - r(s.close[i]) for row in plan["band"] for v in row])
+        # Dự đoán AI (ai_of): [xu hướng, vùng [[chiều, mép gần, mép xa, khung tuần?, tên, nến đầu so với mốc]], nhịp [[nến đầu, nến cuối,
+        # chiều, việc, vùng ở cuối nhịp (−1 nếu không có), các vùng phá qua, giá cuối nhịp]], rồi giá ở nến 1…H so với giá]
+        a = ais.get(i)
+        ai_rows.append(a and [a["trend"], [[z["way"], r(z["prox"]), r(z["dist"]), int(z["week"]), z["kind"], z["i"] - i] for z in a["zones"]],
+                              [[round(x["h0"], 2), round(x["h1"], 2), x["way"], x["act"], -1 if x["zone"] is None else x["zone"], x["through"],
+                                r(max(0.0, s.close[i] + s.atr[i] * x["v1"]))] for x in a["legs"]],
+                              *(r(max(0.0, s.close[i] + s.atr[i] * v)) - r(s.close[i]) for v in a["path"])])
         fc.append([None if v is None else r(v) - r(s.close[i]) for row in (*lines, path) for v in (row or [None] * H)])
         picks.append(pick)
     return {
@@ -1271,7 +1570,8 @@ def pack(frame, s, cuts, first, score, gaps, ends):
         "l": [full(v) for v in s.low[start:]], "c": [full(v) for v in s.close[start:]],
         "v": [round(v) for v in s.volume[start:]], "atr": [r(v) for v in s.atr[start:]],
         "line": {k: [(full if k == "kijun" else r)(v) for v in s.line[k][start:]] for k in KEYS if k != "price"},
-        "fc": fc, "pick": picks, "cloud": clouds, "scene": scenes, "turn": turns, "pass": passes, "stats": summarize(score),
+        "fc": fc, "pick": picks, "cloud": clouds, "scene": scenes, "turn": turns, "pass": passes, "dest": dests, "band": bands, "ai": ai_rows,
+        "stats": summarize(score),
         "gap": [[g["k"], r(g["level"])] if g else None for g in gaps[first:]],
     }
 
@@ -1594,7 +1894,7 @@ def print_odds(what, odds):
 
 def print_scenes(scenes, results):
     print_odds("Kịch bản giá chính: giá chạm vùng đó trước", {frame: scene["main"] for frame, scene in scenes.items()})
-    print(f"\nGiá sau {H} nến: nằm trong khoảng 80% bao nhiêu lần, và cùng phía với kịch bản chính bao nhiêu lần.")
+    print(f"\nGiá sau {H} nến: nằm trong vùng vận động 80% bao nhiêu lần, và cùng phía với mũi tên giá chính bao nhiêu lần.")
     for frame, name, *_ in FRAMES:
         if frame in scenes and scenes[frame]["range"][1]:
             inside, count = scenes[frame]["range"]
@@ -1602,18 +1902,39 @@ def print_scenes(scenes, results):
             print(f"{name:<10}trong khoảng {inside / count:.0%}   cùng phía {last[4] or 0:.0f}%   ({count} mốc)")
 
 
-def run_frame(frame, group, bars, zones):
-    """Backtest một khung. Chạy trong tiến trình riêng nên nhận và trả dữ liệu thuần. zones: {mã: {khung: zone_rows}}."""
+def print_dest(dest):
+    print(f"\nMũi tên giá: giá đóng cửa nến thứ {H} trong ±{TOL:.0%} quanh đầu mũi tên, so với đoán giá đứng yên.")
+    for frame, name, *_ in FRAMES:
+        if frame in dest and dest[frame][0]:
+            n, main, still, some, told, sides, side_hit, side_told = dest[frame]
+            side = f"   dự phòng báo {side_told / sides:.0%} → trúng {side_hit / sides:.0%}" if sides else ""
+            print(f"{name:<10}chính báo {told / n:.0%} → trúng {main / n:.0%}   giá đứng yên {still / n:.0%}   ít nhất một mũi tên {some / n:.0%}{side}   ({n} mốc)")
+
+
+def print_ai(ai):
+    print("\nDự đoán AI: sai lệch trung bình của đường so với giá thật (đường đứng yên), số mốc đường sát hơn, nhịp đầu đúng hướng.")
+    for frame, name, *_ in FRAMES:
+        if frame not in ai:
+            continue
+        cells = [f"T+{n}: {err / count:.2f}% ({still / count:.2f}%), sát hơn {closer / count:.0%}, nhịp đầu {right / legs if legs else 0:.0%}"
+                 for n, (count, err, still, closer, legs, right) in ai[frame].items() if count]
+        if cells:
+            print(f"{name:<10}" + "   ".join(cells))
+
+
+def run_frame(frame, group, bars, zones, clouds):
+    """Backtest một khung. Chạy trong tiến trình riêng nên nhận và trả dữ liệu thuần. zones: {mã: {khung: zone_rows}},
+    clouds: {mã: {khung: cloud_rows}}."""
     begin = START if frame == "D" else LOW
     ends = {name: [closed_at(frame, c) for c in candles] for name, candles in group.items()}
-    series = [Series(name, candles, begin, zones[name], ends[name], frame) for name, candles in group.items()]
+    series = [Series(name, candles, begin, zones[name], ends[name], frame, clouds[name]) for name, candles in group.items()]
     # Mốc đầu của từng mã: lùi `bars` nến từ nến cuối. Khung ngày đủ nến nên chừa thêm đoạn chạy trước.
     first = {s.name: max(START + WARM if frame == "D" else LOW, len(s.close) - bars) for s in series}
     first_day = min(s.day[max(begin, first[s.name] - WARM)] for s in series)
     cuts = walk_forward(series, first_day, begin)
     total, packed, now, gap_total = new_score(), {}, {}, [0] * 8
     cross, passed, told = ([[0, 0.0, 0] for _ in range(size)] for size in (5, 5, 10))
-    scene = {"main": told, "range": [0, 0]}
+    scene, dest, ai = {"main": told, "range": [0, 0]}, [0, 0, 0, 0, 0.0, 0, 0, 0.0], {n: [0, 0.0, 0.0, 0, 0, 0] for n in CURVES}
     for s in series:
         score = new_score()
         add_scores(score, s, cuts[s.name], first[s.name])
@@ -1623,9 +1944,12 @@ def run_frame(frame, group, bars, zones):
         score_cross(cross, s, cuts[s.name], first[s.name])
         score_pass(passed, s, cuts[s.name], first[s.name])
         score_scene(scene, s, cuts[s.name], first[s.name])
-        packed[s.name] = pack(frame, s, cuts[s.name], first[s.name], score, gaps, ends[s.name])
+        score_dest(dest, s, cuts[s.name], first[s.name])
+        ais = {i: ai_of(s, i) for i in range(first[s.name], len(s.close)) if s.atr[i]}
+        score_ai(ai, s, ais, first[s.name])
+        packed[s.name] = pack(frame, s, cuts[s.name], first[s.name], score, gaps, ends[s.name], ais)
         now[s.name] = snapshot(s, cuts[s.name], gaps[-1])
-    return {"all": summarize(total), "now": now, "gap": gap_total, "cross": cross, "pass": passed, "scene": scene, "data": squeeze(packed)}
+    return {"all": summarize(total), "now": now, "gap": gap_total, "cross": cross, "pass": passed, "scene": scene, "dest": dest, "ai": ai, "data": squeeze(packed)}
 
 
 def cut_out(path, start, end):
@@ -1667,6 +1991,7 @@ def main():
     frames = {frame: group for frame, group in all_frames(client, daily).items() if group}
 
     zones = {name: {frame: zone_rows(frame, frames[frame][name]) for frame in ZONE_FRAMES if name in frames.get(frame, {})} for name in daily}
+    clouds = {name: {frame: cloud_rows(frame, frames[frame][name]) for frame in ZONE_FRAMES if name in frames.get(frame, {})} for name in daily}
 
     print("Lấy chỉ số và ngành để so tương quan...")
     compare = comparables(client, daily, frames, args.phien + CONTEXT_BARS + 100)  # dư 100 mốc cho chu kỳ tương quan dài
@@ -1674,16 +1999,17 @@ def main():
 
     print("Chạy lại từng nến của mỗi khung...")
     with ProcessPoolExecutor(max_workers=max(1, min(len(frames), (os.cpu_count() or 2) // 2))) as pool:
-        jobs = {frame: pool.submit(run_frame, frame, group, args.phien, zones) for frame, group in frames.items()}
+        jobs = {frame: pool.submit(run_frame, frame, group, args.phien, zones, clouds) for frame, group in frames.items()}
         results = {frame: job.result() for frame, job in jobs.items()}
 
     meta = {
-        "H": H, "bold": BOLD, "shift": SHIFT, "try": TRY, "names": list(daily), "rank": rank, "show": SHOW, "near": NEAR, "away": AWAY, "zones": ZONE_FRAMES,
+        "H": H, "bold": BOLD, "shift": SHIFT, "try": TRY, "names": list(daily), "rank": rank, "tol": TOL, "near": NEAR, "away": AWAY, "zones": ZONE_FRAMES,
         "bands": {"back": BAND_BACK, "fresh": BAND_NEW}, "indexes": list(INDEX_LIST), "sectors": sorted({n for c in compare.values() for n in c["sector"]}),
         "peers": sorted({n for c in compare.values() for n in c["stock"]} - set(daily)),
         "frames": {k: {"name": name, "unit": unit, "long": long} for k, name, unit, long in FRAMES if k in results},
         "all": {k: r["all"] for k, r in results.items()}, "now": {k: r["now"] for k, r in results.items()},
-        **{what: {k: r[what] for k, r in results.items()} for what in ("gap", "cross", "pass", "scene")}, "lines": PERIOD,
+        **{what: {k: r[what] for k, r in results.items()} for what in ("gap", "cross", "pass", "scene", "dest", "ai")}, "lines": PERIOD,
+        "curves": list(CURVES), "curve_n": CURVE, "smc_bars": SMC_BARS,
     }
     html = TEMPLATE
     for mark, files in (("__LIB__", [CHART_LIB]), ("__INDICATORS__", PAGE_JS)):
@@ -1703,6 +2029,8 @@ def main():
     print_summary(results)
     print_gaps(meta["gap"])
     print_scenes(meta["scene"], results)
+    print_dest(meta["dest"])
+    print_ai(meta["ai"])
     print_odds("Giá xuyên hẳn qua mây", meta["cross"])
     print_odds("Giá vượt dao găm 65, 129", meta["pass"])
     print(f"\nXong sau {time.time() - began:.0f} giây. Mở file này bằng trình duyệt:\n  {args.out} ({len(html) / 1e6:.1f} MB)")
@@ -1720,7 +2048,7 @@ TEMPLATE = r"""<!doctype html>
     --bg: #131722; --panel: #1e222d; --panel-2: #262b38; --border: #2a2e39; --grid: #2a2e39;
     --text: #d1d4dc; --muted: #9598a1; --accent: #2962ff; --up: #26a69a; --down: #ef5350;
     --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
-    --tenkan: #3d8bff; --kijun: #e5544f; --spanA: #8a93a6; --spanB: #d28e05; --dg65: #ffd600; --dg129: #ff8f00; --price: #d1d4dc; --gap: #ffe566; --trend: #9fb4d8; --thin: #9ccc65; --flat: #f5a623;
+    --tenkan: #3d8bff; --kijun: #e5544f; --spanA: #8a93a6; --spanB: #d28e05; --dg65: #ffd600; --dg129: #ff8f00; --price: #d1d4dc; --curve: #8b7cf6; --choch: #d946ef; --gap: #ffe566; --trend: #9fb4d8; --thin: #9ccc65; --flat: #f5a623;
     --pressed: #8fb4ff; --shadow: rgba(0, 0, 0, .4); --snap: #4a4e5a; /* CSS thanh vẽ, bảng chia khung chép từ style.css dùng ba biến này */
     color-scheme: dark;
   }
@@ -1796,6 +2124,11 @@ TEMPLATE = r"""<!doctype html>
   #trial button:not([aria-pressed="true"]), #study-set button { background: var(--panel); }
   /* Bảng cài đặt nổi trên biểu đồ, không đẩy biểu đồ xuống. */
   #groups { position: relative; }
+  #ahead-set { position: absolute; z-index: 9; top: 100%; left: 0; width: min(640px, 100%); background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
+  #ahead-set .set { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 5px 0; }
+  #ahead-set label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+  #ahead-set select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; }
+  #ahead-set button { background: var(--panel); }
   #study-set { position: absolute; z-index: 9; top: 100%; left: 0; width: min(1040px, 100%); max-height: 65vh; overflow: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
   #study-set .set { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 5px 0; }
   #study-set .set b { min-width: 110px; }
@@ -1862,7 +2195,9 @@ __DRAW_CSS__
     <div class="row bar" id="groups">
       <div class="seg" id="studies" role="group" aria-label="Bật hoặc tắt khối lượng và từng nhóm chỉ báo"></div>
       <div class="seg" id="chips" role="group" aria-label="Ẩn hoặc hiện đường giá"></div>
+      <button type="button" id="ahead-gear" aria-expanded="false" aria-controls="ahead-set" title="Tầm và dải giá của Dự đoán AI; bật hoặc tắt đường AI, dải giá, mũi tên giá trắng">⚙ Dự đoán</button>
       <div id="study-set" hidden></div>
+      <div id="ahead-set" hidden></div>
     </div>
     <div class="row bar" id="when">
       <div class="time">
@@ -1931,7 +2266,7 @@ __DRAW_CSS__
     </div>
     <p class="how muted">Nút “Bố cục” chọn 1 trong 6 cách chia khung. Khung phụ trên là Tuần, khung phụ dưới là Tháng; kiểu 4 ô có thêm một khung tự chọn. Kéo vạch ngăn để đổi cỡ, bấm đúp vạch để về cỡ ban đầu; trình duyệt này nhớ lại. Khung phụ chạy theo mã và mốc dự báo của khung chính: nến tới mốc đó vẽ đậm, nến sau mốc vẽ mờ. Nến tuần, tháng đang chạy ghép từ các nến ngày đã đóng; Tenkan, Kijun, mây, dao găm chỉ tính tới nến đã đóng. Màu, tham số dải Bollinger và khối lượng dùng chung với khung chính; ẩn bằng con mắt thì khung phụ cũng ẩn.</p>
     <p class="how muted">Chú thích ở góc trên khung giá: số đứng trước là giá trị thật, số sau dấu → là dự phóng. Bấm con mắt để ẩn hoặc hiện từng chỉ báo, con mắt đầu tiên ẩn cả danh sách. Thanh bên trái là công cụ vẽ: “Đường xu hướng” là trendline, vẽ xong thì dự phóng được tính lại theo nó; các hình khác chỉ để xem. Hình vẽ được nhớ theo từng mã trên trình duyệt này.</p>
-    <p class="how muted">Nét đứt có mũi tên: dự phóng tính tại mốc dự báo, đậm trong 10 nến đầu, nhạt từ nến 11 tới 26. Giá có từ 1 tới 3 đường (lên, xuống, đi ngang), đường dày nhất có xác suất cao nhất; khả năng dưới 25% thì không vẽ. Đầu mũi tên giá là đích: mức giá nào, ở nến thứ mấy. Số % là khả năng giá tới đích ấy trước trong 26 nến (đường ngang: không tới đích nào); giá không nhất thiết đi thẳng như mũi tên. Nét liền mờ và nến mờ bên phải vạch: những gì đã thực sự xảy ra sau đó. Mây trong 26 nến đầu sau vạch đã biết sẵn từ giá cũ nên luôn khớp, không phải dự báo; phần dự báo của mây là 26 nến tiếp theo (nến 27 tới 52). Dải xanh lá: chỗ mây mỏng của từng khung, vẽ ngang theo mức giá. Rê chuột vào một đường để xem tên, số liệu và giải thích. Cuộn để phóng to, kéo để xem vùng khác. “Khóa tự động”: thang giá tự vừa các nến đang xem. “Kéo tự do”: kéo được cả lên xuống, thang giá đứng yên; đổi mã hoặc khung thì vừa lại một lần.</p>
+    <p class="how muted">Nét đứt: dự phóng tính tại mốc dự báo, đậm trong 10 nến đầu, nhạt từ nến 11 tới 26. Chỉ mũi tên giá màu trắng có đầu mũi tên, như bản web: đầu mũi tên là mức giá ở nến thứ 26, số ≈% là khả năng giá đóng cửa nến đó nằm trong ±3% quanh đầu mũi tên. Mũi tên dày nhất là mũi tên chính, % cao nhất; tối đa 2 mũi tên dự phòng mảnh và nhạt dần, không trùng phần trúng với mũi tên trước, % không bao giờ cao hơn mũi tên chính, dưới 10% thì không vẽ. Vùng trắng mờ là vùng vận động: 8 trên 10 kịch bản mô phỏng có giá nằm giữa hai mép. Giá không nhất thiết đi thẳng như mũi tên. Đường tím là Dự đoán AI T+N (chọn N ở ⚙ Dự đoán, mặc định 26): MỘT đường giá theo cung cầu, không có dải. Hộp xanh là vùng cầu, hộp đỏ là vùng cung, chỉ vùng còn mới (giá chưa quay lại chạm): nền giá 1–6 nến nhỏ trước cú bứt phá mạnh có khối lượng lớn (RBR, DBR là cầu; DBD, RBD là cung), cộng order block và FVG của SMC; viền đậm là vùng khung tuần. Đường đi: giá sát vùng cung thì phản ứng xuống vùng cầu trước, vừa rời vùng cầu thì lên vùng cung trước, ở giữa thì theo xu hướng (lần phá cấu trúc SMC gần nhất). Xu hướng tăng thì vùng cung khung ngày phản ứng một lần rồi bị phá, giá đi tiếp tới vùng cung kế tiếp; xu hướng giảm thì vùng cầu bị thủng như vậy; vùng thuận xu hướng và vùng tuần ngược xu hướng giữ; hết vùng phía trước thì đi một nhịp thường gặp của mã. Tốc độ theo các nhịp SMC quá khứ của chính mã. Chấm trên đường là điểm đảo chiều. Rê chuột vào đường để xem từng nhịp và sai lệch so với giá thật. Dòng kiểm lại dưới biểu đồ so sai lệch trung bình của đường với đường đứng yên. ⚙ Dự đoán bật hoặc tắt riêng đường AI, hộp vùng cung cầu và mũi tên trắng. Nút “SMC: CHoCH, OB”: CHoCH là lần giá đóng cửa phá đỉnh hoặc đáy xoay ngược xu hướng đang có, BOS là phá cùng chiều; OB (order block) là nến ngược màu cuối cùng trước cú dịch chuyển mạnh phá cấu trúc, còn hiệu lực tới khi giá đóng cửa vượt mép xa của nó. Chỉ dùng nến tới mốc dự báo, trên 300 nến gần nhất (như Dự đoán AI); hướng của cấu trúc một mình đo trên quá khứ chưa cho lợi thế. Nét liền mờ và nến mờ bên phải vạch: những gì đã thực sự xảy ra sau đó. Mây trong 26 nến đầu sau vạch đã biết sẵn từ giá cũ nên luôn khớp, không phải dự báo; phần dự báo của mây là 26 nến tiếp theo (nến 27 tới 52). Dải xanh lá: chỗ mây mỏng của từng khung, vẽ ngang theo mức giá. Rê chuột vào một đường để xem tên, số liệu và giải thích. Cuộn để phóng to, kéo để xem vùng khác. “Khóa tự động”: thang giá tự vừa các nến đang xem. “Kéo tự do”: kéo được cả lên xuống, thang giá đứng yên; đổi mã hoặc khung thì vừa lại một lần.</p>
     <p class="how muted">Khối lượng và 6 nhóm chỉ báo chỉ để xem, không đổi đường dự phóng và xác suất. Bấm ⚙ để đổi tham số và màu. Một chỉ báo có ở nhiều nhóm thì dùng chung một cài đặt, ở mọi nhóm và mọi khung; trình duyệt này nhớ lại cho lần sau. Cột MACD: cao nhất trong vùng đang xem thì đậm nhất, càng thấp càng nhạt; ⚙ của nhóm 1 hoặc 4 chọn được kiểu nhạt dần (trong suốt hoặc đổi gam màu). Ichimoku nằm trong nhóm 1, 2 và 3: bấm ⚙ của nhóm để ẩn hoặc hiện từng phần (Tenkan, Kijun, mây, dao găm, mây mỏng đa khung, khe mây); số nến của từng đường cố định vì mọi dự phóng đã tính sẵn theo chúng. VPVR tính trên các nến đang hiện tới mốc dự báo, nên đổi khi bạn cuộn hoặc phóng to.</p>
     <p class="how muted" id="tf-note"></p>
   </section>
@@ -1940,6 +2275,10 @@ __DRAW_CSS__
     <h2 id="balance-title"></h2>
     <p class="verdict" id="balance-say" style="margin-top:8px"></p>
     <p class="muted" id="balance-scene"></p>
+    <p class="verdict" id="balance-dest"></p>
+    <p class="muted" id="balance-dest-stats"></p>
+    <p class="verdict" id="balance-curve"></p>
+    <p class="muted" id="balance-curve-stats"></p>
     <p class="verdict" id="balance-cloud"></p>
     <p class="muted" id="balance-cross"></p>
     <p class="verdict" id="balance-pass"></p>
@@ -1949,9 +2288,9 @@ __DRAW_CSS__
     <p class="how muted">Mây mỏng: chỗ mây dày dưới 1 ATR trong 26 nến tới của mỗi khung; “đổi màu” là khe mây, nơi hai mép mây cắt nhau. Chỉ dùng nến đã đóng tại mốc dự báo. “Trùng Kijun”: giữa vùng cách Kijun không quá 1 ATR.</p>
     <p class="how"><b>Mây cản giá thế nào:</b> đoạn giá giả định nào phải đi càng sâu vào mây thì càng được tính ít đi, nên mây dày đẩy Tenkan, Kijun dự phóng ra xa mây, còn mây mỏng thì gần như không. Lực đẩy này rất nhỏ trong 10 nến đầu (Kijun khung ngày lệch khoảng 0,04 ATR), rõ hơn ở nến 26 (khoảng 0,5 ATR khi mây dày từ 1 ATR). Đo trên quá khứ, mây dày khó vượt chủ yếu vì quãng phải đi dài hơn, đặt mạnh hơn thì sai số tăng.</p>
     <p class="how"><b>Kịch bản giá tính thế nào:</b> mỗi phía của giá chọn một vùng đích cách giá khoảng 1 – 8 ATR, rồi xem trong 200 đoạn giá mô phỏng có bao nhiêu đoạn chạm vùng đó trước trong 26 nến. Kijun, khe mây, mây mỏng của 5 khung được 1 điểm mỗi mốc; dao găm, Senkou B mây dày, đỉnh hoặc đáy cũ, vùng phân phối giá, hai dải Bollinger, mức Fibonacci giữa đáy và đỉnh gần nhất được 0,25 điểm. Trendline bạn tự vẽ được 3 điểm. Các mốc cách nhau không quá 0,5 ATR gộp thành một vùng, nhiều khung trùng nhau thì điểm cao hơn. Vùng có điểm × khả năng chạm lớn nhất là đích.</p>
-    <p class="how"><b>Khi nào giá tới đích:</b> đếm theo bộ số Ichimoku (9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257) từ 3 đỉnh và 3 đáy gần nhất, nến đỉnh hoặc đáy là nến số 1. Nến được nhiều số đếm rơi vào nhất là vùng thời gian (lệch 1 nến vẫn tính, trùng chỗ mây mỏng thì cộng thêm); giữ tối đa 3 vùng. Mũi tên dừng ở vùng thời gian gần nhất với lúc các đoạn giá mô phỏng chạm đích. Đích có Kijun của khung đang xem thì mũi tên dừng đúng trên Kijun dự phóng ở nến đó.</p>
+    <p class="how"><b>Khi nào giá tới đích:</b> đếm theo bộ số Ichimoku (9, 17, 26, 33, 42, 65, 76, 129, 172, 226, 257) từ 3 đỉnh và 3 đáy gần nhất, nến đỉnh hoặc đáy là nến số 1. Nến được nhiều số đếm rơi vào nhất là vùng thời gian (lệch 1 nến vẫn tính, trùng chỗ mây mỏng thì cộng thêm); giữ tối đa 3 vùng. Kịch bản ghi nến chạm đích theo vùng thời gian gần nhất với lúc các đoạn giá mô phỏng chạm đích. Mũi tên giá trắng thì luôn chỉ tới nến thứ 26.</p>
     <p class="how"><b>Đo trên 100 mã giao dịch nhiều, nến ngày 2013 tới 12/2026 (26.574 mốc):</b> báo 54% thì thật 54%, báo 64% thì thật 63%, báo 73% thì thật 70%. Khung Tuần báo hơi cao: báo 64% thì thật 60%, báo 73% thì thật 64%. Khung 15 phút, 1 giờ, 4 giờ chưa đo trên mẫu lớn ở tầm 26 nến, chỉ có dòng “Kiểm lại” ở trên. Xác suất khớp chủ yếu vì vùng gần hơn thường được chạm trước. Nó không cho biết giá lên hay xuống: sau 26 phiên, giá nằm cùng phía với kịch bản chính 50% số lần, như tung đồng xu.</p>
-    <p class="how"><b>Kijun, Fibonacci và vùng thời gian chưa cho lợi thế:</b> đích có Kijun hay không, có Fibonacci hay không đều đúng 57% số lần. Nến trùng số đếm có đỉnh hoặc đáy 33,2% số lần, nến bất kỳ 33,9%. Khi giá chạm đích, lúc chạm thật lệch mũi tên 3 nến (trung vị), trong ±3 nến 60% số lần; lấy thẳng theo mô phỏng, không đếm số, thì lệch 2 nến và 69%. Ưu tiên các yếu tố này là cách đọc người dùng chọn.</p>
+    <p class="how"><b>Kijun, Fibonacci và vùng thời gian chưa cho lợi thế:</b> đích có Kijun hay không, có Fibonacci hay không đều đúng 57% số lần. Nến trùng số đếm có đỉnh hoặc đáy 33,2% số lần, nến bất kỳ 33,9%. Khi giá chạm đích, lúc chạm thật lệch nến kịch bản ghi 3 nến (trung vị), trong ±3 nến 60% số lần; lấy thẳng theo mô phỏng, không đếm số, thì lệch 2 nến và 69%. Ưu tiên các yếu tố này là cách đọc người dùng chọn.</p>
   </section>
 
   <section class="card spoil">
@@ -1995,7 +2334,7 @@ __DRAW_CSS__
       <li><b>Đường Ichimoku dễ đoán hơn giá.</b> Mỗi đường là trung điểm đỉnh và đáy của nhiều nến cũ, nên phần lớn giá trị 10 nến tới đã nằm sẵn trong quá khứ. Trúng đường không có nghĩa là trúng giá.</li>
       <li><b>Tenkan, Kijun đã gần hết mức có thể chính xác hơn.</b> Sau 17 nến, cửa sổ của Tenkan không còn nến cũ nào (Kijun là 26 nến), nên đường chỉ còn phụ thuộc giá tương lai. Vì vậy đoạn từ nến 11 vẽ nhạt: ở khung ngày, Kijun lệch dưới 1 ATR 79% số lần ở nến 10 nhưng chỉ 34% ở nến 26; Tenkan là 72% và 29%. Thử một mô hình học máy với 71 tín hiệu (trên bộ số cũ 9 – 17 – 26) cũng không làm tốt hơn công thức.</li>
       <li><b>Các mốc liền nhau chồng lên nhau.</b> <span id="eff"></span> giai đoạn 26 nến tách rời, nên chênh lệch vài % giữa các đường chưa chắc có ý nghĩa.</li>
-      <li><b>Đường dự phóng dùng bộ tín hiệu rút gọn:</b> chưa có Wyckoff và mục tiêu N/V/E/NT; số thời gian chỉ dùng để chọn nến mũi tên giá dừng. Mây dày phía trước đẩy nhẹ Tenkan, Kijun; Kijun và mây mỏng của 5 khung từ 1 giờ tới 1 tháng quyết định vùng đích của kịch bản giá. Đường khe mây chỉ được vẽ ra, không làm đổi đường dự phóng.</li>
+      <li><b>Đường dự phóng dùng bộ tín hiệu rút gọn:</b> chưa có Wyckoff và mục tiêu N/V/E/NT; số thời gian chỉ dùng để ghi kịch bản chạm đích ở nến thứ mấy. Mây dày phía trước đẩy nhẹ Tenkan, Kijun; Kijun và mây mỏng của 5 khung từ 1 giờ tới 1 tháng quyết định vùng đích của kịch bản giá. Đường khe mây chỉ được vẽ ra, không làm đổi đường dự phóng.</li>
       <li><b>Trendline chỉ được tính khi bạn tự vẽ.</b> Vẽ xong, kịch bản giá, Tenkan và Kijun được tính lại với trendline là một mốc giá có thể chạm. Mọi tỉ lệ đo trên quá khứ ở trang này là khi chưa có trendline, nên chưa biết trendline giúp đoán đúng hơn hay không. Trendline được nhớ trên trình duyệt này; ẩn hoặc xóa đi thì dự phóng trở về như cũ.</li>
       <li><b>Khung nhỏ chỉ kiểm được vài tháng gần đây,</b> vì nguồn VNDirect không còn nến 15 phút liền mạch xa hơn. Kết quả đó chỉ đúng với kiểu thị trường của giai đoạn này.</li>
       <li><b>Khung tháng có rất ít mẫu.</b> Mỗi mã chỉ có khoảng 14 năm dữ liệu, mà riêng dao găm 129 đã cần 129 tháng mới tính được.</li>
@@ -2136,7 +2475,8 @@ __FRAMES__
   const BACK = 400; // số nến đem tính lại: quá đủ cho các đoạn mô phỏng, dao găm 129 và ATR ổn định
   const redone = new Map(); // mốc → kết quả tính lại; xóa khi đổi trendline, đổi mã, đổi khung
 
-  /* Kết quả tại mốc `cut` khi có trendline: fc như S.fc (giá đầy đủ), scene như một dòng của S.scene, drawn: vai trò từng trendline.
+  /* Kết quả tại mốc `cut` khi có trendline: fc như S.fc (giá đầy đủ), scene như một dòng của S.scene, dest như một dòng của S.dest,
+   * band: vùng vận động [thấp, cao] ở từng nến (giá đầy đủ), drawn: vai trò từng trendline. Dự đoán AI không dùng trendline nên luôn lấy S.ai.
    * null = không có trendline dùng được, hoặc mã chưa đủ nến để mô phỏng. */
   function withLines(cut) {
     const used = usable(cut);
@@ -2157,10 +2497,13 @@ __FRAMES__
     const percent = (v) => Math.round(100 * v);
     const rows = aims.map((x) => [c + x.goal * info.atr, percent(x.chance), x.at,
       [...x.marks].sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0)).map(named).join(" + "), [...new Set(x.walls.map((m) => m.name))].join(", "), x.arrive]);
-    const best = aims[0].chance >= aims[1].chance ? 0 : 1, [goal, , , , , arrive] = aims[best].chance >= scene.still ? rows[best] : [c, 0, 0, "", "", 1];
-    const price = Array.from({ length: H }, (_, k) => c + (goal - c) * Math.min(1, (k + 1) / arrive));
+    // Mũi tên giá như một dòng của S.dest (% tính bằng phần nghìn); đường giá chính đi thẳng tới mũi tên chính ở nến H, như path_of.
+    const dest = info.dest.map((d) => [d.price, Math.round(1000 * d.chance), Math.round(1000 * d.raw)]);
+    const goal = dest.length ? dest[0][0] : c;
+    const price = Array.from({ length: H }, (_, k) => c + ((goal - c) * (k + 1)) / H);
     return {
       fc: { tenkan, kijun, spanA: tenkan.map((v, k) => (v + kijun[k]) / 2), price },
+      dest, band: info.ahead.range.map((r) => [r.from, r.to]),
       scene: [percent(scene.still), ...happened(cut, aims, used, info.atr), ...rows],
       drawn: info.ahead.drawn.map((d, k) => ({ ...d, level: levelAt(used[k], cut), aim: aims.findIndex((x) => x.marks.some((m) => m.drawn && m.name === d.name)) })),
     };
@@ -2205,8 +2548,9 @@ __FRAMES__
     dash[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: COLOR[key], lineWidth: 3, lineStyle: LW.LineStyle.Dashed });
     tail[key] = chart.addSeries(LW.LineSeries, { ...quiet, color: fade(COLOR[key], PALE), lineWidth: 2, lineStyle: LW.LineStyle.Dashed });
   }
-  // Ba đường giá, theo thứ tự của pathsAt: đường có xác suất cao nhất dày hơn hẳn. Mỗi đường đậm tới nến BOLD rồi nhạt.
-  const PATH = [[4, 1, 0.5], [2, 0.75, 0.35], [2, 0.75, 0.35]].map(([lineWidth, bold, pale]) => ({ lineWidth, bold: fade(COLOR.price, bold), pale: fade(COLOR.price, pale) }));
+  // Ba mũi tên giá, theo thứ tự của pathsAt: mũi tên chính dày hơn hẳn, mũi tên dự phòng mảnh và nhạt dần (bản web FADES 1, 1, 0,7).
+  // Mỗi mũi tên đậm tới nến BOLD rồi nhạt.
+  const PATH = [[4, 1, 0.5], [2, 0.75, 0.35], [2, 0.525, 0.245]].map(([lineWidth, bold, pale]) => ({ lineWidth, bold: fade(COLOR.price, bold), pale: fade(COLOR.price, pale) }));
   const ways = PATH.map(({ lineWidth, ...look }) => Object.fromEntries(["bold", "pale"].map((part) => [part, chart.addSeries(LW.LineSeries, { ...quiet, lineWidth, color: look[part], lineStyle: LW.LineStyle.Dashed })])));
 
   /* Số liệu để vẽ, dùng chung cho khung chính và khung phụ. Q: dữ liệu một mã ở một khung. Tới nến `cut` là đã biết lúc dự báo, sau đó là
@@ -2271,21 +2615,119 @@ __FRAMES__
     list.sort((a, b) => b.chance - a.chance);
     return { still, real, when, aims: list, main: list[0].chance >= still ? list[0] : null };
   }
-  const mainAt = (cut) => (sceneAt(cut) || { main: null }).main;
   const sign = (aim) => `${aim.up ? "▲" : "▼"} ${aim.chance}%`;
 
-  /* Các đường giá phải vẽ tại mốc `cut`, từ 1 tới 3 đường, dễ xảy ra nhất đứng đầu: lên, xuống, và đi ngang (aim null: không chạm vùng nào).
-   * Đường đi thẳng tới đích rồi dừng: end là nến tới đích, at(h) là giá sau h nến (0…end). Đi ngang thì dừng ở vùng thời gian xa nhất. */
+  /* Mũi tên giá tại mốc `cut`, như bản web, từ 1 tới 3 mũi tên, mũi tên chính đứng đầu. Mỗi mũi tên đi thẳng từ giá lúc dự báo tới
+   * mức giá ở nến H. k: thứ tự (0: chính), level: giá ở đầu mũi tên, chance: % hiện ra (đã hiệu chỉnh, mũi tên dự phòng không cao hơn
+   * mũi tên chính), raw: % mô phỏng, at(h): giá sau h nến (0…H). [] khi lúc đó chưa đủ nến để mô phỏng. */
   function pathsAt(cut) {
-    const scene = sceneAt(cut), c = S.c[cut];
-    if (!scene) return [];
-    const rest = Math.max(0, ...turnsAt(cut).map((t) => t.h)) || H;
-    const all = [...scene.aims.map((aim) => ({ aim, chance: aim.chance, end: aim.arrive, at: (h) => c + ((aim.level - c) * h) / aim.arrive })), { aim: null, chance: scene.still, end: rest, at: () => c }];
-    const top = all.find((p) => p.aim === scene.main);
-    return [top, ...all.filter((p) => p !== top && p.chance >= M.show).sort((a, b) => b.chance - a.chance)];
+    const redo = withLines(cut), c = S.c[cut];
+    const rows = (redo ? redo.dest : S.dest[cut - S.first]) || [];
+    return rows.map(([level, chance, raw], k) => ({ k, level, chance: chance / 10, raw: raw / 10, at: (h) => c + ((level - c) * h) / H }));
   }
-  /* Đường `key` dự phóng tại mốc `cut` được vẽ tới nến thứ mấy: đường giá dừng ở đích, đường khác tới hết tầm dự báo. */
-  const endOf = (cut, key) => (key === "price" ? (pathsAt(cut)[0] || { end: H }).end : H);
+  /* Vùng vận động tại mốc `cut`: [thấp, cao] ở từng nến 1…H, 8 trên 10 kịch bản mô phỏng có giá nằm giữa; null khi chưa đủ nến. */
+  function bandAt(cut) {
+    const redo = withLines(cut);
+    if (redo) return redo.band;
+    const row = S.band[cut - S.first], c = S.c[cut];
+    return row && Array.from({ length: H }, (_, k) => [c + row[2 * k], c + row[2 * k + 1]]);
+  }
+  /* Dự đoán AI tại mốc `cut` (ai_of của script; không đổi khi có trendline): MỘT đường giá theo cung cầu. trend: xu hướng SMC (1, −1,
+   * 0); zones: vùng cung cầu còn mới [{ way: 1 cầu / −1 cung, prox: mép gần, dist: mép xa, week: vùng khung tuần, kind, from: nến đầu
+   * của vùng }]; legs: các nhịp của đường [{ h0, h1, way, act, zone, through, end: giá cuối nhịp }] (cung_cau.project); at(h): giá sau
+   * h nến (0…H); level: giá ở nến n. */
+  function aiAt(cut, n = mine.ahead.n) {
+    const row = S.ai[cut - S.first];
+    if (!row) return null;
+    const [trend, zs, ls, ...rest] = row;
+    const c = S.c[cut], at = (h) => (h ? c + rest[h - 1] : c);
+    const zones = zs.map(([way, prox, dist, week, kind, from]) => ({ way, prox, dist, week: !!week, kind, from: cut + from }));
+    const legs = ls.map(([h0, h1, way, act, zone, through, end]) => ({ h0, h1, way, act, end, zone: zone < 0 ? null : zones[zone], through: through.map((k) => zones[k]) }));
+    return { n, trend, zones, legs, at, level: at(n) };
+  }
+  /* Tên vùng, ví dụ "cung DBD (tuần) 24.100–24.640". */
+  const zoneName = (z) => `${z.way > 0 ? "cầu" : "cung"} ${z.kind}${z.week ? " (tuần)" : ""} ${money(Math.min(z.prox, z.dist))}–${money(Math.max(z.prox, z.dist))}`;
+  /* Sai lệch trung bình (% giá lúc dự báo) của đường và của đường đứng yên so với giá đóng cửa thật ở nến 1…n đã biết, như score_ai. */
+  function aiError(d, cut, n) {
+    const c = S.c[cut], known = Math.min(n, seen() - cut);
+    if (known < 1) return null;
+    let line = 0, still = 0;
+    for (let h = 1; h <= known; h++) {
+      line += Math.abs(d.at(h) - S.c[cut + h]);
+      still += Math.abs(c - S.c[cut + h]);
+    }
+    return { known, line: (100 * line) / known / c, still: (100 * still) / known / c };
+  }
+  const arrowsOn = () => shown("price") && mine.ahead.arrows; // mũi tên trắng, vùng vận động: tắt được ở ⚙ Dự đoán
+  const CURVE = css("--curve");
+  /* Tô một dải bắt đầu từ giá lúc dự báo: rows là [thấp, cao] ở nến 1, 2… sau mốc `cut`. line: màu viền chấm, bỏ trống thì không viền. */
+  function fillAhead(ctx, cut, rows, fill, line) {
+    const c = S.c[cut], edges = [0, 1].map((side) => [[cut, c], ...rows.map((row, k) => [cut + k + 1, row[side]])]);
+    const trace = (points) => points.forEach(([i, v], k) => (k ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v))));
+    ctx.beginPath();
+    trace(edges[1]);
+    for (const [i, v] of [...edges[0]].reverse()) ctx.lineTo(X(i), Y(v));
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (!line) return;
+    ctx.strokeStyle = line;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    for (const edge of edges) { ctx.beginPath(); trace(edge); ctx.stroke(); }
+    ctx.setLineDash([]);
+  }
+  /* SMC tại mốc `cut` (indicators/smc.js) trên M.smc_bars nến tới mốc, như smc_of của script: không nhìn trước tương lai, và cùng
+   * cửa sổ với lộ trình của Dự đoán AI. Chỉ số nến đổi về chỉ số của trang. Giữ kết quả của mốc vừa tính. */
+  let smcMemo = null;
+  function smcAt(cut) {
+    const key = `${state.sym}|${state.tf}|${cut}`;
+    if (!smcMemo || smcMemo.key !== key) {
+      const from = Math.max(0, cut - M.smc_bars + 1), out = SMC.analyze(barsOf(from, cut)), at = (v) => (v === null ? null : v + from);
+      smcMemo = { key, out: { ...out, breaks: out.breaks.map((b) => ({ ...b, i: at(b.i), pivot: at(b.pivot) })), zones: out.zones.map((z) => ({ ...z, i: at(z.i) })) } };
+    }
+    return smcMemo.out;
+  }
+  const SMC_NAME = { choch: "CHoCH", bos: "BOS", first: "BOS" }; // lần phá đầu tiên chưa có xu hướng trước để "đổi tính chất"
+  /* Vẽ SMC: đường ngang từ đỉnh, đáy xoay tới nến phá kèm nhãn; hộp order block còn hiệu lực kéo tới hết tầm dự báo. */
+  function drawSmc(ctx, cut) {
+    const { breaks, zones } = smcAt(cut);
+    const font = ctx.font;
+    const tag = (text, x, y, fill, color = "#ffffff") => {
+      const w = ctx.measureText(text).width;
+      ctx.fillStyle = fill;
+      ctx.fillRect(x - w / 2 - 5, y - 8, w + 10, 16);
+      ctx.fillStyle = color;
+      ctx.fillText(text, x - w / 2, y + 1);
+    };
+    ctx.font = '600 11px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    for (const z of zones) {
+      if (z.kind !== "OB") continue;
+      const color = css(z.way > 0 ? "--up" : "--down"), x0 = X(z.i), x1 = X(cut + H), y0 = Y(z.high), y1 = Y(z.low);
+      if (x0 === null || x1 === null) continue;
+      ctx.fillStyle = fade(color, 0.18);
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.strokeStyle = fade(color, 0.75);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      const text = `OB ${z.way > 0 ? "↑" : "↓"}`;
+      tag(text, x0 + ctx.measureText(text).width / 2 + 5, y0, color);
+      ctx.fillStyle = fade(css("--text"), 0.8);
+      ctx.fillText(text, (x0 + x1) / 2 - ctx.measureText(text).width / 2, (y0 + y1) / 2 + 1);
+    }
+    for (const b of breaks) {
+      const x0 = X(b.pivot), x1 = X(b.i), y = Y(b.level);
+      if (x0 === null || x1 === null || y === null) continue;
+      const main = b.kind !== "bos", color = main ? css("--choch") : fade(css("--muted"), 0.9);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = main ? 1.5 : 1;
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+      tag(`${SMC_NAME[b.kind]} ${b.way > 0 ? "↑" : "↓"}`, (x0 + x1) / 2, y, main ? fade(color, 0.9) : "rgba(60,66,80,.9)");
+    }
+    ctx.font = font;
+  }
+  const round5 = (chance) => Math.round(chance / 5) * 5; // chữ ≈% ở đầu mũi tên làm tròn 5 như bản web: số lẻ hơn không có nghĩa
+  const hits = (level, real) => Math.abs(level - real) <= M.tol * real; // trúng: giá thật trong ±tol quanh đầu mũi tên, như score_dest
 
   function drawUnder({ context: ctx, mediaSize }) {
     if (!S) return;
@@ -2298,6 +2740,18 @@ __FRAMES__
         ctx.fillStyle = fade(COLOR.thin, 0.16);
         ctx.fillRect(X(cut), (y0 + y1 - h) / 2, mediaSize.width - X(cut), h);
       }
+    }
+    const band = shown("price") && bandAt(cut);
+    if (band && mine.ahead.arrows) fillAhead(ctx, cut, band, fade(COLOR.price, 0.07), fade(COLOR.price, 0.3)); // vùng vận động H nến, như web
+    const boxes = shown("price") && mine.ahead.cone && aiAt(cut);
+    if (boxes) for (const z of boxes.zones) { // vùng cung cầu còn mới: hộp từ nến đầu của vùng tới hết tầm dự phóng; vùng tuần đậm hơn
+      const x0 = X(z.from), x1 = Math.min(mediaSize.width, X(cut + boxes.n + 4)), y0 = Y(Math.max(z.prox, z.dist));
+      const h = Math.max(2, Y(Math.min(z.prox, z.dist)) - y0), rgb = z.way > 0 ? "38,166,154" : "239,83,80";
+      ctx.fillStyle = `rgba(${rgb},${z.week ? 0.22 : 0.13})`;
+      ctx.fillRect(x0, y0, x1 - x0, h);
+      ctx.strokeStyle = `rgba(${rgb},${z.week ? 0.85 : 0.5})`;
+      ctx.lineWidth = z.week ? 1.5 : 1;
+      ctx.strokeRect(x0, y0, x1 - x0, h);
     }
     if (!partOn("cloud")) return;
     fillCloud(ctx, X, Y, SHIFT, cut + SHIFT, (i) => [S.line.spanA[i - SHIFT], S.line.spanB[i - SHIFT]], 0.2);
@@ -2317,13 +2771,13 @@ __FRAMES__
       for (let c = cut % H; c <= seen(); c += H) {
         if (c < S.first || c === cut) continue;
         for (const key of ROWS) {
-          if (!shown(key) || forecast(c, key, H) === null) continue;
+          if (!shown(key) || (key === "price" && !mine.ahead.arrows) || forecast(c, key, H) === null) continue;
           const sh = shiftOf(key);
           ctx.strokeStyle = ctx.fillStyle = COLOR[key];
           ctx.setLineDash([4, 3]);
           ctx.beginPath();
           ctx.moveTo(X(c + sh), Y(actual(key, c)));
-          for (let h = 1; h <= endOf(c, key); h++) ctx.lineTo(X(c + sh + h), Y(forecast(c, key, h)));
+          for (let h = 1; h <= H; h++) ctx.lineTo(X(c + sh + h), Y(forecast(c, key, h)));
           ctx.stroke();
           ctx.setLineDash([]);
           ctx.beginPath();
@@ -2369,7 +2823,8 @@ __FRAMES__
       ctx.fillText(text, gx - w / 2, gy + (below ? 21 : -20));
     }
 
-    // Đầu mũi tên của các đường dự phóng. Cạnh mũi tên giá chỉ ghi % xác suất; đường khác không ghi gì, rê chuột vào để xem.
+    // Chỉ mũi tên giá màu trắng có đầu mũi tên, như bản web; cạnh đầu mũi tên ghi ≈%. Đường Ichimoku dự phóng không có đầu mũi tên,
+    // rê chuột vào để xem.
     const arrow = (i, at, size, color, back = 4) => { // back: lấy hướng theo mấy nến cuối của đường
       const x1 = X(i), y1 = Y(at(0));
       ctx.save();
@@ -2379,15 +2834,58 @@ __FRAMES__
       ctx.beginPath(); ctx.moveTo(1.7 * size, 0); ctx.lineTo(-0.3 * size, -size); ctx.lineTo(-0.3 * size, size); ctx.fill();
       ctx.restore();
     };
-    for (const key of ROWS) {
-      if (key === "price" || !shown(key) || forecast(cut, key, H) === null) continue;
-      arrow(cut + H + shiftOf(key), (d) => forecast(cut, key, H + d), 6, fade(COLOR[key], PALE + 0.15));
+    if (mine.smc) drawSmc(ctx, cut);
+    const curve = shown("price") && mine.ahead.curve && aiAt(cut);
+    const boxes = shown("price") && mine.ahead.cone && aiAt(cut);
+    if (boxes) { // tên vùng ngay sau mốc dự báo, trong hộp; vùng sát nhau thì nhãn sau lùi một dòng
+      const plain = ctx.font, taken = [];
+      ctx.font = '11px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+      for (const z of boxes.zones) {
+        let ty = (Y(z.prox) + Y(z.dist)) / 2;
+        while (taken.some((t) => Math.abs(t - ty) < 14)) ty += 14;
+        taken.push(ty);
+        const text = zoneName(z);
+        ctx.fillStyle = "rgba(19,23,34,.7)";
+        ctx.fillRect(X(cut) + 3, ty - 7, ctx.measureText(text).width + 6, 14);
+        ctx.fillStyle = z.way > 0 ? "rgba(38,166,154,1)" : "rgba(239,83,80,1)";
+        ctx.fillText(text, X(cut) + 6, ty);
+      }
+      ctx.font = plain;
     }
-    const paths = shown("price") ? pathsAt(cut) : [];
-    [...paths.entries()].reverse().forEach(([k, p]) => { // đường đậm nhất vẽ sau cùng để nằm trên
-      arrow(cut + p.end, (d) => p.at(p.end + d), k ? 6 : 9, p.end > BOLD ? PATH[k].pale : PATH[k].bold, Math.min(4, p.end));
+    if (curve) { // đường dự đoán AI: nét đứt, đậm tới nến BOLD rồi nhạt như mũi tên giá; chấm và nhãn T+n ở điểm cuối
+      const points = Array.from({ length: curve.n + 1 }, (_, h) => [X(cut + h), Y(curve.at(h))]);
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      for (const [from, to, alpha] of [[0, Math.min(BOLD, curve.n), 1], [BOLD, curve.n, 0.55]]) {
+        if (to <= from) continue;
+        ctx.strokeStyle = fade(CURVE, alpha);
+        ctx.beginPath();
+        points.slice(from, to + 1).forEach(([px, py], k) => (k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      const [ex, ey] = points[curve.n], c = S.c[cut];
+      ctx.fillStyle = CURVE;
+      ctx.beginPath(); ctx.arc(ex, ey, 4, 0, 7); ctx.fill();
+      for (const leg of curve.legs) { // điểm đảo chiều của đường: cuối mỗi nhịp
+        const h = Math.round(leg.h1);
+        if (h < 1 || h >= curve.n) continue;
+        ctx.beginPath(); ctx.arc(X(cut + h), Y(curve.at(h)), 3, 0, 7); ctx.fill();
+      }
+      const plain = ctx.font, text = `T+${curve.n} ${money(curve.level)} (${signed((curve.level / c - 1) * 100, 2)}%)`;
+      ctx.font = '600 12px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+      const w = ctx.measureText(text).width, left = Math.min(ex - w / 2 - 6, mediaSize.width - w - 16), top = ey + (curve.level >= c ? -28 : 10);
+      ctx.fillStyle = fade(CURVE, 0.9);
+      ctx.fillRect(left, top, w + 12, 18);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(text, left + 6, top + 10);
+      ctx.font = plain;
+    }
+    const paths = arrowsOn() ? pathsAt(cut) : [];
+    [...paths].reverse().forEach((p) => { // mũi tên chính vẽ sau cùng để nằm trên
+      arrow(cut + H, (d) => p.at(H + d), p.k ? 6 : 9, PATH[p.k].pale);
     });
-    const odds = paths.map((p, k) => ({ x: X(cut + p.end) + 18, y: Y(p.at(p.end)), text: `${p.chance}%`, main: !k })).sort((a, b) => a.y - b.y);
+    const odds = paths.map((p) => ({ x: X(cut + H) + 18, y: Y(p.level), text: `≈${round5(p.chance)}%`, main: !p.k })).sort((a, b) => a.y - b.y);
     for (let k = 1; k < odds.length; k++) odds[k].y = Math.max(odds[k].y, odds[k - 1].y + 19); // mũi tên sát nhau thì số vẫn không đè nhau
     const plain = ctx.font;
     for (const { x, y, text, main } of odds) {
@@ -2438,6 +2936,16 @@ __FRAMES__
   });
   candles.attachPrimitive(layer("bottom", drawUnder));
   candles.attachPrimitive(layer("top", drawOver));
+  candles.attachPrimitive({ // thang giá tự vừa đường Dự đoán AI; không có thì đường hay bị cắt ở mép khung
+    paneViews: () => [],
+    updateAllViews() {},
+    autoscaleInfo: (from, to) => {
+      const ai = S && shown("price") && mine.ahead.curve && aiAt(state.cut);
+      if (!ai) return null;
+      const values = Array.from({ length: ai.n }, (_, k) => k + 1).filter((h) => state.cut + h >= from && state.cut + h <= to).map((h) => ai.at(h));
+      return values.length ? { priceRange: { minValue: Math.min(...values), maxValue: Math.max(...values) } } : null;
+    },
+  });
 
   function drawChart() {
     const { cut } = state;
@@ -2445,9 +2953,9 @@ __FRAMES__
     feedDrawings();
     const view = chart.timeScale().getVisibleLogicalRange(); // thư viện dời vùng đang xem khi phần vẽ ở tương lai dài ra hay ngắn lại: trả về chỗ cũ
     candles.setData(candlesOf(S, cut, seen()));
-    const paths = shown("price") ? pathsAt(cut) : [];
+    const paths = arrowsOn() ? pathsAt(cut) : [];
     ways.forEach(({ bold, pale }, k) => {
-      const path = paths[k], points = path ? Array.from({ length: path.end + 1 }, (_, h) => ({ time: t[cut + h], value: path.at(h) })) : [];
+      const path = paths[k], points = path ? Array.from({ length: H + 1 }, (_, h) => ({ time: t[cut + h], value: path.at(h) })) : [];
       bold.setData(points.slice(0, BOLD + 1));
       pale.setData(points.length > BOLD + 1 ? points.slice(BOLD) : []);
     });
@@ -2484,29 +2992,62 @@ __FRAMES__
   function guessTrace(key, cut) {
     const start = cut + shiftOf(key);
     const sure = trusted(key);
-    const at = (i) => (i < start || i > start + endOf(cut, key) ? null : i === start ? actual(key, cut) : forecast(cut, key, i - start));
+    const at = (i) => (i < start || i > start + H ? null : i === start ? actual(key, cut) : forecast(cut, key, i - start));
     const notes = (i) => {
       const h = i - start, j = cut + h, out = [];
       if (h && j <= seen()) {
         const off = at(i) - actual(key, j);
         out.push(`Thật: ${money(actual(key, j))}` + (off ? `. Dự phóng ${off < 0 ? "thấp" : "cao"} hơn ${money(Math.abs(off))} (${num(Math.abs(off) / S.atr[cut], 1)} ATR).` : ", đúng bằng dự phóng."));
       } else if (h) out.push("Chưa có kết quả thật để so.");
-      if (key === "price") return [...out, ...aimNotes(cut, mainAt(cut))];
+      if (key === "price") return [...out, ...destNotes(cut, 0)];
       out.push(h <= sure ? "Đoạn đáng tin: trong quá khứ, ít nhất 3 trên 4 lần lệch không quá 1 ATR." : `Chỉ để tham khảo: đường này chỉ đáng tin trong ${sure} ${unit()} đầu, càng xa sai số càng tăng nhanh.`);
       return out;
     };
-    return { name: key === "price" ? "Kịch bản giá chính" : `${NAME[key]} dự phóng`, color: COLOR[key], at, notes, when: `tính tại ${dmy(S.days[cut])}` };
+    return { name: key === "price" ? "Mũi tên giá chính" : `${NAME[key]} dự phóng`, color: COLOR[key], at, notes, when: `tính tại ${dmy(S.days[cut])}` };
   }
 
-  /* Câu giải thích một kịch bản giá; aim null = không chạm vùng nào. */
-  function aimNotes(cut, aim) {
-    if (!aim) return [`${mainAt(cut) ? "Khả năng" : "Dễ xảy ra nhất là"} không chạm vùng nào trong ${H} ${unit()}: ${sceneAt(cut).still}%.`];
+  /* Câu giải thích mũi tên giá thứ k (0: chính) tính tại mốc `cut`, kèm kết quả thật nếu đã biết. */
+  function destNotes(cut, k) {
+    const p = pathsAt(cut)[k];
+    if (!p) return ["Lúc đó chưa đủ nến để mô phỏng."];
+    const c = S.c[cut], j = cut + H, tol = M.tol;
+    const way = p.level > c * (1 + tol) ? "cao hơn" : p.level < c * (1 - tol) ? "thấp hơn" : "quanh";
     return [
-      `${aim.chance}%: giá chạm vùng này trước vùng phía ${aim.up ? "dưới" : "trên"} trong ${H} ${unit()} tới. Gồm ${aim.names}.`,
-      `Đích ${money(aim.level)} ở ${unit()} thứ ${aim.arrive} (${dmy(S.days[cut + aim.arrive])}), ${countSay(cut, aim.arrive)}.`,
-      aim.walls ? `Trên đường gặp ${aim.walls}: giá dễ chững ở đó.` : "",
-      "Mũi tên chỉ nơi đến, không phải giá sẽ đi thẳng như vậy.",
+      `≈${round5(p.chance)}%: giá đóng cửa ${unit()} thứ ${H} (${dmy(S.days[j])}) nằm trong ±${num(100 * tol)}% quanh ${money(p.level)}, tức ${money(p.level / (1 + tol))} – ${money(p.level / (1 - tol))}. Đầu mũi tên ${way} giá lúc dự báo.`,
+      k ? `Mũi tên dự phòng: không trùng phần trúng với mũi tên trước, % không bao giờ ghi cao hơn mũi tên chính (mô phỏng ra ${Math.round(p.raw)}%).`
+        : p.raw !== p.chance ? `Mô phỏng ra ${Math.round(p.raw)}%; số hiện ra đã hiệu chỉnh như bản web (hệ số khung Ngày, đo ở tầm 20 phiên).` : "",
+      j <= seen() ? `Thực tế: ${money(S.c[j])}, ${hits(p.level, S.c[j]) ? "trúng" : "trượt"}.` : "Chưa có kết quả thật để so.",
+      "Mũi tên chỉ nơi đến, giá không đi thẳng như vậy.",
     ].filter(Boolean);
+  }
+
+  /* Câu giải thích Dự đoán AI tại mốc `cut`: xu hướng, từng nhịp của đường qua các vùng cung cầu, kết quả thật nếu đã biết. */
+  function aiNotes(cut) {
+    const d = aiAt(cut);
+    if (!d) return ["Lúc đó chưa đủ nến."];
+    const c = S.c[cut], j = cut + d.n, err = aiError(d, cut, d.n);
+    const trend = d.trend > 0 ? "tăng (lần phá cấu trúc SMC gần nhất là phá đỉnh)" : d.trend < 0 ? "giảm (lần phá cấu trúc SMC gần nhất là thủng đáy)" : "chưa rõ (chưa có lần phá cấu trúc)";
+    const near = [-1, 1].map((way) => d.zones.filter((z) => z.way === way)[0]).filter(Boolean);
+    const steps = d.legs.filter((l) => l.h0 < d.n).map((l, k) => {
+      const when = `, khoảng ${unit()} thứ ${Math.max(1, Math.round(Math.min(l.h1, d.n)))}`, move = l.way > 0 ? "lên" : "xuống";
+      const pass = l.through.length ? `phá qua vùng ${l.through.map(zoneName).join(", ")}, ` : "";
+      const say = {
+        "tới": () => `${move} ${pass}tới vùng ${zoneName(l.zone)}${when}: vùng ngược xu hướng, giá phản ứng một lần rồi phá`,
+        "giữ": () => `${move} ${pass}tới vùng ${zoneName(l.zone)}${when}: vùng giữ, giá quay đầu`,
+        "phản ứng": () => `phản ứng ${move} ${l.zone ? `về vùng ${zoneName(l.zone)}` : `nửa nhịp vừa đi, tới ${money(l.end)}`}${when}`,
+        "tự do": () => `${move} ${pass}không còn vùng phía trước: đi một nhịp thường gặp của mã tới ${money(l.end)}${when}`,
+        "hồi": () => `hồi ${move} về ${money(l.end)}${when}`,
+      }[l.act]();
+      return `${k + 1}) ${say[0].toUpperCase()}${say.slice(1)}.`;
+    });
+    return [
+      `T+${d.n} (${dmy(S.days[j])}): ${money(d.level)}, ${signed((d.level / c - 1) * 100, 2)}% so với giá lúc dự báo.`,
+      `Xu hướng ${trend}. ${near.length ? `Vùng còn mới gần nhất: ${near.map(zoneName).join("; ")}.` : "Không có vùng cung cầu còn mới trong 10 ATR quanh giá."}`,
+      ...(steps.length ? steps : ["Không có xu hướng và không có vùng cung cầu gần: đường đứng yên."]),
+      "Luật vẽ (người dùng chọn): giá sát vùng cung thì phản ứng xuống vùng cầu trước, vừa rời vùng cầu thì lên vùng cung trước, ở giữa thì theo xu hướng. Xu hướng tăng thì vùng cung khung ngày phản ứng một lần rồi bị phá (xu hướng giảm: vùng cầu bị thủng); vùng thuận xu hướng và vùng tuần ngược xu hướng giữ. Tốc độ theo các nhịp SMC quá khứ của mã.",
+      err && err.known === d.n ? `Thực tế: ${money(S.c[j])}; sai lệch trung bình của đường ${num(err.line, 2)}% giá, đường đứng yên ${num(err.still, 2)}%: ${err.line < err.still ? "đường sát hơn" : "đường đứng yên sát hơn"}.` : "Chưa đủ kết quả thật để so.",
+      "Đây là dự phóng theo cung cầu, giá không đi đúng như đường này.",
+    ];
   }
 
   /* Những đường đang vẽ: at(i) = giá tại nến i, null = không có. */
@@ -2522,15 +3063,35 @@ __FRAMES__
           notes: (i) => [i > cut + sh ? "Kết quả thật, lúc dự báo chưa biết." : i > cut ? "Đã biết sẵn lúc dự báo vì tính từ giá cũ, không phải dự báo." : "", ABOUT[key]].filter(Boolean),
         });
       }
+      if (key === "price" && !mine.ahead.arrows) continue; // mũi tên trắng đang tắt ở ⚙ Dự đoán
       if (forecast(cut, key, H) !== null) out.push(guessTrace(key, cut));
       if (state.old) for (let c = cut % H; c <= seen(); c += H) if (c >= S.first && c !== cut && forecast(c, key, H) !== null) out.push(guessTrace(key, c));
     }
     const straight = (name, color, i0, v0, i1, v1, end, notes) =>
       out.push({ name, color, at: (i) => (i < i0 || i > end ? null : v0 + ((v1 - v0) * (i - i0)) / (i1 - i0)), notes: () => notes });
-    for (const p of shown("price") ? pathsAt(cut).slice(1) : []) {
-      out.push({ name: p.aim ? "Kịch bản giá khác" : "Giá đi ngang", color: COLOR.price, at: (i) => (i < cut || i > cut + p.end ? null : p.at(i - cut)), notes: () => aimNotes(cut, p.aim) });
+    const curve = shown("price") && mine.ahead.curve && aiAt(cut);
+    if (curve) out.push({ name: `Dự đoán AI T+${curve.n}`, color: CURVE, at: (i) => (i < cut || i > cut + curve.n ? null : curve.at(i - cut)), notes: () => aiNotes(cut) });
+    for (const p of arrowsOn() ? pathsAt(cut).slice(1) : []) {
+      out.push({ name: "Mũi tên giá dự phòng", color: COLOR.price, at: (i) => (i < cut || i > cut + H ? null : p.at(i - cut)), notes: () => destNotes(cut, p.k) });
     }
     out.push(...studyTraces());
+    if (mine.smc) {
+      const { breaks, zones } = smcAt(cut);
+      for (const b of breaks) {
+        straight(`${SMC_NAME[b.kind]} ${b.way > 0 ? "↑" : "↓"}`, b.kind === "bos" ? COLOR.trend : css("--choch"), b.pivot, b.level, b.i, b.level, b.i, [
+          `Giá đóng cửa ${dmy(S.days[b.i])} ${b.way > 0 ? "vượt đỉnh" : "thủng đáy"} xoay ${money(b.level)} của ${dmy(S.days[b.pivot])}.`,
+          b.kind === "choch" ? "CHoCH: phá ngược xu hướng đang có, cấu trúc đổi tính chất." : b.kind === "bos" ? "BOS: phá cùng chiều xu hướng đang có, cấu trúc tiếp diễn." : "Lần phá cấu trúc đầu tiên trong dữ liệu.",
+          "Đỉnh, đáy xoay: cao (thấp) hơn 3 nến mỗi bên, chỉ biết chắc sau 3 nến. Mô tả cấu trúc, không đổi dự phóng.",
+        ]);
+      }
+      for (const z of zones.filter((x) => x.kind === "OB")) {
+        const mid = (z.low + z.high) / 2;
+        straight(`Order block ${z.way > 0 ? "tăng" : "giảm"}`, css(z.way > 0 ? "--up" : "--down"), z.i, mid, cut + H, mid, cut + H, [
+          `Vùng ${money(z.low)} – ${money(z.high)}: nến ${z.way > 0 ? "giảm" : "tăng"} cuối cùng (${dmy(S.days[z.i])}) trước cú ${z.way > 0 ? "tăng" : "giảm"} mạnh phá cấu trúc.`,
+          `Còn hiệu lực tới khi giá đóng cửa ${z.way > 0 ? "dưới" : "trên"} ${money(z.way > 0 ? z.low : z.high)}. Tính bằng nến tới mốc dự báo; đo trên quá khứ chưa cho lợi thế.`,
+        ]);
+      }
+    }
     for (const l of trends) {
       const used = usable(cut).includes(l), name = lineName(l);
       straight(name[0].toUpperCase() + name.slice(1), l.color, l.a.i, l.a.v, l.b.i, l.b.v, used ? Math.max(l.b.i, cut + H) : l.b.i, [used ? "Bạn tự vẽ, đang được tính vào dự phóng." : "Có điểm nằm sau mốc dự báo nên không được tính tại mốc này."]);
@@ -2682,7 +3243,7 @@ __FRAMES__
   /* Giá trị thật rồi tới dự phóng (sau dấu →) của đường `key` tại nến i; chưa có thì bỏ trống. */
   function readingOf(key, i) {
     const { cut } = state, j = i - shiftOf(key), h = j - cut;
-    const guess = h >= 1 && h <= endOf(cut, key) ? forecast(cut, key, h) : null, fact = j >= 0 && j <= seen() ? actual(key, j) : null;
+    const guess = h >= 1 && h <= H ? forecast(cut, key, h) : null, fact = j >= 0 && j <= seen() ? actual(key, j) : null;
     return [fact === null ? "" : el("b", {}, money(fact)), guess === null ? "" : el("span", {}, "→ ", el("b", {}, money(guess)))];
   }
 
@@ -2817,8 +3378,15 @@ __FRAMES__
     }
     return out;
   }
+  /* Cài đặt ⚙ Dự đoán: n là tầm Dự đoán AI (một trong M.curves); curve, cone, arrows: hiện
+   * đường AI, dải giá, mũi tên giá trắng (kèm vùng vận động H nến). Mặc định hiện cả ba (người dùng chọn 26/12/2026: giữ cả mũi tên lẫn
+   * đường cong, bật tắt ở ⚙). Khóa cone giữ tên cũ để cài đặt đã lưu không mất. */
+  const aheadOf = (a) => ({
+    n: a && M.curves.includes(a.n) ? a.n : M.curve_n,
+    ...Object.fromEntries(["curve", "cone", "arrows"].map((k) => [k, a && typeof a[k] === "boolean" ? a[k] : true])),
+  });
   /* mine = { on: {nhóm: đang bật?}, parts: các phần Ichimoku đang hiện, off: các chỉ báo đang ẩn bằng nút con mắt, legend: chú thích đang mở?,
-   *   looks: {chỉ báo: { params, colors }}, corr: { list, show } } */
+   *   looks: {chỉ báo: { params, colors }}, corr: { list, show }, ahead: aheadOf, smc: vẽ SMC? } */
   function loadGroups() {
     const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }; // không đọc được thì dùng mặc định
     const saved = read(SAVED) || fromV1(read(SAVED_OLD) || {}), on = saved.on || {}, looks = saved.looks || {}, { list, show } = saved.corr || {};
@@ -2830,6 +3398,8 @@ __FRAMES__
       legend: typeof saved.legend === "boolean" ? saved.legend : innerWidth > 720, // màn hẹp: mở sẵn thì chú thích che nửa khung giá
       looks: Object.fromEntries(Object.entries(ITEMS).map(([key, item]) => [key, lookOf(item, looks[key] || {})])),
       corr: { list: Array.isArray(list) ? [...new Set(list.map(pair).filter(Boolean))] : [...START_CORR.list], show: pair(show) || START_CORR.show },
+      ahead: aheadOf(saved.ahead),
+      smc: typeof saved.smc === "boolean" ? saved.smc : true, // SMC: CHoCH, BOS, order block (người dùng yêu cầu 26/12/2026)
     };
   }
   const mine = loadGroups();
@@ -3420,7 +3990,11 @@ __FRAMES__
       if (group === "relation" && !mine.on.relation) await openFrame("compare-" + state.tf); // chuỗi so sánh chỉ giải nén khi cần
       mine.on[group] = !mine.on[group];
       studiesChanged();
-    } else if (set) { editing = editing === set ? "" : set; drawGroups(); }
+    } else if (set) {
+      editing = editing === set ? "" : set;
+      if (editing && aheadOpen()) { $("ahead-gear").setAttribute("aria-expanded", "false"); drawAhead(); } // mỗi lúc một bảng cài đặt
+      drawGroups();
+    }
   });
   $("study-set").addEventListener("click", (e) => {
     const { reset, part, close } = (e.target.closest("button") || e.target).dataset;
@@ -3449,6 +4023,40 @@ __FRAMES__
       look.params[param] = value;
     }
     studiesChanged();
+  });
+
+  /* ---------- ⚙ Dự đoán: tầm Dự đoán AI, bật tắt đường AI, dải giá, mũi tên giá trắng ---------- */
+  const aheadOpen = () => $("ahead-gear").getAttribute("aria-expanded") === "true";
+  function drawAhead() {
+    const box = $("ahead-set"), a = mine.ahead;
+    box.hidden = !aheadOpen();
+    if (box.hidden) return;
+    const parts = [["curve", "Đường Dự đoán AI"], ["cone", "Vùng cung cầu"], ["arrows", `Mũi tên giá trắng (${H} ${unit()}) và vùng vận động`]];
+    box.replaceChildren(
+      el("div", { class: "row" }, el("b", {}, "Cài đặt dự đoán"), el("span", { class: "push" }), el("button", { type: "button", "data-close": "1" }, "Đóng")),
+      el("div", { class: "set" }, el("label", {}, "Tầm dự đoán",
+        el("select", { "data-ahead": "n" }, ...M.curves.map((n) => el("option", n === a.n ? { value: n, selected: "" } : { value: n }, `${n} ${unit()}`))))),
+      el("div", { class: "set" }, ...parts.map(([k, label]) => el("label", {}, el("input", { type: "checkbox", "data-ahead": k, ...(a[k] ? { checked: "" } : {}) }), label))),
+      el("p", { class: "muted" }, "Chỉ đổi phần vẽ. Trình duyệt này nhớ lại cho lần sau."));
+  }
+  $("ahead-gear").addEventListener("click", () => {
+    $("ahead-gear").setAttribute("aria-expanded", String(!aheadOpen()));
+    if (aheadOpen() && editing) { editing = ""; drawGroups(); } // mỗi lúc chỉ mở một bảng cài đặt
+    drawAhead();
+  });
+  $("ahead-set").addEventListener("click", (e) => {
+    if (!(e.target.closest("button") || e.target).dataset.close) return;
+    $("ahead-gear").setAttribute("aria-expanded", "false");
+    drawAhead();
+  });
+  $("ahead-set").addEventListener("change", (e) => {
+    const k = e.target.dataset.ahead;
+    if (!k) return;
+    mine.ahead[k] = k === "n" ? Number(e.target.value) : e.target.checked;
+    keep();
+    if (!S) return;
+    drawChart();
+    drawBalance();
   });
 
   /* ---------- Bảng tương quan (nhóm 4) ---------- */
@@ -3641,6 +4249,48 @@ __FRAMES__
     return each.join(" ");
   }
 
+  /* Mũi tên giá tại mốc `cut`, và mũi tên nào đã trúng (chỉ tính tới nến được phép xem). */
+  function destSay(cut) {
+    const paths = pathsAt(cut), j = cut + H;
+    if (!paths.length) return "Mũi tên giá: lúc đó chưa đủ nến để mô phỏng.";
+    const each = paths.map((p) => `${p.k ? "dự phòng" : "chính"} ${money(p.level)} ≈${round5(p.chance)}%`);
+    let say = `Mũi tên giá (giá đóng cửa ${unit()} thứ ${H}, ${dmy(S.days[j])}, trong ±${num(100 * M.tol)}%): ${each.join("; ")}.`;
+    if (j <= seen()) {
+      const hit = paths.find((p) => hits(p.level, S.c[j])); // các mũi tên không trùng phần trúng nên trúng nhiều nhất một
+      say += ` Thực tế ${money(S.c[j])}: ${hit ? `trúng mũi tên ${hit.k ? "dự phòng " + money(hit.level) : "chính"}` : `trượt cả ${paths.length} mũi tên`}.`;
+    }
+    return say;
+  }
+
+  /* Dự đoán AI tại mốc `cut` và kết quả thật (chỉ tính tới nến được phép xem). */
+  function curveSay(cut) {
+    const d = aiAt(cut);
+    if (!d) return "";
+    const c = S.c[cut], j = cut + d.n, first = d.legs[0], err = aiError(d, cut, d.n);
+    let say = `Dự đoán AI T+${d.n} (${dmy(S.days[j])}): ${money(d.level)} (${signed((d.level / c - 1) * 100, 2)}%)`
+      + (first ? `; nhịp đầu ${first.way > 0 ? "lên" : "xuống"} tới ${money(first.end)}.` : "; không có xu hướng và không có vùng cung cầu gần, đường đứng yên.");
+    if (err && err.known === d.n) say += ` Thực tế ${money(S.c[j])}; sai lệch trung bình ${num(err.line, 2)}% (đường đứng yên ${num(err.still, 2)}%).`;
+    return say;
+  }
+
+  /* Dự đoán AI tầm đang chọn trên mọi mốc của khung đang xem, ở các mã của trang này (M.ai, xem score_ai). */
+  function curveStats() {
+    const n = mine.ahead.n, [count, err, still, closer, legs, right] = (M.ai[state.tf] || {})[n] || [];
+    if (state.tf === "M" || !(count >= 50)) return "";
+    const pct = (part, all) => `${num((100 * part) / all)}%`;
+    return `Kiểm lại T+${n} trên các mã ở trang này (${num(count)} mốc): sai lệch trung bình của đường ${num(err / count, 2)}% giá, đường đứng yên ${num(still / count, 2)}%; đường sát giá thật hơn ở ${pct(closer, count)} số mốc`
+      + (legs ? `; nhịp đầu đúng hướng ${pct(right, legs)}.` : ".");
+  }
+
+  /* Mũi tên giá trên mọi mốc của khung đang xem, ở các mã của trang này: báo bao nhiêu, trúng bao nhiêu (M.dest, xem score_dest). */
+  function destStats() {
+    const [n, main, still, some, told, sides, sideHit, sideTold] = M.dest[state.tf] || [];
+    if (state.tf === "M" || !(n >= 50)) return ""; // quá ít mốc, như oddsSay
+    const pct = (part, all) => `${num((100 * part) / all)}%`;
+    return `Kiểm lại trên các mã ở trang này (${num(n)} mốc): mũi tên chính báo ${pct(told, n)} thì trúng ${pct(main, n)}; đoán giá đứng yên trúng ${pct(still, n)}; ít nhất một mũi tên trúng ${pct(some, n)}`
+      + (sides ? `; mũi tên dự phòng báo ${pct(sideTold, sides)} thì trúng ${pct(sideHit, sides)}.` : ".");
+  }
+
   /* Khả năng vượt từng dao găm, và chuyện đã xảy ra (chỉ tính tới nến được phép xem). */
   function passSay(cut) {
     const odds = S.pass[cut - S.first], c = S.c[cut], known = Math.min(H, seen() - cut);
@@ -3674,6 +4324,10 @@ __FRAMES__
     $("balance-scene").textContent = state.tf === "M"
       ? "Khung tháng quá ít dữ liệu: cả 100 mã chỉ có 558 mốc để đo, báo 54% thì thật 55%, báo 64% thì thật 69%. Chỉ để tham khảo."
       : oddsSay(M.scene[state.tf].main);
+    $("balance-dest").textContent = destSay(cut);
+    $("balance-dest-stats").textContent = destStats();
+    $("balance-curve").textContent = curveSay(cut);
+    $("balance-curve-stats").textContent = curveStats();
     $("balance-cloud").textContent = cloudSay(cut);
     $("balance-cross").textContent = oddsSay(M.cross[state.tf]);
     $("balance-pass").textContent = passSay(cut);
@@ -3917,7 +4571,7 @@ __FRAMES__
     $("play").disabled = $("today").disabled = Boolean(trial); // hai nút này đi tới chỗ đang che
     if (!trial) return;
     const { open, guess } = trial;
-    const c = S.c[cut], aim = forecast(cut, "price", TRY), main = mainAt(cut);
+    const c = S.c[cut], aim = forecast(cut, "price", TRY), main = pathsAt(cut)[0];
     const WORD = { 1: "tăng", 0: "đứng yên", "-1": "giảm" };
     const way = (v) => Math.sign(v - c);
     const worth = (v) => `${money(v)} (${signed((v / c - 1) * 100, 1)}%)`;
@@ -3933,7 +4587,7 @@ __FRAMES__
 
     const parts = [];
     if (open === 0) {
-      parts.push(aim === null ? "Mã này chưa đủ nến để công thức đoán." : `Công thức đoán ${WORD[way(aim)]}, tới ${worth(aim)}${main ? `; khả năng giá chạm vùng đó trước vùng phía ngược lại: ${main.chance}%` : ""}.`);
+      parts.push(aim === null ? "Mã này chưa đủ nến để công thức đoán." : `Công thức đoán ${WORD[way(aim)]}, tới ${worth(aim)}${main ? `; mũi tên giá chính: ≈${round5(main.chance)}% giá ${unit()} thứ ${H} nằm trong ±${num(100 * M.tol)}% quanh ${money(main.level)}` : ""}.`);
       if (!trial.peeked) parts.push(guess ? `Bạn đoán ${WORD[guess]}. Kéo thanh để mở từng ${unit()}.` : `Chọn Tăng hoặc Giảm trước, rồi kéo thanh để mở từng ${unit()}.`);
     } else {
       const a = S.c[cut + open], f = forecast(cut, "price", open), off = `lệch ${num(Math.abs(f - a) / S.atr[cut], 1)} ATR`;
@@ -4054,12 +4708,13 @@ __FRAMES__
 
   $("chips").append(el("button", { type: "button", class: "chip", "data-v": "price", "aria-pressed": "true" }, keyMark("price"), "Giá"));
   $("chips").append(el("button", { type: "button", class: "chip", "data-v": "old", "aria-pressed": "false", title: `Vẽ thêm các dự phóng đã tính ở những mốc khác, cách nhau ${H} nến` }, "Chồng các dự phóng cũ"));
+  $("chips").append(el("button", { type: "button", class: "chip", "data-v": "smc", "aria-pressed": String(mine.smc), title: "CHoCH, BOS và order block (OB) tính bằng nến tới mốc dự báo. Nút này chỉ bật, tắt hình vẽ: Dự đoán AI luôn dùng SMC" }, "SMC: CHoCH, OB"));
   $("chips").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    const v = b.dataset.v; // "price" hoặc "old"
-    state[v] = !state[v];
-    b.setAttribute("aria-pressed", String(state[v]));
+    const v = b.dataset.v; // "price", "old" hoặc "smc"
+    if (v === "smc") { mine.smc = !mine.smc; keep(); } else state[v] = !state[v];
+    b.setAttribute("aria-pressed", String(v === "smc" ? mine.smc : state[v]));
     drawChart();
     freshLegend();
   });

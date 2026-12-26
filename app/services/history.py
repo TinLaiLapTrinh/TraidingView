@@ -26,7 +26,10 @@ RATIOS_LATEST_URL = "https://api-finfo.vndirect.com.vn/v4/ratios/latest"
 FOREIGNS_URL = "https://api-finfo.vndirect.com.vn/v4/foreigns"
 PROPRIETARY_URL = "https://api-finfo.vndirect.com.vn/v4/proprietary_trading"
 EVENTS_URL = "https://api-finfo.vndirect.com.vn/v4/events"
+# Trang chủ (services/home.py, đối chiếu phiên 24/12/2026): số liệu từng sàn theo ngày, có cả phiên đang chạy.
+MARKET_PRICES_URL = "https://api-finfo.vndirect.com.vn/v4/vnmarket_prices"
 FINFO_PAGE_SIZE = 5000
+SESSION_PAGE_SIZE = 5000  # một phiên cả ba sàn (~1.540 mã; khối ngoại kèm chứng quyền ~2.800 dòng)
 FINFO_MAX_PAGES = 5
 
 # 3 sàn niêm yết VN (giá trị cột "floor" của VNDirect, trùng tên "exchange" của TradingView).
@@ -272,6 +275,32 @@ class HistoryClient:
 
         return self._cached(("foreigns", code, days), fetch)
 
+    def foreign_day(self, date):
+        """Khối ngoại của MỌI mã trong một phiên (date ISO 'YYYY-MM-DD'), cho `flask refresh-foreign`:
+        [{symbol, buy_value, sell_value, net_value (đồng), buy_volume, sell_volume, total_room, current_room (cổ phiếu)}].
+        Chỉ cổ phiếu và ETF (nguồn trả kèm chứng quyền, ~2.800 dòng mỗi phiên, đo 26/12/2026); phiên không giao dịch thì rỗng.
+        Không giữ cache: mỗi phiên chỉ nạp một lần."""
+        rows = []
+        for page in range(1, FINFO_MAX_PAGES + 1):
+            raw = self._get_json(FOREIGNS_URL, {"q": f"tradingDate:{date}", "size": SESSION_PAGE_SIZE, "page": page})
+            rows.extend(raw.get("data") or [])
+            if page >= (raw.get("totalPages") or 1):
+                break
+        return [
+            {
+                "symbol": r["code"],
+                "buy_value": self._num(r.get("buyVal")),
+                "sell_value": self._num(r.get("sellVal")),
+                "net_value": self._num(r.get("netVal")),
+                "buy_volume": self._int(r.get("buyVol")),
+                "sell_volume": self._int(r.get("sellVol")),
+                "total_room": self._int(r.get("totalRoom")),
+                "current_room": self._int(r.get("currentRoom")),
+            }
+            for r in rows
+            if r.get("code") and r.get("tradingDate") == date and (r.get("type") or "").upper() in ("STOCK", "ETF")
+        ]
+
     def proprietary_flow(self, code, days=20):
         """Tự doanh công ty chứng khoán mua bán theo ngày (tới phiên trước), cũ -> mới:
         [{date, buy_volume, sell_volume, buy_value, sell_value, net_value}]."""
@@ -330,6 +359,33 @@ class HistoryClient:
             return sorted(out, key=lambda r: r["ex_date"], reverse=True)
 
         return self._cached(("dividends", code, size), fetch)
+
+    # ---------- Trang chủ (services/home.py giữ kết quả, ở đây chỉ gọi mạng) ----------
+    def market_prices(self, codes, size=20):
+        """Số liệu chỉ số theo ngày, mới -> cũ (bản ghi gốc của VNDirect): điểm, GT khớp (nmValue), thỏa thuận (ptValue), số mã
+        advances / declines / noChange / ceilingStocks / floorStocks. codes: VNINDEX, VN30, HNX, UPCOM."""
+        raw = self._get_json(MARKET_PRICES_URL, {"q": f"code:{','.join(codes)}", "sort": "date:desc", "size": size})
+        return [r for r in raw.get("data") or [] if r.get("code") and r.get("date")]
+
+    def session_prices(self, day, fields=None):
+        """Giá mọi mã 3 sàn của một phiên (ISO) trong một lần gọi (~1.540 dòng, có cả phiên đang chạy). Giá theo nghìn đồng,
+        giá trị theo đồng: nmValue = khớp lệnh, ptValue = thỏa thuận."""
+        params = {"q": f"date:{day}", "size": SESSION_PAGE_SIZE, "sort": "code"}
+        if fields:
+            params["fields"] = ",".join(fields)
+        return [r for r in self._get_json(FINFO_URL, params).get("data") or [] if r.get("code")]
+
+    def session_foreign(self, day):
+        """{mã: khối ngoại mua ròng (đồng)} của mọi cổ phiếu trong một phiên."""
+        raw = self._get_json(FOREIGNS_URL, {"q": f"tradingDate:{day}~type:STOCK", "size": SESSION_PAGE_SIZE})
+        return {r["code"]: r["netVal"] for r in raw.get("data") or [] if r.get("code") and self._num(r.get("netVal")) is not None}
+
+    def foreign_by_floor(self, size=9):
+        """{(sàn, ngày): khối ngoại mua ròng (đồng)} của cổ phiếu từng sàn, vài phiên gần nhất."""
+        raw = self._get_json(
+            FOREIGNS_URL, {"q": "code:STOCK_HOSE,STOCK_HNX,STOCK_UPCOM", "sort": "tradingDate:desc", "size": size}
+        )
+        return {(r["floor"], r["tradingDate"]): self._num(r.get("netVal")) for r in raw.get("data") or [] if r.get("tradingDate")}
 
     def ratios_cached(self, code, ratio_codes):
         """ratios_latest giữ trong cache (thanh thông tin hỏi lại mỗi lần đổi mã)."""
