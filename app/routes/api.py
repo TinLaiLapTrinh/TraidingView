@@ -24,6 +24,8 @@ SSE_KEEPALIVE = 15  # giây: gửi dòng chú thích để proxy/trình duyệt 
 RRG_PUSH_INTERVAL = 1.0  # giây: RRG realtime đẩy tối đa một lần mỗi giây (mỗi lần tính ~50 ms)
 MAX_GROUP_QUERY = 50  # ký tự: từ khóa lọc của trang Nhóm ngành
 MAX_GROUP_OFFSET = 1000  # nhóm: chặn offset vô lý (hiện có 40 nhóm)
+MAX_NEWS_QUERY = 60  # ký tự: ô tìm của trang Tin tức
+MAX_NEWS_OFFSET = 2000  # tin: chặn offset vô lý (thường có 500–700 tin sau khi bỏ trùng)
 CURVE_WORKERS = 5  # luồng lấy song song lịch sử các kỳ hạn của đường cong lãi suất (đo 26/12/2026: 9 kỳ hạn TPCP ~2,8 s)
 
 log = logging.getLogger(__name__)
@@ -418,6 +420,59 @@ def _symbol_info(ticker):
         else:
             _attach_groups([data])
     return data
+
+
+# ---------- Tin tức (services/news.py) ----------
+def news_service():
+    return current_app.extensions["news"]
+
+
+@bp.get("/news")
+def news_board():
+    """GET /api/news?group=Ngân hàng&source=CafeF&q=lãi suất&offset=10&limit=10 — tin tổng hợp các báo (trang /tin-tuc).
+
+    Bài đăng lại ở nhiều báo chỉ có một dòng, các báo khác ở `also`. group: nhóm ngành (tên như trang Nhóm ngành), source:
+    tên báo, q: chữ trong tiêu đề hoặc tóm tắt (không dấu cũng được). Trả {items, total (số tin sau mọi bộ lọc), all (số tin
+    khi chưa lọc nhóm), next (offset trang sau hoặc null), groups: [{name, count}] (số tin mỗi nhóm sau khi lọc báo và chữ),
+    sources: trạng thái từng báo, fetched_at}.
+    """
+    from ..services import news
+
+    group = request.args.get("group", "").strip()
+    source = request.args.get("source", "").strip()
+    if group and group not in news.NEWS_GROUPS:
+        raise ValueError(f"Không có nhóm ngành {group!r}")
+    if source and source not in news.SOURCES:
+        raise ValueError(f"Không có nguồn tin {source!r} (có: {', '.join(news.SOURCES)})")
+    q = request.args.get("q", "").strip()[:MAX_NEWS_QUERY]
+    offset = _int_arg("offset", 0, 0, MAX_NEWS_OFFSET)
+    limit = _int_arg("limit", news.PAGE_SIZE, 1, news.MAX_PAGE)
+    return jsonify(news_service().board(group=group or None, source=source or None, q=q, offset=offset, limit=limit))
+
+
+@bp.get("/news/symbol/<ticker>")
+def news_symbol(ticker):
+    """GET /api/news/symbol/HOSE:FPT — mục Tin tức của trang biểu đồ.
+
+    scope "company" (cổ phiếu, chứng chỉ quỹ): tin doanh nghiệp CafeF, tin gắn mã VNDirect (công bố thông tin kèm file,
+    quyền cổ đông, báo cáo phân tích) và bài báo nhắc mã; mỗi nguồn đọc được không ở `sources`. scope "group" (mã chỉ số ngành
+    NGANH:BDS_TM): tin của nhóm ngành đó. scope "market" (chỉ số thị trường): tin mới nhất của các báo.
+    """
+    from ..services import news
+
+    ticker = _valid_ticker(ticker)
+    exchange, _, code = ticker.partition(":")
+    svc = news_service()
+    if exchange == sector_index.EXCHANGE:
+        name = sector_index.SECTORS.get(code)
+        if not name:
+            raise ValueError(f"Không có nhóm ngành {code}")
+        return jsonify(ticker=ticker, scope="group", group=name, **svc.board(group=name, limit=news.COMPANY_MAX))
+    if exchange not in current_app.config["HISTORY_EXCHANGES"]:
+        raise ValueError("Tin tức chỉ có cho mã sàn HOSE, HNX, UPCOM")
+    if ticker in market_index.TICKERS:
+        return jsonify(ticker=ticker, scope="market", **svc.board(limit=news.COMPANY_MAX))
+    return jsonify(ticker=ticker, scope="company", **svc.company(code))
 
 
 @bp.get("/symbol/<ticker>")

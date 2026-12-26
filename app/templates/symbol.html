@@ -159,6 +159,12 @@
         <span class="ai-badge" hidden></span>
       </button>
       {% endif %}
+      {# Tin tức (js/news-panel.js): tin về doanh nghiệp đang xem, ngay dưới Trợ lý AI (người dùng yêu cầu 26/12/2026) #}
+      <button type="button" data-side="news" aria-pressed="false" title="Tin tức: báo chí, công bố thông tin, cổ tức của doanh nghiệp">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11v15a1.5 1.5 0 0 0 3 0V8h-3"/><path d="M5 4v14.5A1.5 1.5 0 0 0 6.5 20H17.5"/><path d="M8 8h5M8 11.5h5M8 15h3"/></svg>
+        <span>Tin tức</span>
+      </button>
     </nav>
   </div>
   {# Một ô biểu đồ; history-chart.js dựng bao nhiêu ô tùy kiểu chia màn hình. Dòng tên chỉ hiện khi đang chia ô. #}
@@ -267,6 +273,8 @@
 <script src="{{ url_for('static', filename='js/symbol.js') }}"></script>
 {% if chart_mode == "history" %}
 <script src="{{ url_for('static', filename='js/stock-panel.js') }}"></script>
+<script src="{{ url_for('static', filename='js/news-core.js') }}"></script>
+<script src="{{ url_for('static', filename='js/news-panel.js') }}"></script>
 {% endif %}
 {# Trợ lý AI (js/assistant.js), chỉ có khi .env có khóa NVIDIA hoặc Gemini: mục cuối của thanh bên phải; trang không có thanh đó
    (mã nước ngoài vẽ bằng widget TradingView) thì vẫn là nút tròn góc trái dưới #}

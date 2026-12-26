@@ -106,6 +106,11 @@ def create_app(config_object="app.config.Config"):
     # Số báo cáo tài chính quý từng ngân hàng (lãi cho vay, chi phí vốn bình quân): trang tĩnh ~2,8 MB, chờ lâu hơn.
     app.extensions["bankreports"] = BankReportsClient(timeout=max(30, app.config["REQUEST_TIMEOUT"]))
 
+    # Tin tức (trang /tin-tuc, mục Tin tức của trang biểu đồ): chỉ tạo đối tượng, đọc báo khi có người xem.
+    from .services.news import NewsError, NewsService
+
+    app.extensions["news"] = NewsService(app.extensions["history"])
+
     from .services.dnse import DnseChartClient
 
     # Nến 1 giờ của DNSE: không cần key, khác với giá realtime bên dưới.
@@ -244,6 +249,7 @@ def create_app(config_object="app.config.Config"):
     @app.errorhandler(StockbizError)
     @app.errorhandler(CafefError)
     @app.errorhandler(BankReportsError)
+    @app.errorhandler(NewsError)
     @app.errorhandler(HistoryError)
     @app.errorhandler(DnseError)  # nến chỉ số chỉ có ở DNSE (VNXALLSHARE, VN50GROWTH): DNSE lỗi thì báo, không lùi nguồn khác
     def handle_upstream_error(exc):

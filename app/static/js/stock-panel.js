@@ -13,6 +13,8 @@
  *   Trợ lý AI  (khi .env có khóa mô hình) khung chat của js/assistant.js, chuyển từ nút tròn góc trái dưới vào đây ngày 24/12/2026.
  *              Khung đó do assistant.js dựng và giữ (chat đang chạy không mất khi đổi mục), file này chỉ ẩn .sp-body và báo
  *              sự kiện "sidepanel"; assistant.js mở, đóng mục này qua window.SidePanel.
+ *   Tin tức    nút dưới Trợ lý AI (26/12/2026): file này chỉ dựng khung #sp-news trong .sp-body; js/news-panel.js vẽ và hỏi
+ *              server (/api/news/symbol/<ticker>) khi nhận sự kiện "sidepanel".
  * Số liệu: /api/panel/overview (VNDirect), /api/panel/book (VPS), /api/panel/trades (DNSE).
  * Giá, trần sàn, khối lượng, kỹ thuật của mã đang xem lấy từ symbol.js (sự kiện "symboldata"), mã đổi theo sự kiện "symbolchange";
  * nguồn nến của ô đang chọn từ history-chart.js (sự kiện "chartinfo").
@@ -54,7 +56,7 @@
   const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
   const state = {
     // Trợ lý AI không mở lại khi tải trang: mở mục đó là tự gửi bản phân tích, tốn một lượt gọi mô hình
-    open: ["info", "watch", "signal", "goods"].includes(saved.open) ? saved.open : null,
+    open: ["info", "watch", "signal", "goods", "news"].includes(saved.open) ? saved.open : null,
     sub: SUBS.some(([id]) => id === saved.sub) ? saved.sub : "overview",
     flow: ["prop", "value"].includes(saved.flow) ? saved.flow : "foreign", // đồ thị 20 phiên ở Tổng quan: khối ngoại, tự doanh, GTGD
     large: !!saved.large, // Sổ lệnh: chỉ hiện lệnh lớn
@@ -308,6 +310,8 @@
       body.innerHTML = `<div class="sp-pad"><h2 class="sp-h">Tín hiệu</h2>${note("Phần tín hiệu đang được phát triển.")}</div>`;
     } else if (state.open === "goods") {
       body.innerHTML = `<div class="sp-pad"><h2 class="sp-h">Hàng hóa</h2>${note("Giá hàng hóa liên quan tới doanh nghiệp (ví dụ cao su: giá hai hợp đồng tương lai) đang được phát triển.")}</div>`;
+    } else if (state.open === "news") {
+      body.innerHTML = `<div class="sp-news" id="sp-news"></div>`; // js/news-panel.js vẽ khi nhận sự kiện "sidepanel"
     }
   }
 
@@ -375,7 +379,7 @@
     else if (sub === "overview") paint(view, kind === "index" ? indexOverview() : stockOverview());
     else if (sub === "book") paint(view, bookParts());
     else if (sub === "levels") paint(view, [levelsHtml()]);
-    else paint(view, [`<div class="sp-pad">${note("Thông tin liên quan (tin tức, sự kiện) đang được phát triển.")}</div>`]);
+    else paint(view, [`<div class="sp-pad">${note("Tin tức, công bố thông tin của doanh nghiệp: mục Tin tức ở thanh bên phải. Sự kiện liên quan đang được phát triển.")}</div>`]);
   }
 
   /* ---------- Tổng quan ---------- */
