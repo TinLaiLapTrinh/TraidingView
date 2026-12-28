@@ -66,10 +66,11 @@ def rates_page():
 
 @bp.get("/tin-tuc")
 def news_page():
-    """Trang Tin tức: tin tổng hợp các báo, lọc nhóm ngành, báo, chữ (services/news.py, số liệu từ /api/news)."""
-    from ..services.news import CACHE_TTL, PAGE_SIZE, SOURCES
+    """Trang Tin tức: tin tổng hợp các báo, lọc mã cổ phiếu, nhóm ngành, báo, chữ (services/news.py, số liệu từ /api/news)."""
+    from ..services.news import CACHE_TTL, FILING_SOURCES, PAGE_SIZE, SOURCES
 
-    return render_template("news.html", sources=SOURCES, refresh_interval=CACHE_TTL, page_size=PAGE_SIZE)
+    return render_template("news.html", sources=SOURCES, filing_sources=FILING_SOURCES, refresh_interval=CACHE_TTL,
+                           page_size=PAGE_SIZE)
 
 
 @bp.get("/symbol/<ticker>")

@@ -1,5 +1,6 @@
 """Test trang chủ Tổng quan (services/home.py, /api/home/...) với nguồn giả, không gọi mạng."""
 
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -9,6 +10,7 @@ from app.config import Config
 from app.models import Candle, Fundamental, Symbol
 from app.services import home, store
 from app.services.history import HistoryError
+from tests.test_api import active_tab
 
 
 def raw(code, day, close=100.0, change=0.0, nm=1e12, pt=0.0, adv=0, dec=0, flat=0, ceil=0, floor=0, high=None, low=None):
@@ -371,7 +373,8 @@ def test_source_down_keeps_the_last_numbers(app):
     c, svc = app.test_client(), app.extensions["home"]
     assert c.get("/api/home/market").status_code == 200
     svc.history.down = True
-    svc._cache = {k: (0, v[1]) for k, v in svc._cache.items()}
+    # Hết hạn lâu hơn STALE_GRACE. Không đặt 0: time.monotonic() đếm từ lúc bật máy, máy vừa bật (GitHub Actions) thì 0 vẫn còn mới.
+    svc._cache = {k: (time.monotonic() - home.STALE_GRACE - 1, v[1]) for k, v in svc._cache.items()}
     body = c.get("/api/home/market")
     assert body.status_code == 200 and body.get_json()["stale"] and body.get_json()["rows"][0]["close"] == 1571.11
     svc._cache.clear()
@@ -421,9 +424,9 @@ def test_universe_refresh_moves_listings(app):
 def test_home_is_the_front_page_and_price_board_moves(app):
     c = app.test_client()
     front = c.get("/").get_data(as_text=True)
-    assert 'id="hm-map"' in front and 'class="tab active">Tổng quan</a>' in front
+    assert 'id="hm-map"' in front and active_tab(front) == "Tổng quan"
     board = c.get("/bang-gia").get_data(as_text=True)
-    assert 'id="grid"' in board and 'class="tab active">Bảng giá</a>' in board
+    assert 'id="grid"' in board and active_tab(board) == "Bảng giá"
     assert 'href="/bang-gia" title="Về bảng giá"' in c.get("/symbol/HOSE:VIC").get_data(as_text=True)
 
 

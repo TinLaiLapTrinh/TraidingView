@@ -2,14 +2,23 @@
 {% block title %}Tin tức · StockBoard{% endblock %}
 
 {% block content %}
-{# Bộ lọc gọn một hàng, căn giữa, không tiêu đề, không dòng mô tả (người dùng yêu cầu 26/12/2026): báo là ô chọn; nhóm ngành
-   là ô gõ có danh sách thả xuống, gõ tới đâu lọc tới đó, kèm số tin mỗi nhóm (news.js điền). Báo, nhóm, chữ tìm, trang đang
-   xem nằm trên URL (?nguon=CafeF&nhom=Ngân hàng&q=lãi suất&trang=2) để gửi link được. #}
+{% from "_skeleton.html" import news %}
+{# Bộ lọc gọn một hàng, căn giữa, không tiêu đề, không dòng mô tả (người dùng yêu cầu 26/12/2026): mã cổ phiếu (thêm
+   28/12/2026: lấy tin theo mã của CafeF, VNDirect và bài báo nhắc mã); báo là ô chọn, nhóm "Tin theo mã" (nguồn của VNDirect:
+   sở giao dịch, UBCKNN...) chỉ chọn được khi đã gõ mã; nhóm ngành là ô gõ có danh sách thả xuống, gõ tới đâu lọc tới đó, kèm
+   số tin mỗi nhóm (news.js điền). Mã, báo, nhóm, chữ tìm, trang đang xem nằm trên URL
+   (?ma=FPT&nguon=CafeF&nhom=Ngân hàng&q=lãi suất&trang=2) để gửi link được. #}
 <section class="filter-panel nw-panel" aria-label="Lọc tin tức">
   <div class="nw-bar">
+    <input type="search" id="nw-symbol" class="nw-search nw-symbol select-box-new" maxlength="16" autocomplete="off"
+           spellcheck="false" placeholder="Mã CP (FPT…)" aria-label="Mã cổ phiếu"
+           title="Chỉ tin về một mã: tin doanh nghiệp CafeF, công bố thông tin, quyền cổ đông, báo cáo phân tích của VNDirect và bài báo nhắc mã">
     <select id="nw-source" class="cond-select nw-source select-box-new" aria-label="Nguồn tin">
       <option value="">Tất cả nguồn</option>
       {% for s in sources %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+      <optgroup label="Tin theo mã (gõ mã trước)" id="nw-filing">
+        {% for s in filing_sources %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+      </optgroup>
     </select>
     <div class="nw-combo select-box-new" id="nw-combo">
       <input type="text" id="nw-group" autocomplete="off" spellcheck="false" maxlength="40"
@@ -29,7 +38,7 @@
 
 <div id="error" class="alert" hidden></div>
 
-<ol class="nw-list" id="nw-list"></ol>
+<ol class="nw-list" id="nw-list">{{ news(5) }}</ol>
 <nav class="nw-pager" id="nw-pager" aria-label="Trang tin" hidden></nav>
 {% endblock %}
 

@@ -32,7 +32,7 @@
   border-radius: 4px;
 }
 
-.fp-period button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: rgba(41, 98, 255, .15); }
+.fp-period button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: rgba(var(--accent-rgb), .15); }
 
 .fp-score { display: flex; align-items: baseline; justify-content: space-between; }
 .fp-total b { font-size: 30px; font-weight: 700; color: var(--text); }
@@ -42,7 +42,7 @@
 
 .fp-radar { display: block; width: 100%; max-width: 320px; margin: 2px auto 0; }
 .fp-ring { fill: none; stroke: var(--border); }
-.fp-area { fill: rgba(41, 98, 255, .28); stroke: #5b8cff; stroke-width: 1.6; }
+.fp-area { fill: rgba(var(--accent-rgb), .28); stroke: var(--accent); stroke-width: 1.6; }
 .fp-axis { font-size: 10px; fill: var(--muted); }
 .fp-axis-v { font-size: 10.5px; font-weight: 700; fill: #f5a623; }
 
@@ -127,7 +127,7 @@
   padding: 0;
   color: var(--text);
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 8px;
   box-shadow: 0 12px 40px var(--shadow);
 }

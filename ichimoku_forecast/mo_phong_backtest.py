@@ -2234,7 +2234,8 @@ TEMPLATE = r"""<!doctype html>
     --text: #d1d4dc; --muted: #9598a1; --accent: #2962ff; --up: #26a69a; --down: #ef5350;
     --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
     --tenkan: #3d8bff; --kijun: #e5544f; --spanA: #8a93a6; --spanB: #d28e05; --dg65: #ffd600; --dg129: #ff8f00; --price: #d1d4dc; --curve: #8b7cf6; --choch: #d946ef; --gap: #ffe566; --trend: #9fb4d8; --thin: #9ccc65; --flat: #f5a623;
-    --pressed: #8fb4ff; --shadow: rgba(0, 0, 0, .4); --snap: #4a4e5a; /* CSS thanh vẽ, bảng chia khung chép từ style.css dùng ba biến này */
+    --pressed: #8fb4ff; --shadow: rgba(0, 0, 0, .4); --snap: #4a4e5a; --accent-rgb: 41, 98, 255;
+    /* CSS thanh vẽ, bảng chia khung chép từ style.css dùng bốn biến này; --accent-rgb = --accent viết dạng số cho rgba() */
     color-scheme: dark;
   }
   * { box-sizing: border-box; }

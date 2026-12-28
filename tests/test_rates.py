@@ -15,6 +15,7 @@ from app.services.dulieukinhte import DlktError
 from app.services.bankreports import BankReportsError
 from app.services.cafef import CafefError
 from app.services.stockbiz import StockbizError
+from tests.test_api import active_tab
 from app.services.tradingview import (
     RATE_FIELDS,
     QuoteStream,
@@ -988,7 +989,7 @@ def test_api_rate_history_reports_tradingview_error_as_502(app):
 
 def test_rates_page_renders_with_its_tab(app):
     html = app.test_client().get("/lai-suat").get_data(as_text=True)
-    assert 'class="tab active">Lãi suất</a>' in html
+    assert active_tab(html) == "Lãi suất"
     assert "js/rates.js" in html and "lightweight-charts" in html
     assert 'id="ls-add"' in html and 'aria-label="Thêm đường so sánh"' in html
     assert 'id="ls-live"' in html  # trạng thái realtime

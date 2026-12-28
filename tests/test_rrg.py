@@ -28,6 +28,7 @@ from app.services.rrg import (
     rrg_series,
     weekly_last,
 )
+from tests.test_api import active_tab
 
 DAY = 86400
 
@@ -579,7 +580,7 @@ def test_rrg_page_renders(app):
     # Thanh kéo đuôi 1-20 và độ dày nét, danh sách lọc nhóm ngành bên phải.
     assert 'id="rrg-tail" min="1" max="20"' in html
     assert 'id="rrg-width"' in html and 'id="rrg-list"' in html
-    assert 'class="tab active">RRG ngành' in html.replace("\n", "")
+    assert active_tab(html) == "RRG ngành"
 
 
 def _events(resp, count):

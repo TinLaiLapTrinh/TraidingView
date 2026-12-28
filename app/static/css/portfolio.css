@@ -34,7 +34,7 @@ tr.pf-hit > td { animation: pf-hit-row 1.6s ease-out; }
 @keyframes pf-hit-row { 0%, 40% { background: color-mix(in srgb, var(--accent) 22%, transparent); } 100% { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .pf-hit, tr.pf-hit > td { animation: none; } .pf-hit { outline: 2px solid var(--accent); } }
 
-.pf-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.pf-card { background: var(--panel); border: 1px solid var(--frame); border-radius: 10px; padding: 12px 14px; min-width: 0; }
 .pf-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; font-size: 13px; }
 .pf-head h2 { font-size: 16px; font-weight: 600; margin-right: auto; }
 .pf-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -99,7 +99,7 @@ tr.pf-hit > td { animation: pf-hit-row 1.6s ease-out; }
 /* Khách đang chọn đứng đầu, khách ghim xếp dưới. Viền trái theo màu ưu tiên.
    Khách chưa ghim: hiện liền trong tab. Khách ghim sao: khung riêng có thanh đầu khung (người dùng yêu cầu 26/12/2026). */
 .pf-cbox { margin-left: -14px; padding-left: 10px; border-left: 4px solid var(--prio, transparent); }
-.pf-cbox.pinned { margin: 0; padding: 0; border: 1px solid var(--border); border-left: 4px solid var(--prio, var(--border));
+.pf-cbox.pinned { margin: 0; padding: 0; border: 1px solid var(--frame); border-left: 4px solid var(--prio, var(--border));
   border-radius: 10px; background: var(--panel); box-shadow: 0 2px 8px var(--shadow); overflow: hidden; }
 .pf-cbox.pinned > .pf-client-head { margin: 0; padding: 8px 12px; background: var(--panel-2); border-bottom: 1px solid var(--border); }
 .pf-cbox.pinned > .pf-cbox-body { padding: 10px 12px 12px; }

@@ -762,7 +762,8 @@
       });
     for (const l of layoutLabels(items, size.height)) {
       const { x, y, w, h, color, text } = l;
-      ctx.fillStyle = isLight() ? "rgba(255, 255, 255, 0.88)" : "rgba(30, 34, 45, 0.82)";
+      // Nền nhãn theo nền biểu đồ của giao diện đang dùng (Theme.chart.legend = --legend-bg); Node không có Theme.
+      ctx.fillStyle = typeof Theme !== "undefined" && Theme.chart ? Theme.chart.legend : isLight() ? "rgba(255, 255, 255, 0.88)" : "rgba(30, 34, 45, 0.82)";
       ctx.fillRect(x, y, w, h - 1);
       if (color) {
         ctx.fillStyle = ink(color);

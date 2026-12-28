@@ -64,7 +64,7 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 | `dnse.py` | `DnseStream`, `DnseRestClient`, `DnseChartClient`, `TradeTape`, `Subscriber` | Chi tiết bên dưới |
 | `vps.py` | `VpsFeed`: `ensure_running`, `prices`, `index`, `version`, `status` | Một luồng nền `_thread_main` → `snapshot` (REST) → `_session` (WebSocket) |
 | `rrg.py` | `RrgService.compute`, `rrg_series`, `composite_index` | Chi tiết bên dưới |
-| `news.py` | `NewsService`: `latest`, `board`, `company`; hàm thuần `parse_feed`, `parse_time`, `parse_cafef_company`, `parse_vndirect`, `tag`, `dedupe` | Nơi đọc tin tức: RSS (`FEEDS`), tin doanh nghiệp CafeF; tin VNDirect qua `HistoryClient.news`. Hết `CACHE_TTL` thì trả bản cũ và đọc lại ở luồng nền. Gắn mã: `NOT_TICKERS`; nhóm: `symbols.group_name` + `GROUP_KEYWORDS` |
+| `news.py` | `NewsService`: `latest`, `board`, `company`; hàm thuần `parse_feed`, `parse_time`, `parse_cafef_company`, `parse_vndirect`, `tag`, `dedupe` | Nơi đọc tin tức: RSS (`FEEDS`), tin doanh nghiệp CafeF; tin VNDirect qua `HistoryClient.news`. Hết `CACHE_TTL` thì trả bản cũ và đọc lại ở luồng nền. Gắn mã: `NOT_TICKERS`; nhóm: `symbols.group_name` + `GROUP_KEYWORDS`. `board(symbol=)` dùng `_company_data` (chung với `company`), mã kiểm với bảng symbols trước khi gọi nguồn. Lọc ở nguồn (đo 28/12/2026): RSS bỏ qua mọi tham số; CafeF nhận mã; VNDirect nhận mã, `newsGroup`, ngày (`HistoryClient.news(groups=)`) |
 | `market_mood.py` | `MarketMoodService`: `mood`, `flow`, `warm`; hàm thuần `day_row`, `members_of`, `build_days`, `live_cell`, `frame_series`, `psy_series`, `ulcer_series`, `score_of`, `cumulative` | Tâm lý thị trường và dòng tiền trang chủ; điểm đồng hồ = PSY + Ulcer Index (người dùng chọn 27/12/2026). Công thức, nhóm, backtest: `docs/tam-ly-va-dong-tien.md`. Số từng phiên giữ ở `instance/market_mood.json`, phiên mới từ `FilterData.tails`, phiên đang chạy từ `HomeService.session_stocks` |
 | `financials.py` | BCTC quý VNDirect (`KEYS` mã chỉ tiêu), tỷ lệ, `ttm`, điểm, lưới lọc | Tab Tài chính của thanh bên phải; số tự tính từ BCTC |
 | `company_report.py` | gom dữ liệu (`financials`, kho, VNDirect) và `render` HTML slide 1280×720 theo skill ptcb | Báo cáo PDF tải về; dòng nguồn dưới mỗi khối; số của chính mã luôn là số tự tính |
@@ -147,5 +147,8 @@ Script độc lập, không thuộc app web, không dùng DB: lấy nến ngày 
 | `tests/test_financials.py`, `tests/test_company_report.py` | BCTC, tỷ lệ, điểm; báo cáo PDF (dữ liệu mẫu `tests/fixtures/company_report_pnj.json`, PDF giả) |
 | `tests/js/home-mood.test.js`, `tests/js/home-report.test.js`, `tests/js/finance.test.js` | thanh nhiệt tâm lý, ảnh bản tin (`ReportCore`, số thật phiên 25/12 trong `home-report.fixture.js`), tab Tài chính |
 | `tests/js/indicators.test.js` | công thức mọi chỉ báo, dự phóng Ichimoku, trục thời gian, gộp tuần/tháng, vị trí, độ đậm, xếp nhãn, đọc bản lưu cũ |
+| `tests_ui/test_ui.py` (`conftest.py`: máy chủ thử, nguồn giả) | giao diện bằng Chrome qua Playwright: mở mọi trang, bảng giá, biểu đồ, bộ lọc, tin tức, danh mục khách |
 
-Thư viện: `requirements.txt` (chạy), `requirements-dev.txt` (thêm pytest). Mẫu cấu hình: `.env.example`.
+CI: `.github/workflows/ci.yml` chạy ba bộ test khi đẩy code và khi mở PR.
+
+Thư viện: `requirements.txt` (chạy), `requirements-dev.txt` (thêm pytest, pytest-playwright). Mẫu cấu hình: `.env.example`.

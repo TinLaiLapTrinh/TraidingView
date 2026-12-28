@@ -2,7 +2,8 @@
 
 Hai chỗ dùng:
 - Trang Tin tức (/tin-tuc): tin tổng hợp của các báo. Tiêu đề, tóm tắt, ảnh giữ nguyên như RSS của báo; bài đăng lại ở
-  nhiều báo chỉ hiện một lần, kèm tên các báo cùng đăng (`also`). Lọc theo nhóm ngành, theo báo, theo chữ.
+  nhiều báo chỉ hiện một lần, kèm tên các báo cùng đăng (`also`). Lọc theo nhóm ngành, theo báo, theo chữ, theo mã cổ phiếu
+  (lọc theo mã thì dùng tin theo mã như mục Tin tức của trang biểu đồ, người dùng yêu cầu 28/12/2026).
 - Mục Tin tức ở thanh bên phải trang biểu đồ: tin về doanh nghiệp đang xem (company).
 
 Nguồn, đo ngày 26/12/2026:
@@ -15,6 +16,11 @@ Nguồn, đo ngày 26/12/2026:
   bố thông tin của sàn kèm file PDF, quyền cổ đông, báo cáo phân tích, tin doanh nghiệp. Bỏ tin vĩ mô và thế giới: một bài gắn 3–6 mã
   không liên quan (bài về chuyến thăm Hoa Kỳ gắn FPT, VTP, HVN, STT, BSR, DDV).
 - Không dùng: TCBS activity-news (trả 404 "Service not found"); Vietstock DataFeed (API trả phí, cần hợp đồng và khóa).
+
+Lọc ở nguồn hay ở đây (đo 28/12/2026): RSS của báo bỏ qua mọi tham số (thêm ?symbol=FPT vẫn trả đủ 50 bài) nên lọc báo, chữ,
+nhóm ngành, mã đều làm ở đây sau khi tải. CafeF nhận symbol (và PageIndex, PageSize); VNDirect nhận mã, nhóm tin, ngày
+(q=tagCodes:FPT~newsGroup:disclosure~newsDate:gte:2026-12-01). Mã không có thì cả hai trả danh sách rỗng chứ không báo lỗi,
+nên mã được kiểm với bảng symbols trước khi gọi.
 
 Chỉ hiện tiêu đề, tóm tắt ngắn và ảnh nhỏ do báo đưa vào RSS, kèm tên báo và link về bài gốc: không chép nội dung bài.
 cafef.py vẫn là nơi đọc lãi suất của CafeF; RSS các báo (cả CafeF) và trang tin doanh nghiệp của CafeF đọc ở file này để khi
@@ -84,6 +90,8 @@ VND_SOURCES = {
     "HOSE": "HOSE", "HNX": "HNX", "UPCOM": "HNX", "VSD": "VSDC", "SSC": "UBCKNN", "VNDIRECT": "VNDirect",
     "TAPCHICONGTHUONG": "Tạp chí Công Thương", "CAFEF": "CafeF", "VIETSTOCK": "Vietstock", "NDH": "NDH",
 }
+# Nguồn chỉ có trong tin theo mã (VNDirect): ô Nguồn của trang Tin tức chỉ cho chọn khi đang lọc theo mã
+FILING_SOURCES = tuple(dict.fromkeys(v for v in VND_SOURCES.values() if v not in SOURCES))
 
 # Báo đăng 6–10 bài mỗi giờ mỗi chuyên mục: giữ 3 phút là đủ mới mà mỗi lượt mở trang không phải đọc lại 14 feed.
 CACHE_TTL = 180  # giây
@@ -469,13 +477,16 @@ class NewsService:
     def _cafef_company(self, symbol):
         params = {"symbol": symbol, "floorID": 0, "configID": 0, "PageIndex": 1, "PageSize": COMPANY_SIZE, "Type": 2}
         try:
-            return parse_cafef_company(self._get(COMPANY_URL, params, timeout=COMPANY_TIMEOUT).text)
+            got = parse_cafef_company(self._get(COMPANY_URL, params, timeout=COMPANY_TIMEOUT).text)
         except requests.RequestException as exc:
             raise NewsError(f"Không đọc được tin CafeF: {_short_error(exc)}") from exc
+        for it in got:  # trang tin doanh nghiệp của CafeF là tin của chính mã đó
+            it["symbols"] = [symbol]
+        return got
 
     def _vnd_company(self, symbol):
         try:
-            rows = self._history.news(symbol, COMPANY_SIZE)
+            rows = self._history.news(symbol, COMPANY_SIZE, groups=tuple(VND_KINDS))
         except HistoryError as exc:
             # Lời báo của HistoryClient nói về lịch sử giá: thay bằng lời của mục Tin tức, giữ nguyên lý do gốc.
             raise NewsError(f"Không đọc được tin VNDirect: {_short_error(exc.__cause__ or exc)}") from exc
@@ -564,11 +575,24 @@ class NewsService:
             it["_text"] = fold(f"{it['title']} {it['summary']}")
         return {"items": items, "sources": status, "fetched_at": int(now)}
 
-    def board(self, group=None, source=None, q="", offset=0, limit=PAGE_SIZE):
+    def board(self, group=None, source=None, q="", offset=0, limit=PAGE_SIZE, symbol=None):
         """Trang Tin tức: tin lọc theo báo (`source`, tính cả bài báo đó đăng lại), chữ (`q`, không dấu cũng được), nhóm ngành.
         `groups`: số tin mỗi nhóm sau khi lọc báo và chữ (danh sách chọn nhóm), theo thứ tự nhóm của trang Nhóm ngành;
-        `all`: số tin khi chưa lọc nhóm (dòng "Tất cả nhóm ngành"); `total`: số tin sau mọi bộ lọc (số trang)."""
-        data = self.latest()
+        `all`: số tin khi chưa lọc nhóm (dòng "Tất cả nhóm ngành"); `total`: số tin sau mọi bộ lọc (số trang).
+
+        symbol ("FPT"): chỉ tin về mã đó, lấy như company() (CafeF, VNDirect, bài báo nhắc mã; tối đa COMPANY_MAX tin), rồi
+        lọc tiếp báo, chữ, nhóm như trên; `sources` khi đó là trạng thái ba nguồn này. Mã không có trong bảng symbols ->
+        ValueError (nguồn trả rỗng chứ không báo lỗi, nên phải tự kiểm)."""
+        if symbol:
+            symbol = symbol.upper()
+            if symbol not in self._known():
+                raise ValueError(f"Không có mã {symbol} trên HOSE, HNX, UPCOM")
+            data = self._company_data(symbol)
+            status = [{"name": s["name"], "ok": s["ok"], "stale": False, "count": s.get("count", 0),
+                       "errors": [s["error"]] if s.get("error") else []} for s in data["sources"]]
+        else:
+            data = self.latest()
+            status = _source_status(data["sources"])
         items = data["items"]
         if source:
             items = [it for it in items if it["source"] == source or any(a["source"] == source for a in it["also"])]
@@ -587,7 +611,7 @@ class NewsService:
             "all": everything,
             "next": offset + limit if offset + limit < len(items) else None,
             "groups": [{"name": g, "count": counts[g]} for g in NEWS_GROUPS if counts[g]],
-            "sources": _source_status(data["sources"]),
+            "sources": status,
             "fetched_at": data["fetched_at"],
         }
 
@@ -596,6 +620,17 @@ class NewsService:
         """Tin về một doanh nghiệp (symbol dạng "FPT"): tin doanh nghiệp CafeF + tin gắn mã VNDirect + bài báo RSS nhắc mã,
         bỏ trùng, mới nhất trước. `sources`: từng nguồn đọc được không. Mọi nguồn lỗi -> NewsError."""
         symbol = symbol.upper()
+        data = self._company_data(symbol)
+        return {
+            "symbol": symbol,
+            "items": [_public(it) for it in data["items"]],
+            "tickers": self._tickers(data["items"]),
+            "sources": data["sources"],
+            "fetched_at": data["fetched_at"],
+        }
+
+    def _company_data(self, symbol):
+        """{items (còn khóa nội bộ _text), sources, fetched_at} tin về một mã; giữ COMPANY_TTL giây khi mọi nguồn đọc được."""
         cached = self._company.get(symbol)
         if cached is not None:
             return cached
@@ -617,14 +652,12 @@ class NewsService:
                     status.append({"name": name, "ok": False, "error": str(exc)})
         if not any(s["ok"] for s in status):
             raise NewsError("; ".join(s["error"] for s in status))
-        page = dedupe(items)[:COMPANY_MAX]
-        out = {
-            "symbol": symbol,
-            "items": [_public(it) for it in page],
-            "tickers": self._tickers(page),
-            "sources": status,
-            "fetched_at": int(self._now()),
-        }
+        known = self._known()
+        for it in items:  # tin CafeF, VNDirect chưa có nhóm ngành; bài báo RSS đã gắn ở latest()
+            if "_text" not in it:
+                tag([it], known)
+                it["_text"] = fold(f"{it['title']} {it['summary']}")
+        out = {"items": dedupe(items)[:COMPANY_MAX], "sources": status, "fetched_at": int(self._now())}
         if all(s["ok"] for s in status):  # có nguồn lỗi thì không giữ: lần mở sau thử lại ngay
             self._company.set(symbol, out)
         return out

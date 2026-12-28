@@ -2,6 +2,7 @@
 {% block title %}Nhóm ngành · StockBoard{% endblock %}
 
 {% block content %}
+{% from "_skeleton.html" import cards %}
 {# Đồ thị chung: chỉ số chính thức của sở (services/market_index.py), mở ở tab mới như nút đồ thị của từng nhóm ngành #}
 <section class="filter-panel idx-panel" aria-labelledby="idx-h">
   <h2 class="filter-h" id="idx-h">Chỉ số thị trường <span class="muted">· đồ thị chung</span></h2>
@@ -33,7 +34,7 @@
 
 <div id="g-error" class="alert" hidden></div>
 
-<div class="groups-grid" id="g-grid"></div>
+<div class="groups-grid" id="g-grid">{{ cards(4) }}</div>
 <div class="groups-more muted" id="g-more" aria-live="polite" hidden></div>
 {% endblock %}
 

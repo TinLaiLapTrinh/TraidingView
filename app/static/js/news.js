@@ -1,6 +1,7 @@
 /* Trang Tin tức (/tin-tuc, người dùng yêu cầu 26/12/2026): tin tổng hợp các báo từ /api/news (services/news.py). Bộ lọc gọn
- * một hàng: báo (ô chọn), nhóm ngành (ô gõ có danh sách thả xuống, kèm số tin), chữ. Chia trang APP.pageSize tin, thanh số
- * trang 1..n ở cuối danh sách. Bộ lọc và trang nằm trên URL (?nguon=, ?nhom=, ?q=, ?trang=) để gửi link được.
+ * một hàng: mã cổ phiếu (thêm 28/12/2026: tin theo mã của CafeF, VNDirect và bài báo nhắc mã), báo (ô chọn), nhóm ngành (ô gõ
+ * có danh sách thả xuống, kèm số tin), chữ. Chia trang APP.pageSize tin, thanh số trang 1..n ở cuối danh sách. Bộ lọc và trang
+ * nằm trên URL (?ma=, ?nguon=, ?nhom=, ?q=, ?trang=) để gửi link được.
  * Trang 1 tự làm mới theo chu kỳ giữ tin của server (APP.refreshInterval giây), chỉ khi tab đang hiện; trang sau không tự
  * làm mới vì tin mới đẩy bài xuống trang sau, đang đọc mà danh sách nhảy thì khó theo dõi. */
 
@@ -16,17 +17,24 @@
   const pagerEl = $("nw-pager");
   const sourceEl = $("nw-source");
   const qEl = $("nw-q");
+  const symbolEl = $("nw-symbol");
+  const filingEl = $("nw-filing"); // nhóm nguồn của VNDirect trong ô Nguồn: chỉ có tin khi lọc theo mã
+  const filingSources = new Set([...filingEl.querySelectorAll("option")].map((o) => o.value));
   const combo = { box: $("nw-combo"), input: $("nw-group"), list: $("nw-group-list"), toggle: $("nw-group-toggle") };
   const refreshMs = Math.max(60, APP.refreshInterval || 180) * 1000;
 
   const url = new URLSearchParams(location.search);
+  // Mã gõ tay: bỏ sàn ("HOSE:FPT"), in hoa. Server kiểm mã có thật không.
+  const cleanSymbol = (v) => (v || "").trim().toUpperCase().split(":").pop().replace(/[^A-Z0-9]/g, "");
   const state = {
+    symbol: cleanSymbol(url.get("ma")),
     source: url.get("nguon") || "",
     group: url.get("nhom") || "",
     q: url.get("q") || "",
     page: Math.max(1, parseInt(url.get("trang"), 10) || 1),
   };
   qEl.value = state.q;
+  symbolEl.value = state.symbol;
 
   let groups = []; // [{name, count}] của lần tải gần nhất: nhóm có tin sau khi lọc báo và chữ
   let allCount = null; // số tin khi chưa lọc nhóm (dòng "Tất cả nhóm ngành")
@@ -37,6 +45,7 @@
 
   function syncUrl() {
     const p = new URLSearchParams();
+    if (state.symbol) p.set("ma", state.symbol);
     if (state.source) p.set("nguon", state.source);
     if (state.group) p.set("nhom", state.group);
     if (state.q) p.set("q", state.q);
@@ -47,8 +56,10 @@
 
   /* Ô lọc nào đang lọc thì viền màu nhấn, để thấy ngay danh sách đang bị lọc. */
   function paintFilters() {
+    filingEl.disabled = !state.symbol;
     sourceEl.value = state.source;
     sourceEl.classList.toggle("on", !!state.source);
+    symbolEl.classList.toggle("on", !!state.symbol);
     if (combo.list.hidden) combo.input.value = state.group;
     combo.box.classList.toggle("on", !!state.group);
   }
@@ -139,6 +150,7 @@
     const at = new Date(res.fetched_at * 1000).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
     const bad = (res.sources || []).filter((s) => !s.ok);
     let text = `Cập nhật ${at} · ${res.total.toLocaleString("vi-VN")} tin`;
+    if (state.symbol) text += ` về ${state.symbol}`;
     if (pages > 1) text += ` · trang ${state.page}/${pages}`;
     if (bad.length) text += ` · Chưa đọc được ${bad.map((s) => s.name + (s.stale ? " (đang hiện tin lần trước)" : "")).join(", ")}`;
     statusEl.textContent = text;
@@ -147,7 +159,7 @@
 
   function paintList(items, tickers) {
     if (!items.length) {
-      const why = state.q || state.group || state.source ? "Không có tin khớp bộ lọc." : "Chưa có tin.";
+      const why = state.q || state.group || state.source || state.symbol ? "Không có tin khớp bộ lọc." : "Chưa có tin.";
       listEl.innerHTML = `<li class="nw-empty muted">${why}</li>`;
       return;
     }
@@ -174,7 +186,7 @@
     else listEl.innerHTML = `<li class="nw-empty muted">Đang tải…</li>`;
     try {
       const res = await api("news", {
-        source: state.source, group: state.group, q: state.q, offset: (state.page - 1) * PAGE, limit: PAGE,
+        symbol: state.symbol, source: state.source, group: state.group, q: state.q, offset: (state.page - 1) * PAGE, limit: PAGE,
       });
       if (mine !== seq) return;
       const pages = Math.max(1, Math.ceil(res.total / PAGE));
@@ -195,6 +207,13 @@
       if (!combo.list.hidden && !pick.typed) renderGroupList(); // đang mở danh sách nhóm thì cập nhật số tin
     } catch (e) {
       if (mine !== seq) return;
+      if (e.status === 400 && state.symbol) {
+        // Mã gõ sai hoặc không có trên sàn: báo ngay dưới hàng lọc, giữ chữ trong ô để sửa
+        statusEl.textContent = e.message;
+        listEl.innerHTML = `<li class="nw-empty muted">${esc(e.message)}</li>`;
+        pagerEl.hidden = true;
+        return;
+      }
       if (e.status === 400 && (state.group || state.source)) {
         // Link cũ có nhóm hoặc báo không còn: bỏ lọc đó rồi tải lại thay vì để trang trống.
         state.group = "";
@@ -222,6 +241,15 @@
     syncUrl();
     load();
   }
+
+  symbolEl.addEventListener("input", debounce(() => {
+    const symbol = cleanSymbol(symbolEl.value);
+    if (symbol === state.symbol || (symbol && symbol.length < 3)) return; // gõ dở: chờ đủ 3 ký tự
+    state.symbol = symbol;
+    if (!symbol && filingSources.has(state.source)) state.source = ""; // nguồn VNDirect chỉ có tin khi lọc theo mã
+    paintFilters();
+    reset();
+  }, 400));
 
   sourceEl.addEventListener("change", () => {
     state.source = sourceEl.value;

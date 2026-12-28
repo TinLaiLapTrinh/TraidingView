@@ -1,0 +1,65 @@
+# Tự kiểm thử trên máy ảo của GitHub mỗi lần đẩy code lên (mọi nhánh) và khi mở PR vào main (chạy trên bản đã gộp thử với main).
+# Ba việc chạy song song, việc nào hỏng thì hiện dấu đỏ ở commit và ở PR. Không cần khóa, mật khẩu hay database nào: test dùng
+# SQLite tạm và nguồn giá giả, nên cũng không gọi DNSE, VPS (VPS chặn theo IP).
+name: Kiểm thử
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # nút "Run workflow" trong tab Actions
+
+permissions:
+  contents: read
+
+concurrency: # đẩy tiếp khi lượt trước chưa xong: bỏ lượt cũ
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Test Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15" # cùng bản với máy đang chạy server
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  js:
+    name: Test JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: node --test "tests/js/*.test.js"
+
+  ui:
+    name: Test giao diện
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest tests_ui -q --screenshot only-on-failure --tracing retain-on-failure # Chrome có sẵn trên máy ảo
+      - name: Lưu ảnh chụp các test hỏng
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: anh-chup-test-hong
+          path: test-results/
+          retention-days: 7

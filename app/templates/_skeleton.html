@@ -1,0 +1,23 @@
+{# Khung xương lấp lánh lúc đang tải (style.css: "Khung xương lấp lánh"). JS của trang thay cả vùng bằng số thật như cũ
+   (innerHTML), nên các dòng chờ không có id hay data-*; aria-hidden để trình đọc màn hình chỉ đọc chữ "Đang tải…" của trang.
+   Dùng: {% from "_skeleton.html" import rows %} rồi {{ rows(12, 9, nums=(2, 3)) }} trong <tbody>. #}
+
+{# n dòng bảng, mỗi dòng cols ô; nums: số thứ tự (từ 0) các cột số, để thanh canh phải như số thật #}
+{% macro rows(n, cols, nums=()) -%}
+{% for r in range(n) %}<tr class="skel-row" aria-hidden="true">{% for c in range(cols) %}<td{% if c in nums %} class="num"{% endif %}><span class="skel"></span></td>{% endfor %}</tr>{% endfor %}
+{%- endmacro %}
+
+{# n dòng bảng chỉ có một ô: bảng chưa có cột lúc tải (Tín hiệu: JS dựng đầu bảng theo số liệu) #}
+{% macro line_rows(n) -%}
+{% for r in range(n) %}<tr class="skel-row" aria-hidden="true"><td><span class="skel-line">{% for c in range(5) %}<span class="skel"></span>{% endfor %}</span></td></tr>{% endfor %}
+{%- endmacro %}
+
+{# n thẻ nhóm ngành: một dòng tiêu đề + sáu dòng mã #}
+{% macro cards(n) -%}
+{% for i in range(n) %}<div class="skel-card" aria-hidden="true"><span class="skel skel-h"></span>{% for j in range(6) %}<span class="skel"></span>{% endfor %}</div>{% endfor %}
+{%- endmacro %}
+
+{# n bài tin: ảnh nhỏ + ba dòng. Lớp nw-empty: news.js dọn mục này đi cả khi tải lỗi #}
+{% macro news(n) -%}
+{% for i in range(n) %}<li class="nw-empty nw-skel" aria-hidden="true"><span class="skel nw-skel-thumb"></span><span class="nw-skel-main"><span class="skel"></span><span class="skel"></span><span class="skel"></span></span></li>{% endfor %}
+{%- endmacro %}

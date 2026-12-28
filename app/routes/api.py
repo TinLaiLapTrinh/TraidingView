@@ -27,6 +27,7 @@ MAX_GROUP_QUERY = 50  # ký tự: từ khóa lọc của trang Nhóm ngành
 MAX_GROUP_OFFSET = 1000  # nhóm: chặn offset vô lý (hiện có 40 nhóm)
 MAX_NEWS_QUERY = 60  # ký tự: ô tìm của trang Tin tức
 MAX_NEWS_OFFSET = 2000  # tin: chặn offset vô lý (thường có 500–700 tin sau khi bỏ trùng)
+NEWS_SYMBOL = re.compile(r"[A-Z0-9]{3,10}")  # mã lọc tin: cổ phiếu 3 ký tự, chứng quyền, chứng chỉ quỹ dài hơn
 CURVE_WORKERS = 5  # luồng lấy song song lịch sử các kỳ hạn của đường cong lãi suất (đo 26/12/2026: 9 kỳ hạn TPCP ~2,8 s)
 
 log = logging.getLogger(__name__)
@@ -472,25 +473,35 @@ def news_service():
 
 @bp.get("/news")
 def news_board():
-    """GET /api/news?group=Ngân hàng&source=CafeF&q=lãi suất&offset=10&limit=10 — tin tổng hợp các báo (trang /tin-tuc).
+    """GET /api/news?group=Ngân hàng&source=CafeF&q=lãi suất&symbol=FPT&offset=10&limit=10 — tin tổng hợp các báo (trang
+    /tin-tuc).
 
     Bài đăng lại ở nhiều báo chỉ có một dòng, các báo khác ở `also`. group: nhóm ngành (tên như trang Nhóm ngành), source:
-    tên báo, q: chữ trong tiêu đề hoặc tóm tắt (không dấu cũng được). Trả {items, total (số tin sau mọi bộ lọc), all (số tin
-    khi chưa lọc nhóm), next (offset trang sau hoặc null), groups: [{name, count}] (số tin mỗi nhóm sau khi lọc báo và chữ),
-    sources: trạng thái từng báo, fetched_at}.
+    tên báo, q: chữ trong tiêu đề hoặc tóm tắt (không dấu cũng được), symbol: mã cổ phiếu (FPT hoặc HOSE:FPT; khi có thì
+    lấy tin theo mã của CafeF, VNDirect và bài báo nhắc mã, source được chọn thêm nguồn của VNDirect như HOSE, UBCKNN).
+    Trả {items, total (số tin sau mọi bộ lọc), all (số tin khi chưa lọc nhóm), next (offset trang sau hoặc null), groups:
+    [{name, count}] (số tin mỗi nhóm sau khi lọc báo và chữ), sources: trạng thái từng nguồn, fetched_at}.
     """
     from ..services import news
 
     group = request.args.get("group", "").strip()
     source = request.args.get("source", "").strip()
+    symbol = request.args.get("symbol", "").strip().upper().rpartition(":")[2]  # "HOSE:FPT" cũng được
+    if symbol and not NEWS_SYMBOL.fullmatch(symbol):
+        raise ValueError(f"Mã {symbol!r} không hợp lệ: 3 ký tự chữ, số như FPT, HPG")
     if group and group not in news.NEWS_GROUPS:
         raise ValueError(f"Không có nhóm ngành {group!r}")
-    if source and source not in news.SOURCES:
+    if source and source not in news.SOURCES + news.FILING_SOURCES:
         raise ValueError(f"Không có nguồn tin {source!r} (có: {', '.join(news.SOURCES)})")
+    if source in news.FILING_SOURCES and not symbol:
+        raise ValueError(f"Nguồn {source} chỉ có khi lọc theo mã cổ phiếu")
     q = request.args.get("q", "").strip()[:MAX_NEWS_QUERY]
     offset = _int_arg("offset", 0, 0, MAX_NEWS_OFFSET)
     limit = _int_arg("limit", news.PAGE_SIZE, 1, news.MAX_PAGE)
-    return jsonify(news_service().board(group=group or None, source=source or None, q=q, offset=offset, limit=limit))
+    kwargs = dict(group=group or None, source=source or None, q=q, offset=offset, limit=limit)
+    if symbol:
+        kwargs["symbol"] = symbol
+    return jsonify(news_service().board(**kwargs))
 
 
 @bp.get("/news/symbol/<ticker>")

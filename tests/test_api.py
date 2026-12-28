@@ -1,5 +1,7 @@
 """Test API/trang với nguồn dữ liệu được thay bằng bản giả (không gọi mạng)."""
 
+import re
+
 import pytest
 
 from app import create_app, db
@@ -103,13 +105,24 @@ def test_index_page_renders(client):
     assert client.get("/").status_code == 200
 
 
+def active_tab(html):
+    """Tên mục đang tô ở danh mục bên trái. Mỗi mục là biểu tượng SVG rồi <span class="tab-label">tên</span> (base.html)."""
+    found = re.search(r'class="tab active">.*?class="tab-label">([^<]*)<', html, re.S)
+    return found and found.group(1)
+
+
 def test_pages_use_left_side_nav_with_toggle(client):
-    # Các tab chức năng nằm trong danh mục bên trái, mở bằng nút ba gạch; không còn dải tab ngang dưới thanh trên cùng.
+    # Các tab chức năng nằm trong danh mục bên trái, mở rộng bằng nút tròn trên mép cột; không còn dải tab ngang dưới thanh trên cùng.
     html = client.get("/bang-gia").get_data(as_text=True)
     assert 'id="nav-toggle"' in html and 'aria-controls="side-nav"' in html
     assert '<nav class="side-nav" id="side-nav"' in html
-    assert 'class="tab active">Bảng giá</a>' in html
+    assert active_tab(html) == "Bảng giá"
     assert 'class="tabs"' not in html
+    # Bình thường chỉ hiện cột biểu tượng, nên mục nào cũng phải có biểu tượng lẫn tên (tên để rê chuột, trình đọc màn hình)
+    nav = re.search(r'<nav class="side-nav".*?</nav>', html, re.S).group(0)
+    items = re.findall(r'<a href="[^"]+" class="tab[^"]*">(.*?)</a>', nav, re.S)
+    assert len(items) >= 10
+    assert all('<svg class="tab-icon"' in item and 'class="tab-label">' in item for item in items)
 
 
 def test_symbol_page_history_mode_for_vietnam_exchanges(client, monkeypatch):
@@ -181,7 +194,7 @@ def test_commodities_page_renders_with_its_tab(client):
     resp = client.get("/hang-hoa")
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    assert 'class="tab active">Hàng hóa</a>' in html
+    assert active_tab(html) == "Hàng hóa"
     assert "js/commodities.js" in html
     assert "refreshInterval: 5 " in html  # làm mới 5 giây (commodities.REFRESH_SECONDS), không theo REFRESH_INTERVAL
     assert "trễ 10–20 phút so với sàn gốc" in html

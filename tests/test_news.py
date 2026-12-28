@@ -227,8 +227,8 @@ class FakeHistory:
     def __init__(self, rows=VND_ROWS, fail=False):
         self.rows, self.fail, self.calls = rows, fail, []
 
-    def news(self, code, size=20):
-        self.calls.append((code, size))
+    def news(self, code, size=20, groups=()):
+        self.calls.append((code, size, groups))
         if self.fail:
             raise HistoryError("Không lấy được lịch sử giá: timeout") from requests.Timeout("đọc quá 10 giây")
         return self.rows
@@ -307,7 +307,7 @@ def test_company_merges_cafef_vndirect_and_papers_and_caches():
     assert out["symbol"] == "HPG"
     assert [it["title"][:12] for it in out["items"]] == ["VN-Index mất", "Hòa Phát khở", "Hòa Phát đượ"]
     assert {s["name"]: s["count"] for s in out["sources"]} == {"Báo (RSS)": 1, "CafeF": 1, "VNDirect": 1}
-    assert hist.calls == [("HPG", nw.COMPANY_SIZE)]
+    assert hist.calls == [("HPG", nw.COMPANY_SIZE, tuple(nw.VND_KINDS))]  # nhóm tin lọc ngay ở VNDirect
     svc.company("HPG")
     assert len(hist.calls) == 1  # giữ COMPANY_TTL giây
 
@@ -331,6 +331,47 @@ def test_company_raises_when_every_source_fails():
     svc = service({}, history=FakeHistory(fail=True))
     with pytest.raises(nw.NewsError):
         svc.company("FPT")
+
+
+def test_history_news_asks_vndirect_for_symbol_and_news_groups(monkeypatch):
+    from app.services.history import NEWS_URL, HistoryClient
+
+    seen = []
+    client = HistoryClient()
+    monkeypatch.setattr(client, "_get_json", lambda url, params: seen.append((url, params)) or {"data": []})
+    client.news("FPT", 20)
+    client.news("FPT", 20, groups=("disclosure", "company_news"))
+    # Cú pháp q của VNDirect, đo 28/12/2026: "~" là "và", "," là "hoặc"
+    assert [p["q"] for _, p in seen] == ["tagCodes:FPT", "tagCodes:FPT~newsGroup:disclosure,company_news"]
+    assert seen[0][0] == NEWS_URL
+
+
+def test_board_by_symbol_uses_company_news_then_filters_source_and_text():
+    cafef_page = """<li><span class="timeTitle">26/12/2026 08:00</span>
+        <a class='docnhanhTitle' href="/hpg-188.chn">Hòa Phát khởi công dự án mới</a></li>"""
+    hist = FakeHistory(rows=[dict(VND_ROWS[1], tagCodes="HPG", newsTitle="HPG: Thông báo ngày đăng ký cuối cùng")])
+    svc = service(dict(PAGES, **{nw.COMPANY_URL: cafef_page}), history=hist)
+    out = svc.board(symbol="hpg")
+    assert out["total"] == 3  # bài báo nhắc HPG + tin CafeF + công bố thông tin của HOSE (qua VNDirect)
+    assert {it["source"] for it in out["items"]} == {"Vietstock", "CafeF", "HOSE"}
+    assert all("HPG" in it["symbols"] for it in out["items"])
+    assert all("_text" not in it for it in out["items"])
+    assert {g["name"]: g["count"] for g in out["groups"]} == {"Thép": 3}  # tin CafeF, VNDirect cũng có nhóm ngành của mã
+    assert [s["name"] for s in out["sources"]] == ["Báo (RSS)", "CafeF", "VNDirect"]
+    assert all(s["ok"] and s["errors"] == [] for s in out["sources"])
+
+    assert [it["source"] for it in svc.board(symbol="HPG", source="HOSE")["items"]] == ["HOSE"]
+    assert svc.board(symbol="HPG", q="khoi cong")["total"] == 1  # không dấu vẫn tìm được
+    assert svc.board(symbol="HPG", group="Ngân hàng")["total"] == 0
+    assert len(hist.calls) == 1  # bốn lần lọc dùng chung một lần đọc nguồn (giữ COMPANY_TTL giây)
+
+
+def test_board_by_symbol_rejects_symbol_not_on_the_exchanges():
+    hist = FakeHistory()
+    svc = service(dict(PAGES), history=hist)
+    with pytest.raises(ValueError, match="Không có mã ZZZ"):
+        svc.board(symbol="ZZZ")
+    assert hist.calls == []  # nguồn trả rỗng chứ không báo lỗi với mã sai: kiểm trước, không gọi
 
 
 # ---------- API và trang ----------
@@ -374,7 +415,15 @@ def test_api_news_passes_filters_and_clamps_limit(app):
         ("board", {"group": "Ngân hàng", "source": "CafeF", "q": "lãi suất", "offset": 30, "limit": nw.MAX_PAGE})]
 
 
-@pytest.mark.parametrize("query", ["group=Không có", "source=VnExpress", "limit=abc"])
+def test_api_news_passes_symbol_without_exchange(app):
+    r = app.test_client().get("/api/news?symbol=hose:fpt&source=HOSE")
+    assert r.status_code == 200
+    assert app.extensions["news"].calls == [
+        ("board", {"group": None, "source": "HOSE", "q": "", "offset": 0, "limit": nw.PAGE_SIZE, "symbol": "FPT"})]
+
+
+@pytest.mark.parametrize("query", ["group=Không có", "source=VnExpress", "limit=abc", "symbol=F", "symbol=FPT;DROP",
+                                   "source=HOSE"])  # nguồn của VNDirect chỉ có khi lọc theo mã
 def test_api_news_rejects_unknown_filters(app, query):
     r = app.test_client().get(f"/api/news?{query}")
     assert r.status_code == 400 and "error" in r.get_json()
@@ -413,8 +462,12 @@ def test_news_page_and_nav_link_above_account_slot(app):
 
 def test_news_page_has_compact_filters_and_pager(app):
     html = app.test_client().get("/tin-tuc").get_data(as_text=True)
-    options = re.findall(r'<option value="([^"]*)">', re.search(r'<select id="nw-source".*?</select>', html, re.S).group(0))
+    select = re.search(r'<select id="nw-source".*?</select>', html, re.S).group(0)
+    options = re.findall(r'<option value="([^"]*)">', select.split("<optgroup")[0])
     assert options == [""] + list(nw.SOURCES)  # nguồn là ô chọn, dòng đầu "Tất cả nguồn"
+    filing = re.findall(r'<option value="([^"]*)">', select.split("<optgroup")[1])
+    assert filing == list(nw.FILING_SOURCES) and "HOSE" in filing and "CafeF" not in filing
+    assert 'id="nw-symbol"' in html  # ô mã cổ phiếu
     assert 'id="nw-group"' in html and 'role="combobox"' in html and 'id="nw-group-list"' in html
     assert 'id="nw-pager"' in html and 'id="nw-more"' not in html  # thanh số trang thay nút "Xem thêm"
     assert f'pageSize: {nw.PAGE_SIZE}' in html and nw.PAGE_SIZE == 10

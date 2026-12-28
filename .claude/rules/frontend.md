@@ -74,7 +74,7 @@ PORT=5057 VPS_ENABLED=0 DNSE_API_KEY= DNSE_API_SECRET= .venv/Scripts/python.exe 
 
 ## Trang mới
 
-Route trong `app/routes/pages.py` → template kế thừa `base.html` → thêm mục vào `<nav class="side-nav">` của `base.html`, đặt trên `.side-nav-account` (khoảng trống có vạch ngăn ở đáy thanh, dành cho phần tài khoản sau này) → file JS riêng.
+Route trong `app/routes/pages.py` → template kế thừa `base.html` → thêm mục vào `<nav class="side-nav">` của `base.html` bằng macro `nav_item(endpoint, tên, biểu tượng SVG)`, đặt trên `.side-nav-account` (khoảng trống có vạch ngăn ở đáy thanh, dành cho phần tài khoản sau này) → file JS riêng. Vùng tải chậm thì đặt khung xương bằng macro trong `templates/_skeleton.html`.
 
 ## Màu nhóm ngành
 

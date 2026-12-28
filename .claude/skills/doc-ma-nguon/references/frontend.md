@@ -10,10 +10,11 @@
 | `/nhom-nganh` | `groups.html` | `groups.js` | `/api/groups` |
 | `/filter` | `filter.html` | `filter.js` | `/api/filter` |
 | `/rrg` | `rrg.html` | `rrg.js` | `/api/rrg/stream`, `/api/rrg` (dự phòng) |
-| `/tin-tuc` | `news.html` | `news-core.js`, `news.js` | `/api/news`, `APP.pageSize` tin mỗi trang (`news.PAGE_SIZE`), thanh số trang dựng bằng `NewsCore.pageList`; lọc nguồn (ô chọn), nhóm ngành (ô gõ có danh sách), chữ, trang trên URL (`?nguon`, `?nhom`, `?q`, `?trang`); trang 1 tự làm mới theo `APP.refreshInterval`; mục "Tin tức" ở cuối danh mục thanh bên trái, dưới "Quản lý danh mục" (đáy thanh là `.side-nav-account`, chỗ trống dành cho tài khoản) |
+| `/tin-tuc` | `news.html` | `news-core.js`, `news.js` | `/api/news`, `APP.pageSize` tin mỗi trang (`news.PAGE_SIZE`), thanh số trang dựng bằng `NewsCore.pageList`; lọc mã cổ phiếu (ô `#nw-symbol`, gửi `symbol`: tin theo mã như mục Tin tức trang biểu đồ; nhóm nguồn VNDirect `#nw-filing` trong ô Nguồn chỉ bật khi có mã), nguồn (ô chọn), nhóm ngành (ô gõ có danh sách), chữ, trang trên URL (`?ma`, `?nguon`, `?nhom`, `?q`, `?trang`); trang 1 tự làm mới theo `APP.refreshInterval`; mục "Tin tức" ở cuối danh mục thanh bên trái, dưới "Quản lý danh mục" (đáy thanh là `.side-nav-account`, chỗ trống dành cho tài khoản) |
 | `/symbol/<ticker>` | `symbol.html` | `symbol.js`, `history-chart.js`, `chart-cell.js`, `chart-layout.js`, `chart-tabs.js`, `chart-indicators.js`, `chart-drawings.js`, `indicators/*.js` | `/api/symbol`, `/api/history`, `/api/stream` |
 
-`base.html`: thanh trên, ô tìm mã, thanh tab, nạp `common.js` và `realtime.js` cho mọi trang.
+`base.html`: thanh trên, ô tìm mã, danh mục bên trái (macro `nav_item`: biểu tượng SVG + tên; luôn là cột biểu tượng, rê chuột vào một biểu tượng thì tên nổi cạnh cột; nút tròn nhỏ `#nav-toggle` trên mép phải cột (thẻ ngay sau `<nav>`) mở, thu cột kèm tên, không mở khi rê chuột, `initSideNav` trong `common.js`; không còn nút ba gạch trên thanh trên), nạp `common.js` và `realtime.js` cho mọi trang.
+`_skeleton.html`: macro khung xương lúc tải (`rows`, `line_rows`, `cards`, `news`) đặt sẵn trong bảng, lưới, danh sách; JS của trang thay cả vùng bằng số thật như cũ, không cần sửa JS.
 
 ## File dùng chung
 

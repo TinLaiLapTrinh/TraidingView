@@ -119,13 +119,29 @@ function debounce(fn, ms) {
  * Trang không có thuộc tính data-theme (trang backtest chép common.js) luôn là nền tối.
  * Đổi giao diện thì bắn sự kiện "themechange" trên window: biểu đồ nghe để tô lại. */
 const THEME_KEY = "stockboard.theme";
+const chartColors = {}; // "light" | "dark" -> màu biểu đồ đã đọc từ CSS
 const Theme = {
   get light() { return document.documentElement.dataset.theme === "light"; },
-  /* Màu của biểu đồ Lightweight Charts, khớp biến CSS --panel, --border, --text của từng giao diện. */
+  /* Màu của biểu đồ Lightweight Charts và nền nhãn vẽ trên canvas: đọc biến CSS --panel, --chart-grid, --border, --text,
+   * --legend-bg của giao diện đang dùng, nên bảng màu chỉ đặt một chỗ (đầu style.css; giao diện tím đen từ 28/12/2026). Trang
+   * thiếu biến nào (trang backtest chép common.js, có bảng màu riêng, không có --chart-grid) thì dùng màu cũ. Mỗi giao diện đọc
+   * một lần. Biến phải là mã hex #rrggbb: Lightweight Charts và textOn (chart-drawings.js) đọc thẳng chuỗi này. */
   get chart() {
-    return Theme.light
-      ? { background: "#ffffff", grid: "#eef0f4", border: "#e0e3eb", text: "#131722", label: "#ffffff" }
-      : { background: "#1e222d", grid: "#2a2e39", border: "#2a2e39", text: "#d1d4dc", label: "#1e222d" };
+    const key = Theme.light ? "light" : "dark";
+    if (!chartColors[key]) {
+      const css = getComputedStyle(document.documentElement);
+      const v = (name, light, dark) => css.getPropertyValue(name).trim() || (key === "light" ? light : dark);
+      const background = v("--panel", "#ffffff", "#1e222d");
+      chartColors[key] = {
+        background,
+        label: background,
+        grid: v("--chart-grid", "#eef0f4", "#2a2e39"),
+        border: v("--border", "#e0e3eb", "#2a2e39"),
+        text: v("--text", "#131722", "#d1d4dc"),
+        legend: v("--legend-bg", "rgba(255, 255, 255, 0.88)", "rgba(30, 34, 45, 0.82)"),
+      };
+    }
+    return chartColors[key];
   },
   set(name) {
     const light = name === "light";
@@ -183,46 +199,38 @@ if (typeof module !== "undefined") module.exports = { moveTickers, vnNum };
 })();
 
 /* ---------- Danh mục chức năng bên trái ----------
- * Nút ba gạch (#nav-toggle) đầu thanh trên cùng. Rê chuột vào nút thì danh mục (#side-nav) trượt ra, chuột rời cả nút lẫn
- * danh mục thì thu vào. Bấm nút thì giữ mở (màn cảm ứng, bàn phím không rê chuột được); đang giữ mở thì bấm lại, bấm ra
- * ngoài hoặc Esc mới thu. Trang không có hai phần tử này (trang backtest chép common.js) thì bỏ qua. */
-const NAV_CLOSE_MS = 300; // chờ trước khi thu: chuột đi từ nút xuống danh mục phải băng qua mép dưới thanh trên cùng
-
+ * Danh mục (#side-nav) luôn hiện thành cột biểu tượng ở mép trái. Nút tròn trên mép phải cột (#nav-toggle, thẻ ngay sau
+ * <nav>) bật lớp .open: cột trượt rộng ra đè lên trang, hiện cả tên mục (style.css: "Danh mục chức năng bên trái"). Bấm lại,
+ * bấm ra ngoài, Esc hoặc Tab ra khỏi cột thì thu. Không mở khi rê chuột: người dùng bỏ 28/12/2026 (rê ngang qua mép trái
+ * là cột bật ra, không mượt). Trang không có hai phần tử này (trang backtest chép common.js) thì bỏ qua. */
 (function initSideNav() {
   const btn = document.getElementById("nav-toggle");
   const nav = document.getElementById("side-nav");
   if (!btn || !nav) return;
 
-  let timer = 0;
-  let pinned = false; // mở bằng cú bấm: chuột rời đi cũng không thu
   const isOpen = () => nav.classList.contains("open");
-
-  function set(open, pin = false) {
-    clearTimeout(timer);
-    pinned = open && pin;
+  function set(open) {
     nav.classList.toggle("open", open);
     btn.setAttribute("aria-expanded", String(open));
+    btn.title = open ? "Thu gọn danh mục" : "Mở rộng danh mục";
   }
+  const inMenu = (el) => nav.contains(el) || btn.contains(el); // nút nằm ngoài <nav>
 
-  for (const el of [btn, nav]) {
-    el.addEventListener("pointerenter", (e) => {
-      if (e.pointerType !== "mouse") return;
-      clearTimeout(timer);
-      if (!isOpen()) set(true);
-    });
-    el.addEventListener("pointerleave", (e) => {
-      if (e.pointerType !== "mouse" || pinned) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => set(false), NAV_CLOSE_MS);
+  btn.addEventListener("click", () => set(!isOpen()));
+  document.addEventListener("pointerdown", (e) => {
+    if (isOpen() && !inMenu(e.target)) set(false);
+  });
+  // Cột mở đè lên trang: phím Tab đi ra khỏi cột thì thu, khỏi che chỗ vừa chọn
+  for (const el of [nav, btn]) {
+    el.addEventListener("focusout", (e) => {
+      if (isOpen() && e.relatedTarget && !inMenu(e.relatedTarget)) set(false);
     });
   }
-  // Đang mở do rê chuột thì cú bấm giữ nó lại; đang giữ mở thì bấm lại là thu.
-  btn.addEventListener("click", () => set(!(isOpen() && pinned), true));
-  document.addEventListener("pointerdown", (e) => {
-    if (isOpen() && !nav.contains(e.target) && !btn.contains(e.target)) set(false);
-  });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isOpen()) set(false);
+    if (e.key !== "Escape" || !isOpen()) return;
+    const inside = nav.contains(document.activeElement);
+    set(false);
+    if (inside) btn.focus(); // mục đang chọn bị thu mất tên: đưa về nút, phím Tab đi tiếp từ đó
   });
 })();
 
