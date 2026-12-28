@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}TradingView Stocks{% endblock %}</title>
+  {% if boot %}
+  {# Đăng nhập (routes/guard.py: boot_data): tài khoản, quyền, bản cài đặt riêng. js/settings-sync.js chép cài đặt của tài khoản vào
+     localStorage nên phải chạy trước mọi script đọc localStorage, kể cả dòng đặt giao diện sáng / tối ngay dưới #}
+  <script id="sb-boot" type="application/json">{{ boot | tojson }}</script>
+  <script src="{{ url_for('static', filename='js/settings-sync.js') }}"></script>
+  {% endif %}
   {# Giao diện sáng / tối: đặt trước khi trang hiện để khỏi chớp nền tối; nút gạt và sự kiện đổi giao diện ở js/common.js #}
   <script>
     try { document.documentElement.dataset.theme = localStorage.getItem("stockboard.theme") === "light" ? "light" : "dark"; }
@@ -14,11 +20,6 @@
 </head>
 <body>
   <header class="topbar">
-    {# Nút ba gạch: rê chuột vào thì danh mục chức năng bên trái trượt ra, bấm thì giữ mở (js/common.js: initSideNav) #}
-    <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Danh mục chức năng" aria-expanded="false" aria-controls="side-nav">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
-           stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-    </button>
     <a class="brand" href="{{ url_for('pages.home') }}">
       <span class="brand-mark">▲</span> Stock<span class="muted">Board</span>
     </a>
@@ -29,7 +30,7 @@
     {# Nút riêng của từng trang trên thanh này (trang chủ: Xuất ảnh bản tin) #}
     {% block topbar_actions %}{% endblock %}
     <span id="rt-status" class="rt-badge" hidden></span>
-    <span class="topbar-note muted">{{ "Giá VN realtime: DNSE · Còn lại: TradingView" if realtime.enabled else "Dữ liệu từ TradingView" }}</span>
+    <!-- <span class="topbar-note muted">{{ "Giá VN realtime: DNSE · Còn lại: TradingView" if realtime.enabled else "Dữ liệu từ TradingView" }}</span> -->
     {# Nút gạt giao diện: gạt sang phải là nền sáng. Trang biểu đồ toàn màn hình mang nút này lên dải tab (history-chart.js) #}
     <label class="theme-switch" id="theme-switch" title="Đổi giao diện sáng / tối">
       <input type="checkbox" role="switch" id="theme-input" aria-label="Giao diện sáng">
@@ -41,21 +42,45 @@
     </label>
   </header>
 
+  {# Mỗi mục: biểu tượng nét 24×24 (nội dung SVG ở tham số icon) + tên; mục của trang đang mở có lớp active.
+     Bình thường chỉ hiện biểu tượng (rê chuột vào thì tên nổi cạnh cột); nút tròn trên mép cột mở cột ra kèm tên mục
+     (style.css: "Danh mục chức năng bên trái"). Bật đăng nhập thì chỉ hiện mục tài khoản được dùng (nav_allowed, routes/guard.py) #}
+  {% macro nav_item(endpoint, label, icon) -%}
+  {% if nav_allowed(endpoint) %}
+  <a href="{{ url_for(endpoint) }}" class="tab{{ ' active' if request.endpoint == endpoint else '' }}"><svg class="tab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ icon | safe }}</svg><span class="tab-label">{{ label }}</span>{{ caller() if caller }}</a>
+  {% endif %}
+  {%- endmacro %}
   <nav class="side-nav" id="side-nav" aria-label="Chức năng">
-    <a href="{{ url_for('pages.home') }}" class="tab{{ ' active' if request.endpoint == 'pages.home' else '' }}">Tổng quan</a>
-    <a href="{{ url_for('pages.index') }}" class="tab{{ ' active' if request.endpoint == 'pages.index' else '' }}">Bảng giá</a>
-    <a href="{{ url_for('pages.groups_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.groups_page' else '' }}">Nhóm ngành</a>
-    <a href="{{ url_for('pages.filter_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.filter_page' else '' }}">Bộ lọc</a>
+    {{ nav_item('pages.home', 'Tổng quan', '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>') }}
+    {{ nav_item('pages.index', 'Bảng giá', '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/>') }}
+    {{ nav_item('pages.groups_page', 'Nhóm ngành', '<path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 13 10 5 10-5"/>') }}
+    {{ nav_item('pages.filter_page', 'Bộ lọc', '<path d="M3 5h18l-7 8v6l-4-2v-4L3 5z"/>') }}
     {# Số mã đang theo dõi: js/signal-watch.js điền, kèm thông báo góc phải khi có mã vào / bị loại #}
-    <a href="{{ url_for('pages.signals_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.signals_page' else '' }}">Tín hiệu <span class="nav-badge" id="signal-badge" hidden></span></a>
-    <a href="{{ url_for('pages.rrg_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.rrg_page' else '' }}">RRG ngành</a>
-    <a href="{{ url_for('pages.commodities_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.commodities_page' else '' }}">Hàng hóa</a>
-    <a href="{{ url_for('pages.rates_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.rates_page' else '' }}">Lãi suất</a>
-    <a href="{{ url_for('portfolio.page') }}" class="tab{{ ' active' if request.endpoint == 'portfolio.page' else '' }}">Quản lý danh mục</a>
-    <a href="{{ url_for('pages.news_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.news_page' else '' }}">Tin tức</a>
-    {# Đáy thanh để trống, có vạch ngăn: chỗ dành cho phần tài khoản sau này (người dùng yêu cầu 28/12/2026). Mục mới thêm vào danh mục đặt TRÊN dòng này #}
+    {% call nav_item('pages.signals_page', 'Tín hiệu', '<path d="M3 12h4l3-8 4 16 3-8h4"/>') %}<span class="nav-badge" id="signal-badge" hidden></span>{% endcall %}
+    {{ nav_item('pages.rrg_page', 'RRG ngành', '<path d="M12 3v18M3 12h18"/><path d="M7 16c1-5 4-8 9-9"/><circle cx="16.5" cy="7" r="1.5"/>') }}
+    {{ nav_item('pages.commodities_page', 'Hàng hóa', '<path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/>') }}
+    {{ nav_item('pages.rates_page', 'Lãi suất', '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>') }}
+    {{ nav_item('portfolio.page', 'Quản lý danh mục', '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>') }}
+    {{ nav_item('pages.news_page', 'Tin tức', '<path d="M4 5h13v14a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2V5z"/><path d="M17 9h3v10a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5M8 17h3"/>') }}
+    {# Đáy thanh, có vạch ngăn: phần tài khoản (người dùng yêu cầu 28/12/2026). Mục mới thêm vào danh mục đặt TRÊN dòng này.
+       Nút Đăng xuất do js/settings-sync.js xử lý; admin có thêm mục Quản trị (/quan-tri: duyệt tài khoản, cấp quyền), số trên
+       biểu tượng là số tài khoản chờ duyệt (pending_users, routes/guard.py) #}
+    {% if current_user %}
+    <div class="side-nav-account">
+      {% if current_user.role == 'admin' %}
+      <a href="{{ url_for('admin.settings_page') }}" class="tab{{ ' active' if request.endpoint == 'admin.settings_page' else '' }}"><svg class="tab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/></svg><span class="tab-label">Quản trị</span>{% if pending_users %}<span class="nav-badge" id="admin-badge" title="{{ pending_users }} tài khoản chờ duyệt">{{ pending_users }}</span>{% endif %}</a>
+      {% endif %}
+      <div class="tab nav-user" title="{{ current_user.email }}"><span class="nav-avatar" aria-hidden="true">{{ (current_user.name or current_user.email)[:1] | upper }}</span><span class="tab-label"><b>{{ current_user.name or current_user.email }}</b><small>{{ 'Quản trị viên' if current_user.role == 'admin' else 'Người dùng' }}</small></span></div>
+      <button type="button" class="tab nav-logout" id="nav-logout"><svg class="tab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/></svg><span class="tab-label">Đăng xuất</span></button>
+    </div>
+    {% else %}
     <div class="side-nav-account" aria-hidden="true"></div>
+    {% endif %}
   </nav>
+  {# Nút tròn nhỏ trên mép phải cột: mở rộng / thu gọn (js/common.js: initSideNav; người dùng chọn 28/12/2026, thay nút ba gạch
+     trên thanh trên cùng và việc rê chuột vào là mở). Đặt ngay sau <nav>: cột cuộn được nên cắt phần thò ra ngoài mép;
+     style.css dùng .side-nav.open + .nav-extend #}
+  <button type="button" class="nav-extend" id="nav-toggle" aria-label="Danh mục chức năng" aria-expanded="false" aria-controls="side-nav" title="Mở rộng danh mục"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
 
   <main class="container">
     {% block content %}{% endblock %}
@@ -73,8 +98,10 @@
   <script>window.REALTIME = {{ realtime | tojson }};</script>
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
   <script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
+  {% if nav_allowed('pages.signals_page') %}{# tài khoản không được xem Tín hiệu thì không hỏi /api/signals mỗi phút #}
   <script src="{{ url_for('static', filename='js/signal-core.js') }}"></script>
   <script src="{{ url_for('static', filename='js/signal-watch.js') }}"></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

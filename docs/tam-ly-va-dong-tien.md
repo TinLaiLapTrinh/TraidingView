@@ -151,8 +151,8 @@ Lợi suất chỉ số trung bình sau đó theo vùng 25 / 75 (gộp 4 đồng
 
 - `app/services/market_mood.py`: công thức, `MarketMoodService` (gắn ở `app.extensions["market_mood"]`), nạp sẵn trong
   `warm_up` của `run.py`.
-- `app/static/js/home-mood.js`: `MoodCore` (vẽ đồng hồ, đường điểm, hàm thuần, test ở `tests/js/home-mood.test.js`), phần
-  trang (đồng hồ, bảng thành phần, hộp chi tiết, biểu đồ dòng tiền). Lựa chọn khung lưu ở localStorage
+- `app/static/js/home-mood.js`: `MoodCore` (hàm thuần: `dial` vẽ đồng hồ, `zoneOf`; test ở `tests/js/home-mood.test.js`), phần
+  trang (4 đồng hồ kim chỉ `score`, số PSY và Ulcer ở chú thích khi rê chuột, biểu đồ dòng tiền). Lựa chọn khung lưu ở localStorage
   `stockboard.moodFrame`.
 - Ảnh bản tin trang chủ (`home-report.js`) dùng lại số của hai API này.
 - Test: `tests/test_market_mood.py` (SQLite tạm, nguồn giả, không gọi mạng).

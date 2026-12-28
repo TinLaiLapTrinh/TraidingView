@@ -1,12 +1,13 @@
-/* Trang chủ: tâm lý thị trường (PSY và Ulcer Index của 4 chỉ số, Ngắn hạn / Trung hạn) dạng thanh nhiệt, và biểu đồ dòng tiền cộng dồn
+/* Trang chủ: tâm lý thị trường (4 chỉ số, Ngắn hạn / Trung hạn) dạng đồng hồ kim, và biểu đồ dòng tiền cộng dồn
  * theo nhóm vốn hóa. Số liệu từ /api/home/mood và /api/home/flow (services/market_mood.py, công thức ở docs/tam-ly-va-dong-tien.md).
  * Phần đầu là hàm thuần, Node chạy test được; js/home-report.js dùng lại COLORS, TREND cho ảnh bản tin.
- * 28/12/2026 người dùng bỏ đồng hồ và các thành phần tham khảo (độ rộng, dòng tiền nhóm...): số không kiểm được, chỉ giữ PSY và Ulcer. */
+ * 28/12/2026 người dùng bỏ các thành phần tham khảo (độ rộng, dòng tiền nhóm...): số không kiểm được, chỉ giữ PSY và Ulcer; cùng ngày
+ * đổi thanh nhiệt sang đồng hồ: một kim mỗi chỉ số, chỉ vào điểm = trung bình PSY và Ulcer (số từng phần ở chú thích khi rê chuột). */
 
 const MoodCore = (() => {
   // Đỏ là tiêu cực, xanh là tích cực (người dùng chốt 28/12/2026, đảo màu của ảnh mẫu): trái Sợ hãi đỏ, giữa cam, phải Hưng phấn xanh.
   const COLORS = { fear: "#ef5350", neutral: "#f0a030", greed: "#26a69a" };
-  const SHOW_WAS = 0.5; // điểm: phiên trước lệch ít hơn thế thì không vẽ vạch cũ (trùng chấm)
+  const SHOW_WAS = 0.5; // điểm: phiên trước lệch ít hơn thế thì không vẽ vạch cũ (trùng kim)
   const f1 = (x) => Math.round(x * 10) / 10;
   const ok = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -23,21 +24,29 @@ const MoodCore = (() => {
     return m ? +m[1] : null;
   }
 
-  /* Thanh nhiệt 0–100: nền chuyển màu Sợ hãi -> Trung tính -> Hưng phấn (CSS .hm-heat), hai vạch mờ ở ngưỡng vùng (--a, --b),
-   * gạch dọc nhạt ở điểm phiên trước, chấm tròn ở điểm nay. Không có điểm thì chỉ vẽ nền. */
-  function heatBar(value, prev, zones) {
-    const at = (v) => f1(Math.max(0, Math.min(100, v)));
-    const ticks = `--a:${at(zones[0])}%;--b:${at(zones[1])}%`;
-    if (!ok(value)) return `<span class="hm-heat none" style="${ticks}" role="img" aria-label="chưa có điểm"></span>`;
-    const was = ok(prev) && Math.abs(prev - value) >= SHOW_WAS ? `<i class="was" style="left:${at(prev)}%"></i>` : "";
-    return `<span class="hm-heat" style="${ticks}" role="img" aria-label="điểm ${f1(value)}${ok(prev) ? ", phiên trước " + f1(prev) : ""}">`
-      + `${was}<i class="dot z-${zoneOf(value, zones)}" style="left:${at(value)}%"></i></span>`;
+  /* Đồng hồ nửa vòng 0–100: trái là 0, đỉnh là 50, phải là 100. Ba cung Sợ hãi / Trung tính / Hưng phấn chia đúng ở ngưỡng vùng, cung có
+   * kim thì đậm (lớp on); vạch mờ cắt ngang cung là điểm phiên trước; kim chỉ điểm nay. Không có điểm thì chỉ vẽ mặt đồng hồ. */
+  const HUB = 100, R = 82, BAND = 18, GAP = 0.8; // đơn vị của viewBox; GAP tính bằng điểm: khe giữa hai cung
+  const clamp = (v) => Math.max(0, Math.min(100, v));
+  const degOf = (v) => f1(clamp(v) * 1.8); // góc kim quay từ vị trí 0 (nằm ngang bên trái)
+  const spot = (v, r) => { const a = (Math.PI * v) / 100; return `${f1(HUB - r * Math.cos(a))} ${f1(HUB - r * Math.sin(a))}`; };
+
+  function dial(value, prev, zones) {
+    const zone = ok(value) ? zoneOf(value, zones) : null;
+    const arc = (name, from, to) => `<path class="z-${name}${zone === name ? " on" : ""}" d="M${spot(from, R)}A${R} ${R} 0 0 1 ${spot(to, R)}"/>`;
+    const face = arc("fear", 0, zones[0] - GAP) + arc("neutral", zones[0] + GAP, zones[1] - GAP) + arc("greed", zones[1] + GAP, 100);
+    const was = zone && ok(prev) && Math.abs(prev - value) >= SHOW_WAS
+      ? `<path class="was" d="M${spot(clamp(prev), R - BAND / 2 - 3)}L${spot(clamp(prev), R + BAND / 2 + 3)}"/>` : "";
+    const needle = zone ? `<path class="needle" style="transform:rotate(${degOf(value)}deg)" d="M${HUB} ${HUB - 4}L30 ${HUB}L${HUB} ${HUB + 4}Z"/>` : "";
+    const say = (v) => String(f1(v)).replace(".", ",");
+    const label = zone ? `điểm ${say(value)}${ok(prev) ? `, phiên trước ${say(prev)}` : ""}` : "chưa có điểm";
+    return `<svg class="hm-dial${zone ? "" : " none"}" viewBox="0 0 200 110" role="img" aria-label="${label}">${face}${was}${needle}<circle class="hub" cx="${HUB}" cy="${HUB}" r="7"/></svg>`;
   }
 
   /* "2026-06-22" -> "22-06-2026" (cách ghi ngày trong ảnh mẫu). */
   const dmy = (iso) => (iso ? iso.split("-").reverse().join("-") : "");
 
-  return { COLORS, TREND, zoneOf, spanOf, heatBar, dmy };
+  return { COLORS, TREND, zoneOf, spanOf, dial, dmy };
 })();
 if (typeof module !== "undefined") module.exports = MoodCore;
 
@@ -87,31 +96,54 @@ if (typeof document !== "undefined" && document.getElementById("hm-mood")) (func
     return b;
   }
 
-  /* ---------- Tâm lý: thanh nhiệt PSY, Ulcer ---------- */
-  const SHOWN = ["psy", "ulcer"]; // hai thành phần có trọng số; phần "tham khảo" không hiện (người dùng bỏ 28/12/2026)
+  /* ---------- Tâm lý: đồng hồ kim ---------- */
   const STEP = 0.5; // điểm: đổi ít hơn thì không ghi mũi tên
   let frame = "short";
   try { if (localStorage.getItem(FRAME_KEY) === "mid") frame = "mid"; } catch (_) { /* không đọc được thì dùng mặc định */ }
   for (const x of $("hm-mood-frame").children) x.classList.toggle("active", x.dataset.frame === frame);
 
-  function heatCell(p, zones) {
-    if (!p) return `<div class="hm-hv"><span class="hm-heat none"></span><b class="muted">—</b><small></small></div>`;
-    const delta = isNum(p.value) && isNum(p.prev) ? p.value - p.prev : null;
-    const move = delta === null || Math.abs(delta) < STEP ? "" : `<span class="${delta > 0 ? "up" : "down"}">${MoodCore.TREND[delta > 0 ? "up" : "down"]}${n(Math.abs(delta), 0)}</span>`;
-    return `<div class="hm-hv" title="${esc(p.label)}: ${n(p.value, 1)}${isNum(p.prev) ? `, phiên trước ${n(p.prev, 1)}` : ""}">${MoodCore.heatBar(p.value, p.prev, zones)}
-      <b class="z-${MoodCore.zoneOf(p.value, zones) || "none"}">${n(p.value, 0)}</b><small>${move}</small></div>`;
+  /* Chú thích khi rê chuột: nhóm, rồi từng phần có trọng số (PSY, Ulcer) để kiểm được điểm; phần "tham khảo" không hiện (người dùng
+   * bỏ 28/12/2026). Tên chỉ báo không in ra trang (người dùng ẩn cùng ngày). */
+  function tipOf(g) {
+    const parts = (g.parts || []).filter((p) => p.weight > 0).map((p) => {
+      const days = MoodCore.spanOf(p.note);
+      return `${p.label}${days ? ` ${days} phiên` : ""}: ${n(p.value, 1)}`;
+    });
+    const was = isNum(g.prev) ? `, phiên trước ${n(g.prev, 1)}` : "";
+    return [g.note, `Điểm ${n(g.score, 1)}${was}`, parts.length ? `Trung bình của ${parts.join(" và ")}` : ""].filter(Boolean).join("\n");
+  }
+
+  function gaugeCell(g, zones, names) {
+    const zone = isNum(g.score) ? MoodCore.zoneOf(g.score, zones) : null;
+    const delta = zone && isNum(g.prev) ? g.score - g.prev : null;
+    const move = delta === null || Math.abs(delta) < STEP ? "" : `<small class="${delta > 0 ? "up" : "down"}">${MoodCore.TREND[delta > 0 ? "up" : "down"]}${n(Math.abs(delta), 0)}</small>`;
+    return `<div class="hm-gauge" data-gauge="${esc(g.label)}" title="${esc(tipOf(g))}">${MoodCore.dial(g.score, g.prev, zones)}
+      <div class="tx"><strong>${esc(g.label)}</strong><span class="s"><b class="z-${zone || "none"}">${n(g.score, 0)}</b>${move}</span>
+      <span class="z-${zone || "none"}">${zone ? esc(names[zone]) : "Chưa đủ số"}</span></div></div>`;
+  }
+
+  /* Vẽ lại thì kim quay từ chỗ đang chỉ sang điểm mới (CSS transition), lần đầu quay từ 0. */
+  const pointed = new Map(); // tên chỉ số -> góc kim đang chỉ
+  function swing(box) {
+    for (const cell of box.querySelectorAll(".hm-gauge")) {
+      const needle = cell.querySelector(".needle"), key = cell.dataset.gauge;
+      if (!needle) { pointed.delete(key); continue; }
+      const to = needle.style.transform;
+      needle.style.transform = pointed.get(key) || "rotate(0deg)";
+      needle.getBoundingClientRect(); // bắt trình duyệt ghi nhận chỗ cũ, không thì nó gộp hai lần đặt và kim nhảy thẳng
+      needle.style.transform = to;
+      pointed.set(key, to);
+    }
   }
 
   function drawMood(d) {
     shared.mood = d;
     const f = d.frames[frame], zones = f.zones;
-    const partOf = (g, key) => (g.parts || []).find((p) => p.key === key);
-    // Không in dòng tên cột "PSY 12 phiên / Ulcer 10 phiên" (người dùng ẩn 28/12/2026): tên chỉ báo ở chú thích khi rê chuột.
-    const rows = f.gauges.map((g) => `<b class="g" title="${esc(g.note || "")}">${esc(g.label)}</b>${SHOWN.map((key) => heatCell(partOf(g, key), zones)).join("")}`).join("");
     const names = d.zone_names;
-    $("hm-mood").innerHTML = `<div class="hm-heat-grid">${rows}</div>
-      <div class="hm-heat-legend"><span><i class="z-fear"></i>${esc(names.fear)} ≤${n(zones[0])}</span><span><i class="z-neutral"></i>${esc(names.neutral)}</span>
+    $("hm-mood").innerHTML = `<div class="hm-gauges">${f.gauges.map((g) => gaugeCell(g, zones, names)).join("")}</div>
+      <div class="hm-mood-legend"><span><i class="z-fear"></i>${esc(names.fear)} ≤${n(zones[0])}</span><span><i class="z-neutral"></i>${esc(names.neutral)}</span>
         <span><i class="z-greed"></i>${esc(names.greed)} ≥${n(zones[1])}</span><span class="was"><i></i>phiên trước</span></div>`;
+    swing($("hm-mood"));
     const live = d.live && d.live.live ? " · tạm tính" : d.live && d.live.skipped ? ` · chưa có phiên ${MoodCore.dmy(d.live.session)}` : "";
     $("hm-mood-src").textContent = `Phiên ${MoodCore.dmy(d.session).slice(0, 5).replace("-", "/")}${live}`;
     $("hm-mood-src").title = "Điểm 0–100, công thức của StockBoard, không so được với trang khác; không phải tín hiệu mua bán.";

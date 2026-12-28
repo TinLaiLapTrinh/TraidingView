@@ -161,6 +161,9 @@ class AssistantChat(db.Model):
     frame = Column(String(16))                                # khung biểu đồ lúc dựng ngữ cảnh: D, W, 60...
     model = Column(String(96))                                # model của câu trả lời gần nhất
     context = Column(LONG_TEXT, nullable=False)
+    # Chủ của chat (users.id). None: chat từ trước khi có tài khoản (flask create-admin gán cho admin đầu tiên) hoặc lúc tắt đăng
+    # nhập (AUTH_ENABLED=0, mọi chat dùng chung như cũ).
+    user_id = Column(Integer, index=True)
     created_at = Column(DateTime, default=_utcnow, index=True)
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, index=True)
 
@@ -365,3 +368,95 @@ class ClientNavSnapshot(db.Model):
     flow = Column(Double, nullable=False, default=0)          # đồng
     complete = Column(Boolean, nullable=False, default=True)  # False: có mã thiếu giá, NAV thấp hơn thật
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+# ---------- Tài khoản và quyền (services/auth.py, services/permissions.py; người dùng chốt 28/12/2026) ----------
+# Hai vai trò: admin dùng được mọi trang, mọi API; client chỉ dùng mục admin đã cấp. Tài khoản tự đăng ký chờ admin duyệt.
+# Cột tên `perm`, `name` thay cho `key`: KEY là từ khóa của MySQL.
+
+class User(db.Model):
+    """Một tài khoản. Đăng nhập bằng email + mật khẩu, hoặc bằng Google (google_sub). Mật khẩu chỉ lưu bản băm (werkzeug,
+    scrypt). token_version tăng khi khóa tài khoản, đổi vai trò, đổi mật khẩu hay đăng xuất mọi nơi: access token cũ hết hiệu lực
+    ngay ở yêu cầu kế tiếp, không phải chờ hết 15 phút."""
+
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    email = Column(String(255), nullable=False, unique=True)  # luôn chữ thường
+    name = Column(String(100))
+    password_hash = Column(String(255))                       # None: tài khoản chỉ đăng nhập bằng Google
+    google_sub = Column(String(64), unique=True)              # mã tài khoản Google ("sub"): không đổi kể cả khi người dùng đổi email
+    role = Column(String(16), nullable=False, default="client")      # admin / client
+    status = Column(String(16), nullable=False, default="pending")   # pending (chờ duyệt) / active / denied / disabled
+    note = Column(String(255))                                # ghi chú của admin, lý do từ chối
+    ai_token_limit = Column(Integer)                          # token AI mỗi ngày; None = AI_TOKEN_LIMIT trong .env; 0 = không dùng AI
+    token_version = Column(Integer, nullable=False, default=0)
+    settings_version = Column(Integer, nullable=False, default=0)  # tăng mỗi lần lưu user_settings: trình duyệt biết bản mình cũ
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+    approved_at = Column(DateTime)                            # UTC, lúc admin duyệt hoặc từ chối
+    approved_by = Column(Integer)                             # id admin đã duyệt / từ chối
+    last_login_at = Column(DateTime)
+
+
+class UserPermission(db.Model):
+    """Một mục admin cấp cho một client: khóa trong services/permissions.CATALOG (page.news, api.news, ind.trade...)."""
+
+    __tablename__ = "user_permissions"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    perm = Column(String(64), primary_key=True)
+    granted_at = Column(DateTime, default=_utcnow)
+    granted_by = Column(Integer)                              # id admin đã cấp
+
+
+class PermissionSetting(db.Model):
+    """Công tắc chung của một mục. enabled False: đóng với mọi client, kể cả người đã được cấp (admin vẫn dùng). default_grant:
+    cấp sẵn khi duyệt tài khoản mới. Mục chưa có dòng ở đây dùng mặc định trong CATALOG: thêm mục mới không cần migration."""
+
+    __tablename__ = "permission_settings"
+
+    perm = Column(String(64), primary_key=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+    default_grant = Column(Boolean, nullable=False, default=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class RefreshToken(db.Model):
+    """Một phiên đăng nhập. Chỉ lưu SHA-256 của refresh token: lộ database cũng không dùng lại được token."""
+
+    __tablename__ = "refresh_tokens"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    created_at = Column(DateTime, default=_utcnow)
+    expires_at = Column(DateTime, nullable=False)             # UTC
+    last_used_at = Column(DateTime)
+    revoked_at = Column(DateTime)                             # đăng xuất, admin thu hồi
+    user_agent = Column(String(255))
+    ip = Column(String(64))
+
+
+class UserSetting(db.Model):
+    """Cài đặt giao diện riêng từng tài khoản (người dùng chốt 28/12/2026): bản trên server của các khóa localStorage
+    "stockboard.*" (tab biểu đồ, hình vẽ, chỉ báo, danh mục theo dõi...). js/settings-sync.js chép qua lại."""
+
+    __tablename__ = "user_settings"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    name = Column(String(128), primary_key=True)              # khóa localStorage, vd "stockboard.tabs.v1"
+    value = Column(LONG_TEXT, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class AiUsage(db.Model):
+    """Token trợ lý AI một tài khoản đã dùng trong một ngày (giờ Việt Nam). Hạn mức: users.ai_token_limit."""
+
+    __tablename__ = "ai_usage"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day = Column(Date, primary_key=True)
+    tokens = Column(BigInteger, nullable=False, default=0)
+    requests = Column(Integer, nullable=False, default=0)
+    estimated = Column(Integer, nullable=False, default=0)    # số câu phải ước tính theo số ký tự vì mô hình không báo số token

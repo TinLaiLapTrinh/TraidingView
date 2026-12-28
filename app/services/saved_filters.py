@@ -15,12 +15,17 @@ Lưu ở instance/saved_filters.json (cùng kiểu instance/signals.json, không
   signals: trang Tín hiệu lọc thêm ứng viên điểm mua bằng bộ lọc này (spec_for("signals")).
   portfolio: trang Quản lý danh mục đánh dấu mã đạt / không đạt bộ lọc này.
 - spec đã qua filters.normalize_spec lúc lưu (bỏ name, limit); tiêu chí về sau bị bỏ thì lúc chạy báo lỗi 400 chứ không âm thầm bỏ qua.
+
+Có đăng nhập (người dùng chốt 28/12/2026: mỗi người một bản riêng): admin dùng file chung ở trên (trang Tín hiệu quét bằng bộ lọc
+admin chọn); mỗi client một file instance/users/u<id>/saved_filters.json (SavedFilterBook), không chọn bộ lọc cho Tín hiệu hay
+Quản lý danh mục được vì hai chức năng đó dùng chung cho mọi người.
 """
 
 import json
 import logging
 import os
 import re
+import shutil
 import threading
 from datetime import datetime, timezone
 
@@ -44,8 +49,9 @@ def clean_name(name):
 
 
 class SavedFilters:
-    def __init__(self, folder):
+    def __init__(self, folder, uses=USES):
         self.path = os.path.join(folder, FILE_NAME)
+        self.uses = dict(uses)  # chức năng chọn được bộ lọc (client: không có)
         self._lock = threading.Lock()
 
     # ---------- File ----------
@@ -67,7 +73,7 @@ class SavedFilters:
         return {
             "version": VERSION,
             "seq": max([data.get("seq") if isinstance(data.get("seq"), int) else 0] + list(ids)),
-            "uses": {k: uses.get(k) if uses.get(k) in ids else None for k in USES},
+            "uses": {k: uses.get(k) if uses.get(k) in ids else None for k in self.uses},
             "items": items,
         }
 
@@ -93,7 +99,7 @@ class SavedFilters:
             out.append({"id": x["id"], "no": no, "name": x.get("name") or f"{DEFAULT_NAME} {no}", "spec": x["spec"], "text": text,
                         "count": len(x["spec"].get("conditions") or []), "created": x.get("created"), "updated": x.get("updated"),
                         "uses": [k for k, v in data["uses"].items() if v == x["id"]]})
-        return {"items": out, "uses": data["uses"], "max": MAX_SAVED, "functions": USES}
+        return {"items": out, "uses": data["uses"], "max": MAX_SAVED, "functions": self.uses}
 
     def get(self, fid):
         """Bộ lọc theo id: {id, no, name, spec}; không có thì ValueError (400)."""
@@ -181,11 +187,13 @@ class SavedFilters:
 
     def set_uses(self, changes):
         """{"signals": id | null, "portfolio": id | null}: gửi chức năng nào đổi chức năng đó."""
+        if not self.uses:
+            raise ValueError("Chỉ quản trị viên chọn bộ lọc cho trang Tín hiệu, Quản lý danh mục (hai trang dùng chung cho mọi người)")
         if not isinstance(changes, dict) or not changes:
             raise ValueError("Gửi {\"signals\": số | null} hoặc {\"portfolio\": số | null}")
-        bad = [k for k in changes if k not in USES]
+        bad = [k for k in changes if k not in self.uses]
         if bad:
-            raise ValueError(f"Chức năng không có: {', '.join(bad)} (chọn {', '.join(USES)})")
+            raise ValueError(f"Chức năng không có: {', '.join(bad)} (chọn {', '.join(self.uses)})")
         with self._lock:
             data = self._read()
             ids = {x["id"] for x in data["items"]}
@@ -195,3 +203,28 @@ class SavedFilters:
                 data["uses"][key] = fid
             self._write(data)
         return self._read()["uses"]
+
+
+class SavedFilterBook:
+    """Bộ lọc đã lưu riêng của từng client: mỗi người một SavedFilters (giữ lại để khóa ghi file của người đó dùng chung giữa các
+    yêu cầu), file ở instance/users/u<id>/."""
+
+    def __init__(self, instance_path):
+        self.root = os.path.join(instance_path, "users")
+        self._books, self._lock = {}, threading.Lock()
+
+    def folder(self, user_id):
+        return os.path.join(self.root, f"u{int(user_id)}")
+
+    def get(self, user_id):
+        with self._lock:
+            book = self._books.get(user_id)
+            if book is None:
+                book = self._books[user_id] = SavedFilters(self.folder(user_id), uses={})
+            return book
+
+    def drop(self, user_id):
+        """Xóa bộ lọc của tài khoản đã xóa."""
+        with self._lock:
+            self._books.pop(user_id, None)
+        shutil.rmtree(self.folder(user_id), ignore_errors=True)

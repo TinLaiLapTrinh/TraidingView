@@ -13,7 +13,7 @@ RSS các báo, CafeF tin DN ──► news.py ◄── history.py (tin VNDirect
 
 ## 1. Bảng giá
 
-`screener.js` gọi `/api/screener` mỗi `REFRESH_INTERVAL` giây → `TradingViewClient.screener` (cache `CACHE_TTL`) → `_attach_groups` gắn nhóm ngành từ DB. Cùng lúc `Realtime.watch` đăng ký các mã của trang đang xem; giá DNSE về thì `Realtime.overlay` đè lên dữ liệu TradingView.
+`screener.js` gọi `/api/screener` mỗi `REFRESH_INTERVAL` giây. Thị trường Việt Nam → `HomeService.price_board` (services/home.py): giá phiên cả ba sàn từ VNDirect `session_prices`, cùng bản giữ của trang chủ; tên, nhóm ngành, vốn hóa từ kho. Đổi từ TradingView ngày 28/12/2026 vì bộ quét TradingView chỉ liệt kê 1.221 mã (VNDirect 1.515) và còn ghi sàn cũ cho 299 mã đã sang HOSE. VNDirect lỗi mà chưa có bản nào thì route lùi về TradingView, ghi `fallback`. Thị trường khác → `TradingViewClient.screener` (cache `CACHE_TTL`) → `_attach_groups` gắn nhóm ngành từ DB. Cùng lúc `Realtime.watch` đăng ký các mã của trang đang xem; giá DNSE về thì `Realtime.overlay` đè lên dữ liệu TradingView.
 
 ## 2. Biểu đồ nến
 

@@ -294,11 +294,37 @@ class TradingViewClient:
         return raw.get("totalCount", 0), rows
 
     def quotes(self, tickers):
-        """Giá của nhiều mã (có thể khác sàn). tickers: ['HOSE:VNM', 'NASDAQ:AAPL']."""
+        """Giá của nhiều mã (có thể khác sàn). tickers: ['HOSE:VNM', 'NASDAQ:AAPL']. Mã VN TradingView chưa ghi đúng sàn mới thì
+        tra theo sàn cũ (_vn_moved)."""
         if not tickers:
             return []
         raw = self._scan("global", self._tickers_payload(tickers, LIST_FIELDS))
-        return self._parse_rows(raw, LIST_FIELDS)
+        rows = self._parse_rows(raw, LIST_FIELDS)
+        got = {r["ticker"] for r in rows}
+        return rows + self._vn_moved([t for t in tickers if t.upper() not in got], LIST_FIELDS)
+
+    def _vn_moved(self, tickers, fields):
+        """Mã VN TradingView không có ở sàn được hỏi: tra cùng mã ở hai sàn VN còn lại, một lần gọi cho cả danh sách.
+
+        Ngày 28/12/2026 có 299 mã HNX sang HOSE, TradingView vẫn ghi HNX:SHS nên hỏi HOSE:SHS thì trống: trang biểu đồ báo không
+        tìm thấy mã, danh sách theo dõi mất giá (đo cùng ngày: cả 299 mã tra được qua mã HNX cũ). Mã chứng khoán VN không trùng
+        giữa các sàn nên tra theo mã trần là đúng công ty. Dòng trả về mang lại ticker, sàn đã hỏi (theo kho, VNDirect); `listed_as` ghi mã
+        TradingView thực sự trả, vì số của TradingView ở mã cũ có thể dừng cập nhật."""
+        wanted = {}
+        for t in tickers:
+            exchange, _, code = t.upper().partition(":")
+            if exchange in VN_EXCHANGES and code:
+                wanted.update({f"{other}:{code}": t.upper() for other in VN_EXCHANGES if other != exchange})
+        if not wanted:
+            return []
+        out, seen = [], set()
+        for row in self._parse_rows(self._scan("global", self._tickers_payload(list(wanted), fields)), fields):
+            asked = wanted.get(row["ticker"])
+            if asked is None or asked in seen:
+                continue
+            seen.add(asked)
+            out.append({**row, "ticker": asked, "exchange": asked.split(":", 1)[0], "listed_as": row["ticker"]})
+        return out
 
     def world(self, tickers):
         """Chỉ số thế giới, tỷ giá, vàng (tickers dạng 'TVC:DJI'). Giá có thể trễ theo sàn; mã không có thì không có dòng trả về."""
@@ -402,7 +428,7 @@ class TradingViewClient:
         """Chi tiết một mã dạng 'HOSE:VNM'. Trả None nếu không tìm thấy."""
         # Endpoint "global" của scanner tra cứu được mã thuộc mọi sàn.
         raw = self._scan("global", self._tickers_payload([ticker], DETAIL_FIELDS))
-        rows = self._parse_rows(raw, DETAIL_FIELDS)
+        rows = self._parse_rows(raw, DETAIL_FIELDS) or self._vn_moved([ticker], DETAIL_FIELDS)
         return rows[0] if rows else None
 
     def search(self, text, limit=10):

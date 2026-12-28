@@ -181,8 +181,17 @@ def tone_of(price, ref, ceil, floor):
     return "up" if price > ref else "down" if price < ref else "flat"
 
 
+def _dong(v):
+    """Giá VNDirect (nghìn đồng) -> đồng; thiếu hoặc 0 -> None."""
+    v = _f(v)
+    return v * 1000 if v else None
+
+
 def stock_rows(prices, info):
-    """Bản ghi stock_prices + {mã: (nhóm, tên, vốn hóa)} -> danh sách cổ phiếu. Bỏ ETF, chứng chỉ quỹ. Sàn lấy theo nguồn giá."""
+    """Bản ghi stock_prices + {mã: (nhóm, tên, vốn hóa)} -> danh sách cổ phiếu. Bỏ ETF, chứng chỉ quỹ. Sàn lấy theo nguồn giá.
+
+    Giá theo đồng; chưa khớp thì open / high / low là None. open, high, low dùng cho dòng tiền phiên đang chạy của tâm lý thị
+    trường (market_mood.py) và đầu trang biểu đồ của mã TradingView không có; ceiling, floor chỉ cho đầu trang đó."""
     out = []
     for r in prices:
         if (r.get("type") or "STOCK") != "STOCK":
@@ -194,13 +203,40 @@ def stock_rows(prices, info):
         out.append({
             "symbol": r["code"], "exchange": r.get("floor"), "ticker": f"{r.get('floor')}:{r['code']}",
             "name": name, "group": group or OTHER, "cap": cap,
-            "price": close * 1000, "pct": (close / ref - 1) * 100,
+            "price": close * 1000, "ref": ref * 1000, "pct": (close / ref - 1) * 100,
             "tone": tone_of(close, ref, _f(r.get("ceilingPrice")), _f(r.get("floorPrice"))),
             "volume": _f(r.get("nmVolume")) or 0.0, "match": _f(r.get("nmValue")) or 0.0, "deal": _f(r.get("ptValue")) or 0.0,
-            # Mở, cao, thấp (đồng) cho dòng tiền phiên đang chạy của tâm lý thị trường (market_mood.py); chưa khớp thì None.
-            **{k: (_f(r.get(k)) or 0) * 1000 or None for k in ("open", "high", "low")},
+            "open": _dong(r.get("open")), "high": _dong(r.get("high")), "low": _dong(r.get("low")),
+            "ceiling": _dong(r.get("ceilingPrice")), "floor": _dong(r.get("floorPrice")),
         })
     return out
+
+
+# Bảng giá (/bang-gia, thị trường Việt Nam): cột sắp xếp của trang -> trường của stock_rows. Cùng khóa với SORTABLE của
+# tradingview.py để screener.js không phải đổi.
+BOARD_SORT = {"symbol": "symbol", "price": "price", "change_pct": "pct", "volume": "volume", "market_cap": "cap"}
+
+
+def board_page(stocks, sort="market_cap", order="desc", page=1, limit=50, query=None):
+    """Một trang Bảng giá từ danh sách cổ phiếu cả ba sàn (stock_rows): lọc theo mã, sắp xếp, chia trang -> {total, items}.
+
+    Dòng cùng dạng screener của TradingView (ticker, symbol, description, price, change_pct, change, volume, market_cap,
+    exchange, group, currency) để screener.js và giá realtime dùng như cũ. Giá, thay đổi theo đồng; volume là KL khớp lệnh.
+    Ô thiếu số (vốn hóa của mã UPCOM nhỏ TradingView không có) luôn xếp cuối, dù sắp tăng hay giảm."""
+    rows = stocks
+    if query:
+        typed = query.strip().upper()
+        rows = [s for s in rows if typed in s["symbol"]]  # như TradingView: chữ gõ nằm trong mã
+    key = BOARD_SORT[sort]
+    known = sorted((s for s in rows if s.get(key) is not None), key=lambda s: s[key], reverse=order == "desc")
+    rows = known + [s for s in rows if s.get(key) is None]
+    start = (page - 1) * limit
+    items = [{
+        "ticker": s["ticker"], "symbol": s["symbol"], "description": s["name"] or "", "exchange": s["exchange"],
+        "price": round(s["price"], 2), "change_pct": round(s["pct"], 4), "change": round(s["price"] - s["ref"], 2),
+        "volume": s["volume"], "market_cap": s["cap"], "group": s["group"], "currency": "VND",
+    } for s in rows[start:start + limit]]
+    return {"total": len(rows), "items": items}
 
 
 def impact(stocks, index_close, index_change, top=TOP):
@@ -812,6 +848,46 @@ class HomeService:
         Dùng chung bản giữ 30 giây của bảng cổ phiếu: không gọi VNDirect thêm. Nguồn lỗi mà chưa có bản nào thì ném HistoryError."""
         data = self._stocks()
         return data["session"], data["stocks"]
+
+    def price_board(self, sort="market_cap", order="desc", page=1, limit=50, query=None):
+        """Bảng giá thị trường Việt Nam (/api/screener?market=vietnam): cả ba sàn từ VNDirect, cùng danh sách cổ phiếu của trang
+        chủ (giữ 30 giây trong phiên). Đổi từ TradingView ngày 28/12/2026: bộ quét TradingView chỉ liệt kê 1.221 cổ phiếu (thiếu
+        ~240 mã UPCOM nhỏ, 53 mã vừa chuyển HNX -> HOSE) và vẫn ghi 246 mã chuyển sàn là HNX; VNDirect có đủ 1.515, đúng sàn."""
+        if sort not in BOARD_SORT:
+            raise ValueError(f"Không thể sắp xếp theo: {sort}")
+        if order not in ("asc", "desc"):
+            raise ValueError("order phải là asc hoặc desc")
+        data = self._stocks()
+        out = {"market": "vietnam", "page": page, "limit": limit, "session": data["session"], "source": "VNDirect",
+               **board_page(data["stocks"], sort, order, page, limit, query)}
+        if data.get("stale"):
+            out["stale"] = True  # VNDirect đang lỗi: đây là giá lần lấy trước
+        return out
+
+    def stock_info(self, ticker):
+        """Đầu trang biểu đồ của mã đang niêm yết mà TradingView tra không ra (mã mới niêm yết TradingView chưa thêm; đo 28/12/2026
+        cả 1.515 cổ phiếu đều tra được, 299 mã chuyển sàn qua mã HNX cũ): tên, nhóm, số cơ bản từ kho; giá phiên từ VNDirect, cùng
+        số với Bảng giá. Cùng dạng TradingView.symbol, có `source` và `fallback` nói rõ nguồn. None nếu kho không có mã đang bật."""
+        row = store.listing(ticker)
+        if row is None:
+            return None
+        out = {
+            "ticker": row["ticker"], "symbol": row["symbol"], "exchange": row["exchange"], "description": row["name"] or "",
+            "type": "index" if row["type"] == "index" else "fund" if row["type"] in ("etf", "fund") else "stock",
+            "currency": "VND", "group": row["group_name"], "sector": row["sector"], "industry": row["industry"],
+            "market_cap": row["market_cap"], "pe": row["pe"], "eps": row["eps"], "source": "VNDirect",
+            "fallback": "TradingView chưa có mã này: tên, ngành, số cơ bản lấy từ kho StockBoard, giá phiên từ VNDirect",
+        }
+        try:
+            stocks = self._stocks()["stocks"]
+        except HistoryError as exc:
+            out["fallback"] += f" (VNDirect đang lỗi: {exc})"
+            return out
+        s = next((s for s in stocks if s["symbol"] == row["symbol"]), None)
+        if s is not None:  # ETF, mã chưa có giá phiên này: không có trong danh sách cổ phiếu
+            out.update({"price": s["price"], "change": round(s["price"] - s["ref"], 2), "change_pct": round(s["pct"], 4),
+                        "volume": s["volume"], **{k: s[k] for k in ("ref", "open", "high", "low", "ceiling", "floor")}})
+        return out
 
     def _sync_floors(self, stocks):
         """Mã đã khớp lệnh ở sàn khác với kho (HNX -> HOSE): chuyển trong kho ngay, không đợi lần tự cập nhật 15:30."""

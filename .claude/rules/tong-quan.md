@@ -26,6 +26,7 @@ Bảng giá cổ phiếu Việt Nam: Flask + Jinja + JS thuần (không build), 
 .venv\Scripts\python.exe run.py                      # http://127.0.0.1:5000
 .venv\Scripts\python.exe -m pytest -q                # test Python, không gọi mạng
 node --test "tests/js/*.test.js"                     # test chỉ báo JS, không cần cài gói
+.venv\Scripts\python.exe -m pytest tests_ui -q       # test giao diện bằng Chrome, dữ liệu giả
 .venv\Scripts\flask.exe --app run.py db-info         # đang dùng DB nào, bao nhiêu dòng
 ```
 

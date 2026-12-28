@@ -175,8 +175,12 @@
   const say = (price) => fmt.num(price, price >= 10000 ? 0 : 2); // giá cổ phiếu tính bằng đồng: bỏ số lẻ
   const lower = (name) => name[0].toLowerCase() + name.slice(1); // tên công cụ giữa câu: chỉ chữ đầu, giữ nguyên XABCD, Elliott
 
-  /* Nền nhãn chữ, ruột chấm kéo: theo nền biểu đồ của giao diện sáng / tối (Theme trong common.js; Node, trang backtest: nền tối). */
-  const panel = () => (typeof Theme !== "undefined" && Theme.light ? "#ffffff" : "#1e222d");
+  /* Nền nhãn chữ, ruột chấm kéo: đúng nền biểu đồ của giao diện đang dùng (Theme.chart trong common.js đọc từ CSS; trang
+   * backtest ra nền của chính nó). Node (test) không có Theme, hoặc Theme giả không có `chart`: nền tối cũ, sáng là trắng. */
+  const panel = () => {
+    if (typeof Theme === "undefined") return "#1e222d";
+    return Theme.chart ? Theme.chart.background : Theme.light ? "#ffffff" : "#1e222d";
+  };
 
   /* Màu chữ đọc được trên nền `hex` (nhãn ở trục giá, trục thời gian). */
   function textOn(hex) {

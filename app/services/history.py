@@ -383,12 +383,17 @@ class HistoryClient:
 
         return self._cached(("dividends", code, size), fetch)
 
-    def news(self, code, size=20):
+    def news(self, code, size=20, groups=()):
         """Tin gắn mã `code` (FPT), mới -> cũ: bản ghi thô của VNDirect {newsTitle, newsAbstract, newsGroup, newsSource,
         newsDate, newsTime (giờ Việt Nam), newsUrl, thumbnailUrl, tagCodes, attachments, locale...}. Không giữ cache ở đây:
-        services/news.py giữ kết quả đã gộp các nguồn."""
+        services/news.py giữ kết quả đã gộp các nguồn.
+
+        groups: chỉ lấy các nhóm tin này (newsGroup), lọc ngay ở VNDirect. Đo 28/12/2026: q nhận
+        "tagCodes:FPT~newsGroup:a,b" (dấu ~ là "và", dấu phẩy là "hoặc"); không lọc thì 20 tin của FPT có 5 tin vĩ mô, thế
+        giới bị bỏ sau khi tải, lọc ở nguồn thì còn 19/20 tin dùng được."""
         # fields: bỏ newsContent (toàn văn HTML): 20 tin còn 19 KB thay vì 155 KB (đo 26/12/2026).
-        params = {"q": f"tagCodes:{code}", "sort": "newsDate:desc", "size": size, "fields": NEWS_FIELDS}
+        query = f"tagCodes:{code}" + (f"~newsGroup:{','.join(groups)}" if groups else "")
+        params = {"q": query, "sort": "newsDate:desc", "size": size, "fields": NEWS_FIELDS}
         raw = self._get_json(NEWS_URL, params)
         rows = raw.get("data") if isinstance(raw, dict) else None
         return rows if isinstance(rows, list) else []

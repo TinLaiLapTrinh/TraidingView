@@ -8,12 +8,13 @@ import time
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
 from .. import db
-from ..services import market_index, sector_index, stock_panel
+from ..services import ai_quota, market_index, sector_index, stock_panel
 from ..services.ai_forecast import NotEnoughData
 from ..services.dnse import BAR_RESOLUTIONS, SECOND_RESOLUTIONS, DnseError
 from ..services.history import HistoryError
 from ..services.tradingview import MARKETS, TradingViewError
 from ..services.vps import VpsError
+from . import guard
 
 bp = Blueprint("api", __name__)
 
@@ -27,6 +28,7 @@ MAX_GROUP_QUERY = 50  # ký tự: từ khóa lọc của trang Nhóm ngành
 MAX_GROUP_OFFSET = 1000  # nhóm: chặn offset vô lý (hiện có 40 nhóm)
 MAX_NEWS_QUERY = 60  # ký tự: ô tìm của trang Tin tức
 MAX_NEWS_OFFSET = 2000  # tin: chặn offset vô lý (thường có 500–700 tin sau khi bỏ trùng)
+NEWS_SYMBOL = re.compile(r"[A-Z0-9]{3,10}")  # mã lọc tin: cổ phiếu 3 ký tự, chứng quyền, chứng chỉ quỹ dài hơn
 CURVE_WORKERS = 5  # luồng lấy song song lịch sử các kỳ hạn của đường cong lãi suất (đo 26/12/2026: 9 kỳ hạn TPCP ~2,8 s)
 
 log = logging.getLogger(__name__)
@@ -197,8 +199,12 @@ def markets():
 
 @bp.get("/screener")
 def screener():
-    """GET /api/screener?market=vietnam&sort=market_cap&order=desc&page=1&limit=50&q=VN"""
-    data = tv().screener(
+    """GET /api/screener?market=vietnam&sort=market_cap&order=desc&page=1&limit=50&q=VN
+
+    Thị trường Việt Nam lấy từ VNDirect (services/home.py, price_board): đủ ~1.515 cổ phiếu cả ba sàn, đúng sàn sau đợt
+    chuyển HNX -> HOSE; bộ quét TradingView chỉ liệt kê 1.221 mã (28/12/2026). `source` ghi nguồn thực sự dùng. VNDirect lỗi mà chưa có bản nào thì
+    lùi về TradingView, `fallback` nói rõ. Thị trường khác: TradingView."""
+    args = dict(
         market=request.args.get("market", current_app.config["DEFAULT_MARKET"]),
         sort=request.args.get("sort", "market_cap"),
         order=request.args.get("order", "desc"),
@@ -206,6 +212,15 @@ def screener():
         limit=_int_arg("limit", 50, 1, MAX_LIMIT),
         query=(request.args.get("q") or "").strip() or None,
     )
+    if args["market"] == "vietnam":
+        try:
+            return jsonify(home_service().price_board(**{k: v for k, v in args.items() if k != "market"}))
+        except HistoryError as exc:
+            log.warning("Bảng giá: VNDirect lỗi, lùi về TradingView (%s)", exc)
+            fallback = f"VNDirect đang lỗi ({exc}): tạm dùng TradingView, thiếu gần 300 mã (UPCOM nhỏ, mã vừa chuyển sàn)"
+        data = {**tv().screener(**args), "source": "TradingView", "fallback": fallback}
+    else:
+        data = {**tv().screener(**args), "source": "TradingView"}
     _attach_groups(data.get("items") or [])
     return jsonify(data)
 
@@ -441,6 +456,8 @@ def _symbol_info(ticker):
         result = _index_history(ix, "D", None, None)
         return market_index.info(ix, result["candles"], result["source"])
     data = tv().symbol(ticker)
+    if data is None and ticker.split(":", 1)[0] in current_app.config["HISTORY_EXCHANGES"]:
+        return home_service().stock_info(ticker)  # TradingView không có mã: kho + VNDirect, `fallback` ghi rõ
     if isinstance(data, dict):
         data.setdefault("ticker", ticker.upper())
         if ix is not None:  # chỉ số không có nhóm ngành trong bảng symbols; TradingView ghi tên tiếng Anh ("VNMidcap Index")
@@ -457,25 +474,35 @@ def news_service():
 
 @bp.get("/news")
 def news_board():
-    """GET /api/news?group=Ngân hàng&source=CafeF&q=lãi suất&offset=10&limit=10 — tin tổng hợp các báo (trang /tin-tuc).
+    """GET /api/news?group=Ngân hàng&source=CafeF&q=lãi suất&symbol=FPT&offset=10&limit=10 — tin tổng hợp các báo (trang
+    /tin-tuc).
 
     Bài đăng lại ở nhiều báo chỉ có một dòng, các báo khác ở `also`. group: nhóm ngành (tên như trang Nhóm ngành), source:
-    tên báo, q: chữ trong tiêu đề hoặc tóm tắt (không dấu cũng được). Trả {items, total (số tin sau mọi bộ lọc), all (số tin
-    khi chưa lọc nhóm), next (offset trang sau hoặc null), groups: [{name, count}] (số tin mỗi nhóm sau khi lọc báo và chữ),
-    sources: trạng thái từng báo, fetched_at}.
+    tên báo, q: chữ trong tiêu đề hoặc tóm tắt (không dấu cũng được), symbol: mã cổ phiếu (FPT hoặc HOSE:FPT; khi có thì
+    lấy tin theo mã của CafeF, VNDirect và bài báo nhắc mã, source được chọn thêm nguồn của VNDirect như HOSE, UBCKNN).
+    Trả {items, total (số tin sau mọi bộ lọc), all (số tin khi chưa lọc nhóm), next (offset trang sau hoặc null), groups:
+    [{name, count}] (số tin mỗi nhóm sau khi lọc báo và chữ), sources: trạng thái từng nguồn, fetched_at}.
     """
     from ..services import news
 
     group = request.args.get("group", "").strip()
     source = request.args.get("source", "").strip()
+    symbol = request.args.get("symbol", "").strip().upper().rpartition(":")[2]  # "HOSE:FPT" cũng được
+    if symbol and not NEWS_SYMBOL.fullmatch(symbol):
+        raise ValueError(f"Mã {symbol!r} không hợp lệ: 3 ký tự chữ, số như FPT, HPG")
     if group and group not in news.NEWS_GROUPS:
         raise ValueError(f"Không có nhóm ngành {group!r}")
-    if source and source not in news.SOURCES:
+    if source and source not in news.SOURCES + news.FILING_SOURCES:
         raise ValueError(f"Không có nguồn tin {source!r} (có: {', '.join(news.SOURCES)})")
+    if source in news.FILING_SOURCES and not symbol:
+        raise ValueError(f"Nguồn {source} chỉ có khi lọc theo mã cổ phiếu")
     q = request.args.get("q", "").strip()[:MAX_NEWS_QUERY]
     offset = _int_arg("offset", 0, 0, MAX_NEWS_OFFSET)
     limit = _int_arg("limit", news.PAGE_SIZE, 1, news.MAX_PAGE)
-    return jsonify(news_service().board(group=group or None, source=source or None, q=q, offset=offset, limit=limit))
+    kwargs = dict(group=group or None, source=source or None, q=q, offset=offset, limit=limit)
+    if symbol:
+        kwargs["symbol"] = symbol
+    return jsonify(news_service().board(**kwargs))
 
 
 @bp.get("/news/symbol/<ticker>")
@@ -548,11 +575,14 @@ def history(ticker):
 
     # Cần loại mã: chỉ số có đơn vị giá khác và không có cổ tức/chia tách để điều chỉnh. type=stock: người gọi biết chắc là
     # cổ phiếu (ảnh bản tin lấy mã từ bản đồ thị trường), khỏi hỏi TradingView: mỗi lần xuất ảnh hỏi 50 mã, sáng 28/12/2026
-    # TradingView chặn 403 làm thiếu 17/50 mã.
+    # TradingView chặn 403 làm thiếu 17/50 mã. TradingView tra không ra (mã mới niêm yết TradingView chưa thêm) thì lấy loại
+    # mã trong kho: nến vẫn từ DNSE / VNDirect như mọi mã.
+    from ..services import store
+
     known = request.args.get("type")
     if known not in (None, "stock"):
         raise ValueError("type chỉ nhận stock")
-    info = {"type": "stock"} if known else tv().symbol(ticker)
+    info = {"type": "stock"} if known else tv().symbol(ticker) or store.listing(ticker)
     if info is None:
         return jsonify(error=f"Không tìm thấy mã {ticker}"), 404
 
@@ -837,7 +867,17 @@ def _filter_symbols(raw):
 
 
 def saved_filters_svc():
-    return current_app.extensions["saved_filters"]
+    """Bộ lọc đã lưu của người đang dùng: admin (và lúc tắt đăng nhập) dùng bản chung, client dùng bản riêng của mình."""
+    if guard.is_admin():
+        return current_app.extensions["saved_filters"]
+    return current_app.extensions["saved_filters_users"].get(guard.owner_id())
+
+
+def check_ai_quota():
+    """Hết hạn mức token AI hôm nay thì QuotaError (429). Tắt đăng nhập: không giới hạn như trước."""
+    user = guard.current_user()
+    if user is not None:
+        ai_quota.check(user, current_app.config["AI_TOKEN_LIMIT"])
 
 
 @bp.get("/filters/saved")
@@ -1254,6 +1294,7 @@ def assistant_chats():
         ticker=_valid_ticker(ticker) if ticker else None,
         query=(request.args.get("q") or "").strip()[:100] or None,
         limit=_int_arg("limit", 30, 1, MAX_CHATS),
+        owner=guard.owner_id(),
     ))
 
 
@@ -1275,16 +1316,17 @@ def assistant_new_chat():
     model = body.get("model")
     svc = assistant()
     svc.pick_model(model)  # báo thiếu khóa, model sai, câu hỏi trống trước khi hỏi TradingView
+    check_ai_quota()
     info, note = _assistant_info(ticker)
     market, market_note = _assistant_market(ticker, view)
     return jsonify(svc.start_chat(ticker, view, info=info, info_note=note, model_id=model,
-                                  market=market, market_note=market_note, question=question)), 201
+                                  market=market, market_note=market_note, question=question, owner=guard.owner_id())), 201
 
 
 @bp.get("/assistant/chats/<int:chat_id>")
 def assistant_chat(chat_id):
     """GET /api/assistant/chats/12 — một chat với ngữ cảnh và mọi tin (tin đang chạy có phần chữ đã viết)."""
-    data = assistant().chat(chat_id)
+    data = assistant().chat(chat_id, owner=guard.owner_id())
     return jsonify(data) if data else (jsonify(error=f"Không có chat {chat_id}"), 404)
 
 
@@ -1292,14 +1334,16 @@ def assistant_chat(chat_id):
 def assistant_ask(chat_id):
     """POST /api/assistant/chats/12/messages {content, model} — hỏi tiếp trong chat, dùng lại ngữ cảnh của chat."""
     body = _json_body()
-    data = assistant().ask(chat_id, body.get("content") if isinstance(body.get("content"), str) else "", body.get("model"))
+    check_ai_quota()
+    data = assistant().ask(chat_id, body.get("content") if isinstance(body.get("content"), str) else "", body.get("model"),
+                           owner=guard.owner_id())
     return (jsonify(data), 201) if data else (jsonify(error=f"Không có chat {chat_id}"), 404)
 
 
 @bp.get("/assistant/messages/<int:message_id>")
 def assistant_message(message_id):
     """GET /api/assistant/messages/34 — trạng thái một tin (running/done/error), kèm ticker, title của chat."""
-    data = assistant().message(message_id)
+    data = assistant().message(message_id, owner=guard.owner_id())
     return jsonify(data) if data else (jsonify(error=f"Không có tin {message_id}"), 404)
 
 
@@ -1317,7 +1361,7 @@ def assistant_stream(message_id):
 def assistant_sse(message_id, prefix=None):
     """Luồng SSE của một tin. prefix: loại chat (assistant.KINDS) được phép đọc, None = chỉ chat trang biểu đồ."""
     svc = assistant()
-    msg = svc.message(message_id, prefix=prefix)
+    msg = svc.message(message_id, prefix=prefix, owner=guard.owner_id())
     if msg is None:
         return jsonify(error=f"Không có tin {message_id}"), 404
     job = svc.job(message_id)

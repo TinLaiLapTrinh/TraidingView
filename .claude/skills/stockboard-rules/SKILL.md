@@ -27,9 +27,15 @@ Chỉ đọc file liên quan. Công thức chỉ báo nằm ở `docs/cong-thuc-
 ```
 app/__init__.py          create_app(), chọn database, gắn service vào app.extensions, đổi exception thành mã HTTP
 app/config.py            mọi biến môi trường
-app/models.py            symbols, candles, fundamentals, signal_cache, assistant_chats, assistant_messages, sectors, sector_candles, foreign_flows
+app/models.py            symbols, candles, fundamentals, signal_cache, assistant_chats, assistant_messages, sectors, sector_candles, foreign_flows;
+                         tài khoản: users, user_permissions, permission_settings, refresh_tokens, user_settings, ai_usage
 app/routes/api.py        JSON và SSE; chỉ kiểm tra tham số rồi gọi service
 app/routes/pages.py      trang HTML
+app/routes/guard.py      chặn MỌI request (AUTH_ENABLED=1): nhận diện (Bearer, cookie JWT, cookie refresh), CSRF, quyền client;
+                         menu theo quyền (nav_allowed), nhúng tài khoản + cài đặt vào trang (#sb-boot)
+app/routes/auth.py       /dang-nhap, /dang-ky, /api/auth/* (login cookie, token kiểu OAuth2, logout, me), /api/me/settings, Google
+app/routes/admin.py      trang Quản trị /quan-tri (admin.html, js/admin.js), /api/admin/* (duyệt, khóa, vai trò, cấp quyền, công tắc chung,
+                         token AI), Swagger /api/docs, /api/openapi.json; AUTH_ENABLED=0 thì 404 (trừ Swagger)
 app/services/
   tradingview.py         nơi duy nhất gọi TradingView
   history.py             nơi gọi VNDirect (nến, danh sách mã, chỉ số cơ bản)
@@ -78,7 +84,8 @@ app/services/
   filters.py, indicators.py  bộ lọc (engine, giá trong phiên VPS) và công thức bản Python
   filter_criteria.py     danh mục tiêu chí lọc ba nhóm Kỹ thuật, Cơ bản, Dòng tiền và bộ lọc mẫu (docs/bo-loc-va-tin-hieu.md);
                          INDICATORS: chỉ báo biểu đồ -> tiêu chí (tab Nhóm chỉ báo)
-  saved_filters.py       bộ lọc đã lưu (instance/saved_filters.json), dùng cho trang Bộ lọc, Tín hiệu, Quản lý danh mục
+  saved_filters.py       bộ lọc đã lưu (instance/saved_filters.json), dùng cho trang Bộ lọc, Tín hiệu, Quản lý danh mục; đó là bản
+                         của admin, client có file riêng instance/users/u<id>/saved_filters.json (SavedFilterBook)
   signals.py             trang Tín hiệu (/tin-hieu): luôn tự động (không cấu hình, không quét tay), quét định kỳ điểm mua Ichimoku,
                          gia tăng, cắt lỗ giá vào − 4% (stop_of), xem giá DNSE mỗi phút (watch_live); bảng signal_entries (khóa id,
                          một mã nhiều mục), lịch sử thay đổi signal_events; ô báo trong trang do signal-watch.js
@@ -89,8 +96,13 @@ app/services/
                          5 chiến lược bán, Khách sạn, định thời gian, 5 bước, khung tuần (tiêu chí itp_*)
   trade_levels.py        mốc giá thuần: trendline, hỗ trợ cứng, dao găm, VPVR, mây/Kijun, mục tiêu mục gia tăng
   os_notify.py           nơi duy nhất hiện thông báo Windows từ server (PowerShell + WinRT toast); chỉ signals.start (run.py) gắn
-  llm.py                 nơi duy nhất gọi NVIDIA, Gemini (mô hình của trợ lý AI)
-  assistant.py           trợ lý AI: danh sách model, ngữ cảnh gửi mô hình, chạy nền, lịch sử chat
+  llm.py                 nơi duy nhất gọi NVIDIA, Gemini (mô hình của trợ lý AI); báo số token qua tham số usage
+  assistant.py           trợ lý AI: danh sách model, ngữ cảnh gửi mô hình, chạy nền, lịch sử chat (riêng từng tài khoản: owner)
+  auth.py                tài khoản, mật khẩu, JWT access token + refresh token (DB chỉ giữ băm), duyệt/khóa, admin cuối không khóa được
+  permissions.py         CATALOG: mục page.*, api.*, ind.* admin cấp cho client; endpoint -> mục; công tắc chung, cấp sẵn khi duyệt
+  user_settings.py       cài đặt giao diện (localStorage stockboard.*) lưu theo tài khoản; js/settings-sync.js là phía trình duyệt
+  ai_quota.py            hạn mức token trợ lý AI mỗi ngày (giờ VN), admin không giới hạn; hết thì QuotaError -> 429
+  google_oauth.py        nơi duy nhất gọi Google (đăng nhập bằng Google, authorization code + PKCE)
   wyckoff.py             số liệu Wyckoff tính sẵn cho trợ lý (sóng, nến KL lớn, so với VNINDEX); phương pháp ở docs/wyckoff-knowledge-base.md
   price_action.py        số liệu Price Action tính sẵn cho trợ lý (đỉnh đáy xoay, cấu trúc, vùng thanh khoản, quét/lấy rồi đi tiếp, B1–B5); phương pháp ở docs/price-action-knowledge-base.md
   portfolio_rules.py     trang Quản lý danh mục: MỌI con số quy tắc (tham số mốc hỗ trợ, tín hiệu phụ, mức tín hiệu; tiểu khoản,
@@ -167,6 +179,11 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | `ITEMS`, `OMO_SERIES`, `CURVES` trong `rates.py` (khóa của `CURVES` phải có trong `ITEMS`); trường trả về của `/api/rates*` (gồm `deposit_board`: summary, source, fallback) | `rates.js`, `tests/test_rates.py`, `tests/test_rate_sources.py`; `stockbiz.py` và `cafef.py` phải trả cùng dạng; mã chuỗi (sid) phải đo lại trên trang Dữ Liệu Kinh Tế (sai mã thì dòng trống, lịch sử 502) |
 | Danh sách chỉ số trong `market_index.py` | `tests/test_market_index.py`; đo lại tên mã ở DNSE, VNDirect, TradingView trước khi thêm (mã sai trả rỗng, không báo lỗi) |
 | Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
+| Thêm, đổi tên route (endpoint) | `CATALOG` trong `services/permissions.py`: route không thuộc mục nào thì client bị 403 (admin vẫn dùng được nên thử bằng admin không thấy); `test_every_endpoint_has_a_permission_place`; xem `references/backend.md` mục Đăng nhập |
+| Id nhóm trong `GROUPS` của `indicators/groups.js` | mục `ind.<id>` trong `CATALOG` của `permissions.py` (`test_catalog_is_consistent_with_indicator_groups_of_the_chart`) |
+| `SKIP` trong `services/user_settings.py` (khóa localStorage không đồng bộ theo tài khoản) | `SKIP` trong `js/settings-sync.js` (cùng danh sách) |
+| Trường trả về của `/api/admin/*` (`_detail` trong `routes/admin.py`, `auth.user_dict`, `permissions.catalog`) | `js/admin.js` (trang Quản trị đọc `status_name`, `role_name`, `ai`, `section`, `granted`, `default_grant`, `needs`, `clients`...), `tests_ui/test_auth_ui.py` |
+| Bảng, cột của `User`, `RefreshToken`, `UserSetting`, `AiUsage`... | migration, `delete_user` trong `services/auth.py` (xóa dữ liệu riêng), `tests/test_auth.py` |
 
 ## Lệnh thường dùng
 

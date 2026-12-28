@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 from flask import Blueprint, current_app, jsonify, render_template, request, session
 
 from ..services import clients, portfolio_ai
+from . import guard
 from ..services import portfolio_rules as R
 
 bp = Blueprint("portfolio", __name__)
@@ -327,6 +328,12 @@ def task_delete(tid):
 # Dùng chung trợ lý của trang biểu đồ (model, khóa, chạy nền, bảng chat) nhưng lời dặn riêng; chat loại này chỉ đọc qua các API
 # dưới đây (đi qua đăng nhập), API /api/assistant/... của trang biểu đồ không trả chat loại này.
 
+def _check_ai_quota():
+    from .api import check_ai_quota
+
+    check_ai_quota()
+
+
 def _ai():
     return current_app.extensions["assistant"]
 
@@ -362,7 +369,7 @@ def _with_checks(chat):
 def ai_info():
     """GET /api/portfolio/ai — model cho chọn (chung với trợ lý biểu đồ), model mặc định, lịch sử hỏi đáp gần đây của ô."""
     svc = _ai()
-    return jsonify(svc.public() | {"chats": svc.chats(prefix=portfolio_ai.PREFIX, limit=R.AI_RECENT_CHATS)})
+    return jsonify(svc.public() | {"chats": svc.chats(prefix=portfolio_ai.PREFIX, limit=R.AI_RECENT_CHATS, owner=guard.owner_id())})
 
 
 @bp.post("/api/portfolio/ai/chats")
@@ -377,13 +384,15 @@ def ai_new_chat():
     svc = _ai()
     model = body.get("model")
     svc.pick_model(model)  # báo thiếu khóa, model sai trước khi đọc kho
+    _check_ai_quota()
     question = body.get("question") if isinstance(body.get("question"), str) else ""
     board = clients.board()
     scope, ticker, label = portfolio_ai.scope_of(body.get("scope"), board)
     story, mood, notes = _market()
     context = portfolio_ai.build_context(board, scope, story=story, mood=mood, market_notes=notes)
     title = f"{label} · {' '.join(question.split())[:80]}"
-    chat = svc.start_kind_chat(portfolio_ai.PREFIX, ticker, title, "all" if scope is None else "client", context, question, model)
+    chat = svc.start_kind_chat(portfolio_ai.PREFIX, ticker, title, "all" if scope is None else "client", context, question, model,
+                               owner=guard.owner_id())
     return jsonify(chat), 201
 
 
@@ -391,7 +400,7 @@ def ai_new_chat():
 @admin_api
 def ai_chat(chat_id):
     """GET /api/portfolio/ai/chats/12 — một cuộc hỏi đáp của ô, kèm ngữ cảnh và mọi tin."""
-    data = _ai().chat(chat_id, prefix=portfolio_ai.PREFIX)
+    data = _ai().chat(chat_id, prefix=portfolio_ai.PREFIX, owner=guard.owner_id())
     return jsonify(_with_checks(data)) if data else _not_found("cuộc hỏi đáp")
 
 
@@ -401,7 +410,8 @@ def ai_ask(chat_id):
     """POST /api/portfolio/ai/chats/12/messages {content, model} — hỏi tiếp, dùng lại ngữ cảnh lúc bắt đầu cuộc hỏi đáp."""
     body = _body()
     content = body.get("content") if isinstance(body.get("content"), str) else ""
-    data = _ai().ask(chat_id, content, body.get("model"), prefix=portfolio_ai.PREFIX)
+    _check_ai_quota()
+    data = _ai().ask(chat_id, content, body.get("model"), prefix=portfolio_ai.PREFIX, owner=guard.owner_id())
     return (jsonify(data), 201) if data else _not_found("cuộc hỏi đáp")
 
 
@@ -409,7 +419,7 @@ def ai_ask(chat_id):
 @admin_api
 def ai_message(message_id):
     """GET /api/portfolio/ai/messages/34 — trạng thái một câu trả lời, kèm `unverified` khi đã xong."""
-    data = _ai().message(message_id, prefix=portfolio_ai.PREFIX)
+    data = _ai().message(message_id, prefix=portfolio_ai.PREFIX, owner=guard.owner_id())
     if data is None:
         return _not_found("tin")
     if data["role"] == "assistant" and data["status"] == "done":

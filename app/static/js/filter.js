@@ -370,6 +370,8 @@
   }
 
   function useCell(it, key) {
+    // Tài khoản client (đăng nhập): server không trả chức năng này vì Tín hiệu, Quản lý danh mục dùng chung, chỉ admin chọn bộ lọc
+    if (!Object.hasOwn(saved.functions, key)) return '<td class="fl-s-use muted" title="Chỉ quản trị viên chọn bộ lọc cho trang này">—</td>';
     const on = saved.uses[key] === it.id;
     const name = saved.functions[key] || key;
     return `<td class="fl-s-use"><button type="button" class="fl-use${on ? " on" : ""}" data-use="${key}" data-id="${it.id}" aria-pressed="${on}" ` +

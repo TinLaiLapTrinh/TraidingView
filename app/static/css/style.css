@@ -1,11 +1,14 @@
 :root {
-  --bg: #131722;
-  --panel: #1e222d;
-  --panel-2: #262b38;
-  --border: #2a2e39;
-  --text: #d1d4dc;
-  --muted: #787b86;
-  --accent: #2962ff;
+  --bg: #0b0816;
+  --panel: #151029;
+  --panel-2: #1e1838;
+  --border: #2d2552;
+  --text: #e9e5f7;
+  --muted: #8f87ad;
+  --accent: #7b2ff7;
+  /* màu chính: tím đậm, rực (người dùng chọn 28/12/2026); làm nền nút, viền, vạch nhấn */
+  --accent-text: #a78bfa;
+  /* chữ màu nhấn: tím đậm trên nền tối khó đọc (3,4:1) nên chữ dùng tím sáng hơn (6:1) */
   --up: #26a69a;
   --down: #ef5350;
   --flat: #f5a623;
@@ -15,21 +18,50 @@
   /* giá sàn */
   --danger-text: #ff8a87;
   /* chữ báo lỗi */
-  --pressed: #8fb4ff;
+  --pressed: #c4b5fd;
   /* chữ của nút đang bật trên thanh công cụ */
   --active-text: #fff;
   /* chữ của nút đang bật nền xanh nhạt (Vẽ, Khối lượng, khung D...) */
-  --shadow: rgba(0, 0, 0, .4);
+  --shadow: rgba(0, 0, 0, .55);
   /* bóng của bảng nổi, menu */
-  --overlay: rgba(30, 34, 45, .75);
+  --overlay: rgba(21, 16, 41, .78);
   /* lớp phủ "Đang tải" trên biểu đồ */
-  --legend-bg: rgba(30, 34, 45, .8);
+  --legend-bg: rgba(21, 16, 41, .82);
   /* nền chú thích chỉ báo nằm đè lên đường */
-  --legend-solid: rgba(30, 34, 45, .95);
-  --snap: #4a4e5a;
+  --legend-solid: rgba(21, 16, 41, .95);
+  --snap: #4b3f78;
   /* ô mẫu trong bảng chia màn hình */
   --auction: #7986cb;
   /* khớp định kỳ ATO/ATC ở thanh thông tin: tách được với xanh, đỏ cả khi mù màu (đã chạy kiểm tra màu) */
+  /* Giao diện tím đen (người dùng yêu cầu 28/12/2026): nền --bg, khung nổi hơn nền một tầng (--panel), phần tử trong khung
+   * nổi thêm một tầng (--panel-2, rê chuột --panel-3); viền khung tím sáng, rê chuột thì xanh sáng. Thanh bên trái ở phần
+   * "Danh mục chức năng bên trái"; hiệu ứng, khung xương lúc tải ở phần "Giao diện tím đen" cuối file. */
+  --panel-3: #2a2150;
+  --frame: rgba(123, 47, 247, .62);
+  /* viền khung (thẻ, bảng, bộ lọc): tím sáng */
+  --frame-hover: #38bdf8;
+  /* viền khung khi rê chuột: xanh sáng */
+  --glow: rgba(123, 47, 247, .3);
+  /* quầng sáng quanh khung, danh mục */
+  --accent-rgb: 123, 47, 247;
+  /* = --accent, cho nền nhấn trong suốt: rgba(var(--accent-rgb), .25) */
+  --accent-2: #38bdf8;
+  /* màu nhấn thứ hai (xanh sáng): cuối dải màu nhấn, biểu tượng mục đang mở */
+  --halo-1: rgba(123, 47, 247, .18);
+  --halo-2: rgba(56, 189, 248, .09);
+  /* hai quầng sáng trên nền trang */
+  --chart-grid: #221b3e;
+  /* lưới biểu đồ; Theme.chart (js/common.js) đọc biến này cùng --panel, --border, --text */
+  --skel: #1e1838;
+  --skel-shine: #342a63;
+  /* khung xương lấp lánh lúc đang tải */
+  --rail-w: 64px;
+  /* cột biểu tượng bên trái (màn hẹp 52px, phần "Danh mục chức năng bên trái") */
+  --nav-w: 236px;
+  /* cột khi bấm nút tròn trên mép cột: hiện cả tên mục */
+  --nav-pad: 12px;
+  /* lề hai bên trong cột: một mục rộng --rail-w − 2 × --nav-pad */
+  --ease: cubic-bezier(.22, 1, .36, 1);
   color-scheme: dark;
 }
 
@@ -37,27 +69,39 @@
  * giá đậm hơn bản nền tối để đọc được trên nền trắng. Màu đường chỉ báo, hình vẽ đặt trong JavaScript: màu trắng tự đổi sang
  * màu chữ (chart-indicators.js, chart-drawings.js). */
 [data-theme="light"] {
-  --bg: #f5f6f8;
+  --bg: #f6f4fb;
   --panel: #ffffff;
-  --panel-2: #f0f3fa;
-  --border: #e0e3eb;
+  --panel-2: #f3f0fa;
+  --border: #e4dff0;
   --text: #131722;
   --muted: #6a6d78;
-  --accent: #2962ff;
+  --accent: #6d28d9;
+  --accent-text: #6d28d9;
   --up: #089981;
   --down: #f23645;
   --flat: #c98a00;
   --ceil: #a431c4;
   --floor: #0097a7;
   --danger-text: #d32f2f;
-  --pressed: #1848cc;
-  --active-text: #1848cc;
+  --pressed: #5b21b6;
+  --active-text: #5b21b6;
   --shadow: rgba(19, 23, 34, .16);
   --overlay: rgba(255, 255, 255, .8);
   --legend-bg: rgba(255, 255, 255, .85);
   --legend-solid: rgba(255, 255, 255, .97);
   --snap: #c3c7d0;
   --auction: #5c6bc0;
+  --panel-3: #ebe5fb;
+  --frame: rgba(109, 40, 217, .48);
+  --frame-hover: #0ea5e9;
+  --glow: rgba(109, 40, 217, .18);
+  --accent-rgb: 109, 40, 217;
+  --accent-2: #0284c7;
+  --halo-1: rgba(109, 40, 217, .08);
+  --halo-2: rgba(14, 165, 233, .05);
+  --chart-grid: #eef0f4;
+  --skel: #ece8f6;
+  --skel-shine: #faf9fe;
   color-scheme: light;
 }
 
@@ -106,7 +150,9 @@ a {
   color: var(--floor);
 }
 
-/* ---------- Top bar ---------- */
+/* ---------- Top bar ----------
+ * Kính mờ: trang cuộn bên dưới nhòe qua (trình duyệt chưa có color-mix thì dùng nền đặc ở dòng trên). Vạch dưới chuyển tím →
+ * xanh vẽ bằng ::after. Đừng đặt phần tử position: fixed trong thanh: backdrop-filter làm chúng bám theo thanh. */
 .topbar {
   display: flex;
   align-items: center;
@@ -114,10 +160,24 @@ a {
   padding: 0 24px;
   height: 56px;
   background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  border-bottom: 1px solid transparent;
   position: sticky;
   top: 0;
   z-index: 10;
+}
+
+.topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent) 16%, var(--accent-2) 64%, transparent);
+  pointer-events: none;
 }
 
 .brand {
@@ -126,8 +186,20 @@ a {
   white-space: nowrap;
 }
 
+/* Dấu ▲ tô dải màu nhấn; rê chuột vào tên trang thì nhún lên */
 .brand-mark {
-  color: var(--accent);
+  display: inline-block;
+  color: var(--accent-text);
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 6px rgba(var(--accent-rgb), .5));
+  transition: transform .4s var(--ease);
+}
+
+.brand:hover .brand-mark {
+  transform: translateY(-2px) scale(1.12);
 }
 
 .topbar-note {
@@ -164,13 +236,17 @@ a {
   color: var(--text);
 }
 
+.theme-switch:hover .theme-track {
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .2);
+}
+
 .theme-track {
   position: relative;
   width: 30px;
   height: 16px;
   border-radius: 8px;
   background: var(--border);
-  transition: background .15s;
+  transition: background .15s, box-shadow .2s;
 }
 
 .theme-track::after {
@@ -187,6 +263,7 @@ a {
 
 .theme-switch input:checked~.theme-track {
   background: var(--accent);
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
 }
 
 .theme-switch input:checked~.theme-track::after {
@@ -211,8 +288,13 @@ a {
 @media (prefers-reduced-motion: reduce) {
 
   .theme-track,
-  .theme-track::after {
+  .theme-track::after,
+  .brand-mark {
     transition: none;
+  }
+
+  .brand:hover .brand-mark {
+    transform: none;
   }
 }
 
@@ -305,7 +387,7 @@ select,
 button {
   font: inherit;
   color: var(--text);
-  background: var(--bg);
+  background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px 12px;
@@ -373,7 +455,7 @@ button:disabled {
 .table-wrap {
   overflow-x: auto;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 10px;
 }
 
@@ -391,7 +473,7 @@ button:disabled {
 .grid thead th {
   position: sticky;
   top: 0;
-  background: var(--panel);
+  background: var(--panel-2);
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
@@ -426,6 +508,7 @@ button:disabled {
 
 .grid tbody tr {
   border-bottom: 1px solid var(--border);
+  transition: background-color .16s ease;
 }
 
 .grid tbody tr:last-child {
@@ -433,8 +516,13 @@ button:disabled {
 }
 
 .grid tbody tr:hover {
-  background: var(--panel-2);
+  background: rgba(var(--accent-rgb), .1);
   cursor: pointer;
+}
+
+/* vạch xanh ở mép trái dòng đang rê chuột: dễ dò theo hàng trên bảng dài */
+.grid tbody tr:hover> :first-child {
+  box-shadow: inset 3px 0 0 var(--accent-2);
 }
 
 .grid .sym {
@@ -514,7 +602,7 @@ button:disabled {
 
 .stat {
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 8px;
   padding: 6px 10px;
   min-width: 0;
@@ -539,7 +627,7 @@ button:disabled {
 .chart-card {
   height: 600px;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -552,7 +640,7 @@ button:disabled {
 .hist-card {
   position: relative;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -941,7 +1029,7 @@ button:disabled {
   inset: 0;
   z-index: 8;
   border: 2px solid var(--accent);
-  background: rgba(41, 98, 255, .18);
+  background: rgba(var(--accent-rgb), .18);
   pointer-events: none;
 }
 
@@ -1015,7 +1103,7 @@ button:disabled {
 .draw-toggle.active {
   color: var(--active-text);
   border-color: var(--accent);
-  background: rgba(41, 98, 255, .25);
+  background: rgba(var(--accent-rgb), .25);
 }
 
 .ind-picker-btn .fx {
@@ -1122,7 +1210,7 @@ button:disabled {
 
 .tb-menu button.active {
   color: var(--active-text);
-  background: rgba(41, 98, 255, .25);
+  background: rgba(var(--accent-rgb), .25);
   border-color: transparent;
 }
 
@@ -1146,7 +1234,7 @@ button:disabled {
   flex: none;
   width: 14px;
   text-align: center;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tb-menu .tb-check[aria-pressed="true"]::before {
@@ -1200,7 +1288,7 @@ button:disabled {
 
 /* Đang bật dự phóng: hình ba gạch đứt tô màu nhấn */
 #forecast-btn.on {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Nút thả xuống và nút ⚙ của nó đứng sát nhau */
@@ -1261,7 +1349,7 @@ button:disabled {
 .scale-btn[aria-pressed="true"],
 .scale-btn[aria-pressed="true"]:hover:not(:disabled) {
   color: var(--active-text);
-  background: rgba(41, 98, 255, .25);
+  background: rgba(var(--accent-rgb), .25);
   border-color: var(--accent);
 }
 
@@ -1633,7 +1721,7 @@ body.chart-full #error {
 
 .cell-tf button.active {
   color: var(--active-text);
-  background: rgba(41, 98, 255, .35);
+  background: rgba(var(--accent-rgb), .35);
 }
 
 .hist-grid.split .cell {
@@ -1813,7 +1901,7 @@ body.chart-full #error {
 .split-bar:hover,
 .split-bar.moving,
 .split-bar:focus-visible {
-  background: rgba(41, 98, 255, .6);
+  background: rgba(var(--accent-rgb), .6);
   outline: none;
 }
 
@@ -2052,7 +2140,7 @@ body.chart-full #error {
 .pane-auto.active {
   color: var(--active-text);
   border-color: var(--accent);
-  background: rgba(41, 98, 255, .35);
+  background: rgba(var(--accent-rgb), .35);
 }
 
 /* Ô nhỏ của chỉ báo Tổng hợp (def.card): góc trên bên phải khung giá, sát trục giá. Chữ nhỏ, nền mờ để vẫn thấy nến phía sau. */
@@ -2067,7 +2155,7 @@ body.chart-full #error {
   color: var(--text);
   background: var(--panel);
   background: color-mix(in srgb, var(--panel) 88%, transparent);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 6px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
 }
@@ -2193,7 +2281,7 @@ body.chart-full #error {
 
 .draw-bar button[aria-pressed="true"] {
   color: var(--pressed);
-  background: rgba(41, 98, 255, .25);
+  background: rgba(var(--accent-rgb), .25);
 }
 
 /* Một mục của thanh (chart-drawings.js, buildBar): nút công cụ dùng gần nhất, mũi tên nhỏ sát mép phải mở bảng công cụ của mục */
@@ -2459,7 +2547,7 @@ body.chart-full #error {
   padding: 0;
   color: var(--text);
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 10px;
   box-shadow: 0 12px 32px var(--shadow);
 }
@@ -2921,33 +3009,15 @@ body.chart-full #error {
 }
 
 /* ---------- Danh mục chức năng bên trái ----------
- * Nút ba gạch đầu thanh trên cùng (base.html). Rê chuột vào nút thì danh mục trượt ra đè lên trang, chuột rời thì thu vào;
- * bấm nút thì giữ mở tới khi bấm ra ngoài hoặc Esc (js/common.js: initSideNav). Lúc đóng dùng visibility để phím Tab bỏ qua. */
-.nav-toggle {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  margin: 0 -12px 0 -8px;
-  padding: 0;
-  color: var(--muted);
-  background: transparent;
-  border-color: transparent;
-}
-
-.nav-toggle:hover:not(:disabled),
-.nav-toggle[aria-expanded="true"] {
-  color: var(--text);
-  background: var(--panel-2);
-  border-color: transparent;
-}
-
-.nav-toggle:focus-visible {
-  border-color: var(--accent);
-}
-
+ * Luôn hiện thành cột biểu tượng hẹp (--rail-w) ở mép trái, body chừa chỗ, ở mọi cỡ màn hình. Nút tròn nhỏ nằm trên mép
+ * phải cột (#nav-toggle, .nav-extend, base.html; người dùng chọn 28/12/2026): bấm thì js/common.js (initSideNav) bật lớp
+ * .open, cột trượt rộng ra (--nav-w) đè lên trang, tên mục (.tab-label) hiện dần từ trên xuống, nút trượt theo mép; bấm
+ * lại, bấm ra ngoài hoặc Esc thì thu. Không mở khi rê chuột (người dùng bỏ 28/12/2026: rê ngang qua mép trái là cột bật
+ * ra, không mượt). Lúc thu, rê chuột hoặc Tab tới một biểu tượng thì tên mục hiện thành nhãn nổi cạnh cột.
+ * Cho mượt: chỉ bề rộng cột chạy theo thời gian. Tên mục giữ đúng bề rộng chữ (flex: none) nên cột rộng ra chỉ làm lộ dần
+ * chữ, không phải dàn chữ lại mỗi khung hình; bóng đổ, viền đổi một lần chứ không chạy theo.
+ * Lúc thu, tên mục chỉ mờ đi chứ không display: none: trình đọc màn hình (và test tìm liên kết theo tên) vẫn đọc được.
+ * Đừng đặt transform, filter, contain lên .side-nav hay .tab: nhãn nổi (position: fixed) sẽ bám theo chúng và bị cắt. */
 .side-nav {
   position: fixed;
   top: 56px;
@@ -2956,62 +3026,374 @@ body.chart-full #error {
   bottom: 0;
   z-index: 1100;
   /* trên nút tròn Trợ lý AI ở góc trái dưới (z-index 1000) */
-  width: 220px;
+  width: var(--rail-w);
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px 8px 12px 0;
+  gap: 4px;
+  padding: 14px var(--nav-pad);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  /* màn thấp vẫn cuộn được bằng con lăn; thanh cuộn mà hiện thì chiếm chỗ, biểu tượng lệch khỏi giữa cột */
   background: var(--panel);
-  border-right: 1px solid var(--border);
-  box-shadow: 4px 0 16px var(--shadow);
-  transform: translateX(-100%);
-  visibility: hidden;
-  transition: transform .18s ease, visibility 0s linear .18s;
+  border-right: 1px solid var(--frame);
+  transition: width .26s var(--ease);
+}
+
+.side-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .side-nav.open {
-  transform: none;
-  visibility: visible;
-  transition: transform .18s ease;
+  width: var(--nav-w);
+  border-right-color: var(--accent);
+  box-shadow: 14px 0 40px -14px rgba(var(--accent-rgb), .45), 6px 0 24px var(--shadow);
 }
 
-.side-nav .tab {
-  padding: 9px 16px;
+/* Nút tròn mở rộng / thu gọn trên mép phải cột. Nằm ngoài <nav> (thẻ anh em ngay sau): cột cuộn được nên cắt mọi thứ thò ra
+   ngoài mép. Trượt theo mép bằng transform, cùng thời gian, cùng nhịp với bề rộng cột. */
+.nav-extend {
+  position: fixed;
+  top: 68px;
+  left: calc(var(--rail-w) - 12px);
+  z-index: 1101;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   color: var(--muted);
-  border-left: 3px solid transparent;
-  border-radius: 0 6px 6px 0;
+  background: var(--panel-2);
+  border: 1px solid var(--frame);
+  border-radius: 50%;
+  box-shadow: 0 2px 8px var(--shadow), 0 0 10px var(--glow);
+  transform: translateX(var(--nav-shift, 0px));
+  transition: transform .26s var(--ease), color .2s ease, border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+}
+
+.side-nav.open+.nav-extend {
+  --nav-shift: calc(var(--nav-w) - var(--rail-w));
+}
+
+.nav-extend svg {
+  transition: transform .26s var(--ease);
+}
+
+/* Mũi tên chỉ sang phải; mở rồi thì quay ngược lại. Rê chuột thì nút sáng lên, mũi tên to ra */
+.side-nav.open+.nav-extend svg {
+  transform: rotate(180deg);
+}
+
+.nav-extend:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel-3);
+  border-color: var(--accent-2);
+  box-shadow: 0 2px 8px var(--shadow), 0 0 14px color-mix(in srgb, var(--accent-2) 55%, transparent);
+}
+
+.nav-extend:hover svg {
+  transform: scale(1.2);
+}
+
+.side-nav.open+.nav-extend:hover svg {
+  transform: rotate(180deg) scale(1.2);
+}
+
+.nav-extend:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent-2);
+}
+
+/* Mục chức năng */
+.side-nav .tab {
+  position: relative;
+  isolation: isolate;
+  /* nền rê chuột (::after, z-index -1) nằm dưới chữ nhưng trên nền danh mục */
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 42px;
+  padding: 0 10px;
+  overflow: hidden;
+  /* cột hẹp: cắt phần tên thò ra, nhờ vậy danh mục không cuộn ngang được */
+  color: var(--muted);
+  border-radius: 10px;
   font-weight: 500;
+  white-space: nowrap;
+  transition: color .2s ease;
+}
+
+/* Nền khi rê chuột: dải tím chạy từ trái sang */
+.side-nav .tab::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), .26), rgba(var(--accent-rgb), .05));
+  opacity: 0;
+  transform: scaleX(.35);
+  transform-origin: left center;
+  transition: opacity .25s ease, transform .35s var(--ease);
+}
+
+/* Vạch sáng ở mép trái: rê chuột hiện nửa, mục của trang đang mở hiện đủ */
+.side-nav .tab::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
+  transform: scaleY(0);
+  transition: transform .3s var(--ease);
+}
+
+.side-nav .tab-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  transition: transform .35s var(--ease), color .2s ease, filter .2s ease;
+}
+
+/* Tên mục: rộng đúng bằng chữ, phần thò ra ngoài cột bị .tab cắt. Thu thì mờ đi ngay, không trễ */
+.side-nav .tab-label {
+  flex: none;
+  opacity: 0;
+  transform: translateX(-6px);
+  transition: opacity .12s ease, transform .12s ease;
+}
+
+/* Mở rộng: tên trượt từ trong ra, mục dưới trễ hơn mục trên một chút (--nav-delay) */
+.side-nav.open .tab-label {
+  opacity: 1;
+  transform: none;
+  transition: opacity .2s ease var(--nav-delay, 0s), transform .32s var(--ease) var(--nav-delay, 0s);
+}
+
+.side-nav .tab:nth-child(2 of .tab) {
+  --nav-delay: 14ms;
+}
+
+.side-nav .tab:nth-child(3 of .tab) {
+  --nav-delay: 28ms;
+}
+
+.side-nav .tab:nth-child(4 of .tab) {
+  --nav-delay: 42ms;
+}
+
+.side-nav .tab:nth-child(5 of .tab) {
+  --nav-delay: 56ms;
+}
+
+.side-nav .tab:nth-child(6 of .tab) {
+  --nav-delay: 70ms;
+}
+
+.side-nav .tab:nth-child(7 of .tab) {
+  --nav-delay: 84ms;
+}
+
+.side-nav .tab:nth-child(8 of .tab) {
+  --nav-delay: 98ms;
+}
+
+.side-nav .tab:nth-child(9 of .tab) {
+  --nav-delay: 112ms;
+}
+
+.side-nav .tab:nth-child(n + 10 of .tab) {
+  --nav-delay: 126ms;
 }
 
 .side-nav .tab:hover {
   color: var(--text);
-  background: var(--panel-2);
+}
+
+.side-nav .tab:hover::after {
+  opacity: 1;
+  transform: none;
+}
+
+.side-nav .tab:hover::before {
+  transform: scaleY(.5);
+}
+
+.side-nav .tab:hover .tab-icon {
+  transform: scale(1.12) rotate(-6deg);
+}
+
+.side-nav .tab:active .tab-icon {
+  transform: scale(.94);
 }
 
 .side-nav .tab.active {
   color: var(--text);
-  background: var(--panel-2);
-  border-left-color: var(--accent);
+}
+
+.side-nav .tab.active::after {
+  opacity: 1;
+  transform: none;
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), .34), color-mix(in srgb, var(--accent-2) 8%, transparent));
+}
+
+.side-nav .tab.active::before {
+  transform: none;
+  box-shadow: 0 0 10px var(--accent-2);
+}
+
+.side-nav .tab.active .tab-icon {
+  color: var(--accent-2);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent-2) 60%, transparent));
+}
+
+.side-nav .tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Cột đang thu: rê chuột hoặc Tab tới biểu tượng thì tên mục nổi thành nhãn bên phải cột. position: fixed để thoát khỏi
+   phần bị cắt của .tab và của cột; không đặt top, left nên nhãn đứng đúng chỗ của nó trong mục (giữa theo chiều dọc), lề trái
+   đẩy nó ra ngoài cột, quá nút tròn trên mép (10px: lề trong của .tab). Hiện bằng animation chứ không transition: nhãn lúc
+   nào cũng hiện từ mờ. */
+@keyframes nav-tip {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+
+.side-nav:not(.open) .tab:is(:hover, :focus-visible) .tab-label {
+  position: fixed;
+  margin-left: calc(var(--rail-w) + 16px - var(--nav-pad) - 10px);
+  padding: 5px 10px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel-3);
+  border: 1px solid var(--frame);
+  border-radius: 8px;
+  box-shadow: 0 8px 20px -6px var(--shadow), 0 0 14px var(--glow);
+  pointer-events: none;
+  opacity: 1;
+  transform: none;
+  transition: none;
+  animation: nav-tip .18s var(--ease);
+}
+
+/* Số mã đang theo dõi (mục Tín hiệu): chấm nhỏ ở góc trên biểu tượng; mở rộng thì trôi theo mép phải về giữa dòng.
+   Luôn position: absolute để khỏi nhảy chỗ lúc đổi lớp .open */
+.side-nav .nav-badge {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+  min-width: 16px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+  border-radius: 8px;
+  transition: top .26s var(--ease), right .26s var(--ease);
+}
+
+.side-nav.open .nav-badge {
+  top: 13px;
+  right: 10px;
+}
+
+body {
+  padding-left: var(--rail-w);
+}
+
+/* thanh trên cùng vẫn trải hết bề ngang: tên trang nằm ngay trên cột biểu tượng */
+.topbar {
+  margin-left: calc(-1 * var(--rail-w));
+}
+
+/* Trợ lý AI ở góc trái dưới: dời sang phải để không nằm dưới cột biểu tượng */
+body:not(.chart-full) .ai-fab,
+body:not(.chart-full) .ai-panel:not(.docked),
+body:not(.chart-full) .ai-toasts:not(.docked, .beside) {
+  left: calc(var(--rail-w) + 18px);
+}
+
+body:not(.chart-full) .ai-toasts.beside:not(.docked) {
+  left: min(calc(var(--rail-w) + 430px), calc(100vw - 372px));
+}
+
+/* Biểu đồ toàn màn hình (z-index 100) phủ kín trang nhưng danh mục nằm trên (1100): giấu cột và nút đi */
+body.chart-full .side-nav,
+body.chart-full .nav-extend {
+  visibility: hidden;
+}
+
+/* Màn hẹp: cột hẹp hơn cho trang đỡ chật; mở rộng không quá bề ngang màn */
+@media (max-width: 720px) {
+  :root {
+    --rail-w: 52px;
+    --nav-pad: 6px;
+  }
+
+  .side-nav.open {
+    width: min(var(--nav-w), calc(100vw - 40px));
+  }
+
+  .side-nav.open+.nav-extend {
+    --nav-shift: calc(min(var(--nav-w), 100vw - 40px) - var(--rail-w));
+  }
+}
+
+/* Điện thoại: khung trợ lý trải gần hết bề ngang (phần Trợ lý AI), chừa cột biểu tượng */
+@media (max-width: 520px) {
+  body:not(.chart-full) .ai-panel:not(.docked) {
+    left: calc(var(--rail-w) + 8px);
+  }
+
+  body:not(.chart-full) .ai-toasts.beside:not(.docked) {
+    left: calc(var(--rail-w) + 18px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
 
   .side-nav,
-  .side-nav.open {
+  .nav-extend,
+  .nav-extend svg,
+  .side-nav .tab,
+  .side-nav .tab::before,
+  .side-nav .tab::after,
+  .side-nav .tab-icon,
+  .side-nav .tab-label,
+  .side-nav.open .tab-label,
+  .side-nav .nav-badge {
     transition: none;
   }
-}
 
-@media (max-width: 720px) {
-  .nav-toggle {
-    margin-right: 0;
+  .side-nav:not(.open) .tab:is(:hover, :focus-visible) .tab-label {
+    animation: none;
+  }
+
+  .side-nav .tab:hover .tab-icon,
+  .side-nav .tab:active .tab-icon,
+  .nav-extend:hover svg {
+    transform: none;
+  }
+
+  .side-nav.open+.nav-extend svg,
+  .side-nav.open+.nav-extend:hover svg {
+    transform: rotate(180deg);
   }
 }
 
 /* ---------- Filter page ---------- */
 .filter-panel {
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 8px;
   padding: 16px 18px;
   margin: 16px 0;
@@ -3055,16 +3437,24 @@ body.chart-full #error {
   color: var(--muted);
   cursor: pointer;
   font: inherit;
+  transition: color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .25s var(--ease), transform .25s var(--ease);
 }
 
+/* rê chuột: nổi thêm một tầng (--panel-3), viền tím, nhích lên 1px */
 .chip:hover {
   color: var(--text);
+  background: var(--panel-3);
+  border-color: var(--frame);
+  box-shadow: 0 6px 16px -8px var(--glow);
+  transform: translateY(-1px);
 }
 
 .chip.active {
   background: var(--accent);
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--accent-2)));
   color: #fff;
   border-color: var(--accent);
+  box-shadow: 0 6px 18px -8px rgba(var(--accent-rgb), .8);
 }
 
 .btn-primary {
@@ -3095,7 +3485,7 @@ body.chart-full #error {
 }
 
 .sym-link {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
@@ -3232,7 +3622,7 @@ body.chart-full #error {
   margin: 0;
   padding: 12px;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 8px;
 }
 
@@ -3651,7 +4041,7 @@ body.chart-full #error {
   overflow: auto;
   padding: 12px;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 8px;
 }
 
@@ -3678,7 +4068,7 @@ body.chart-full #error {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 12px;
 }
 
@@ -3940,7 +4330,7 @@ body.chart-full #error {
 
 .group-card {
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 10px;
   overflow: hidden;
   scroll-margin-top: 16px;
@@ -3976,7 +4366,7 @@ body.chart-full #error {
 
 .group-chart:hover,
 .group-chart:focus-visible {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--panel-2);
 }
 
@@ -4017,7 +4407,7 @@ body.chart-full #error {
 .ai-panel,
 .ai-toasts {
   --ai-1: #2962ff;
-  /* = --accent */
+  /* xanh của trợ lý (màu nhấn cũ của app) */
   --ai-2: #a855f7;
   /* tím của trợ lý */
   --ai-3: #26c6da;
@@ -4028,12 +4418,12 @@ body.chart-full #error {
 [data-theme="light"] .ai-fab,
 [data-theme="light"] .ai-panel,
 [data-theme="light"] .ai-toasts {
-  --bg: #131722;
-  --panel: #1e222d;
-  --panel-2: #262b38;
-  --border: #2a2e39;
-  --text: #d1d4dc;
-  --muted: #787b86;
+  --bg: #0b0816;
+  --panel: #151029;
+  --panel-2: #1e1838;
+  --border: #2d2552;
+  --text: #e9e5f7;
+  --muted: #8f87ad;
   --up: #26a69a;
   --down: #ef5350;
   --flat: #f5a623;
@@ -5065,7 +5455,7 @@ body.chart-full #error {
   pointer-events: auto;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(30, 34, 45, .97);
+  background: rgba(21, 16, 41, .97);
   box-shadow: 0 16px 40px rgba(0, 0, 0, .5);
   backdrop-filter: blur(8px);
   transform-origin: 0 100%;
@@ -5510,7 +5900,7 @@ body.chart-full #error {
   gap: 4px;
   width: 56px;
   padding: 8px 0;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--frame);
   background: var(--panel);
 }
 
@@ -5537,7 +5927,7 @@ body.chart-full #error {
 
 .side-rail button[aria-pressed="true"] {
   color: var(--active-text);
-  background: rgba(41, 98, 255, .25);
+  background: rgba(var(--accent-rgb), .25);
   border-color: var(--accent);
 }
 
@@ -6135,7 +6525,7 @@ body.chart-full #error {
 
 .sp-chip[aria-pressed="true"] {
   color: var(--active-text);
-  background: rgba(41, 98, 255, .25);
+  background: rgba(var(--accent-rgb), .25);
   border-color: var(--accent);
 }
 
@@ -6264,7 +6654,7 @@ body.chart-full #error {
 }
 
 .sp-levels tr.in-va td {
-  background: rgba(41, 98, 255, .07);
+  background: rgba(var(--accent-rgb), .07);
 }
 
 .sp-levels tr.poc td {
@@ -6392,7 +6782,7 @@ body.chart-full #error {
 }
 
 .wl-row.current {
-  background: rgba(41, 98, 255, .1);
+  background: rgba(var(--accent-rgb), .1);
 }
 
 .wl-row.dragging {
@@ -6450,7 +6840,7 @@ body.wl-dragging * {
 
 /* bấm mở tab mới */
 .wl-link b {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .wl-link .muted {
@@ -6513,7 +6903,7 @@ body.wl-dragging * {
   display: flex;
   flex-direction: column;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 6px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .4);
 }
@@ -6921,7 +7311,7 @@ body.wl-dragging * {
 .ls-add[aria-expanded="true"] {
   border-style: solid;
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .ls-add:disabled {
@@ -6938,7 +7328,7 @@ body.wl-dragging * {
   max-height: 380px;
   overflow-y: auto;
   padding: 6px 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 8px;
   background: var(--panel);
   box-shadow: 0 8px 24px var(--shadow);
@@ -7988,7 +8378,7 @@ button.ls-ov:focus-visible {
   z-index: 2;
   min-width: 190px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 8px;
   background: var(--panel);
   box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
@@ -8125,6 +8515,17 @@ button.ls-ov:focus-visible {
   color: var(--muted);
 }
 
+/* Tên bộ lọc mẫu dài: màn hẹp thì ô chọn co theo chỗ còn lại (chữ bị cắt) thay vì đẩy trang tràn ngang */
+.fl-actions,
+.fl-actions .field {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fl-actions select {
+  max-width: 100%;
+}
+
 .fl-preset-desc {
   margin: 8px 0 0;
   min-height: 1em;
@@ -8156,8 +8557,9 @@ button.ls-ov:focus-visible {
   font-size: 13px;
 }
 
+/* Nền tím đặc ở cả hai giao diện: chữ trắng (--active-text của nền sáng là tím đậm, dành cho nền nhấn trong suốt) */
 .fl-tab.active {
-  color: var(--active-text);
+  color: #fff;
   background: var(--accent);
   border-color: var(--accent);
 }
@@ -8208,7 +8610,7 @@ button.ls-ov:focus-visible {
   text-align: center;
   border-radius: 50%;
   border: 1px solid var(--border);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .fl-pill {
@@ -8594,7 +8996,7 @@ td .fl-pill,
   padding: 0;
   font: inherit;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--accent-text);
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -8659,7 +9061,7 @@ td .fl-pill,
 }
 
 .sg-pen.on {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .sg-target-edit {
@@ -8774,7 +9176,7 @@ td .fl-pill,
   margin-bottom: 12px;
   padding: 14px 16px;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 8px;
 }
 
@@ -8854,15 +9256,24 @@ td .fl-pill,
 /* ---------- Thông báo nhỏ góc phải (js/signal-watch.js, mọi trang) ---------- */
 .nav-badge {
   display: inline-block;
+  flex: none;
   min-width: 18px;
   margin-left: 6px;
   padding: 0 5px;
   font-size: 11px;
+  font-weight: 600;
   line-height: 18px;
   text-align: center;
-  color: var(--active-text);
+  color: #fff;
   background: var(--accent);
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
   border-radius: 9px;
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), .5);
+}
+
+/* display ở trên đè thuộc tính hidden của thẻ: chưa theo dõi mã nào (signal-watch.js đặt hidden) thì phải ẩn hẳn */
+.nav-badge[hidden] {
+  display: none;
 }
 
 .toast-stack {
@@ -8886,7 +9297,7 @@ td .fl-pill,
   pointer-events: auto;
   cursor: pointer;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-left: 4px solid var(--up);
   border-radius: 8px;
   box-shadow: 0 6px 20px var(--shadow);
@@ -8955,13 +9366,90 @@ td .fl-pill,
 }
 
 /* ---------- Tin tức: trang /tin-tuc (news.js), mục Tin tức của thanh bên phải (news-panel.js); HTML một bài ở news-core.js ---------- */
-/* Đáy thanh bên trái để trống cho phần tài khoản sau này (người dùng yêu cầu 28/12/2026).
-   Cao bằng một mục (39px) + 7px, nên vạch ngăn nằm đúng chỗ cũ khi mục Tin tức còn ghim ở đáy */
+/* Phần tài khoản ở đáy cột (người dùng yêu cầu 28/12/2026): mục Quản trị của admin (số tài khoản chờ duyệt ở .nav-badge),
+   tên tài khoản, nút Đăng xuất (js/settings-sync.js). Các dòng dùng lớp .tab như mục danh mục nên cùng hiệu ứng, cùng nhãn
+   nổi khi cột đang thu. Chưa đăng nhập (tắt AUTH_ENABLED) thì khối này trống, cao bằng một mục (42px) + 4px khoảng cách */
 .side-nav-account {
   box-sizing: border-box;
-  height: 46px;
-  margin: auto 8px 0 16px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 46px;
+  margin: auto 0 0;
+  padding-top: 6px;
   border-top: 1px solid var(--border);
+}
+
+.side-nav button.tab {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.side-nav .nav-user {
+  cursor: default;
+}
+
+.side-nav .nav-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 -1px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border-radius: 50%;
+  box-shadow: 0 0 10px var(--glow);
+}
+
+.side-nav .nav-user .tab-label {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.side-nav .nav-user .tab-label b {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.side-nav .nav-user .tab-label small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.side-nav .nav-logout:hover {
+  color: #ef5350;
+}
+
+/* Trang Chưa được cấp quyền (templates/forbidden.html) */
+.forbidden {
+  max-width: 560px;
+  margin: 48px auto;
+  padding: 28px;
+  text-align: center;
+  background: var(--panel);
+  border: 1px solid var(--frame);
+  border-radius: 12px;
+}
+
+.forbidden h1 {
+  margin: 0 0 10px;
+  font-size: 22px;
+}
+
+.forbidden code {
+  color: var(--accent-text);
 }
 
 /* Bộ lọc gọn một hàng, căn giữa, không tiêu đề (người dùng chọn 26/12/2026). Ba ô lọc (.select-box-new: ô chọn nguồn,
@@ -9083,6 +9571,16 @@ td .fl-pill,
   border-radius: 6px;
 }
 
+/* Ô mã cổ phiếu: ngắn hơn ba ô kia, chữ in hoa như mã */
+.nw-bar .nw-symbol {
+  flex-basis: 150px;
+  text-transform: uppercase;
+}
+
+.nw-bar .nw-symbol::placeholder {
+  text-transform: none;
+}
+
 /* Dòng giờ cập nhật, số tin, trang: căn giữa dưới hàng lọc */
 .nw-sub {
   display: flex;
@@ -9109,7 +9607,7 @@ td .fl-pill,
   margin: 0;
   padding: 0;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);
   border-radius: 10px;
 }
 
@@ -9159,7 +9657,7 @@ td .fl-pill,
 }
 
 .nw-title:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .nw-sum {
@@ -9185,7 +9683,7 @@ td .fl-pill,
 }
 
 .nw-kind {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .nw-also {
@@ -9210,7 +9708,7 @@ td .fl-pill,
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--panel-2);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.6;
@@ -9230,7 +9728,7 @@ td .fl-pill,
 
 .nw-file {
   overflow: hidden;
-  color: var(--accent);
+  color: var(--accent-text);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -9345,4 +9843,351 @@ td .fl-pill,
   margin-top: 3px;
   font-size: 11.5px;
   line-height: 1.5;
+}
+
+/* ==========================================================================
+ * Giao diện tím đen: hiệu ứng và khung xương lúc tải (người dùng yêu cầu 28/12/2026)
+ * Màu ở :root đầu file; viền khung (--frame) đặt ở luật gốc của từng khung; thanh bên trái ở phần "Danh mục chức năng bên
+ * trái". Phần này chỉ thêm hiệu ứng, không đổi bố cục hay logic trang nào.
+ * Không đặt transform, filter lâu dài lên khung lớn: phần tử position: fixed bên trong (chú thích .hm-tip của trang chủ,
+ * phần nổi trên biểu đồ) sẽ bám theo khung thay vì màn hình.
+ * ========================================================================== */
+
+/* Hai quầng sáng tím, xanh ở hai góc trang. Lớp cố định riêng: cuộn trang không phải vẽ lại nền */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(1000px 560px at 100% -8%, var(--halo-1), transparent 62%),
+    radial-gradient(820px 520px at -6% 108%, var(--halo-2), transparent 60%);
+}
+
+:root {
+  scrollbar-color: color-mix(in srgb, var(--accent) 38%, var(--panel-2)) transparent;
+}
+
+/* Khung: bóng tím nhẹ; rê chuột thì viền chuyển xanh sáng và tỏa sáng. Khung biểu đồ (.hist-card) không đổi khi rê chuột:
+   chuột luôn nằm trên nó, sáng mãi thì rối mắt. */
+.table-wrap,
+.stat,
+.chart-card,
+.filter-panel,
+.rrg-figure,
+.rrg-side,
+.group-card,
+.sg-card,
+.hm-card,
+.hm-kpis,
+.pf-card,
+.nw-list:not(.compact) {
+  box-shadow: 0 14px 32px -22px var(--glow);
+  transition: border-color .25s var(--ease), box-shadow .25s var(--ease);
+}
+
+.table-wrap:hover,
+.stat:hover,
+.chart-card:hover,
+.filter-panel:hover,
+.rrg-figure:hover,
+.rrg-side:hover,
+.group-card:hover,
+.sg-card:hover,
+.hm-card:hover,
+.hm-kpis:hover,
+.pf-card:hover,
+.nw-list:not(.compact):hover {
+  border-color: var(--frame-hover);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--frame-hover) 25%, transparent), 0 16px 36px -20px color-mix(in srgb, var(--frame-hover) 55%, transparent);
+}
+
+/* Ô nhập, nút: đổi màu mượt; ô đang gõ có vòng sáng tím */
+input,
+select,
+textarea,
+button {
+  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease, color .18s ease;
+}
+
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible {
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .22);
+}
+
+.btn,
+.btn-primary {
+  transition: box-shadow .25s var(--ease), filter .2s ease;
+}
+
+.btn:hover,
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 8px 20px -8px rgba(var(--accent-rgb), .75);
+}
+
+/* Vào trang: các khối chính hiện dần từ dưới lên, khối sau trễ hơn khối trước. Chỉ chạy khi khối bắt đầu hiện (mở trang,
+   hoặc bỏ hidden), JS thay ruột khối thì không chạy lại. Không áp cho trang biểu đồ: lúc chạy, transform làm khung toàn
+   màn hình (position: fixed) bám theo khối. */
+@keyframes tv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+main.container:not(:has(.hist-card))> * {
+  animation: tv-rise .45s var(--ease) backwards;
+}
+
+main.container> :nth-child(2) {
+  animation-delay: 40ms;
+}
+
+main.container> :nth-child(3) {
+  animation-delay: 80ms;
+}
+
+main.container> :nth-child(4) {
+  animation-delay: 120ms;
+}
+
+main.container> :nth-child(n + 5) {
+  animation-delay: 160ms;
+}
+
+/* ---------- Khung xương lấp lánh lúc đang tải ----------
+ * Đặt sẵn trong template (macro ở templates/_skeleton.html: dòng .skel-row, thẻ .skel-card, bài .nw-skel); JS của trang thay
+ * cả vùng bằng số thật như cũ (innerHTML) nên không phải sửa JS. Vùng JS tự dựng từ đầu dùng :empty (danh sách tiêu chí Bộ
+ * lọc, đồ thị RRG); trang chủ ở home.css. Trang báo lỗi tải (.alert hiện) thì ẩn khung xương để khỏi lấp lánh mãi. */
+@keyframes tv-shine {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: 0 0;
+  }
+}
+
+.skel,
+.skel-wait::after,
+.fl-list:empty::before,
+.rrg-chart:empty {
+  background: linear-gradient(100deg, var(--skel) 40%, var(--skel-shine) 50%, var(--skel) 60%) 0 0 / 300% 100%;
+  animation: tv-shine 1.4s linear infinite;
+}
+
+.skel {
+  display: block;
+  width: 72%;
+  height: 10px;
+  margin: 5px 0;
+  border-radius: 5px;
+}
+
+/* Dòng bảng: thanh dài ngắn khác nhau cho giống chữ thật; cột số canh phải như số */
+.skel-row td:nth-child(odd) .skel {
+  width: 56%;
+}
+
+.skel-row:nth-child(even) td:nth-child(even) .skel {
+  width: 44%;
+}
+
+.skel-row:nth-child(3n) td:nth-child(odd) .skel {
+  width: 82%;
+}
+
+.skel-row td.num .skel {
+  margin-left: auto;
+}
+
+/* cột hẹp (ô sao của Bảng giá): thanh theo phần trăm thành vạch, giữ tối thiểu một chấm */
+.skel-row td:first-child .skel {
+  min-width: 16px;
+}
+
+.grid tbody tr.skel-row:hover {
+  background: none;
+  cursor: default;
+}
+
+.grid tbody tr.skel-row:hover> :first-child {
+  box-shadow: none;
+}
+
+/* bảng chưa có cột (Tín hiệu: JS dựng đầu bảng): một hàng thanh trong một ô */
+.skel-line {
+  display: flex;
+  gap: 28px;
+}
+
+.skel-line .skel {
+  flex: 1 1 0;
+}
+
+.skel-line .skel:nth-child(2) {
+  flex-grow: 2;
+}
+
+.skel-line .skel:nth-child(4) {
+  flex-grow: .6;
+}
+
+/* thẻ nhóm ngành */
+.skel-card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 240px;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--frame);
+  border-radius: 10px;
+}
+
+.skel-card .skel {
+  margin: 0;
+}
+
+.skel-card .skel:nth-child(even) {
+  width: 88%;
+}
+
+.skel-card .skel-h {
+  width: 38%;
+  height: 14px;
+  margin-bottom: 6px;
+}
+
+/* bài tin: ảnh nhỏ + ba dòng. Lớp nw-empty để news.js dọn đi cả khi tải lỗi */
+.nw-skel {
+  display: flex;
+  gap: 14px;
+  padding: 14px 16px;
+  text-align: left;
+  border-top: 1px solid var(--border);
+}
+
+.nw-skel:first-child {
+  border-top: 0;
+}
+
+.nw-skel .nw-skel-thumb {
+  flex: none;
+  width: 132px;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  margin: 0;
+  border-radius: 6px;
+}
+
+.nw-skel-main {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.nw-skel-main .skel {
+  width: 92%;
+  margin: 0;
+}
+
+.nw-skel-main .skel:first-child {
+  width: 70%;
+  height: 13px;
+}
+
+.nw-skel-main .skel:last-child {
+  width: 34%;
+}
+
+/* news.js làm mờ danh sách khi đang tải trang khác; lần đầu chỉ có khung xương thì khỏi làm mờ */
+.nw-list[aria-busy="true"]:has(> .nw-skel) {
+  opacity: 1;
+}
+
+/* chữ "Đang tải…" kèm một thanh lấp lánh bên dưới (trang Quản lý danh mục) */
+.skel-wait::after {
+  content: "";
+  display: block;
+  width: min(60%, 360px);
+  height: 10px;
+  margin-top: 10px;
+  border-radius: 5px;
+}
+
+/* danh sách tiêu chí Bộ lọc trước khi filter.js dựng: các vạch như dòng chữ */
+.fl-list:empty::before {
+  content: "";
+  display: block;
+  height: 280px;
+  border-radius: 6px;
+  -webkit-mask: repeating-linear-gradient(180deg, #000 0 12px, transparent 12px 30px);
+  mask: repeating-linear-gradient(180deg, #000 0 12px, transparent 12px 30px);
+}
+
+.rrg-chart:empty {
+  border-radius: 8px;
+}
+
+body:has(.alert:not([hidden])) :is(.skel-row, .skel-card, .nw-skel) {
+  display: none;
+}
+
+body:has(.alert:not([hidden])) .skel-wait::after,
+body:has(.alert:not([hidden])) .fl-list:empty::before {
+  content: none;
+}
+
+body:has(.alert:not([hidden])) .rrg-chart:empty {
+  background: none;
+  animation: none;
+}
+
+@media (max-width: 720px) {
+  .nw-skel .nw-skel-thumb {
+    width: 92px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  main.container> *,
+  .skel,
+  .skel-wait::after,
+  .fl-list:empty::before,
+  .rrg-chart:empty {
+    animation: none;
+  }
+
+  .table-wrap,
+  .stat,
+  .chart-card,
+  .filter-panel,
+  .rrg-figure,
+  .rrg-side,
+  .group-card,
+  .sg-card,
+  .hm-card,
+  .hm-kpis,
+  .pf-card,
+  .nw-list,
+  .chip,
+  .grid tbody tr,
+  input,
+  select,
+  textarea,
+  button {
+    transition: none;
+  }
+
+  .chip:hover {
+    transform: none;
+  }
 }

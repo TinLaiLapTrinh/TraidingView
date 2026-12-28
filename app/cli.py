@@ -7,6 +7,7 @@
     flask refresh-foreign [--sessions 60] [--force]   # khối ngoại từng phiên (VNDirect) -> foreign_flows
     flask dnse-watch FPT HPG [--seconds N]       # xem giá realtime DNSE trên terminal
     flask db-info                                # DB đang dùng (MySQL/SQLite) + số dòng mỗi bảng
+    flask create-admin EMAIL [--name ..] [--google-only]   # tạo admin (hoặc nâng tài khoản có sẵn lên admin)
 
 (Cần FLASK_APP=run.py, ví dụ: `py -m flask --app run.py refresh-universe`.)
 """
@@ -238,8 +239,35 @@ def db_info_cmd():
         click.echo(f"  {name:<14} {n:>12,}")
 
 
+@click.command("create-admin")
+@click.argument("email")
+@click.option("--name", default="", help="Tên hiển thị")
+@click.option("--password", default=None, help="Bỏ trống để gõ ẩn (không lưu vào lịch sử lệnh)")
+@click.option("--google-only", is_flag=True, help="Không đặt mật khẩu: chỉ đăng nhập bằng Google với email này")
+@click.option("--claim/--no-claim", default=None,
+              help="Gán chat trợ lý AI từ trước khi có tài khoản cho admin này (mặc định: có, nếu là admin đầu tiên)")
+@with_appcontext
+def create_admin_cmd(email, name, password, google_only, claim):
+    """Tạo tài khoản admin (dùng ngay, không chờ duyệt), hoặc nâng tài khoản có sẵn lên admin và mở khóa.
+
+    Admin đầu tiên phải tạo bằng lệnh này: tài khoản tự đăng ký luôn chờ admin duyệt."""
+    from .services import auth
+
+    if not google_only and password is None:
+        password = click.prompt("Mật khẩu", hide_input=True, confirmation_prompt="Gõ lại mật khẩu")
+    first = auth.active_admins() == 0
+    try:
+        user = auth.create_admin(email, None if google_only else password, name or None)
+    except ValueError as ex:
+        raise click.BadParameter(str(ex)) from None
+    click.echo(f"Admin: {user.email} (id {user.id})" + ("" if user.password_hash else ", chỉ đăng nhập bằng Google"))
+    if claim or (claim is None and first):
+        click.echo(f"Đã gán {auth.claim_legacy(user)} chat trợ lý AI cũ cho tài khoản này")
+
+
 def register_cli(app):
     app.cli.add_command(db_info_cmd)
+    app.cli.add_command(create_admin_cmd)
     app.cli.add_command(refresh_groups_cmd)
     app.cli.add_command(refresh_sectors_cmd)
     app.cli.add_command(refresh_universe_cmd)

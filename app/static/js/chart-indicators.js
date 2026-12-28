@@ -762,7 +762,8 @@
       });
     for (const l of layoutLabels(items, size.height)) {
       const { x, y, w, h, color, text } = l;
-      ctx.fillStyle = isLight() ? "rgba(255, 255, 255, 0.88)" : "rgba(30, 34, 45, 0.82)";
+      // Nền nhãn theo nền biểu đồ của giao diện đang dùng (Theme.chart.legend = --legend-bg); Node không có Theme.
+      ctx.fillStyle = typeof Theme !== "undefined" && Theme.chart ? Theme.chart.legend : isLight() ? "rgba(255, 255, 255, 0.88)" : "rgba(30, 34, 45, 0.82)";
       ctx.fillRect(x, y, w, h - 1);
       if (color) {
         ctx.fillStyle = ink(color);
@@ -2867,9 +2868,9 @@
     function addSaved() {
       const { list: saved, ...state } = loadSaved(tab);
       groupsOn.clear();
-      for (const id of state.groups) groupsOn.add(id);
+      for (const id of state.groups) if (!Groups.blocked(id)) groupsOn.add(id); // nhóm tài khoản chưa được cấp (groups.js) thì bỏ
       ({ rest, pairs, members } = state);
-      const specs = saved ? [...saved] : [...defaults];
+      const specs = (saved ? [...saved] : [...defaults]).filter((s) => !s.item || s.lent || !Groups.lockedItem(s.item));
       const missing = Indicators.list().filter((d) => d.builtin && !specs.some((s) => s.type === d.id));
       for (const d of missing.reverse()) specs.unshift(defaults.find((s) => s.type === d.id) || { type: d.id });
       for (const spec of specs) addInstance(spec, true);

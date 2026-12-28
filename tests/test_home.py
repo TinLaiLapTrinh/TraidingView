@@ -1,5 +1,6 @@
 """Test trang chủ Tổng quan (services/home.py, /api/home/...) với nguồn giả, không gọi mạng."""
 
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -9,6 +10,7 @@ from app.config import Config
 from app.models import Candle, Fundamental, Symbol
 from app.services import home, store
 from app.services.history import HistoryError
+from tests.test_api import active_tab
 
 
 def raw(code, day, close=100.0, change=0.0, nm=1e12, pt=0.0, adv=0, dec=0, flat=0, ceil=0, floor=0, high=None, low=None):
@@ -371,7 +373,8 @@ def test_source_down_keeps_the_last_numbers(app):
     c, svc = app.test_client(), app.extensions["home"]
     assert c.get("/api/home/market").status_code == 200
     svc.history.down = True
-    svc._cache = {k: (0, v[1]) for k, v in svc._cache.items()}
+    # Hết hạn lâu hơn STALE_GRACE. Không đặt 0: time.monotonic() đếm từ lúc bật máy, máy vừa bật (GitHub Actions) thì 0 vẫn còn mới.
+    svc._cache = {k: (time.monotonic() - home.STALE_GRACE - 1, v[1]) for k, v in svc._cache.items()}
     body = c.get("/api/home/market")
     assert body.status_code == 200 and body.get_json()["stale"] and body.get_json()["rows"][0]["close"] == 1571.11
     svc._cache.clear()
@@ -421,7 +424,84 @@ def test_universe_refresh_moves_listings(app):
 def test_home_is_the_front_page_and_price_board_moves(app):
     c = app.test_client()
     front = c.get("/").get_data(as_text=True)
-    assert 'id="hm-map"' in front and 'class="tab active">Tổng quan</a>' in front
+    assert 'id="hm-map"' in front and active_tab(front) == "Tổng quan"
     board = c.get("/bang-gia").get_data(as_text=True)
-    assert 'id="grid"' in board and 'class="tab active">Bảng giá</a>' in board
+    assert 'id="grid"' in board and active_tab(board) == "Bảng giá"
     assert 'href="/bang-gia" title="Về bảng giá"' in c.get("/symbol/HOSE:VIC").get_data(as_text=True)
+
+
+# ---------- Bảng giá (/api/screener?market=vietnam) ----------
+def test_board_page_sorts_filters_and_pages():
+    stocks = [stock("ACB", 1.0, cap=3e12, ref=9900.0), stock("BID", -2.0, cap=None, ref=10200.0),
+              stock("VCB", 0.5, cap=5e12, exchange="UPCOM", ref=9950.0)]
+    desc = home.board_page(stocks, "market_cap", "desc", 1, 10)
+    assert desc["total"] == 3 and [r["symbol"] for r in desc["items"]] == ["VCB", "ACB", "BID"]  # thiếu vốn hóa luôn cuối
+    asc = home.board_page(stocks, "market_cap", "asc", 1, 10)
+    assert [r["symbol"] for r in asc["items"]] == ["ACB", "VCB", "BID"]
+    row = desc["items"][1]
+    assert row == {"ticker": "HOSE:ACB", "symbol": "ACB", "description": "ACB", "exchange": "HOSE", "price": 10000.0,
+                   "change_pct": 1.0, "change": 100.0, "volume": 1e6, "market_cap": 3e12, "group": "Ngân hàng", "currency": "VND"}
+    found = home.board_page(stocks, "change_pct", "desc", 1, 10, query=" c ")
+    assert found["total"] == 2 and [r["symbol"] for r in found["items"]] == ["ACB", "VCB"]  # chữ gõ nằm trong mã
+    page2 = home.board_page(stocks, "symbol", "asc", 2, 2)
+    assert page2["total"] == 3 and [r["symbol"] for r in page2["items"]] == ["VCB"]
+
+
+class BoardTV:
+    """TradingView giả cho Bảng giá, trang mã: tra mã nào cũng không ra (như mã mới niêm yết TradingView chưa thêm)."""
+
+    def __init__(self):
+        self.calls = []
+
+    def screener(self, **kw):
+        self.calls.append(kw)
+        return {"market": kw["market"], "total": 1221, "page": kw["page"], "limit": kw["limit"],
+                "items": [{"ticker": "HOSE:VIC", "symbol": "VIC"}]}
+
+    def symbol(self, ticker):
+        return None
+
+
+def test_price_board_lists_every_floor_from_vndirect(app):
+    tv = app.extensions["tradingview"] = BoardTV()
+    c = app.test_client()
+    data = c.get("/api/screener?market=vietnam&sort=change_pct&order=desc&limit=10").get_json()
+    assert (data["source"], data["session"], data["total"]) == ("VNDirect", "2026-12-24", 2) and not tv.calls
+    shs, vic = data["items"]
+    # SHS: sàn theo VNDirect (đã sang HOSE), tham chiếu 10 nghìn, đóng 10,2 nghìn -> +200 đồng, +2%; nhóm, P/E từ kho.
+    assert (shs["ticker"], shs["price"], shs["change"], shs["change_pct"], shs["group"]) == ("HOSE:SHS", 10200.0, 200.0, 2.0, "Chứng khoán")
+    assert (vic["ticker"], vic["change"], vic["market_cap"], vic["description"]) == ("HOSE:VIC", -300.0, 9e14, "Vingroup")
+    assert c.get("/api/screener?market=vietnam&q=sh").get_json()["total"] == 1
+    assert c.get("/api/screener?market=vietnam&sort=pe").status_code == 400
+    assert c.get("/api/screener?market=vietnam&order=up").status_code == 400
+
+
+def test_price_board_falls_back_to_tradingview_and_says_so(app):
+    tv = app.extensions["tradingview"] = BoardTV()
+    app.extensions["home"].history.down = True  # VNDirect lỗi, chưa có bản nào
+    data = app.test_client().get("/api/screener?market=vietnam&page=1&limit=25").get_json()
+    assert data["source"] == "TradingView" and "VNDirect đang lỗi" in data["fallback"] and data["total"] == 1221
+    assert tv.calls[0]["market"] == "vietnam" and data["items"][0]["group"] == "Họ Vin"
+
+
+def test_symbol_tradingview_lacks_comes_from_store_and_vndirect(app, monkeypatch):
+    app.extensions["tradingview"] = BoardTV()
+    c = app.test_client()
+    info = c.get("/api/symbol/HOSE:VIC").get_json()
+    assert (info["description"], info["group"], info["market_cap"], info["type"], info["currency"]) == ("Vingroup", "Họ Vin", 9e14, "stock", "VND")
+    # Giá phiên từ VNDirect (nghìn đồng -> đồng): tham chiếu 10.000, đóng 9.700, trần 99.000, sàn 1.000.
+    assert (info["price"], info["change"], info["change_pct"], info["ref"], info["ceiling"], info["floor"]) == (9700.0, -300.0, -3.0, 10000.0, 99000.0, 1000.0)
+    assert info["source"] == "VNDirect" and "TradingView chưa có mã này" in info["fallback"]
+    assert c.get("/api/symbol/HOSE:ZZZ").status_code == 404
+
+    finfo = [{"date": "2026-12-23", "open": 10, "high": 10.5, "low": 9.8, "close": 10, "adOpen": 10, "adHigh": 10.5, "adLow": 9.8,
+              "adClose": 10, "nmVolume": 1000.0, "ptVolume": 0.0}]
+    monkeypatch.setattr(app.extensions["history"], "_fetch_finfo", lambda symbol, start, end: finfo)
+    hist = c.get("/api/history/HOSE:VIC?resolution=D").get_json()
+    assert hist["count"] == 1 and hist["candles"][0]["close"] == 10000 and hist["source"] == "VNDirect"
+    assert c.get("/api/history/HOSE:ZZZ?resolution=D").status_code == 404
+
+    app.extensions["home"].history.down = True
+    app.extensions["home"]._cache.clear()
+    down = c.get("/api/symbol/HOSE:VIC").get_json()  # VNDirect lỗi: vẫn có tên, ngành, chỉ thiếu giá, và nói rõ
+    assert down["description"] == "Vingroup" and "price" not in down and "VNDirect đang lỗi" in down["fallback"]

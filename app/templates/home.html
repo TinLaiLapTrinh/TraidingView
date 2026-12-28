@@ -8,6 +8,7 @@
 {% endblock %}
 
 {% block content %}
+{% from "_skeleton.html" import rows %}
 {# Mỗi khối tải riêng từ /api/home/... (js/home.js): khối nào lỗi nguồn thì chỉ khối đó báo lỗi.
    Chấm .hm-dot (data-src = tên khối): xanh lá số mới, vàng nguồn lỗi (đang hiện số cũ), đỏ mất kết nối; khối không cần số
    trong phiên (lịch sự kiện) thì không có chấm. #}
@@ -65,7 +66,7 @@
           <button type="button" data-frame="mid">Trung hạn</button>
         </div>
       </header>
-      <div class="hm-heats" id="hm-mood"><p class="hm-wait">Đang tải…</p></div>
+      <div id="hm-mood"><p class="hm-wait">Đang tải…</p></div>
     </section>
 
     <section class="hm-card" aria-labelledby="hm-flow-h">
@@ -94,7 +95,7 @@
         <th title="Số mã tăng (gồm trần), đứng giá, giảm (gồm sàn)">Tăng · Đứng · Giảm</th>
         <th class="num">Trần / Sàn</th><th class="num" title="Khối ngoại mua trừ bán">Ngoại ròng</th>
       </tr></thead>
-      <tbody id="hm-floors"><tr><td class="empty" colspan="10">Đang tải…</td></tr></tbody>
+      <tbody id="hm-floors">{{ rows(4, 10, nums=(1, 2, 3, 4, 5, 6, 8, 9)) }}</tbody>
     </table></div>
     <p class="hm-warn" id="hm-floor-note" hidden></p>
   </section>

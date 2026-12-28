@@ -1,5 +1,7 @@
 """Test API/trang với nguồn dữ liệu được thay bằng bản giả (không gọi mạng)."""
 
+import re
+
 import pytest
 
 from app import create_app, db
@@ -103,16 +105,31 @@ def test_index_page_renders(client):
     assert client.get("/").status_code == 200
 
 
+def active_tab(html):
+    """Tên mục đang tô ở danh mục bên trái. Mỗi mục là biểu tượng SVG rồi <span class="tab-label">tên</span> (base.html)."""
+    found = re.search(r'class="tab active">.*?class="tab-label">([^<]*)<', html, re.S)
+    return found and found.group(1)
+
+
 def test_pages_use_left_side_nav_with_toggle(client):
-    # Các tab chức năng nằm trong danh mục bên trái, mở bằng nút ba gạch; không còn dải tab ngang dưới thanh trên cùng.
+    # Các tab chức năng nằm trong danh mục bên trái, mở rộng bằng nút tròn trên mép cột; không còn dải tab ngang dưới thanh trên cùng.
     html = client.get("/bang-gia").get_data(as_text=True)
     assert 'id="nav-toggle"' in html and 'aria-controls="side-nav"' in html
     assert '<nav class="side-nav" id="side-nav"' in html
-    assert 'class="tab active">Bảng giá</a>' in html
+    assert active_tab(html) == "Bảng giá"
     assert 'class="tabs"' not in html
+    # Bình thường chỉ hiện cột biểu tượng, nên mục nào cũng phải có biểu tượng lẫn tên (tên để rê chuột, trình đọc màn hình)
+    nav = re.search(r'<nav class="side-nav".*?</nav>', html, re.S).group(0)
+    items = re.findall(r'<a href="[^"]+" class="tab[^"]*">(.*?)</a>', nav, re.S)
+    assert len(items) >= 10
+    assert all('<svg class="tab-icon"' in item and 'class="tab-label">' in item for item in items)
 
 
-def test_symbol_page_history_mode_for_vietnam_exchanges(client):
+def test_symbol_page_history_mode_for_vietnam_exchanges(client, monkeypatch):
+    from app.services import store
+
+    # Không đọc DB trong .env: ở đó SHS đã sang HOSE (28/12/2026) nên /symbol/HNX:SHS chuyển hướng (test_home kiểm phần đó).
+    monkeypatch.setattr(store, "moved_tickers", lambda: {})
     for ticker in ("HOSE:VIC", "HNX:SHS", "UPCOM:HMS"):
         html = client.get(f"/symbol/{ticker}").get_data(as_text=True)
         assert 'id="hist-grid"' in html, ticker
@@ -177,7 +194,7 @@ def test_commodities_page_renders_with_its_tab(client):
     resp = client.get("/hang-hoa")
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    assert 'class="tab active">Hàng hóa</a>' in html
+    assert active_tab(html) == "Hàng hóa"
     assert "js/commodities.js" in html
     assert "refreshInterval: 5 " in html  # làm mới 5 giây (commodities.REFRESH_SECONDS), không theo REFRESH_INTERVAL
     assert "trễ 10–20 phút so với sàn gốc" in html
@@ -219,7 +236,10 @@ def test_quotes_validates_tickers(client):
     assert client.get("/api/quotes?symbols=VNM").status_code == 400
 
 
-def test_symbol_not_found_and_upstream_error(client):
+def test_symbol_not_found_and_upstream_error(client, monkeypatch):
+    from app.services import store
+
+    monkeypatch.setattr(store, "listing", lambda ticker: None)  # kho cũng không có (không đọc DB trong .env)
     assert client.get("/api/symbol/HOSE:NONE").status_code == 404
     res = client.get("/api/symbol/HOSE:BOOM")
     assert res.status_code == 502
@@ -249,6 +269,30 @@ def test_search_puts_exact_vietnamese_symbol_first(monkeypatch):
     found = [{"exchange": e, "symbol": s} for e, s in [("AMEX", "MWG"), ("BOATS", "MWG"), ("HOSE", "MWGX"), ("HOSE", "MWG")]]
     monkeypatch.setattr(tv, "_request", lambda *a, **k: found)
     assert [it["ticker"] for it in tv.search("mwg")] == ["HOSE:MWG", "AMEX:MWG", "BOATS:MWG", "HOSE:MWGX"]
+
+
+def test_tradingview_finds_moved_vn_symbols_under_their_old_floor(monkeypatch):
+    """28/12/2026: 299 mã HNX sang HOSE mà TradingView vẫn ghi HNX:SHS. Hỏi HOSE:SHS phải ra số của HNX:SHS, mang lại ticker
+    và sàn đã hỏi; `listed_as` ghi mã TradingView thực sự trả. Hỏi lại một lần cho mọi mã thiếu, chỉ mã sàn Việt Nam."""
+    tv = TradingViewClient(cache_ttl=0)
+    known = {"HNX:SHS": ["SHS", "CK SHS", 18000.0], "HOSE:FPT": ["FPT", "FPT Corp", 95000.0], "NASDAQ:AAPL": ["AAPL", "Apple", 250.0]}
+    asked = []
+
+    def fake(method, url, json=None, **kw):
+        asked.append(json["symbols"]["tickers"])
+        return {"data": [{"s": t, "d": known[t]} for t in json["symbols"]["tickers"] if t in known]}
+
+    monkeypatch.setattr(tv, "_request", fake)
+    rows = tv.quotes(["HOSE:SHS", "HOSE:FPT", "HOSE:ZZZ", "NASDAQ:AAPL", "NASDAQ:NONE"])
+    assert [(r["ticker"], r["price"]) for r in rows] == [("HOSE:FPT", 95000.0), ("NASDAQ:AAPL", 250.0), ("HOSE:SHS", 18000.0)]
+    assert (rows[2]["exchange"], rows[2]["listed_as"]) == ("HOSE", "HNX:SHS")
+    assert sorted(asked[1]) == ["HNX:SHS", "HNX:ZZZ", "UPCOM:SHS", "UPCOM:ZZZ"]  # mã nước ngoài không hỏi lại
+
+    asked.clear()
+    assert tv.symbol("HOSE:SHS")["listed_as"] == "HNX:SHS"
+    assert tv.symbol("HOSE:ZZZ") is None
+    assert tv.symbol("HOSE:FPT")["price"] == 95000.0 and tv.symbol("NASDAQ:NONE") is None
+    assert len(asked) == 6  # SHS, ZZZ hỏi hai lần; FPT, NONE một lần
 
 
 def test_unknown_api_route_returns_json_404(client):
@@ -447,7 +491,10 @@ def test_history_validation_errors(client):
     assert client.get("/api/history/VIC").status_code == 400  # thiếu tiền tố sàn
 
 
-def test_history_not_found_and_upstream_errors(client):
+def test_history_not_found_and_upstream_errors(client, monkeypatch):
+    from app.services import store
+
+    monkeypatch.setattr(store, "listing", lambda ticker: None)  # kho cũng không có (không đọc DB trong .env)
     assert client.get("/api/history/HOSE:NONE").status_code == 404
     # Giá điều chỉnh: finfo lỗi -> thử dchart, dchart cũng lỗi -> 502 với thông báo của dchart.
     res = client.get("/api/history/HOSE:ERR")

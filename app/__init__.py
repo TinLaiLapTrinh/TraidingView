@@ -163,6 +163,16 @@ def create_app(config_object="app.config.Config"):
     from .services.saved_filters import SavedFilters
 
     app.extensions["saved_filters"] = SavedFilters(app.instance_path)
+    # Có đăng nhập: mỗi client một bản bộ lọc đã lưu (instance/users/u<id>/); admin dùng bản chung ở trên.
+    from .services.saved_filters import SavedFilterBook
+
+    app.extensions["saved_filters_users"] = SavedFilterBook(app.instance_path)
+
+    # Đăng nhập Google (services/google_oauth.py): chỉ tạo đối tượng, gọi Google khi có người bấm nút. Thiếu khóa thì ẩn nút.
+    from .services.google_oauth import GoogleOAuth
+
+    app.extensions["google"] = GoogleOAuth(app.config["GOOGLE_CLIENT_ID"], app.config["GOOGLE_CLIENT_SECRET"],
+                                           timeout=app.config["REQUEST_TIMEOUT"])
 
     # Khung hạn mức rủi ro của trang Quản lý danh mục (instance/portfolio_limits.json, người dùng chốt 28/12/2026).
     from .services.clients import PortfolioLimits
@@ -227,13 +237,20 @@ def create_app(config_object="app.config.Config"):
             }
         }
 
+    from .routes import guard
+    from .routes.admin import bp as admin_bp
     from .routes.api import bp as api_bp
+    from .routes.auth import bp as auth_bp
     from .routes.pages import bp as pages_bp
     from .routes.portfolio import bp as portfolio_bp
 
     app.register_blueprint(pages_bp)
     app.register_blueprint(api_bp, url_prefix="/api")
     app.register_blueprint(portfolio_bp)  # trang /quan-ly-danh-muc và /api/portfolio/..., /api/clients...
+    app.register_blueprint(auth_bp)  # /dang-nhap, /dang-ky, /api/auth/..., /api/me/settings, /auth/google...
+    app.register_blueprint(admin_bp)  # /api/admin/..., Swagger /api/docs, /api/openapi.json (chỉ admin)
+    # Đăng nhập, phân quyền ở mọi yêu cầu (AUTH_ENABLED=0: không chặn gì). Xem routes/guard.py.
+    guard.install(app)
 
     # Đường dẫn file tĩnh kèm ?v=<giờ sửa file>: sửa JS, CSS xong thì trình duyệt tải bản mới ngay. Không có số này, trình duyệt
     # có thể dùng bản cũ trong bộ nhớ đệm cho vài file mà tải mới vài file khác, trang chạy lẫn hai phiên bản code.
@@ -276,6 +293,17 @@ def create_app(config_object="app.config.Config"):
     @app.errorhandler(ValueError)
     def handle_value_error(exc):
         return jsonify(error=str(exc)), 400
+
+    from .services.ai_quota import QuotaError
+    from .services.auth import AuthError
+
+    @app.errorhandler(AuthError)
+    def handle_auth_error(exc):
+        return jsonify(error=str(exc), code=exc.code), exc.status
+
+    @app.errorhandler(QuotaError)
+    def handle_quota(exc):
+        return jsonify(error=str(exc)), 429
 
     from .services.rrg import RrgError
 

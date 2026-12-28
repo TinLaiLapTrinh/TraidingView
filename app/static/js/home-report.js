@@ -247,7 +247,7 @@ const ReportCore = (() => {
       expiry: exp, days: Math.round((Date.parse(exp) - Date.parse(session)) / (DAY * 1000)) };
   }
 
-  /* Tâm lý ngắn hạn: chỉ PSY và Ulcer của VN-Index, VN30 (như trang chủ: người dùng bỏ đồng hồ và thành phần tham khảo 28/12/2026). */
+  /* Tâm lý ngắn hạn: PSY và Ulcer của VN-Index, VN30, mỗi phần một thanh (trang chủ dùng đồng hồ kim chỉ điểm trung bình hai phần). */
   function moodFacts(mood) {
     const f = mood && mood.frames && mood.frames.short;
     if (!f || !Array.isArray(f.gauges)) return null;

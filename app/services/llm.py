@@ -1,7 +1,8 @@
 """Nơi duy nhất gọi mô hình ngôn ngữ cho trợ lý AI: NVIDIA (API kiểu OpenAI) và Gemini (API gốc của Google).
 
 Hai client có cùng một hàm:
-    stream(model, system, messages, max_tokens, extra) -> từng đoạn chữ (str) ngay khi mô hình viết ra
+    stream(model, system, messages, max_tokens, extra, usage) -> từng đoạn chữ (str) ngay khi mô hình viết ra; usage (dict, tùy
+    chọn) được điền {prompt, output, total} số token nếu mô hình báo (hạn mức token mỗi tài khoản, services/ai_quota.py)
 messages: [{"role": "user" | "assistant", "content": str}]; system: lời dặn của trợ lý; extra: trường thêm vào thân yêu cầu
 (params của model trong MODELS, services/assistant.py).
 Lỗi mạng, khóa sai, hết hạn mức... đều thành LlmError với lời báo tiếng Việt để hiện cho người dùng.
@@ -164,7 +165,7 @@ class NvidiaClient(_Client):
 
     name = "NVIDIA"
 
-    def stream(self, model, system, messages, max_tokens=2048, extra=None):
+    def stream(self, model, system, messages, max_tokens=2048, extra=None, usage=None):
         payload = {
             "model": model,
             "messages": [{"role": "system", "content": system}, *messages],
@@ -179,6 +180,7 @@ class NvidiaClient(_Client):
         for chunk in self._chunks(_sse_data(self._lines(resp))):
             if chunk.get("error"):
                 raise LlmError(f"NVIDIA báo lỗi giữa chừng: {_error_text_of(chunk)}")
+            _usage(usage, chunk.get("usage"), "prompt_tokens", "completion_tokens", "total_tokens")
             for choice in chunk.get("choices") or []:
                 # reasoning_content (phần suy nghĩ của model) cố ý bỏ qua: chỉ lấy câu trả lời.
                 text = (choice.get("delta") or {}).get("content")
@@ -196,7 +198,7 @@ class GeminiClient(_Client):
 
     name = "Gemini"
 
-    def stream(self, model, system, messages, max_tokens=2048, extra=None):
+    def stream(self, model, system, messages, max_tokens=2048, extra=None, usage=None):
         payload = {
             **(extra or {}),
             "systemInstruction": {"parts": [{"text": system}]},
@@ -211,6 +213,8 @@ class GeminiClient(_Client):
         for chunk in self._chunks(_sse_data(self._lines(resp))):
             if chunk.get("error"):
                 raise LlmError(f"Gemini báo lỗi giữa chừng: {_error_text_of(chunk)}")
+            # usageMetadata có ở các sự kiện, sự kiện cuối là số đủ (gồm cả token suy nghĩ, cũng tính tiền)
+            _usage(usage, chunk.get("usageMetadata"), "promptTokenCount", "candidatesTokenCount", "totalTokenCount")
             blocked = (chunk.get("promptFeedback") or {}).get("blockReason")
             if blocked:
                 raise LlmError(f"Gemini từ chối trả lời ({blocked})")
@@ -218,6 +222,15 @@ class GeminiClient(_Client):
                 for part in (cand.get("content") or {}).get("parts") or []:
                     if part.get("text") and not part.get("thought"):  # thought: phần suy nghĩ, không hiện
                         yield part["text"]
+
+
+def _usage(out, data, prompt, output, total):
+    """Chép số token mô hình báo vào out (sự kiện sau ghi đè sự kiện trước: số cuối là số đủ)."""
+    if out is None or not isinstance(data, dict):
+        return
+    vals = {k: data.get(src) for k, src in (("prompt", prompt), ("output", output), ("total", total))}
+    if isinstance(vals["total"], int) and vals["total"] > 0:
+        out.update({k: v for k, v in vals.items() if isinstance(v, int)})
 
 
 def _error_text_of(chunk):

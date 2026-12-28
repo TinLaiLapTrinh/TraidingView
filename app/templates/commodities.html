@@ -2,6 +2,7 @@
 {% block title %}Hàng hóa · StockBoard{% endblock %}
 
 {% block content %}
+{% from "_skeleton.html" import rows %}
 <section class="filter-panel cm-panel">
   <div class="cm-top">
     <h2 class="filter-h">Giá hàng hóa thế giới (hợp đồng tương lai)</h2>
@@ -41,9 +42,7 @@
         <th title="Cổ phiếu Việt Nam liên quan, chỉ để tham khảo">Cổ phiếu liên quan</th>
       </tr>
     </thead>
-    <tbody id="cm-rows">
-      <tr><td class="empty" colspan="12">Đang tải…</td></tr>
-    </tbody>
+    <tbody id="cm-rows">{{ rows(10, 12, nums=(1, 3, 4, 5, 7, 8, 9)) }}</tbody>
   </table>
 </div>
 

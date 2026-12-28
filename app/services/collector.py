@@ -157,8 +157,14 @@ _FUND_COLUMNS = {
 
 
 def refresh_fundamentals(tv, market="vietnam", page_limit=100, throttle=0.2):
-    """Lấy dữ liệu cơ bản/định giá của cả thị trường (TradingView) -> bảng fundamentals."""
+    """Lấy dữ liệu cơ bản/định giá của cả thị trường (TradingView) -> bảng fundamentals.
+
+    Thị trường Việt Nam: ghi theo sàn đang niêm yết trong kho (VNDirect), không theo sàn TradingView ghi. Ngày 28/12/2026 có
+    299 mã HNX sang HOSE mà TradingView vẫn ghi HNX:SHS: ghi theo đó thì dòng HOSE:SHS (bảng giá, bộ lọc đọc) đứng yên ở số cũ.
+    Mã chứng khoán VN không trùng giữa các sàn nên khớp theo mã trần là đúng công ty; dòng đúng sàn (nếu TradingView có cả
+    hai) được ưu tiên."""
     tv_cols = list(_FUND_COLUMNS)
+    listed = store.listed_tickers() if market == "vietnam" else {}
     collected = {}
     page = 1
     while True:
@@ -169,6 +175,10 @@ def refresh_fundamentals(tv, market="vietnam", page_limit=100, throttle=0.2):
             ticker = r.get("ticker")
             if not ticker or ":" not in ticker:
                 continue
+            target = listed.get(ticker.split(":", 1)[1], ticker)
+            if target != ticker and target in collected:
+                continue  # đã có dòng đúng sàn (hoặc một dòng sàn cũ khác) của mã này
+            ticker = target
             rec = {"ticker": ticker}
             for tv_name, our in _FUND_COLUMNS.items():
                 rec[our] = r.get(tv_name)

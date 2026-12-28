@@ -2,6 +2,7 @@
 {% block title %}RRG ngành · StockBoard{% endblock %}
 
 {% block content %}
+{% from "_skeleton.html" import rows %}
 <section class="filter-panel rrg-panel">
   <div class="rrg-top">
     <h2 class="filter-h">Vòng quay sức mạnh tương đối (RRG) so với VNINDEX</h2>
@@ -94,7 +95,7 @@
         <th class="num" id="rrg-col-extra">Số mã</th>
       </tr>
     </thead>
-    <tbody id="rrg-rows"></tbody>
+    <tbody id="rrg-rows">{{ rows(8, 8, nums=(2, 3, 4, 5, 6, 7)) }}</tbody>
   </table>
 </div>
 {% endblock %}
