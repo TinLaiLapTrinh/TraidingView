@@ -31,6 +31,25 @@ NEWS_URL = "https://api-finfo.vndirect.com.vn/v4/news"
 NEWS_FIELDS = "newsTitle,newsAbstract,newsGroup,newsSource,newsDate,newsTime,newsUrl,dstockUrl,thumbnailUrl,tagCodes,attachments,locale"
 # Trang chủ (services/home.py, đối chiếu phiên 24/12/2026): số liệu từng sàn theo ngày, có cả phiên đang chạy.
 MARKET_PRICES_URL = "https://api-finfo.vndirect.com.vn/v4/vnmarket_prices"
+# Phái sinh cho ảnh bản tin (đo 27/12/2026, phiên 25/12): derivative_prices trả từng hợp đồng tương lai (type FU, ~14 hợp đồng
+# mỗi phiên, có sau phiên khoảng 15h12) gồm mã KRX (41I1H1000) và mã chung (deriCode VN30F1M); giá theo điểm, OI và nmVolume
+# theo hợp đồng, nmValue theo đồng giá trị danh nghĩa (VN30F1M 25/12: 1.672 điểm, OI 36.888, 231.653 HĐ). foreigns với type FU
+# trả khối ngoại từng hợp đồng theo cùng mã KRX, KL theo hợp đồng, giá trị theo đồng (25/12: 41I1H1000 ròng +1.178 HĐ, +197,2
+# tỷ). Không dùng mã gộp FU_HNX: nó cộng cả VN100 và trái phiếu (25/12: +1.174 so với +1.176 của riêng VN30). VNDirect không
+# có số tự doanh hay nhà đầu tư cá nhân trên phái sinh (proprietary_trading trả rỗng với mã hợp đồng).
+DERIVATIVE_PRICES_URL = "https://api-finfo.vndirect.com.vn/v4/derivative_prices"
+FUTURES_FIELDS = "code,deriCode,date,close,change,openInterest,nmVolume,nmValue"
+# BCTC, hồ sơ, cổ đông (tab Tài chính của thanh thông tin, báo cáo doanh nghiệp; services/financials.py tính). Đo 27/12/2026:
+# financial_models trả tên từng dòng theo mẫu BCTC của mã (doanh nghiệp thường 1/2/3, ngân hàng 101/102/103, chứng khoán 89/90/91 hoặc
+# 201/202/203, bảo hiểm 411/412/413); financial_statements trả số theo đồng, lọc được theo itemCode và fiscalDate; ratios trả lịch sử
+# P/E, P/B theo ngày (PNJ có từ 2021). Số liệu chỉ đổi khi doanh nghiệp công bố BCTC: giữ FIN_TTL giây.
+FIN_MODELS_URL = "https://api-finfo.vndirect.com.vn/v4/financial_models"
+FIN_STATEMENTS_URL = "https://api-finfo.vndirect.com.vn/v4/financial_statements"
+RATIOS_URL = "https://api-finfo.vndirect.com.vn/v4/ratios"
+PROFILES_URL = "https://api-finfo.vndirect.com.vn/v4/company_profiles"
+SHAREHOLDERS_URL = "https://api-finfo.vndirect.com.vn/v4/shareholders"
+FIN_TTL = 6 * 3600
+FIN_KINDS = ("BALANCESHEET", "INCOME", "CASHFLOW")  # modelTypeName của ba báo cáo chính (bỏ thuyết minh, chỉ tiêu tóm tắt)
 FINFO_PAGE_SIZE = 5000
 SESSION_PAGE_SIZE = 5000  # một phiên cả ba sàn (~1.540 mã; khối ngoại kèm chứng quyền ~2.800 dòng)
 FINFO_MAX_PAGES = 5
@@ -73,6 +92,7 @@ class HistoryClient:
         self.timeout = timeout
         # Mỗi mục có thể là hàng nghìn nến nên giới hạn số mục để tiết kiệm RAM.
         self._cache = TTLCache(cache_ttl, max_entries=100)
+        self._slow = TTLCache(FIN_TTL, max_entries=300)  # BCTC, hồ sơ, rổ chỉ số: đổi theo quý, không theo phút
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": "Mozilla/5.0 (StockBoard)"})
 
@@ -393,6 +413,13 @@ class HistoryClient:
         raw = self._get_json(FOREIGNS_URL, {"q": f"tradingDate:{day}~type:STOCK", "size": SESSION_PAGE_SIZE})
         return {r["code"]: r["netVal"] for r in raw.get("data") or [] if r.get("code") and self._num(r.get("netVal")) is not None}
 
+    def proprietary_day(self, day):
+        """{mã: tự doanh công ty chứng khoán mua ròng (đồng)} của mọi cổ phiếu trong một phiên đã công bố (ISO). Nguồn công bố sau
+        phiên và chỉ có mã tự doanh có giao dịch (25/12/2026: 68 mã, HOSE −67,9 tỷ; HCM −412 tỷ gồm cả thỏa thuận)."""
+        raw = self._get_json(PROPRIETARY_URL, {"q": f"date:{day}~type:STOCK", "size": SESSION_PAGE_SIZE})
+        return {r["code"]: self._num(r.get("netVal")) for r in raw.get("data") or []
+                if r.get("code") and r.get("date") == day and self._num(r.get("netVal")) is not None}
+
     def foreign_by_floor(self, size=9):
         """{(sàn, ngày): khối ngoại mua ròng (đồng)} của cổ phiếu từng sàn, vài phiên gần nhất."""
         raw = self._get_json(
@@ -400,10 +427,179 @@ class HistoryClient:
         )
         return {(r["floor"], r["tradingDate"]): self._num(r.get("netVal")) for r in raw.get("data") or [] if r.get("tradingDate")}
 
+    def futures_prices(self, since):
+        """Mọi hợp đồng tương lai từ ngày since (ISO) tới nay, mới -> cũ: [{code, deri_code, date, close (điểm), change,
+        open_interest, volume (hợp đồng), value (đồng, giá trị danh nghĩa)}]."""
+
+        def fetch():
+            rows = self._all_pages(DERIVATIVE_PRICES_URL, {"q": f"type:FU~date:gte:{since}", "sort": "date:desc",
+                                                           "size": SESSION_PAGE_SIZE, "fields": FUTURES_FIELDS})
+            return [
+                {
+                    "code": r["code"], "deri_code": r.get("deriCode") or "", "date": r["date"],
+                    "close": self._num(r.get("close")), "change": self._num(r.get("change")),
+                    "open_interest": self._int(r.get("openInterest")), "volume": self._int(r.get("nmVolume")),
+                    "value": self._num(r.get("nmValue")),
+                }
+                for r in rows if r.get("code") and r.get("date")
+            ]
+
+        return self._cached(("futures", since), fetch)
+
+    def futures_foreign(self, since):
+        """Khối ngoại mua bán từng hợp đồng tương lai từ ngày since (ISO), mới -> cũ: [{code (mã KRX), date, buy_volume,
+        sell_volume, net_volume (hợp đồng), net_value (đồng)}]."""
+
+        def fetch():
+            rows = self._all_pages(FOREIGNS_URL, {"q": f"type:FU~tradingDate:gte:{since}", "sort": "tradingDate:desc",
+                                                  "size": SESSION_PAGE_SIZE})
+            return [
+                {
+                    "code": r["code"], "date": r["tradingDate"], "buy_volume": self._int(r.get("buyVol")),
+                    "sell_volume": self._int(r.get("sellVol")), "net_volume": self._int(r.get("netVol")),
+                    "net_value": self._num(r.get("netVal")),
+                }
+                for r in rows if r.get("code") and r.get("tradingDate")
+            ]
+
+        return self._cached(("futures_foreign", since), fetch)
+
     def ratios_cached(self, code, ratio_codes):
         """ratios_latest giữ trong cache (thanh thông tin hỏi lại mỗi lần đổi mã)."""
         codes = tuple(ratio_codes)
         return self._cached(("ratios", code, codes), lambda: self.ratios_latest(code, codes))
+
+    # ---------- BCTC, hồ sơ doanh nghiệp (services/financials.py tính, ở đây chỉ gọi mạng) ----------
+    def _slow_cached(self, key, fetch):
+        hit = self._slow.get(key)
+        if hit is None:
+            hit = fetch()
+            self._slow.set(key, hit)
+        return hit
+
+    def _all_pages(self, url, params):
+        rows = []
+        for page in range(1, FINFO_MAX_PAGES + 1):
+            raw = self._get_json(url, {**params, "page": page})
+            rows.extend(raw.get("data") or [])
+            if page >= (raw.get("totalPages") or 1):
+                break
+        return rows
+
+    def financial_models(self, code):
+        """Các dòng của ba báo cáo theo mẫu BCTC của mã: [{model, kind, form, note, item, name, level, order}]. kind là
+        BALANCESHEET, INCOME hoặc CASHFLOW; một loại có thể có vài mẫu (ngân hàng 101 và 111), services/financials.py chọn mẫu
+        có số."""
+
+        def fetch():
+            rows = self._all_pages(FIN_MODELS_URL, {"q": f"codeList:{code}~displayLevel:0,1,2,3", "sort": "displayOrder:asc",
+                                                   "size": 2000})
+            out = []
+            for r in rows:
+                codes = str(r.get("codeList") or "").split(",")
+                if r.get("modelTypeName") not in FIN_KINDS or code not in codes or r.get("itemCode") is None:
+                    continue  # codeList:PNJ còn khớp mẫu của mã khác bắt đầu bằng PNJ: lọc lại cho đúng mã
+                out.append({
+                    "model": int(r["modelType"]), "kind": r["modelTypeName"], "form": r.get("companyForm") or "",
+                    "note": r.get("note") or "", "item": int(r["itemCode"]), "name": (r.get("itemVnName") or "").strip(),
+                    "level": int(r.get("displayLevel") or 0), "order": float(r.get("displayOrder") or 0),
+                })
+            return out
+
+        return self._slow_cached(("fin_models", code), fetch)
+
+    def fiscal_dates(self, code, report_type="QUARTER", count=9, model_types=()):
+        """Ngày kết thúc của `count` kỳ BCTC gần nhất (mới -> cũ), dò theo dòng tổng tài sản (12700, có ở mọi mẫu)."""
+        types = ",".join(str(m) for m in model_types) if model_types else "1,89,101,201,411"
+
+        def fetch():
+            raw = self._get_json(FIN_STATEMENTS_URL, {
+                "q": f"code:{code}~reportType:{report_type}~modelType:{types}~itemCode:12700",
+                "sort": "fiscalDate:desc", "size": count * 3, "fields": "fiscalDate,numericValue"})
+            dates = []
+            for r in raw.get("data") or []:
+                d = r.get("fiscalDate")
+                if d and d not in dates and self._num(r.get("numericValue")):
+                    dates.append(d)
+            return dates[:count]
+
+        return self._slow_cached(("fin_dates", code, report_type, count, types), fetch)
+
+    def financial_rows(self, code, report_type, model_types, dates, items=None):
+        """Số liệu BCTC (đồng): [{model, item, date, value}]. items: chỉ lấy các itemCode này (nhẹ hơn khi cần lịch sử dài)."""
+        if not dates or not model_types:
+            return []
+        q = (f"code:{code}~reportType:{report_type}~modelType:{','.join(str(m) for m in sorted(model_types))}"
+             f"~fiscalDate:{','.join(sorted(dates))}")
+        if items:
+            q += "~itemCode:" + ",".join(str(i) for i in sorted(items))
+
+        def fetch():
+            rows = self._all_pages(FIN_STATEMENTS_URL, {"q": q, "size": 5000, "fields": "itemCode,numericValue,modelType,fiscalDate"})
+            return [
+                {"model": int(r["modelType"]), "item": int(r["itemCode"]), "date": r["fiscalDate"], "value": self._num(r.get("numericValue"))}
+                for r in rows if r.get("fiscalDate") and r.get("itemCode") is not None and r.get("modelType") is not None
+            ]
+
+        return self._slow_cached(("fin_rows", q), fetch)
+
+    def ratio_history(self, code, ratio_codes, since):
+        """Lịch sử theo ngày của các chỉ số VNDirect (P/E, P/B...): {ratioCode: [(ngày ISO, giá trị)] cũ -> mới}."""
+        codes = tuple(ratio_codes)
+
+        def fetch():
+            rows = self._all_pages(RATIOS_URL, {"q": f"code:{code}~ratioCode:{','.join(codes)}~reportDate:gte:{since}",
+                                               "sort": "reportDate:asc", "size": 5000, "fields": "ratioCode,reportDate,value"})
+            out = {c: [] for c in codes}
+            for r in rows:
+                v = self._num(r.get("value"))
+                if r.get("ratioCode") in out and r.get("reportDate") and v is not None:
+                    out[r["ratioCode"]].append((r["reportDate"], v))
+            return {c: sorted(v) for c, v in out.items()}
+
+        return self._slow_cached(("ratio_hist", code, codes, since), fetch)
+
+    def company_profile(self, code):
+        """Hồ sơ doanh nghiệp (bản ghi gốc VNDirect: vnName, foundDate, employees, vnSummary, website...) và thông tin niêm yết
+        (listedDate, companyName, faceValue). {} nếu nguồn không có."""
+
+        def fetch():
+            prof = (self._get_json(PROFILES_URL, {"q": f"code:{code}"}).get("data") or [{}])[0]
+            stock = (self._get_json(STOCKS_URL, {"q": f"code:{code}"}).get("data") or [{}])[0]
+            return {**stock, **prof}
+
+        return self._slow_cached(("profile", code), fetch)
+
+    def shareholders(self, code):
+        """Cổ đông, người nội bộ và người liên quan: [{name, kind (COMPANY/PERSON), role, shares, pct (%), date}], % giảm dần.
+
+        Nguồn giữ cả các lần cập nhật cũ (PNJ đo 27/12/2026: 113 dòng cho ~70 người, không sắp thì mỗi lần gọi trả 60 dòng khác
+        nhau): đọc hết các trang rồi mỗi người (tên + vai trò) giữ lần cập nhật mới nhất."""
+
+        def fetch():
+            latest = {}
+            for r in self._all_pages(SHAREHOLDERS_URL, {"q": f"code:{code}", "sort": "effectiveDate:desc", "size": 200}):
+                pct = self._num(r.get("ownershipPct"))
+                name = (r.get("shareholderName") or "").strip()
+                if not name or pct is None:
+                    continue
+                row = {"name": name, "kind": r.get("shareholderType") or "", "role": r.get("roleType") or "",
+                       "shares": self._num(r.get("numberOfShares")), "pct": pct, "date": r.get("effectiveDate")}
+                key = (name.lower(), row["role"])
+                if key not in latest or str(row["date"] or "") > str(latest[key]["date"] or ""):
+                    latest[key] = row
+            return sorted(latest.values(), key=lambda r: -r["pct"])
+
+        return self._slow_cached(("holders", code), fetch)
+
+    def index_members(self, index_code):
+        """Mã trong rổ chỉ số (VNDirect chỉ có VN30, đo 27/12/2026: VNMID, VNSML, VN100 trả rỗng): [mã trần]."""
+
+        def fetch():
+            raw = self._get_json(STOCKS_URL, {"q": f"indexCode:{index_code}~status:LISTED", "fields": "code", "size": 200})
+            return sorted({r["code"] for r in raw.get("data") or [] if r.get("code")})
+
+        return self._slow_cached(("members", index_code), fetch)
 
     # ---------- Public API ----------
     def candles(self, symbol, resolution="D", start=None, end=None, *, is_index=False, adjusted=True):

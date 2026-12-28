@@ -15,8 +15,10 @@
  *   - Dòng tiền: CMF 20 phiên và tỉ lệ KL phiên tăng / phiên giảm.
  *   Tổng = 6 phiếu cộng lại (−6 tới +6); tổng 0 thì chưa nghiêng bên nào.
  *
- * Vùng vận động: khoảng chứa p.cover% (mặc định 80%) kịch bản của Ichimoku dự phóng ở từng nến (plot priceRange của nó).
- * Mũi tên giá: Ichimoku dự phóng tự vẽ (pricePath); ở đây chỉ ghi mũi tên chính fc.dest[0] lên ô nhỏ và bảng.
+ * Vùng vận động: khoảng chứa p.cover% (mặc định 80%) kịch bản của Ichimoku dự phóng ở từng nến.
+ * Dự đoán AI (người dùng 28/12/2026): biểu đồ vẽ đường tím và dải tím (±0,67σ) thay cho mũi tên giá và vùng vận động trắng, nên ô nhỏ ghi giá
+ *   của đường tím ở phiên N (fc.ai, xem aiShapes trong ichimoku-forecast.js) thay cho mũi tên chính và vùng vận động. Chưa có đường
+ *   AI (đang tải, khung khác Ngày) thì ghi vùng vận động như trước; mũi tên giá không còn dòng nào vì không còn vẽ.
  *
  * Đo trên 120 mã thanh khoản, khung Ngày, mỗi phiên một mẫu từ 01/2020 tới 12/2026 (193 nghìn mẫu, script nghiên cứu ngoài repo):
  *   hướng gộp đúng chiều 49–50% ở cả 5, 10, 15, 20 phiên, không hơn tung đồng xu; phiên nhiều phiếu đồng thuận cũng vậy.
@@ -664,16 +666,16 @@
     const digits = candles.slice(-20).every((x) => Number.isInteger(x.close)) ? 0 : 2;
     const ml = learned(candles, vni, res, digits);
     return {
-      info: { res, votes: v, f, market: gr.market, price, range: { from: end.from, to: end.to, mid: mid(end) }, dest, hit: fc.hit || null, measured, digits, ml },
+      info: { res, votes: v, f, market: gr.market, price, range: { from: end.from, to: end.to, mid: mid(end) }, dest, hit: fc.hit || null, measured, digits, ml, ai: fc.ai || null },
     };
   }
 
+  const num = (x) => x.toLocaleString("vi-VN", { maximumFractionDigits: 2 }); // số đo % kiểu 4,82
+
   /* Dòng gửi trợ lý AI (phần "Hướng gộp StockBoard"). o: outlook(...).info. */
-  // Mũi tên giá chính: trúng khi giá đóng cửa nến thứ N trong [X/(1+sai số), X/(1−sai số)] (ichimoku-forecast.js, destinations).
-  const hitBand = (x, p) => [x / (1 + (p.tol ?? 3) / 100), x / (1 - (p.tol ?? 3) / 100)];
 
   function rows(o, p) {
-    const { votes: v, f, range, dest, hit, measured, digits } = o;
+    const { votes: v, f, range, measured, digits, ai } = o;
     const price = (x) => money(x, digits);
     const word = (x) => (x > 0 ? "tăng" : x < 0 ? "giảm" : "0");
     const out = [
@@ -684,12 +686,12 @@
       },
       { label: `Vùng vận động (${p.cover ?? 80}% kịch bản)`, text: `${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}` },
     ];
-    if (dest) {
-      const [lo, hi] = hitBand(dest.price, p);
-      const was = hit ? `; đo trên quá khứ mũi tên chính trúng ${hit[0]}/100 lần, đoán giá đứng yên ${hit[1]}/100` : "";
+    if (ai) {
+      const band = ai.band ? `, dải ${ai.sigma || "tím"} ${ai.money(ai.band[0])} – ${ai.money(ai.band[1])}` : "";
+      const was = ai.measured ? `; đo trên 120 mã đường lệch trung bình ${num(ai.measured[0])}% giá, đoán giá đứng yên ${num(ai.measured[1])}%` : "";
       out.push({
-        label: `Mũi tên giá chính (giá phiên ${p.ahead}, ±${p.tol ?? 3}%)`,
-        text: `${price(dest.price)}, khả năng trúng khoảng ${Math.round(dest.chance * 20) * 5}% (trúng khi đóng cửa trong ${price(lo)} – ${price(hi)})${was}`,
+        label: `Dự đoán AI (đường tím, phiên ${ai.n})`,
+        text: `${ai.money(ai.price)} (${ai.pct})${band}. ${ai.legs.map((l) => l.text).join(" ")}${was}`,
       });
     }
     if (v.dir) out.push({ label: "Nhận định sai khi", text: `đóng cửa ${v.dir > 0 ? `dưới ${price(range.from)}` : `trên ${price(range.to)}`}` });
@@ -707,28 +709,32 @@
 
   /* Ô nhỏ trên biểu đồ: { tone, title, lines, foot, rows }; rows là dòng gửi trợ lý AI, ô không hiện. o: outlook(...).info. */
   function card(o, p) {
-    const { votes: v, f, range, dest, measured, res, digits } = o;
+    const { votes: v, f, range, measured, res, digits, ai } = o;
     const price = (x) => money(x, digits);
     const chips = [
       `Ichimoku ${arrow(v.ichimoku)}`, `Wyckoff ${arrow(v.wyckoff)}`, `PA ${arrow(v.pa)}`,
       `Fib ${arrow(v.fib)}`, `Chỉ báo ${arrow(v.indicators)}`, `Dòng tiền ${arrow(v.flow)}`,
     ].join(" · ");
     const notes = [paNote(f), wyckoffNote(f, v) || marketNote(o.market)].filter(Boolean);
-    const band = dest ? hitBand(dest.price, p) : null;
-    const aim = dest ? `Mũi tên giá: phiên ${p.ahead} quanh ${price(dest.price)}, khả năng trúng ±${p.tol ?? 3}% ≈${Math.round(dest.chance * 20) * 5}%` : null;
-    const watch = band
-      ? `Theo dõi: phiên ${p.ahead} đóng cửa trong ${price(band[0])} – ${price(band[1])} là trúng; ngoài ${price(range.from)} – ${price(range.to)} là ra khỏi vùng vận động`
+    // Có đường Dự đoán AI thì ô nhỏ ghi theo đường tím và dải tím đang vẽ; chưa có thì ghi vùng vận động (không vẽ) như trước.
+    const aim = ai
+      ? `Dự đoán AI: phiên ${ai.n} quanh ${ai.money(ai.price)} (${ai.pct})` + (ai.band ? `, dải tím ${ai.money(ai.band[0])} – ${ai.money(ai.band[1])}` : "")
+      : null;
+    const watch = ai
+      ? `Theo dõi: dải tím chỉ chứa giá ${ai.measured ? `khoảng ${ai.measured[3]}/100 lần` : "khoảng 1/3 số lần"}; giá đi xa hẳn khỏi dải là đường AI đã sai` // ±0,67σ, người dùng chọn 28/12/2026
       : `Theo dõi: giá trong ${price(range.from)} – ${price(range.to)}; ra khỏi vùng mới rõ hướng`;
-    const foot = measured
-      ? `Đo 2020–2026: đúng chiều ~50/100, vùng chứa giá ${measured.band}/100. Chỉ tham khảo.`
-      : `${res === "D" ? `Tầm ${p.ahead} phiên` : "Khung này"} chưa đo; khung Ngày đúng chiều ~50/100. Chỉ tham khảo.`;
+    const foot = ai && ai.measured
+      ? `Đo: hướng gộp đúng chiều ~50/100; đường AI lệch ${num(ai.measured[0])}% (đứng yên ${num(ai.measured[1])}%). Chỉ tham khảo.`
+      : measured
+        ? `Đo 2020–2026: đúng chiều ~50/100, vùng chứa giá ${measured.band}/100. Chỉ tham khảo.`
+        : `${res === "D" ? `Tầm ${p.ahead} phiên` : "Khung này"} chưa đo; khung Ngày đúng chiều ~50/100. Chỉ tham khảo.`;
     const mlText = learnedLine(o.ml, digits);
-    const zone = `Vùng vận động: ${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}`;
+    const zone = ai ? null : `Vùng vận động: ${price(range.from)} – ${price(range.to)}, giữa ${price(range.mid)}`;
     const strong = o.ml && o.ml.strong; // học máy tin cao là số đáng tin nhất trên ô: đặt lên đầu
     return {
       tone: v.dir,
       title: `${arrow(v.dir)} Tổng hợp ${p.ahead} phiên: ${leanText(v.dir)} ${score(v.total)}`,
-      lines: [...(strong ? [mlText] : []), ...(aim ? [aim] : []), zone, chips, ...notes, watch, ...(mlText && !strong ? [mlText] : [])],
+      lines: [...(strong ? [mlText] : []), ...(aim ? [aim] : []), ...(zone ? [zone] : []), chips, ...notes, watch, ...(mlText && !strong ? [mlText] : [])],
       foot,
       ask: "Hỏi AI", // nút mở trợ lý AI phân tích dự phóng này (host chỉ hiện khi trợ lý đang bật)
       rows: rows(o, p),

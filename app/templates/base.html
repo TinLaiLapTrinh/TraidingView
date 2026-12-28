@@ -26,6 +26,8 @@
       <input id="global-search" type="search" placeholder="Tìm mã, chỉ số, ngành (VNM, VN30, BĐS...)" autocomplete="off">
       <ul id="search-results" class="search-results" hidden></ul>
     </div>
+    {# Nút riêng của từng trang trên thanh này (trang chủ: Xuất ảnh bản tin) #}
+    {% block topbar_actions %}{% endblock %}
     <span id="rt-status" class="rt-badge" hidden></span>
     <span class="topbar-note muted">{{ "Giá VN realtime: DNSE · Còn lại: TradingView" if realtime.enabled else "Dữ liệu từ TradingView" }}</span>
     {# Nút gạt giao diện: gạt sang phải là nền sáng. Trang biểu đồ toàn màn hình mang nút này lên dải tab (history-chart.js) #}
@@ -50,8 +52,9 @@
     <a href="{{ url_for('pages.commodities_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.commodities_page' else '' }}">Hàng hóa</a>
     <a href="{{ url_for('pages.rates_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.rates_page' else '' }}">Lãi suất</a>
     <a href="{{ url_for('portfolio.page') }}" class="tab{{ ' active' if request.endpoint == 'portfolio.page' else '' }}">Quản lý danh mục</a>
-    {# Tin tức ghim ở cuối danh mục, sát đáy thanh (người dùng yêu cầu 26/12/2026): mục mới thêm vào danh mục đặt TRÊN dòng này #}
-    <a href="{{ url_for('pages.news_page') }}" class="tab tab-pin{{ ' active' if request.endpoint == 'pages.news_page' else '' }}">Tin tức</a>
+    <a href="{{ url_for('pages.news_page') }}" class="tab{{ ' active' if request.endpoint == 'pages.news_page' else '' }}">Tin tức</a>
+    {# Đáy thanh để trống, có vạch ngăn: chỗ dành cho phần tài khoản sau này (người dùng yêu cầu 28/12/2026). Mục mới thêm vào danh mục đặt TRÊN dòng này #}
+    <div class="side-nav-account" aria-hidden="true"></div>
   </nav>
 
   <main class="container">

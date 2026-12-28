@@ -29,6 +29,8 @@ def warm_up():
     steps = (
         ("đuôi nến bộ lọc", lambda: app.extensions["filter_data"].tails()),
         ("trang chủ", lambda: app.extensions["home"].warm()),
+        # Lần đầu (chưa có instance/market_mood.json) đọc ~6 năm nến cả sàn, 1–2 phút; sau đó chỉ nạp file.
+        ("tâm lý thị trường", lambda: app.extensions["market_mood"].warm()),
         ("RRG", lambda: app.extensions["rrg"].warm()),
         ("tin tức", lambda: app.extensions["news"].latest()),
     )

@@ -12,7 +12,7 @@ Mục xếp theo đường đi của lãi suất: NHNN điều hành -> thị tr
 hàng thương mại -> Mỹ, thế giới.
 
 Đơn vị: mức lãi suất là %/năm; mọi thay đổi và chênh lệch là điểm cơ bản (bp, 1 bp = 0,01 điểm %); khối lượng OMO là tỷ
-đồng. Thời gian là unix giây, 00:00 UTC của ngày (như nến ngày của app).
+đồng. Ngoại lệ: chỉ số DXY (kiểu "index") tính bằng điểm, thay đổi cũng bằng điểm (xem ``unit`` trong KINDS, ``delta``). Thời gian là unix giây, 00:00 UTC của ngày (như nến ngày của app).
 """
 
 import math
@@ -35,20 +35,27 @@ GROUPS = (
      "Lợi suất thứ cấp (cập nhật trong phiên) và lãi suất trúng thầu sơ cấp (HNX): mặt bằng lãi suất dài hạn, phi rủi ro."),
     ("ngan-hang", "Ngân hàng thương mại",
      "Lãi suất cho vay bình quân ngân hàng tự công bố hằng tháng; lãi suất tiết kiệm từng ngân hàng ở bảng bên dưới."),
-    ("my", "Mỹ", "Lãi suất FED và lợi suất trái phiếu Mỹ: ảnh hưởng tỷ giá USD/VND và dòng vốn ngoại."),
+    ("my", "Mỹ", "Lãi suất FED, lợi suất trái phiếu Mỹ và chỉ số đô la DXY: ảnh hưởng tỷ giá USD/VND và dòng vốn ngoại."),
     ("the-gioi", "Thế giới", "Lãi suất điều hành và lợi suất 10 năm của các nền kinh tế lớn, khu vực."),
 )
 
 # Kiểu số liệu: step = vẽ bậc thang (mức giữ tới lần đổi sau); prev = so với gì (None: so với mức trước lần đổi gần
-# nhất); digits = số lẻ khi hiện; live = có số realtime (QuoteStream).
+# nhất); digits = số lẻ khi hiện; live = có số realtime (QuoteStream); unit = đơn vị của mức: "%" (thay đổi tính bằng
+# bp) hoặc "điểm" (chỉ số; thay đổi tính bằng điểm, không đổi ra bp). Giao diện vẽ đường khác đơn vị ở khung riêng.
+# market = giá thị trường TradingView: nến có mở/cao/thấp/đóng thật và có nến trong ngày (khung INTRADAY); loại khác chỉ có
+# một số mỗi ngày (hoặc mỗi lần công bố) nên chỉ có khung ngày, tuần, tháng.
 KINDS = {
-    "bond": {"step": False, "prev": "Phiên trước", "digits": 3, "live": True},  # lợi suất TradingView
-    "macro": {"step": True, "prev": None, "digits": 2, "live": True},  # số công bố theo kỳ, TradingView (ECONOMICS)
-    "policy": {"step": True, "prev": None, "digits": 2, "live": False},  # NHNN ấn định, OMO: mức giữ tới lần đổi
-    "daily": {"step": False, "prev": "Phiên trước", "digits": 2, "live": False},  # bình quân mỗi ngày (liên ngân hàng)
-    "auction": {"step": False, "prev": "Phiên đấu thầu trước", "digits": 2, "live": False},  # trúng thầu TPCP
-    "monthly": {"step": False, "prev": "Tháng trước", "digits": 2, "live": False},  # ngân hàng công bố mỗi tháng
+    "bond": {"step": False, "prev": "Phiên trước", "digits": 3, "live": True, "unit": "%", "market": True},  # lợi suất
+    "macro": {"step": True, "prev": None, "digits": 2, "live": True, "unit": "%", "market": False},  # ECONOMICS
+    "policy": {"step": True, "prev": None, "digits": 2, "live": False, "unit": "%", "market": False},  # NHNN, OMO
+    "daily": {"step": False, "prev": "Phiên trước", "digits": 2, "live": False, "unit": "%", "market": False},  # LNH
+    "auction": {"step": False, "prev": "Phiên đấu thầu trước", "digits": 2, "live": False, "unit": "%", "market": False},
+    "monthly": {"step": False, "prev": "Tháng trước", "digits": 2, "live": False, "unit": "%", "market": False},
+    "index": {"step": False, "prev": "Phiên trước", "digits": 3, "live": True, "unit": "điểm", "market": True},  # DXY
 }
+# Khung nến trong ngày (số phút, như tham số resolution của TradingView) -> tên hiện. Khung tuần, tháng gộp ở trình duyệt từ
+# nến ngày (TA.group của indicators/core.js, như biểu đồ cổ phiếu) nên API lịch sử chỉ nhận "D" và các khung này.
+INTRADAY = {"15": "15 phút", "60": "1 giờ", "240": "4 giờ"}
 
 # ticker: mã TradingView; table, sid: bảng (dulieukinhte.TABLES) và mã chuỗi của Dữ Liệu Kinh Tế; origin: ai công bố số gốc;
 # band: độ rộng biên độ mục tiêu (điểm %) khi số công bố là cận trên.
@@ -120,6 +127,10 @@ ITEMS = (
         "Bình quân toàn danh mục cho vay của Vietcombank, không phải lãi suất một khoản vay cụ thể"),
     # Mỹ. Trading Economics ghi lãi suất FED bằng cận trên của biên độ mục tiêu (biên độ rộng 0,25 điểm %).
     _tv("fed", "Lãi suất FED", "my", "ECONOMICS:USINTR", "macro", "Cận trên biên độ mục tiêu của FED", 0.25),
+    # Không phải lãi suất nhưng đi cùng lãi suất Mỹ và tỷ giá (người dùng yêu cầu 27/12/2026). TVC:DXY đối chiếu 27/12/2026:
+    # 106,123 điểm, cập nhật streaming, lịch sử nến ngày từ 15/7/1987.
+    _tv("dxy", "Chỉ số DXY", "my", "TVC:DXY", "index",
+        "Sức mạnh đồng đô la Mỹ so với rổ 6 đồng tiền lớn (EUR, JPY, GBP, CAD, SEK, CHF), tính bằng điểm"),
     _tv("us-3m", "TPCP Mỹ 3 tháng", "my", "TVC:US03MY", "bond"),
     _tv("us-2y", "TPCP Mỹ 2 năm", "my", "TVC:US02Y", "bond"),
     _tv("us-10y", "TPCP Mỹ 10 năm", "my", "TVC:US10Y", "bond"),
@@ -215,6 +226,28 @@ def to_bp(diff):
     return None if diff is None else round(diff * 100, 1) + 0.0
 
 
+def delta(item, diff):
+    """Thay đổi theo đơn vị của item: lãi suất (unit "%") -> bp như ``to_bp``; chỉ số (unit "điểm") -> điểm, 3 số lẻ.
+
+    Các trường change_bp, m1_bp, y1_bp mang giá trị này: với chỉ số là điểm, giao diện đọc ``unit`` để ghi đơn vị."""
+    if KINDS[item.kind]["unit"] == "%":
+        return to_bp(diff)
+    diff = _num(diff)
+    return None if diff is None else round(diff, 3) + 0.0
+
+
+def check_resolution(item, resolution):
+    """Khung của /api/rates/history: "D" hoặc một khóa của INTRADAY; khung trong ngày chỉ có với giá thị trường
+    (KINDS market). Sai -> ValueError (400)."""
+    if resolution == "D":
+        return resolution
+    if resolution not in INTRADAY:
+        raise ValueError(f"Khung phải là D hoặc một trong: {', '.join(INTRADAY)} (tuần, tháng gộp từ nến ngày)")
+    if not KINDS[item.kind]["market"]:
+        raise ValueError(f"{item.name} chỉ có số theo ngày, không có nến {INTRADAY[resolution]}")
+    return resolution
+
+
 def get(key):
     """Item theo khóa; khóa lạ -> ValueError (app đổi thành 400)."""
     item = BY_KEY.get(key)
@@ -249,7 +282,9 @@ def _row(item, value, change_bp, as_of=None):
         "live": kind["live"],
         "value": _num(value),
         "digits": kind["digits"],
-        "change_bp": change_bp,  # so với phiên/kỳ trước (số công bố: so với kỳ công bố trước)
+        "unit": kind["unit"],
+        "market": kind["market"],  # có nến trong ngày, nến mở/cao/thấp/đóng thật
+        "change_bp": change_bp,  # so với phiên/kỳ trước (số công bố: so với kỳ công bố trước); chỉ số: điểm (delta)
         "as_of": as_of,  # ngày của số (số realtime: None, giờ đi theo luồng)
     }
 
@@ -264,12 +299,12 @@ def board(quotes, tables):
     for it in ITEMS:
         if it.ticker:
             q = by_ticker.get(it.ticker, {})
-            rows[it.key] = _row(it, q.get("price"), to_bp(q.get("change")))
+            rows[it.key] = _row(it, q.get("price"), delta(it, q.get("change")))
         else:
             pts = dlkt_points(it, tables) or []
             last = pts[-1] if pts else {}
             prev = pts[-2]["value"] if len(pts) > 1 else None
-            change = to_bp(last["value"] - prev) if last and prev is not None else None
+            change = delta(it, last["value"] - prev) if last and prev is not None else None
             rows[it.key] = _row(it, last.get("value"), change, last.get("time"))
     groups = [
         {"key": key, "name": name, "desc": desc, "items": [rows[it.key] for it in ITEMS if it.group == key]}
@@ -289,7 +324,7 @@ def live_row(item, quote):
     return {
         "key": item.key,
         "value": _num(quote.get("price")),
-        "change_bp": to_bp(quote.get("change")),
+        "change_bp": delta(item, quote.get("change")),
         "time": _num(quote.get("time")),
         "session": quote.get("session"),
     }
@@ -328,8 +363,8 @@ def stats(item, points, updated_at=None):
 
     Chung: value, as_of (ngày của điểm cuối), first (ngày của điểm đầu: dữ liệu có từ đâu), updated_at (unix giây của số
     cuối khi điểm cuối là số realtime, không thì None), high_52w, low_52w, m1_bp, y1_bp (so với mức đang có 30, 365 ngày
-    trước điểm cuối; không đủ dữ liệu thì None). Không bậc thang: prev (điểm trước), change_bp; lợi suất TradingView
-    thêm day_low, day_high. Bậc thang: prev (mức trước lần đổi gần nhất), change_bp, changed_at (ngày đổi; không đổi trong
+    trước điểm cuối; không đủ dữ liệu thì None). Không bậc thang: prev (điểm trước), change_bp; lợi suất và chỉ số
+    TradingView thêm day_low, day_high. Các trường *_bp là bp với lãi suất, điểm với chỉ số (``delta``). Bậc thang: prev (mức trước lần đổi gần nhất), change_bp, changed_at (ngày đổi; không đổi trong
     dữ liệu đang có thì None). band_low: cận dưới biên độ (lãi suất FED).
     """
     if not points:
@@ -354,11 +389,11 @@ def stats(item, points, updated_at=None):
     }
     for key, days in WINDOWS.items():
         past = value_at(points, t - days * DAY)
-        out[key] = to_bp(value - past) if past is not None else None
+        out[key] = delta(item, value - past) if past is not None else None
     if not step:
         prev = points[-2]["close"] if len(points) > 1 else None
-        out.update(prev=prev, change_bp=to_bp(value - prev) if prev is not None else None)
-        if item.kind == "bond":
+        out.update(prev=prev, change_bp=delta(item, value - prev) if prev is not None else None)
+        if item.kind in ("bond", "index"):  # nến TradingView có thấp, cao trong phiên
             out.update(day_low=last["low"], day_high=last["high"])
     else:
         lc = last_change(points)
@@ -381,14 +416,24 @@ def merge_live(bars, bar):
     return bars + [bar], True
 
 
-def history(item, bars, quote=None):
+def _points(bars, market):
+    """Nến -> điểm của đồ thị {time, value (= đóng)}; giá thị trường thêm open, high, low để vẽ nến."""
+    if not market:
+        return [{"time": b["time"], "value": b["close"]} for b in bars]
+    return [{"time": b["time"], "value": b["close"], "open": b["open"], "high": b["high"], "low": b["low"]} for b in bars]
+
+
+def history(item, bars, quote=None, resolution="D", intraday=None):
     """Dữ liệu cho đồ thị và ô thông tin: points [{time, value}] tăng dần, step (vẽ bậc thang), stats.
 
     bars: nến ngày (``daily_history`` hoặc ``bars_of``). quote: báo giá realtime (``QuoteStream.quote``) nếu có.
+    Giá thị trường (KINDS market) thêm open, high, low ở mỗi điểm. resolution khác "D" (khóa của INTRADAY): points là
+    ``intraday`` (nến trong ngày, time = unix giây UTC lúc mở nến, chưa cộng múi giờ); stats vẫn tính từ nến ngày.
     """
     bars, live = merge_live(bars, quote and quote.get("bar"))
     points = [b for b in bars if _num(b.get("close")) is not None]
     kind = KINDS[item.kind]
+    shown = points if resolution == "D" else [b for b in intraday or [] if _num(b.get("close")) is not None]
     return {
         "key": item.key,
         "name": item.name,
@@ -397,17 +442,20 @@ def history(item, bars, quote=None):
         "note": item.note,
         "source": source_of(item),
         "digits": kind["digits"],
+        "unit": kind["unit"],
+        "market": kind["market"],
+        "resolution": resolution,
         "step": kind["step"],
         "live": kind["live"],
         "prev_label": kind["prev"],
-        "points": [{"time": p["time"], "value": p["close"]} for p in points],
+        "points": _points(shown, kind["market"]),
         "stats": stats(item, points, updated_at=quote.get("time") if live else None),
     }
 
 
 def line(item, bars, quote):
-    """Sự kiện ``line`` của /api/rates/stream: điểm cuối của đường {time, value} và thông tin cơ bản sau khi ghép số
-    realtime. Trình duyệt thay điểm cuối (cùng ngày) hoặc nối thêm (ngày mới)."""
+    """Sự kiện ``line`` của /api/rates/stream: nến ngày cuối {time, value; giá thị trường thêm open, high, low} và thông
+    tin cơ bản sau khi ghép số realtime. Trình duyệt thay điểm cuối (cùng ngày) hoặc nối thêm (ngày mới)."""
     h = history(item, bars, quote)
     return {"key": item.key, "point": h["points"][-1] if h["points"] else None, "stats": h["stats"]}
 

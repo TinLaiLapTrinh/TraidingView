@@ -27,7 +27,12 @@ Thuật ngữ của tài liệu:
    chỉ báo. Cắt lỗ dưới hỗ trợ.
 Chiến lược 2, 3, 4 thêm bước 4 của tài liệu (giá – dao găm: "kháng cự dao găm"): chỉ mua khi giá đã trên cả hai dao găm (ROOFED).
 Tài liệu không ghi con số cho "chập", "xa", "phẳng", "dày", "rơi mạnh": ngưỡng ở DEFAULTS, người dùng chọn sau khi đo.
+
+Cuối file (thêm 28/12/2026, chỉ bộ lọc dùng): chiều bán của 5 chiến lược, Khách sạn, định thời gian (điểm gãy tương lai của 2
+kiếm, 2 dao găm), 5 bước, gộp nến tuần cho đa khung.
 """
+
+from datetime import datetime, timezone
 
 from . import indicators as ind
 from .price_action import SWING_N, pivots
@@ -461,10 +466,284 @@ def target_at(candles, price):
 def snapshot(candles, params=None):
     """Số liệu ở nến cuối cho bộ lọc và trang Tín hiệu: evaluate kèm ATR, Kijun, đỉnh mây ở vị trí Chikou (giá đóng cửa dưới mức
     này là Chikou chui mây) và giá đóng cửa. None nếu chưa đủ nến."""
-    f = Frame(candles)
+    return snapshot_of(Frame(candles), params)
+
+
+def snapshot_of(f, params=None):
+    """Như snapshot nhưng trên Frame đã dựng (bộ lọc dựng một Frame mỗi mã, dùng chung cho mọi tiêu chí Ichimoku TP)."""
     ev = evaluate(f, params=params)
     if ev is None:
         return None
     i = f.n - 1
     cl = f.cloud(i - SHIFT)
     return {**ev, "atr": f.atr[i], "kijun": f.kj[i], "chikou_cloud": cl[1] if cl else None, "close": f.c[i]}
+
+
+# ========== Các phần còn lại của tài liệu (thêm 28/12/2026 cho bộ lọc) ==========
+# Người dùng: "cập nhật thêm các bộ lọc tuỳ biến theo toàn bộ chức năng và chiến lược của Ichimoku Trịnh Phát". Trang Tín hiệu vẫn
+# chỉ dùng 5 chiến lược mua ở trên; các hàm dưới đây phục vụ bộ lọc (filter_criteria.py, mục "Ichimoku Trịnh Phát"): chiều bán
+# của 5 chiến lược, Khách sạn, định thời gian, 5 bước, đa khung. Tài liệu không ghi con số cho "xa Kijun", "càng xa càng mạnh",
+# "dư địa": ngưỡng ở EXTRA do Claude chọn, người dùng chỉnh được trong bộ lọc.
+EXTRA = {
+    "hotel": 3.0,  # Khách sạn: giá đóng cửa cách Kijun ≥ hotel × ATR là mất cân bằng (dự báo đi ngược về Kijun)
+    "hotel_bars": 10,  # ... tìm đoạn mất cân bằng trong chừng này phiên gần nhất
+    "strong": 2.0,  # bước 1: ao sen cách mây ≥ strong × ATR là xu hướng mạnh ("càng xa càng mạnh", trang 33, 34)
+    "room": 3.0,  # bước 4: kháng cự gần nhất cách giá ≥ room × ATR là còn dư địa
+    "rise": 0.0,  # bán tại dao găm: đáy thấp nhất drop_bars phiên trước cách dao găm ≥ rise × ATR; 0 = không đòi (tài liệu không ghi)
+}
+SELLS = (("dagger", "Bán tại dao găm (chạm kháng cự)"), ("swords", "Song kiếm giảm"), ("cloud", "Chui mây"),
+         ("breakdown", "Breakdown"), ("weak", "Cường độ yếu phía tăng"))
+SELL_NAMES = dict(SELLS)
+LINES = (("tenkan", TENKAN), ("kijun", KIJUN), ("dg65", DAGGERS[0]), ("dg129", DAGGERS[1]))
+
+
+def params_of(params=None):
+    return {**DEFAULTS, **EXTRA, **(params or {})}
+
+
+def last_low(f):
+    """last_low[i] = đáy xoay gần nhất đã biết ở nến i (như Frame.last_high), tính một lần khi cần."""
+    if getattr(f, "_last_low", None) is None:
+        known = {p["i"] + SWING_N: p for p in f.piv if p["kind"] == "L" and p["i"] + SWING_N < f.n}
+        cur, out = None, [None] * f.n
+        for i in range(f.n):
+            cur = known.get(i, cur)
+            out[i] = cur
+        f._last_low = out
+    return f._last_low
+
+
+def chikou_bottom(f, j):
+    """Đáy thấp nhất của mây và ao sen ở vị trí j: Chikou xuống dưới mức này mới là "chui mây" (chiều bán của vượt mây)."""
+    c, p = f.cloud(j), f.pond(j)
+    return None if c is None or p is None else min(c[0], p[0])
+
+
+# ----- 5 chiến lược, chiều bán (trang 69: "5 chiến lược mua bán") -----
+def dagger_sell(f, i, p):
+    """Chiến lược 1, chiều bán (trang 72 – 74): giá cao chạm dao găm phẳng phía trên (cách ≤ touch ATR), đóng cửa vẫn dưới dao
+    găm, phiên trước cũng đóng cửa dưới (giá đi từ dưới lên). Lấy dao găm thấp nhất đạt (kháng cự gần nhất)."""
+    a = f.atr[i]
+    if not a:
+        return None
+    best = None
+    for n in DAGGERS:
+        v = f.dg[n][i]
+        if v is None or flat_len(f.dg[n], i) < p["flat"]:
+            continue
+        low = min(f.l[i - p["drop_bars"]:i])
+        if f.h[i] >= v - p["touch"] * a and f.c[i] < v and f.c[i - 1] < v and v - low >= p["rise"] * a:
+            if best is None or v < best["resistance"]:
+                best = {"id": "dagger", "resistance": v, "resistance_src": f"dao găm {n} phẳng", "rise": (v - low) / a}
+    return best
+
+
+def swords_sell(f, i, p):
+    """Chiến lược 2, chiều bán: 2 kiếm chập ở phiên trước; phiên i đóng cửa thủng đáy gần nhất (lần đầu đóng cửa dưới đáy đó),
+    Tenkan và / hoặc Kijun hướng xuống, không kiếm nào đi lên (trang 77: "cùng đi xuống thì giảm mạnh")."""
+    tr = last_low(f)[i]
+    if tr is None or not f.merged(i - 1, p) or None in (f.tk[i], f.kj[i]):
+        return None
+    level, k = tr["price"], tr["i"]
+    if not (f.c[i] < level and all(x >= level for x in f.c[k + 1:i])):
+        return None
+    dt, dk = f.tk[i] - f.tk[i - 1], f.kj[i] - f.kj[i - 1]
+    if dt > 0 or dk > 0 or (dt == 0 and dk == 0):
+        return None
+    return {"id": "swords", "trough": level, "trough_ago": i - k, "base_high": max(f.h[k:i])}
+
+
+def cloud_sell(f, i, p):
+    """Chiến lược 3, chiều bán ("chui mây", trang 87): Chikou vừa xuống dưới mây và ao sen (trong `within` phiên), còn ở dưới."""
+    now = chikou_bottom(f, i - SHIFT)
+    if now is None or f.c[i] >= now:
+        return None
+    for k in range(p["within"]):
+        t = i - k
+        b1, b0 = chikou_bottom(f, t - SHIFT), chikou_bottom(f, t - 1 - SHIFT)
+        if b1 is None or b0 is None:
+            return None
+        if f.c[t] < b1 and f.c[t - 1] >= b0:
+            return {"id": "cloud", "ago": k, "level": now}
+    return None
+
+
+def breakdown_sell(f, i, p, swords):
+    """Chiến lược 4, chiều bán (breakdown, trang 94): song kiếm giảm sau nền tích lũy (2 kiếm chập suốt nền, ít nhất base_min
+    phiên), Chikou dưới mây và ao sen. Giảm mạnh khi dao găm 65 sát Kijun (≤ near ATR) và không đi lên."""
+    if not swords:
+        return None
+    start = i - swords["trough_ago"]
+    if i - start < p["base_min"] or not all(f.merged(j, p) for j in range(start, i)):
+        return None
+    bot = chikou_bottom(f, i - SHIFT)
+    if bot is None or f.c[i] >= bot:
+        return None
+    dg = f.dg[DAGGERS[0]]
+    strong = abs(dg[i] - f.kj[i]) <= p["near"] * f.atr[i] and dg[i] <= dg[i - 1]
+    return {**swords, "id": "breakdown", "strong": strong}
+
+
+def weak_sell(f, i, p):
+    """Chiến lược 5, chiều bán (trang 99): 2 kiếm xa nhau phía tăng (Tenkan − Kijun ≥ far ATR: giá tăng nhanh, thiếu bền), giá cao
+    chạm kháng cự mạnh phía trên (dao găm phẳng, đáy mây dày) từ dưới lên mà đóng cửa không vượt. Chạm là báo, không chờ xác nhận."""
+    a = f.atr[i]
+    if not a or f.tk[i] is None or f.tk[i] - f.kj[i] < p["far"] * a:
+        return None
+    res = [(f.dg[n][i], f"dao găm {n} phẳng") for n in DAGGERS
+           if f.dg[n][i] is not None and flat_len(f.dg[n], i) >= p["flat"]]
+    cl = f.cloud(i)
+    if cl and cl[1] - cl[0] >= p["thick"] * a:
+        res.append((cl[0], "mây dày"))
+    hits = [(v, src) for v, src in res
+            if f.h[i] >= v - p["touch"] * a and f.c[i] <= v + p["touch"] * a and f.c[i - 1] < v]
+    if not hits:
+        return None
+    v, src = min(hits)
+    return {"id": "weak", "resistance": v, "resistance_src": src, "swords_gap": (f.tk[i] - f.kj[i]) / a}
+
+
+def evaluate_sell(f, i=None, params=None):
+    """Các chiến lược bán đạt ở nến i (mặc định nến cuối): {id: chi tiết}; None nếu chưa đủ nến. Ở bộ lọc dùng để loại mã xấu
+    hoặc tìm điểm thoát (thị trường Việt Nam không bán khống cổ phiếu)."""
+    p = params_of(params)
+    i = f.n - 1 if i is None else i
+    if not f.ready(i):
+        return None
+    hits = {}
+    for fn in (dagger_sell, swords_sell, cloud_sell, weak_sell):
+        r = fn(f, i, p)
+        if r:
+            hits[r["id"]] = r
+    b = breakdown_sell(f, i, p, hits.get("swords"))
+    if b:
+        hits["breakdown"] = b
+    return hits
+
+
+# ----- Khách sạn (trạng thái cân bằng, trang 48 – 57, 109 – 110) -----
+def hotel(f, i, p):
+    """Khách sạn: giá đi xa Kijun là mất cân bằng; giá có xu hướng đi ngược về Kijun để cân bằng rồi tiếp tục xu hướng cũ.
+    TH1 điều chỉnh: Tenkan trên Kijun (Kijun không đi xuống), giá rơi qua Tenkan về Kijun. TH2 hồi phục: Tenkan dưới Kijun (Kijun
+    không đi lên), giá nhích qua Tenkan về Kijun. Trả {case: "up" | "down", phase, gap, peak, kijun, tenkan}, gap = (đóng cửa −
+    Kijun) ÷ ATR, peak = khoảng cách xa nhất về phía xu hướng trong hotel_bars phiên (ATR, cùng dấu với gap), phase:
+      "stretch"  đang mất cân bằng (cách Kijun ≥ hotel ATR): dự báo sắp về Kijun, không mua (bán) đuổi
+      "return"   vừa mất cân bằng, giá đã qua Tenkan và đang về Kijun
+      "kijun"    giá chạm Kijun (cách ≤ touch ATR), đóng cửa chưa thủng: điểm mua (TH1) hoặc bán (TH2) của khách sạn
+      None       không có đoạn mất cân bằng nào trong hotel_bars phiên
+    None khi 2 kiếm trùng nhau (tích lũy, không có xu hướng để quay về), Kijun đi ngược xu hướng hoặc thiếu số liệu."""
+    a, tk, kj, c = f.atr[i], f.tk[i], f.kj[i], f.c[i]
+    if not a or None in (tk, kj, f.kj[i - 1]) or tk == kj:
+        return None
+    up = tk > kj
+    if (up and kj < f.kj[i - 1]) or (not up and kj > f.kj[i - 1]):
+        return None
+    sign = 1 if up else -1
+    gaps = [sign * (f.c[j] - f.kj[j]) / f.atr[j] for j in range(i - p["hotel_bars"] + 1, i + 1)
+            if f.kj[j] is not None and f.atr[j]]
+    peak = max(gaps, default=0.0)
+    gap, touch = (c - kj) / a, p["touch"] * a
+    phase = None
+    if peak >= p["hotel"]:
+        at_kijun = (f.l[i] <= kj + touch and c >= kj - touch) if up else (f.h[i] >= kj - touch and c <= kj + touch)
+        if sign * gap >= p["hotel"]:
+            phase = "stretch"
+        elif at_kijun:
+            phase = "kijun"
+        elif (kj < c < tk) if up else (tk < c < kj):
+            phase = "return"
+    return {"case": "up" if up else "down", "phase": phase, "gap": gap, "peak": sign * peak, "kijun": kj, "tenkan": tk}
+
+
+# ----- Định thời gian (trang 58 – 66) -----
+def future_mid(f, n, k):
+    """MID(n) ở nến thứ k sau nến cuối nếu giá đứng yên ở giá đóng cửa hiện tại, như project() của ichimoku-forecast.js với đường
+    giá phẳng: cửa sổ còn n − k nến cũ cộng k nến bằng giá đóng cửa. Đường đổi khi đỉnh / đáy cũ rơi khỏi cửa sổ: đó là "điểm gãy
+    tương lai" của 2 kiếm, 2 dao găm mà tài liệu dùng để định thời gian. k = 0 là giá trị hiện tại."""
+    c, old = f.c[-1], n - k
+    if old <= 0:
+        return c
+    if old > f.n:
+        return None
+    return (max(max(f.h[f.n - old:]), c) + min(min(f.l[f.n - old:]), c)) / 2
+
+
+def timing(f, ahead):
+    """{tenkan | kijun | dg65 | dg129: {now, path, turn, dir}}: path = giá trị ở 1..ahead nến tới khi giá đứng yên (future_mid),
+    turn = nến tới đầu tiên đường đổi (None nếu không đổi trong tầm), dir = 1 đi lên, −1 đi xuống ở lần đổi đó, 0 nếu không đổi."""
+    out = {}
+    for name, n in LINES:
+        now = future_mid(f, n, 0)
+        path = [future_mid(f, n, k) for k in range(1, ahead + 1)]
+        turn, way, prev = None, 0, now
+        for k, v in enumerate(path, 1):
+            if v is None or prev is None:
+                break
+            if v != prev:
+                turn, way = k, (1 if v > prev else -1)
+                break
+        out[name] = {"now": now, "path": path, "turn": turn, "dir": way}
+    return out
+
+
+# ----- 5 bước làm chủ công cụ (trang 103 – 114) -----
+def levels(f, i, p):
+    """Bước 4, mốc hỗ trợ - kháng cự của GIÁ ở nến i (trang 112): dao găm 65, 129 (mạnh khi phẳng ≥ flat phiên), Kijun (mạnh khi
+    đi ngang ≥ flat phiên), đỉnh và đáy mây (mạnh khi dày ≥ thick ATR). Trả [(giá, tên, mạnh)] tăng dần theo giá."""
+    a, out = f.atr[i], []
+    for n, line in ((n, f.dg[n]) for n in DAGGERS):
+        if line[i] is not None:
+            m = flat_len(line, i)
+            out.append((line[i], f"dao găm {n}" + (f" phẳng {m} phiên" if m >= p["flat"] else ""), m >= p["flat"]))
+    if f.kj[i] is not None:
+        m = flat_len(f.kj, i)
+        out.append((f.kj[i], "Kijun" + (f" phẳng {m} phiên" if m >= p["flat"] else ""), m >= p["flat"]))
+    cl = f.cloud(i)
+    if cl and a:
+        thick = cl[1] - cl[0] >= p["thick"] * a
+        word = "mây dày" if thick else "mây"
+        out += [(cl[1], f"đỉnh {word}", thick), (cl[0], f"đáy {word}", thick)]
+    return sorted(out)
+
+
+def steps(f, i, p):
+    """5 bước ở nến i, cho bộ lọc. None nếu chưa đủ nến. Trả trend() (bước 1, 2) cộng:
+      strong     bước 1: ao sen cách mây ≥ strong ATR (xu hướng mạnh)
+      chikou     bước 3: "trên" / "dưới" / "trong" mây và ao sen ở vị trí Chikou; clear, blocker như chikou_clear
+      support, resistance  bước 4: mốc (giá, tên, mạnh) gần nhất dưới / trên giá đóng cửa (levels), hoặc None
+      daggers_above, daggers_below  số dao găm phía trên / dưới giá
+      bull, bear danh sách 4 cờ: bước 1 – 4 thuận chiều tăng / giảm (bước 5 hành động là các chiến lược mua bán)"""
+    if not f.ready(i):
+        return None
+    tr = trend(f, i, p)
+    if tr is None:
+        return None
+    c, j = f.c[i], i - SHIFT
+    top, bot = f.chikou_top(j), chikou_bottom(f, j)
+    chik = "trên" if c > top else "dưới" if c < bot else "trong"
+    clear, blocker = chikou_clear(f, i, p)
+    lv = levels(f, i, p)
+    above = sum(1 for n in DAGGERS if f.dg[n][i] > c)
+    kj = f.kj[i]
+    bull = [tr["trend"] == "tăng", tr["state"] == "tăng", chik == "trên" and clear, above == 0 and c > kj]
+    bear = [tr["trend"] == "giảm", tr["state"] == "giảm", chik == "dưới", above == len(DAGGERS) and c < kj]
+    return {**tr, "strong": tr["trend_gap"] >= p["strong"], "chikou": chik, "clear": clear, "blocker": blocker,
+            "support": max((x for x in lv if x[0] <= c), default=None),
+            "resistance": min((x for x in lv if x[0] > c), default=None),
+            "daggers_above": above, "daggers_below": len(DAGGERS) - above, "bull": bull, "bear": bear}
+
+
+# ----- Đa khung thời gian (trang 2) -----
+def weekly(candles):
+    """Gộp nến ngày (time, open, high, low, close, volume) thành nến tuần theo tuần ISO của ngày UTC; tuần đang diễn ra lấy tới
+    phiên mới nhất (như rrg.weekly_last). Thời điểm của nến tuần là phiên đầu tuần."""
+    out, key = [], None
+    for t, o, h, l, c, v in candles:
+        k = datetime.fromtimestamp(t, timezone.utc).isocalendar()[:2]
+        if k != key:
+            out.append([t, o, h, l, c, v])
+            key = k
+        else:
+            w = out[-1]
+            w[2], w[3], w[4], w[5] = max(w[2], h), min(w[3], l), c, w[5] + v
+    return [tuple(w) for w in out]

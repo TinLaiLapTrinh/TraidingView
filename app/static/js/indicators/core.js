@@ -106,6 +106,19 @@
       return out;
     },
 
+    /* Nến Heikin Ashi (kiểu vẽ của trang Lãi suất): đóng = (O + H + L + C) / 4; mở = (mở HA trước + đóng HA trước) / 2, nến
+     * đầu là (O + C) / 2; cao, thấp = cao nhất, thấp nhất trong H, L thật và mở, đóng HA. Trả mảng mới, giữ time. */
+    heikinAshi(candles) {
+      const out = [];
+      for (const c of candles) {
+        const close = (c.open + c.high + c.low + c.close) / 4;
+        const prev = out[out.length - 1];
+        const open = prev ? (prev.open + prev.close) / 2 : (c.open + c.close) / 2;
+        out.push({ time: c.time, open, high: Math.max(c.high, open, close), low: Math.min(c.low, open, close), close });
+      }
+      return out;
+    },
+
     /* SMA: tổng n phiên ÷ n. */
     sma(values, n) {
       const out = blank(values.length);

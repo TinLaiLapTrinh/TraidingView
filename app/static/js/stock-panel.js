@@ -40,6 +40,7 @@
   const VN_TIME = { timeZone: "Asia/Ho_Chi_Minh", hour12: false };
   const SUBS = [
     ["overview", "Tổng quan"],
+    ["finance", "Tài chính"], // BCTC 5 quý, điểm 5 trục, lưới lọc (js/finance-panel.js, người dùng yêu cầu 27/12/2026)
     ["book", "Sổ lệnh"],
     ["levels", "Mức giá"],
     ["related", "Liên quan"],
@@ -362,7 +363,8 @@
     const cur = unit();
     const about = d ? [d.description, d.group, d.sector, d.industry].filter(Boolean).join(" · ") : "Đang tải…";
     patch($("sp-head"), `
-      <div class="sp-title"><strong>${esc(symbol)}</strong> <span class="muted">${esc(exchange)}</span>${Watchlist.star(ticker)}</div>
+      <div class="sp-title"><strong>${esc(symbol)}</strong> <span class="muted">${esc(exchange)}</span>${Watchlist.star(ticker)}${
+        kindOf() === "stock" && window.FinancePanel ? FinancePanel.reportButton(ticker) : ""}</div>
       <div class="sp-name muted" title="${esc(about)}">${esc(about)}</div>
       <div class="sp-price"><span class="sp-last ${cls}">${d ? fmt.price(d.price, cur) : "—"}</span>
         <span class="chg ${cls}">${d ? `${fmt.signed(d.change, cur)} (${fmt.pct(d.change_pct)})` : ""}</span>
@@ -379,7 +381,16 @@
     else if (sub === "overview") paint(view, kind === "index" ? indexOverview() : stockOverview());
     else if (sub === "book") paint(view, bookParts());
     else if (sub === "levels") paint(view, [levelsHtml()]);
+    else if (sub === "finance") paint(view, financeParts());
     else paint(view, [`<div class="sp-pad">${note("Tin tức, công bố thông tin của doanh nghiệp: mục Tin tức ở thanh bên phải. Sự kiện liên quan đang được phát triển.")}</div>`]);
+  }
+
+  /* ---------- Tài chính (js/finance-panel.js tải và dựng; vẽ lại khi có số hoặc đổi Quý/Năm) ---------- */
+  function financeParts() {
+    if (!window.FinancePanel) return [note("Thiếu js/finance-panel.js.")];
+    FinancePanel.ticker = () => ticker;
+    FinancePanel.ensure(ticker, () => { if (state.open === "info" && currentSub() === "finance") schedule(false, true); });
+    return FinancePanel.parts(ticker);
   }
 
   /* ---------- Tổng quan ---------- */

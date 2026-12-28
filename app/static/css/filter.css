@@ -59,3 +59,9 @@
   .fl-s-n { display: none; }
   .fl-saved th.fl-s-n { display: none; }
 }
+
+/* Ngưỡng tùy chỉnh của một điều kiện (thêm 28/12/2026, như các ngưỡng ATR của Ichimoku Trịnh Phát): thu gọn mặc định, tự mở khi
+   có ô đã đổi khỏi mặc định */
+.fl-adv { margin-top: 8px; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 6px; }
+.fl-adv summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.fl-adv-reset { margin-top: 8px; padding: 2px 8px; font-size: 12px; }

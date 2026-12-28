@@ -76,6 +76,7 @@ Mức "xác suất đúng 70–80%" nay đạt ở nến 10 cho Tenkan, Kijun (l
 | `app/static/js/indicators/ichimoku.js` | Ichimoku Mẫu 1; file trên dùng lại. |
 | `app/static/js/chart-indicators.js` | Vẽ, popup cài đặt, vị trí, độ đậm. |
 | `ichimoku_forecast/mo_phong_backtest.py` | ⭐ Backtest trên giá thật, 6 khung, xuất trang HTML vào `ichimoku_forecast/ket_qua/` (không commit). |
+| `ichimoku_forecast/cung_cau.py`, `app/services/ai_forecast.py` | Đường Dự đoán AI (cung cầu, SMC): backtest tính từng mốc; web gọi `/api/forecast/ai`, server chạy đúng `ai_of` đó cho phiên đã đóng cửa gần nhất. |
 | `docs/cong-thuc-chi-bao-ky-thuat.md`, phụ lục cuối | Công thức đang dùng và toàn bộ số đo. Số đo mới ghi ở đây trước. |
 | `docs/ly-thuyet-duong-gia-du-phong.md` | Giải thích kịch bản giá cho Henry: yếu tố nào tham gia, ví dụ, số đo, sửa ở đâu. |
 | `tests/js/indicators.test.js`, `tests/test_mo_phong_backtest.py` | Test. |
@@ -195,6 +196,7 @@ Mẫu 1, xác suất (`ket_qua_demo/so_sanh_mau1.csv`):
 - Ưu tiên Kijun, khe mây, mây mỏng và cộng điểm khi nhiều khung trùng nhau là Henry chọn (12/20). Số đo: kịch bản chính đúng khoảng 55%, số báo ra khớp thực tế (báo 64 → thật 63, khung Ngày; trừ khung Tháng); nhưng vùng có mốc ưu tiên không bị chạm nhiều hơn vùng thường, và vùng từ 2 mốc đang báo lạc quan 3–6 điểm % ở khung 4 giờ, Ngày, Tuần (khung Tuần từ 3 mốc: báo 57, thật 51). Giữ `PULL` = 0,1 vì mạnh hơn thì số báo sai lệch.
 - **Xác suất hiện ra là "chạm vùng nào trước", không phải "tăng hay giảm":** hướng sau 10 nến (và 26 nến) vẫn đúng khoảng 50% dù gộp mọi yếu tố. Đừng đổi chữ thành "xác suất tăng".
 - Đường trắng là mũi tên chỉ đích, sai số theo từng nến lớn hơn giá đứng yên (1,46 so với 1,24 ATR trong 10 nến). Đã nói với Henry.
+- 28/12/2026: biểu đồ web bỏ mũi tên giá và vùng vận động trắng, thay bằng đường Dự đoán AI tím (server tính bằng code backtest, chỉ khung Ngày) và dải tím quanh nó, như Bollinger quanh MA20 nhưng đường giữa là giá dự đoán. Đo trên 120 mã đường vẫn lệch nhiều hơn đoán giá đứng yên (T+10: 4,82% so với 4,15%). Cùng ngày người dùng thu dải về ±1σ (web và trang backtest; chứa giá thật 62 / 55 / 48 / 48% ở T+5 / 10 / 20 / 26), bỏ vùng vận động trắng trên trang backtest, và thêm mũi tên trắng nét đứt đậm cho dự đoán uy tín (đo đúng từ 60/100: tới nay chỉ học máy tin cao, ±1 ATR sau 10 phiên) trên trang backtest rồi trên web (plot `trustArrow` của Ichimoku dự phóng; người dùng: “luôn chỉ làm trên dự phóng”). Sau đó cùng ngày: dải tím bóp còn ±0,67σ (web và trang backtest; chứa giá thật 45 / 38 / 33 / 33%), và trên trang backtest đường tím tính lại theo hình vẽ tay (hình chữ nhật là vùng, Fibonacci là mức chững, đường xu hướng và kênh song song là cản / hỗ trợ đi theo đường; mỗi hình là vùng mạnh; `ichimoku_forecast/cung_cau.js`, chưa đo trên quá khứ). File dự phóng mới nhất: `ichimoku_forecast/ket_qua/du_doan_ai_v9.html`.
 - Bollinger chỉ làm đích và báo co/phình: vị trí trong dải không đoán được hướng.
 - Đường khe mây (giá vừa vượt mây), trendline, hình vùng đỡ/cản, dòng "Tín hiệu" chỉ để xem, không làm đổi kịch bản.
 - Web và bản Python trong repo phải cùng công thức. Sửa một bên thì sửa bên kia, đo lại `TRUST` và phụ lục.

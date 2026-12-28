@@ -34,14 +34,19 @@
   const HIT = 6; // px: bấm cách hình chừng này trở xuống là trúng
   const HIT_TOUCH = 14; // ngón tay to hơn con trỏ
   const DRAG = 4; // px: nhích quá chừng này mới tính là kéo
-  const MAGNET = 20; // px: nam châm hút khi con trỏ cách giá mở/cao/thấp/đóng chừng này
+  const MAGNET = 20; // px: nam châm hít nhẹ vẫn hút khi con trỏ ra ngoài nến chưa quá chừng này
+  // Hai chế độ nam châm, tên theo lời người dùng (28/12/2026); cách khớp ở magnetPrice.
+  const MAGNET_MODES = {
+    weak: { name: "Hít nhẹ", note: "nửa trên nến khớp đỉnh râu, nửa dưới khớp chân râu; xa nến thì tự do", icon: "magnet" },
+    strong: { name: "Hít mạnh", note: "luôn khớp vào giá mở, cao, thấp, đóng gần nhất của nến", icon: "magnetStrong" },
+  };
   const FUTURE = 500; // số nến tương lai tối đa có thể vẽ tới
   const UNDO_MAX = 50;
   const TEXT_MAX = 500;
   const UP = "#26a69a";
   const DOWN = "#ef5350";
   const FONT = "-apple-system, 'Segoe UI', Roboto, sans-serif";
-  const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]; // giống chỉ báo Fibonacci
+  const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]; // giống chỉ báo Fibonacci; trang backtest đọc qua ChartDrawings.FIB (mức chững của đường AI)
   const FIB_EXT = [0, 0.382, 0.618, 1, 1.272, 1.618, 2, 2.618]; // Fibonacci mở rộng: mục tiêu giá tính từ điểm hồi
   const FIB_TIME = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89]; // Fibonacci vùng thời gian: số đơn vị tính từ nến đầu
   // Mỗi mức Fibonacci một màu, theo bảng màu mặc định của TradingView: 0 và 1 xám, 0.618 xanh ngọc, 1.618 xanh dương...
@@ -102,10 +107,12 @@
     { id: "lines", name: "Đường kẻ", tools: ["trend", "ray", "extended", "hline", "hray", "vline", "channel", "regression", "pitchfork"] },
     { id: "fib", name: "Fibonacci và Gann", tools: ["fib", "fibext", "fibtime", "fibfan", "gannfan"] },
     { id: "patterns", name: "Mẫu hình", tools: ["wave", "abcd", "xabcd", "hs", "elliott", "elliottabc"] },
-    { id: "measure", name: "Dự báo và đo", tools: ["long", "short", "pricerange", "daterange", "ruler"] },
+    { id: "measure", name: "Dự báo và đo", tools: ["long", "short", "pricerange", "daterange"] },
     { id: "shapes", name: "Hình và cọ", tools: ["brush", "highlighter", "rect", "ellipse", "triangle", "arrow"] },
     { id: "notes", name: "Ghi chú", tools: ["text", "pricelabel"] },
   ];
+  // Công cụ có nút riêng trên thanh, không nằm trong mục nào (người dùng yêu cầu 28/12/2026: đưa thước đo ra ngoài, khỏi mở bảng mới chọn được).
+  const SOLO = ["ruler"];
   // Bản lưu cũ có công cụ "Lãi / lỗ" (position, tự đoán chiều): đọc thành Mua hoặc Bán theo chỗ đặt chốt lời.
   const LEGACY = { position: (points) => (points[2].p >= points[0].p ? "long" : "short") };
   const POSITIONS = ["long", "short"];
@@ -152,6 +159,7 @@
     text: '<path d="M5 7V4h14v3M12 4v16M9 20h6"/>',
     pricelabel: '<path d="M4 3h16v11h-6l-2 3-2-3H4z"/><path d="M8 8.5h8"/><circle cx="12" cy="20.5" r="1.2"/>',
     magnet: '<path d="M5 3v8a7 7 0 0 0 14 0V3h-4v8a3 3 0 0 1-6 0V3z"/><path d="M5 7.5h4M15 7.5h4"/>',
+    magnetStrong: '<path d="M5 3v8a7 7 0 0 0 14 0V3h-4v8a3 3 0 0 1-6 0V3z"/><path d="M5 3h4v4.5H5zM15 3h4v4.5h-4z" fill="currentColor"/>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -224,17 +232,28 @@
     return Number((Math.round(price / step) * step).toPrecision(12));
   }
 
-  /* Nam châm: giá mở/cao/thấp/đóng của nến gần con trỏ nhất; null nếu không giá nào đủ gần. */
-  function magnetPrice(candle, y, yOf) {
-    let best = null;
-    let distance = MAGNET;
-    for (const key of ["high", "low", "close", "open"]) {
-      const at = candle ? yOf(candle[key]) : null;
-      if (!finite(at) || Math.abs(at - y) >= distance) continue;
-      best = candle[key];
-      distance = Math.abs(at - y);
+  /* Nam châm: giá của nến mà điểm vẽ khớp vào, null nếu để tự do (hoặc phiên tương lai chưa có nến). Hai chế độ, người dùng
+   * chọn ngày 28/12/2026:
+   *   "weak" (hít nhẹ): con trỏ trong nến, từ chân râu tới đỉnh râu, thì nửa trên khớp đỉnh râu (giá cao), nửa dưới khớp chân râu
+   *     (giá thấp). Ngoài nến mà cách đỉnh/chân râu dưới MAGNET px vẫn hút cho dễ chọn; xa hơn thì tự do.
+   *   "strong" (hít mạnh): luôn khớp vào giá gần con trỏ nhất trong mở/cao/thấp/đóng, con trỏ cách nến bao xa cũng vậy. */
+  function magnetPrice(candle, y, yOf, mode = "weak") {
+    if (!candle) return null;
+    if (mode === "strong") {
+      let best = null;
+      let distance = Infinity;
+      for (const key of ["high", "low", "close", "open"]) {
+        const at = yOf(candle[key]);
+        if (!finite(at) || Math.abs(at - y) >= distance) continue;
+        best = candle[key];
+        distance = Math.abs(at - y);
+      }
+      return best;
     }
-    return best;
+    const top = yOf(candle.high); // tọa độ y tăng xuống dưới: đỉnh râu ở trên
+    const bottom = yOf(candle.low);
+    if (!finite(top) || !finite(bottom) || y <= top - MAGNET || y >= bottom + MAGNET) return null;
+    return y <= (top + bottom) / 2 ? candle.high : candle.low;
   }
 
   /* Khoảng cách từ nến a tới nến b (số thứ tự nến, giá): đổi bao nhiêu, mấy nến, mấy ngày lịch, tổng khối lượng. */
@@ -757,6 +776,7 @@
     return {
       open: flag("open", wide), // màn hình hẹp: mở sẵn thì mất một phần mười bề ngang biểu đồ
       magnet: flag("magnet", true),
+      magnetMode: v.magnetMode === "strong" ? "strong" : "weak", // bản lưu trước 28/12/2026 chưa có: hít nhẹ
       locked: flag("locked", false),
       color: HEX.test(v.color) ? v.color : "#64b5f6",
       width: [1, 2, 3, 4].includes(v.width) ? v.width : 2,
@@ -809,7 +829,8 @@
    * Trả về { setData(candles, times, res), open(tab, ticker), shapes(tool), release(), take(tool) }.
    */
   /* Dựng nút của thanh công cụ, một lần cho cả trang: mọi ô biểu đồ dùng chung một thanh. Mỗi mục là một khối .dg gồm nút công cụ
-   * (data-tool đổi theo công cụ dùng gần nhất của mục) và mũi tên data-open mở bảng các công cụ của mục. */
+   * (data-tool đổi theo công cụ dùng gần nhất của mục) và mũi tên data-open mở bảng các công cụ của mục. Công cụ trong SOLO (thước đo)
+   * là một nút riêng ngay dưới vạch ngăn, trên nam châm. */
   function buildBar(bar) {
     if (bar.dataset.built) return;
     bar.dataset.built = "1";
@@ -822,7 +843,12 @@
         button(`class="dg-more" data-open="${g.id}" aria-haspopup="menu" aria-expanded="false" aria-controls="draw-menu"`, `${g.name}: chọn công cụ khác`, icon("chevron", 10)) +
         `</div>`).join("") +
       `<hr>` +
-      button(`data-act="magnet" aria-pressed="false"`, "Nam châm: hút vào giá mở, cao, thấp, đóng của nến", icon("magnet")) +
+      SOLO.map((key) => button(`data-tool="${key}" aria-pressed="false"`, `${TOOLS[key].name}: ${lower(TOOLS[key].hint)}`, icon(key))).join("") +
+      // Nam châm cũng là một khối .dg: nút bật/tắt, mũi tên mở bảng chọn hít nhẹ / hít mạnh (openMenu("magnet")).
+      `<div class="dg" data-group="magnet" role="group" aria-label="Nam châm">` +
+      button(`class="dg-main" data-act="magnet" aria-pressed="false"`, "Nam châm", icon("magnet")) +
+      button(`class="dg-more" data-open="magnet" aria-haspopup="menu" aria-expanded="false" aria-controls="draw-menu"`, "Nam châm: chọn hít nhẹ hoặc hít mạnh", icon("chevron", 10)) +
+      `</div>` +
       button(`data-act="lock" aria-pressed="false"`, "Khóa hình vẽ, không cho kéo nhầm", icon("unlock")) +
       button(`data-act="hide" aria-pressed="false"`, "Ẩn hình vẽ", icon("eye")) +
       `<hr>` +
@@ -926,7 +952,7 @@
       const price = v.price(top);
       const t = toTime(i, data.axis);
       if (FREEHAND.includes(kind)) return { t, p: price, f: Math.round((exact - i) * 100) / 100 };
-      const snapped = prefs.magnet && kind !== "text" && kind !== "daterange" ? magnetPrice(data.candles[i], top, v.y) : null;
+      const snapped = prefs.magnet && kind !== "text" && kind !== "daterange" ? magnetPrice(data.candles[i], top, v.y, prefs.magnetMode) : null;
       return { t, p: snapped ?? roundPrice(price, Math.abs(v.price(top + 1) - price)) };
     }
 
@@ -1081,6 +1107,7 @@
         node.setAttribute("aria-label", node.title);
       };
       mark(bar.querySelector('[data-tool=""]'), !tool);
+      for (const key of SOLO) mark(bar.querySelector(`[data-tool="${key}"]:not(.dg-main)`), key === tool);
       for (const g of GROUPS) {
         const key = g.tools.includes(tool) ? tool : prefs.recent[g.id];
         const group = bar.querySelector(`[data-group="${g.id}"]`);
@@ -1094,7 +1121,16 @@
         mark(main, key === tool);
         group.querySelector(".dg-more").setAttribute("aria-expanded", String(!menu.hidden && menu.dataset.group === g.id));
       }
-      mark(bar.querySelector("[data-act=magnet]"), prefs.magnet);
+      const magnet = bar.querySelector("[data-act=magnet]");
+      const mode = MAGNET_MODES[prefs.magnetMode];
+      mark(magnet, prefs.magnet);
+      if (magnet.dataset.mode !== prefs.magnetMode) {
+        magnet.dataset.mode = prefs.magnetMode;
+        magnet.innerHTML = icon(mode.icon);
+      }
+      magnet.title = `Nam châm ${mode.name.toLowerCase()} (${mode.note})${prefs.magnet ? ": bấm để tắt" : ": đang tắt, bấm để bật"}`;
+      magnet.setAttribute("aria-label", magnet.title);
+      bar.querySelector('[data-open="magnet"]').setAttribute("aria-expanded", String(!menu.hidden && menu.dataset.group === "magnet"));
       flip(bar.querySelector("[data-act=lock]"), prefs.locked, ["lock", "unlock"], ["Đang khóa hình vẽ: bấm để mở khóa", "Khóa hình vẽ, không cho kéo nhầm"]);
       flip(bar.querySelector("[data-act=hide]"), hidden, ["eyeOff", "eye"], [`Đang ẩn hình vẽ${list.length ? ` (${list.length})` : ""}: bấm để hiện lại`, "Ẩn hình vẽ"]);
       const trash = bar.querySelector("[data-act=trash]");
@@ -1492,14 +1528,18 @@
 
     /* Bảng các công cụ của mục `id`, mở cạnh nút của mục đó. */
     function openMenu(id) {
-      const g = GROUPS.find((x) => x.id === id);
+      // Khối nam châm không phải mục công cụ: bảng của nó là hai chế độ hít nhẹ / hít mạnh.
+      const g = id === "magnet" ? { name: "Nam châm" } : GROUPS.find((x) => x.id === id);
       const anchor = bar.querySelector(`[data-group="${id}"]`);
       menu.className = "draw-menu dm-tools";
       menu.dataset.group = id;
       menu.setAttribute("role", "menu");
       menu.setAttribute("aria-label", g.name);
-      menu.innerHTML = `<div class="dm-head">${esc(g.name)}</div>` + g.tools.map((key) =>
-        `<button type="button" role="menuitemradio" aria-checked="${key === tool}" data-tool="${key}">${icon(key, 18)}<span>${esc(TOOLS[key].name)}</span></button>`).join("");
+      menu.innerHTML = `<div class="dm-head">${esc(g.name)}</div>` + (id === "magnet"
+        ? Object.entries(MAGNET_MODES).map(([key, m]) =>
+          `<button type="button" role="menuitemradio" aria-checked="${prefs.magnet && key === prefs.magnetMode}" data-magnet="${key}" title="${esc(m.note)}">${icon(m.icon, 18)}<span>${esc(m.name)}</span></button>`).join("")
+        : g.tools.map((key) =>
+          `<button type="button" role="menuitemradio" aria-checked="${key === tool}" data-tool="${key}">${icon(key, 18)}<span>${esc(TOOLS[key].name)}</span></button>`).join(""));
       menu.hidden = false;
       menu.style.left = `${bar.offsetWidth + 4}px`;
       menu.style.top = `${clamp(anchor.offsetTop - bar.scrollTop, 4, Math.max(4, body.clientHeight - menu.offsetHeight - 8))}px`;
@@ -1550,9 +1590,15 @@
     menu.addEventListener("click", (e) => {
       const button = e.target.closest("button");
       if (!button || !isActive()) return;
+      menu.hidden = true;
+      if (button.dataset.magnet) { // chọn chế độ nam châm thì bật luôn nam châm
+        prefs.magnetMode = button.dataset.magnet === "strong" ? "strong" : "weak";
+        prefs.magnet = true;
+        savePrefs();
+        return sync();
+      }
       const key = button.dataset.tool;
       const g = GROUPS.find((x) => x.id === menu.dataset.group);
-      menu.hidden = true;
       if (!key || !g || !g.tools.includes(key)) return sync();
       prefs.recent[g.id] = key; // nút của mục mang công cụ này từ giờ
       savePrefs();
@@ -1665,6 +1711,6 @@
     };
   }
 
-  root.ChartDrawings = { create, store, TOOLS, GROUPS, ICONS, lower, positionOf, regression, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, distanceToSegment, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs };
+  root.ChartDrawings = { create, store, TOOLS, FIB, GROUPS, SOLO, ICONS, lower, positionOf, regression, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, distanceToSegment, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartDrawings;
 })(globalThis);

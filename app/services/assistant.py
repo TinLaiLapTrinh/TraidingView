@@ -129,6 +129,25 @@ TỔNG HỢP HƯỚNG GIÁ (cách gộp người dùng chọn):
 - Dòng "Học máy" (nếu có) là mô hình học từ quá khứ, trả lời 10 phiên tới giá chạm +1 ATR hay −1 ATR trước. Chỉ khi dòng ghi "tin cao" mới dùng làm luận điểm, và nêu đúng tỷ lệ đúng đo ngoài mẫu ghi trong dòng (ví dụ 66/100 nghĩa là cứ 3 lần báo vẫn có 1 lần sai); "chưa đủ tự tin" thì nói mô hình không nghiêng, không suy diễn thêm; "không báo" vì ngược VNINDEX hoặc mây Ichimoku khung Tuần thì nói mô hình bị bộ lọc khung lớn chặn, không dùng hướng nghiêng đó làm luận điểm. Học máy cùng chiều hướng gộp là thêm một bằng chứng; ngược chiều thì nói rõ hai bên đang lệch nhau."""
 
 FIRST_REQUEST = "Viết bản phân tích đầu tiên theo đúng cấu trúc đã dặn."
+# Câu hỏi đầu do người dùng tự gõ (chat tự do, người dùng yêu cầu 28/12/2026): trả lời đúng câu hỏi, không ép bản phân tích
+# dài. Câu của nút "Phân tích" (analysis_request) khớp ANALYSIS_RE; người dùng tự gõ đúng dạng đó cũng là muốn bản đủ cấu trúc.
+FREE_REQUEST = ("Trả lời thẳng vào câu hỏi, dựa vào số liệu trong NGỮ CẢNH. Không cần viết đủ cấu trúc của bản phân tích "
+                "đầu tiên, trừ khi câu hỏi yêu cầu phân tích đầy đủ.")
+ANALYSIS_RE = re.compile(r"Phân tích \S.{0,80} khung [^\n.,?!]{1,20}")
+
+# Loại chat khác của cùng trợ lý (dùng chung model, khóa, chạy nền, bảng chat): ticker bắt đầu bằng tiền tố riêng, có lời dặn
+# và cách ghép ngữ cảnh riêng. Chat của trang biểu đồ không mang tiền tố nào ở đây và luôn dùng SYSTEM_PROMPT.
+# services/portfolio_ai.py đăng ký "DANHMUC:" (ô Trợ lý danh mục, người dùng yêu cầu 27/12/2026).
+KINDS = {}  # tiền tố -> {"system": lời dặn, "first": hàm (ngữ cảnh, câu hỏi) -> nội dung tin đầu gửi mô hình}
+
+
+def register_kind(prefix, system, first):
+    KINDS[prefix] = {"system": system, "first": first}
+
+
+def kind_of(ticker):
+    """Tiền tố loại chat của ticker, None = chat trang biểu đồ."""
+    return next((p for p in KINDS if (ticker or "").startswith(p)), None)
 
 
 class AssistantError(Exception):
@@ -576,22 +595,44 @@ def _price_action_lines(candles, stats, res, price, unit, is_index):
     return out
 
 
+def analysis_request(label, frame):
+    """Câu hỏi đầu của nút "Phân tích" (FPT, Ngày -> "Phân tích FPT khung Ngày")."""
+    return f"Phân tích {label} khung {frame}"
+
+
+def clean_question(text):
+    """Câu hỏi người dùng gõ: bỏ khoảng trắng hai đầu; trống hoặc dài quá MAX_QUESTION thì ValueError."""
+    question = (text or "").strip()
+    if not question:
+        raise ValueError("Câu hỏi đang trống")
+    if len(question) > MAX_QUESTION:
+        raise ValueError(f"Câu hỏi dài quá {MAX_QUESTION} ký tự")
+    return question
+
+
 def first_prompt(context, request_text):
-    """Nội dung gửi mô hình cho câu hỏi đầu: ngữ cảnh + yêu cầu. Câu hiện trên khung chat chỉ là request_text."""
-    return (f"NGỮ CẢNH (số liệu người dùng đang xem trên biểu đồ):\n\n{context}\n\n---\n"
-            f"YÊU CẦU: {request_text}. {FIRST_REQUEST}")
+    """Nội dung gửi mô hình cho câu hỏi đầu: ngữ cảnh + yêu cầu. Câu hiện trên khung chat chỉ là request_text.
+
+    Câu của nút "Phân tích" thì đòi bản phân tích đủ cấu trúc; câu tự gõ thì chỉ cần trả lời đúng câu hỏi. Hỏi tiếp
+    trong chat dựng lại tin đầu bằng hàm này từ câu đã lưu, nên chat tự do vẫn là chat tự do."""
+    head = f"NGỮ CẢNH (số liệu người dùng đang xem trên biểu đồ):\n\n{context}\n\n---\n"
+    if ANALYSIS_RE.fullmatch(request_text.strip()):
+        return f"{head}YÊU CẦU: {request_text}. {FIRST_REQUEST}"
+    return f"{head}CÂU HỎI: {request_text}\n{FREE_REQUEST}"
 
 
-def build_messages(context, history, turns=HISTORY_TURNS):
+def build_messages(context, history, turns=HISTORY_TURNS, first=None):
     """Danh sách tin gửi mô hình từ lịch sử chat [(role, content, status)], tin đầu luôn kèm ngữ cảnh.
 
+    first: hàm ghép ngữ cảnh vào tin đầu (mặc định first_prompt của trang biểu đồ; loại chat khác truyền hàm của nó).
     Bỏ câu trả lời lỗi hoặc trống; hai tin liền cùng vai (câu hỏi chưa được trả lời) gộp làm một, vì Gemini cần xen kẽ.
     """
+    first = first or first_prompt
     msgs = []
     for i, (role, content, status) in enumerate(history):
         if role == "assistant" and (status != "done" or not content):
             continue
-        msgs.append({"role": role, "content": first_prompt(context, content) if i == 0 else content})
+        msgs.append({"role": role, "content": first(context, content) if i == 0 else content})
     if len(msgs) > turns + 1:
         msgs = [msgs[0], *msgs[-turns:]]
     merged = []
@@ -717,16 +758,17 @@ class AssistantService:
         if busy >= self.max_running:
             raise AssistantError(f"Trợ lý đang trả lời {busy} câu cùng lúc, đợi vài giây rồi thử lại")
 
-    def _launch(self, job, entry, messages):
+    def _launch(self, job, entry, messages, system=None):
         app = current_app._get_current_object()
         client = self._clients[entry["provider"]]
         threading.Thread(
-            target=self._run, args=(app, job, client, entry, messages), daemon=True, name=f"assistant-{job.message_id}"
+            target=self._run, args=(app, job, client, entry, messages, system or SYSTEM_PROMPT), daemon=True,
+            name=f"assistant-{job.message_id}",
         ).start()
 
-    def _run(self, app, job, client, entry, messages):
+    def _run(self, app, job, client, entry, messages, system=SYSTEM_PROMPT):
         try:
-            for chunk in client.stream(entry["id"], SYSTEM_PROMPT, messages, max_tokens=self.max_tokens, extra=entry.get("params")):
+            for chunk in client.stream(entry["id"], system, messages, max_tokens=self.max_tokens, extra=entry.get("params")):
                 job.add(chunk)
             if not job.text.strip():
                 raise LlmError("Mô hình không trả về chữ nào. Thử lại hoặc chọn model khác.")
@@ -769,8 +811,13 @@ class AssistantService:
             "fundamentals": {c: getattr(fund, c) for c in cols} if fund else {},
         }
 
-    def start_chat(self, ticker, view, info=None, info_note=None, model_id=None, market=None, market_note=None):
-        """Chat mới cho mã đang xem, kèm ngữ cảnh, rồi gửi ngay câu "Phân tích ... khung ...". Trả chat kèm hai tin."""
+    def start_chat(self, ticker, view, info=None, info_note=None, model_id=None, market=None, market_note=None,
+                   question=None):
+        """Chat mới cho mã đang xem, kèm ngữ cảnh, rồi gửi ngay câu hỏi đầu. Trả chat kèm hai tin.
+
+        question None: câu của nút "Phân tích" ("Phân tích FPT khung Ngày"); có chữ: câu người dùng tự gõ (chat tự do)."""
+        if question is not None:
+            question = clean_question(question)
         entry = self.pick_model(model_id)
         self._check_capacity()
         exchange, symbol = ticker.split(":", 1)
@@ -782,7 +829,7 @@ class AssistantService:
         context = build_context(ticker, view, info=info, info_note=info_note, stored=stored, market=market, market_note=market_note)
         frame = frame_name(view.get("res", "D"))
         label = (stored.get("group") or symbol) if exchange == sector_index.EXCHANGE else symbol
-        request_text = f"Phân tích {label} khung {frame}"
+        request_text = question or analysis_request(label, frame)
 
         chat = AssistantChat(ticker=ticker, title=f"{label} · {frame}", frame=view.get("res"), model=entry["id"], context=context)
         db.session.add(chat)
@@ -800,15 +847,49 @@ class AssistantService:
         self._launch(job, entry, build_messages(context, [("user", request_text, "done")]))
         return chat_dict(chat, [user, reply], self._jobs)
 
-    def ask(self, chat_id, question, model_id=None):
-        """Câu hỏi tiếp theo trong chat; None nếu không có chat."""
+    @staticmethod
+    def _allowed(ticker, prefix):
+        """prefix None: chỉ chat trang biểu đồ; có prefix: chỉ chat loại đó (ô Trợ lý danh mục đi qua đăng nhập riêng)."""
+        return kind_of(ticker) == prefix
+
+    def start_kind_chat(self, prefix, ticker, title, frame, context, question, model_id=None):
+        """Chat mới của một loại đã đăng ký (register_kind): ngữ cảnh do service của loại đó dựng sẵn, câu hỏi đầu do người
+        dùng gõ. Trả chat kèm hai tin như start_chat."""
+        kind = KINDS[prefix]
+        if not ticker.startswith(prefix):
+            raise ValueError("ticker không đúng loại chat")
+        question = (question or "").strip()
+        if not question:
+            raise ValueError("Câu hỏi đang trống")
+        if len(question) > MAX_QUESTION:
+            raise ValueError(f"Câu hỏi dài quá {MAX_QUESTION} ký tự")
+        entry = self.pick_model(model_id)
+        self._check_capacity()
+        chat = AssistantChat(ticker=ticker, title=title[:255], frame=frame, model=entry["id"], context=context)
+        db.session.add(chat)
+        db.session.flush()
+        user = AssistantMessage(chat_id=chat.id, role="user", content=question, status="done")
+        reply = AssistantMessage(chat_id=chat.id, role="assistant", content="", model=entry["id"], status="running")
+        db.session.add_all([user, reply])
+        db.session.flush()
+        job = self._reserve(reply.id, chat.id)
+        try:
+            db.session.commit()
+        except Exception:
+            self._release(reply.id)
+            raise
+        self._launch(job, entry, build_messages(context, [("user", question, "done")], first=kind["first"]), kind["system"])
+        return chat_dict(chat, [user, reply], self._jobs)
+
+    def ask(self, chat_id, question, model_id=None, prefix=None):
+        """Câu hỏi tiếp theo trong chat; None nếu không có chat (hoặc chat khác loại prefix)."""
         question = (question or "").strip()
         if not question:
             raise ValueError("Câu hỏi đang trống")
         if len(question) > MAX_QUESTION:
             raise ValueError(f"Câu hỏi dài quá {MAX_QUESTION} ký tự")
         chat = db.session.get(AssistantChat, chat_id)
-        if chat is None:
+        if chat is None or not self._allowed(chat.ticker, prefix):
             return None
         entry = self.pick_model(model_id)
         history = db.session.scalars(
@@ -830,7 +911,8 @@ class AssistantService:
             self._release(reply.id)
             raise
         turns = [(m.role, m.content, m.status) for m in history] + [("user", question, "done")]
-        self._launch(job, entry, build_messages(chat.context, turns))
+        kind = KINDS.get(prefix) if prefix else None
+        self._launch(job, entry, build_messages(chat.context, turns, first=kind and kind["first"]), kind and kind["system"])
         return {"chat": chat_dict(chat, context=False), "messages": [message_dict(user), message_dict(reply, job)]}
 
     def _settle(self, messages):
@@ -841,18 +923,20 @@ class AssistantService:
         if stale:
             db.session.commit()
 
-    def message(self, message_id):
+    def message(self, message_id, prefix=None):
         msg = db.session.get(AssistantMessage, message_id)
         if msg is None:
             return None
-        self._settle([msg])
         chat = db.session.get(AssistantChat, msg.chat_id)
+        if chat is None or not self._allowed(chat.ticker, prefix):
+            return None
+        self._settle([msg])
         return dict(message_dict(msg, self._jobs.get(message_id)), ticker=chat.ticker if chat else None,
                     title=chat.title if chat else None)
 
-    def chat(self, chat_id):
+    def chat(self, chat_id, prefix=None):
         chat = db.session.get(AssistantChat, chat_id)
-        if chat is None:
+        if chat is None or not self._allowed(chat.ticker, prefix):
             return None
         messages = db.session.scalars(
             select(AssistantMessage).where(AssistantMessage.chat_id == chat_id).order_by(AssistantMessage.id)
@@ -860,9 +944,16 @@ class AssistantService:
         self._settle(messages)
         return chat_dict(chat, messages, self._jobs)
 
-    def chats(self, ticker=None, query=None, limit=30):
-        """Danh sách chat mới nhất trước; lọc theo mã, tìm chữ trong tiêu đề, mã hoặc nội dung tin."""
+    def chats(self, ticker=None, query=None, limit=30, prefix=None):
+        """Danh sách chat mới nhất trước; lọc theo mã, tìm chữ trong tiêu đề, mã hoặc nội dung tin.
+
+        prefix None: chỉ chat trang biểu đồ (chat của loại khác như ô Trợ lý danh mục không lẫn vào); có prefix: chỉ loại đó."""
         stmt = select(AssistantChat)
+        if prefix:
+            stmt = stmt.where(AssistantChat.ticker.startswith(prefix, autoescape=True))
+        else:
+            for p in KINDS:
+                stmt = stmt.where(~AssistantChat.ticker.startswith(p, autoescape=True))
         if ticker:
             stmt = stmt.where(AssistantChat.ticker == ticker)
         if query:

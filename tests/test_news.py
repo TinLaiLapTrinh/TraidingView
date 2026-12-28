@@ -401,12 +401,14 @@ def test_api_news_symbol_rejects_other_tickers(app, ticker):
     assert app.test_client().get(f"/api/news/symbol/{ticker}").status_code in (400, 404)
 
 
-def test_news_page_and_pinned_nav_link(app):
+def test_news_page_and_nav_link_above_account_slot(app):
     html = app.test_client().get("/tin-tuc").get_data(as_text=True)
     assert "js/news.js" in html and "js/news-core.js" in html
     nav = re.search(r'<nav class="side-nav".*?</nav>', html, re.S).group(0)
     links = re.findall(r'<a href="([^"]+)" class="tab([^"]*)"', nav)
-    assert links[-1][0] == "/tin-tuc" and "tab-pin" in links[-1][1] and "active" in links[-1][1]  # ghim ở cuối danh mục
+    # Tin tức là mục cuối, ngay dưới Quản lý danh mục; đáy thanh là chỗ trống dành cho tài khoản
+    assert links[-1][0] == "/tin-tuc" and "active" in links[-1][1]
+    assert nav.index('href="/tin-tuc"') < nav.index('class="side-nav-account"')
 
 
 def test_news_page_has_compact_filters_and_pager(app):

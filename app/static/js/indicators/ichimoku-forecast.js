@@ -50,6 +50,13 @@
  *     dùng, KHÔNG phải vì đoán đúng hơn: đo trên quá khứ chưa thấy đúng hơn.
  *     Bollinger chỉ làm đích và báo dải đang co hay phình: đo 5 khung, vị trí trong dải không báo trước được hướng.
  *   Vùng vận động: p.cover% kịch bản (mặc định 80%) nằm trong đó ở từng nến tới.
+ *   Dự đoán AI (người dùng chọn 28/12/2026): trên biểu đồ, đường tím và dải tím ±0,67σ (lúc đầu ±2σ, rồi ±1σ, người dùng thu hẹp cùng ngày) thay
+ *     cho mũi tên giá trắng và vùng vận động. Mũi tên trắng nét đứt đậm (trustArrow, cùng ngày) chỉ còn cho dự đoán uy tín: loại đã
+ *     đo đúng từ 60/100, tới nay chỉ học máy tin cao (±1 ATR sau 10 phiên).
+ *     Server tính bằng đúng code trang backtest (/api/forecast/ai, app/services/ai_forecast.py, ichimoku_forecast/cung_cau.py):
+ *     theo xu hướng SMC, gặp vùng cản / hỗ trợ thì đi ngang 3–5 phiên rồi vượt hoặc quay đầu. Chỉ khung Ngày, như backtest. Dải tím
+ *     như Bollinger quanh MA20 nhưng đường giữa là giá dự đoán. Đo trên 120 mã vẫn lệch nhiều hơn đoán giá đứng yên (AI_MEASURED).
+ *     Mũi tên giá và vùng vận động vẫn được tính (ô Tổng hợp khi chưa có đường AI, dòng "Chạm vùng trước", dự phóng cũ), chỉ không vẽ.
  *   Mây mỏng: chỗ mây dày dưới 1 ATR hoặc đổi màu trong các nến dự phóng, xét đủ 5 khung dù đang xem khung nào.
  *   Khe mây:  giá vừa vượt mây, mây trong các nến dự phóng đổi màu ở chỗ mỏng → giá có thể hướng về chỗ đó.
  *   Dao găm:  DG dưới giá = hỗ trợ, trên giá = kháng cự.
@@ -67,6 +74,7 @@
  *   ctx.drawn   [{ name, at: (nến) → giá }]: trendline vẽ tay, là mốc di chuyển theo từng nến như Kijun (xem DRAWN)
  *   ctx.timing  true: tính vùng thời gian và Fibonacci
  *   ctx.frames  chỉ trang backtest: Kijun và mây mỏng của các khung đã tính sẵn (dạng multiFrame trả về), thay cho ctx.source
+ *   ctx.ai      () → kết quả /api/forecast/ai của mã đang xem, null khi đang tải hoặc lỗi: đường Dự đoán AI (aiShapes), chỉ khung Ngày
  */
 
 (function (I) {
@@ -980,6 +988,24 @@
   // hơn ở mọi tầm, cả trên 2024–2026 (đo 25/12/2026).
   const CALIB = { 5: [0, 1], 10: [0.0397, 0.7634], 15: [0.0569, 0.6741], 20: [0.0449, 0.6184] };
 
+  // Đường Dự đoán AI v8 đo trên quá khứ (bản Python, 120 mã khung Ngày 2016–2026, mỗi 3 phiên một mốc, 98.573 mốc; docs/cong-thuc-
+  // chi-bao-ky-thuat.md, "Đo v8"): { tầm: [lệch trung bình của đường, của đoán giá đứng yên (% giá lúc dự báo), % mốc đường sát hơn,
+  // % giá đóng cửa thật nằm trong dải ± AI_K σ (AI_BAND_IN của script)] }. Đổi cung_cau.py hay ai_of thì đo lại.
+  const AI_MEASURED = { 5: [3.31, 3.03, 38, 45], 10: [4.82, 4.15, 37, 38], 20: [7.51, 5.89, 33, 33], 26: [8.83, 6.76, 32, 33] };
+  // Bề rộng dải tím: ± AI_K lần σ, phải bằng AI_SIGMA_K của mo_phong_backtest.py (server dùng số đó, pytest đối chiếu). Người dùng 28/12/2026
+  // chọn ±1σ cho "hẹp hơn, fit với đường giá hơn", rồi ±0,67σ ("bóp hẹp lại 2/3"): đổi lại thì AI_MEASURED cột cuối phải đo lại.
+  const AI_K = 0.67;
+  const kOf = (k) => k.toLocaleString("vi-VN", { maximumFractionDigits: 2 }); // ±0,67σ: dấu phẩy thập phân như chữ trên trang
+  const AI_SIGMA = `±${kOf(AI_K)}σ`;
+  // Mũi tên trắng nét đứt đậm (người dùng 28/12/2026: "mũi tên đứt màu trắng, đậm đối với các dự đoán uy tín", chọn "đo từ 60%",
+  // "luôn chỉ làm trên dự phóng"): chỉ vẽ loại dự đoán đã đo đúng từ TRUST_MIN/100 ở cả hai giai đoạn đo ngoài mẫu. Tới nay chỉ học
+  // máy tin cao đạt (hoc-may-model.js, measured.strong 67,8 và 66,3/100): mũi tên tới ±1 ATR sau model.h = 10 phiên, đúng nhãn học máy.
+  // Phải bằng TRUST_MIN của mo_phong_backtest.py (trang backtest vẽ cùng luật; pytest đối chiếu).
+  const TRUST_MIN = 60;
+  const TRUST_COLOR = "#ffffff";
+  const AI_COLOR = "#8b7cf6"; // như đường tím trên trang backtest
+  const measuredOf = (v) => v.toLocaleString("vi-VN", { maximumFractionDigits: 2 }); // số đo giữ đủ 2 chữ số lẻ như đã đo
+
   /* Hàm đổi % mô phỏng sang % hiện ra của mũi tên thứ k (chỉ mũi tên chính được hiệu chỉnh), hoặc null khi chưa đo (khung khác
    * Ngày, sai số khác 3%). Tầm nằm giữa hai tầm đã đo thì nội suy; ngắn hơn / dài hơn tầm đã đo thì lấy tầm gần nhất. */
   function calibrationOf(res, p) {
@@ -1010,23 +1036,23 @@
   /* Chữ luôn hiện ở đầu mũi tên giá. Khung Tháng ghi rõ là ít dữ liệu: số báo ra ở khung này cao hơn thực tế. */
   const tagOf = (chance, res, top) => `≈${Math.round(chance * 20) * 5}%${res === "M" && top ? " · ít dữ liệu" : ""}`;
 
-  /* Dòng chú thích của mũi tên giá, vùng vận động và kịch bản chạm vùng nào trước. round: làm tròn giá để hiện. */
-  function sceneRows({ ahead, dest, price, level, res, p }, round) {
-    if (!ahead.scene) return [{ label: "Mũi tên giá", text: "chưa đủ nến để mô phỏng" }];
-    const tol = p.tol ?? 3;
-    const rows = dest.map((d, k) => ({
-      label: k ? "Mũi tên phụ" : "Mũi tên chính",
-      value: round(d.price),
-      text:
-        `${arrow(Math.abs(d.price / price - 1) <= tol / 100 ? 0 : d.price - price)} giá phiên ${p.ahead} trong ±${tol}%: ${oddsOf(d.chance)}` +
-        (res === "M" && !k ? " (khung Tháng quá ít dữ liệu, chỉ để tham khảo)" : ""),
-    }));
-    const { from, to } = ahead.range[ahead.range.length - 1];
-    rows.push({ label: `${p.cover ?? 80}% số lần trong`, value: round(from), to: round(to) });
+  /* Dòng chú thích của kịch bản chạm vùng nào trước. Mũi tên giá và vùng vận động không còn dòng riêng: biểu đồ không vẽ chúng
+   * nữa (người dùng thay bằng đường Dự đoán AI ngày 28/12/2026, xem aiRow). round: làm tròn giá để hiện. */
+  function sceneRows({ ahead, level, res }, round) {
+    if (!ahead.scene) return [{ label: "Kịch bản giá", text: "chưa đủ nến để mô phỏng" }];
+    const rows = [];
     const { order } = mainOf(ahead.scene);
     const touch = order.map((x) => `${arrow(x.way)} ${sizeOf(round(level(x)))} ${oddsOf(x.chance)} (khoảng ${x.at} nến: ${namesOf(x.marks, res)})`);
     rows.push({ label: "Chạm vùng trước", text: [...touch, `không chạm vùng nào ${oddsOf(ahead.scene.still)}`].join("; ") });
     return rows;
+  }
+
+  /* Dòng "Dự đoán AI": giá của đường tím ở phiên cuối và dải tím. null khi đang tải (trạng thái hiện ở chú thích) hoặc lỗi. */
+  function aiRow({ ai, res }, round) {
+    if (res !== "D") return { label: "Dự đoán AI", text: "chỉ có ở khung Ngày" };
+    if (!ai) return null;
+    const band = ai.band ? `, dải ${ai.sigma} ${ai.money(ai.band[0])} – ${ai.money(ai.band[1])}` : "";
+    return { label: "Dự đoán AI", value: round(ai.price), text: `phiên ${ai.n} (${ai.pct})${band}` };
   }
 
   /* Dòng "Bollinger": hai mép dải, dải đang co hay phình, giá ở đâu trong dải. null = chưa đủ nến. */
@@ -1186,6 +1212,11 @@
       };
     }
 
+    // Đường Dự đoán AI do server tính (chỉ khung Ngày, chỉ khi đang vẽ trên biểu đồ): thay mũi tên giá và vùng vận động khi vẽ.
+    const ai = res === "D" && ctx && typeof ctx.ai === "function" ? aiShapes(ctx.ai(), candles, p) : null;
+    out.aiPath = ai ? ai.path : null;
+    out.aiBand = ai ? ai.band : null;
+
     /* Mây dự phóng: đặt kumoOf(p) + 1 giá trị ở cuối mảng, vẽ lệch tới p.shift + kumoOf(p) nến. */
     if (ahead.senkouA && ahead.senkouB && n > kumoOf(p)) {
       for (const key of ["senkouA", "senkouB"]) {
@@ -1265,7 +1296,7 @@
     const now = { dg1: out.dg1[last], dg2: out.dg2[last] };
     out.past = ctx && ctx.past ? { lines: pastOf(candles, p, ctx, out) } : null;
     const hit = res === "D" && (p.tol ?? 3) === 3 ? MEASURED[p.ahead] || null : null; // số đo của mũi tên chính, chỉ có ở khung Ngày, ±3%
-    out.info = { res, p, price, atr, now, ahead, turns, level, dest, hit, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p) };
+    out.info = { res, p, price, atr, now, ahead, turns, level, dest, hit, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p), ai: ai ? ai.info : null };
 
     // Tổng hợp hướng giá (tong-hop.js): phiếu các phương pháp, học máy, ô nhỏ. Mũi tên và đường giữa vùng của nó gộp vào mũi tên giá
     // trắng ngày 25/12/2026 (người dùng yêu cầu). Chỉ tính khi đang vẽ trên biểu đồ (có ctx.closes để lấy VNINDEX); dự phóng cũ, test,
@@ -1273,7 +1304,105 @@
     const extra = globalThis.TongHop && ctx && typeof ctx.closes === "function" ? globalThis.TongHop.outlook(candles, out.info, p, ctx) : null;
     out.outlook = null; // plot chỉ để bật tắt ô nhỏ, không vẽ gì
     out.info.outlook = extra ? extra.info : null;
+    out.trustArrow = trustShapes(extra && extra.info.ml, last);
     return out;
+  }
+
+  /* ---------- Dự đoán AI ---------- */
+
+  /* Đường Dự đoán AI và dải tím của nó từ kết quả /api/forecast/ai (`data`, xem app/services/ai_forecast.py). Đường bắt đầu ở phiên
+   * đã đóng cửa mà server dùng (phiên đang giao dịch chưa tính), dài p.ahead phiên. → { path, band, info }, hoặc null khi chưa có
+   * dữ liệu hay nến trên biểu đồ không có phiên đó (đã đổi mã, đổi loại giá). */
+  function aiShapes(data, candles, p) {
+    if (!data || !Array.isArray(data.path) || !data.path.length) return null;
+    let start = candles.length - 1;
+    while (start >= 0 && candles[start].time !== data.time) start--;
+    if (start < 0) return null;
+    const n = Math.min(p.ahead, data.path.length);
+    const back = candles.length - 1 - start; // số phiên sau phiên server dùng (phiên đang giao dịch)
+    const end = data.path[n - 1];
+    const digits = data.digits ?? 0;
+    const money = (v) => v.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    const change = (100 * (end - data.close)) / data.close;
+    const pct = `${change >= 0 ? "+" : "−"}${sizeOf(Math.abs(change))}%`;
+    const day = data.day.split("-").reverse().join("/");
+    const m = AI_MEASURED[n];
+    const measured = m
+      ? `Đo trên 120 mã (khung Ngày 2016–2026): ở phiên ${n} đường lệch trung bình ${measuredOf(m[0])}% giá, đoán giá đứng yên lệch ${measuredOf(m[1])}%; đường chưa hơn đứng yên.`
+      : "Tầm này chưa đo riêng; ở 5, 10, 20, 26 phiên đường đều lệch nhiều hơn đoán giá đứng yên.";
+    const legs = data.legs || [];
+    const legAt = (h) => legs.find((l) => h > l.from && h <= l.to) || legs[legs.length - 1] || null;
+    const band = data.band ? data.band[n - 1] : null;
+    const k = data.sigma_k ?? AI_K, sigma = `±${kOf(k)}σ`;
+    return {
+      path: {
+        lines: [
+          {
+            points: [{ i: start, price: data.close }, ...data.path.slice(0, n).map((price, h) => ({ i: start + h + 1, price }))],
+            label: `Dự đoán AI phiên ${n} (${pct})`,
+            name: "Dự đoán AI",
+            note: (ahead) => {
+              const leg = legAt(Math.max(1, Math.min(n, ahead + back)));
+              return `${leg ? leg.text + " " : ""}Tính trên phiên ${day} bằng code trang backtest. ${measured} Chỉ tham khảo.`;
+            },
+            bold: BOLD,
+            fit: true,
+          },
+        ],
+      },
+      band: data.band
+        ? {
+            bands: [
+              {
+                points: [{ i: start, from: data.close, to: data.close }, ...data.band.slice(0, n).map(([from, to], h) => ({ i: start + h + 1, from, to }))],
+                fit: { from: data.close - FIT * data.atr, to: data.close + FIT * data.atr },
+                name: `Dải ${sigma} quanh Dự đoán AI`,
+                note:
+                  `Như dải Bollinger quanh đường giữa: ±${kOf(k)} lần độ lệch chuẩn của thay đổi giá 20 phiên gần nhất, nở theo căn bậc hai số phiên. ` +
+                  `Đường giữa là giá dự đoán, không phải trung bình 20 phiên.` +
+                  (m && k === AI_K ? ` Đo trên 120 mã: giá đóng cửa thật nằm trong dải ${m[3]}/100 lần ở phiên ${n}, tức khoảng 2/3 số lần giá ra ngoài dải.` : ""),
+              },
+            ],
+          }
+        : null,
+      info: { n, day, price: end, pct, money, band, sigma, legs, trend: data.trend, measured: m || null, dropped: Boolean(data.dropped) },
+    };
+  }
+
+  /* ---------- Mũi tên trắng: dự đoán uy tín ---------- */
+
+  /* Mũi tên trắng từ giá nến cuối tới ±1 ATR sau model.h phiên theo chiều học máy, khi học máy tin cao (tong-hop.js learned:
+   * HocMay.predictLast, đã qua bộ lọc VNINDEX và mây tuần) và nhóm tin cao đo đúng từ TRUST_MIN/100 ở cả hai giai đoạn. Cùng luật
+   * với trustAt của trang backtest. → { lines } hoặc null. */
+  function trustShapes(ml, last) {
+    if (!ml || ml.skip || !ml.strong) return null;
+    const m = ml.model.measured;
+    const [lo, hi] = [m.strong.dev.pct, m.strong.check.pct].map(Math.round).sort((a, b) => a - b);
+    if (lo < TRUST_MIN) return null;
+    const n = ml.model.h;
+    const up = ml.side > 0;
+    const [to, other] = up ? [ml.up, ml.down] : [ml.down, ml.up];
+    const money = (v) => Math.round(v).toLocaleString("vi-VN"); // học máy chỉ tính cho cổ phiếu Việt Nam, giá đồng chẵn
+    const span = lo === hi ? `${lo}` : `${lo}–${hi}`;
+    const chance = Math.round(100 * Math.max(ml.p, 1 - ml.p));
+    const live = ml.live ? " Nến hôm nay chưa đóng cửa nên mũi tên còn đổi theo giá." : "";
+    return {
+      lines: [
+        {
+          points: [{ i: last, price: ml.price }, { i: last + n, price: to }],
+          tag: `${up ? "▲" : "▼"} đo đúng ${span}/100`,
+          label: `Mũi tên trắng: chạm ${up ? "+" : "−"}1 ATR trước, ${n} phiên`,
+          name: "Mũi tên trắng: dự đoán uy tín",
+          note:
+            `Học máy tin cao (mô hình cho ${chance}%): giá dễ chạm ${money(to)} (${up ? "+" : "−"}1 ATR) trước ${money(other)} (${up ? "−" : "+"}1 ATR) trong ${n} phiên. ` +
+            `Chỉ vẽ loại dự đoán đã đo đúng từ ${TRUST_MIN}/100: đo ngoài mẫu, nhóm tin cao đúng ${measuredOf(m.strong.dev.pct)}/100 (${m.devYears}) và ${measuredOf(m.strong.check.pct)}/100 (${m.checkYears}); khoảng 2% số phiên có mũi tên. ` +
+            `Mũi tên chỉ nói bên nào dễ bị chạm trước, giá không đi thẳng như mũi tên.${live} Chỉ tham khảo.`,
+          dash: true,
+          arrow: true,
+          fit: true,
+        },
+      ],
+    };
   }
 
   /* ---------- Các dự phóng cũ ---------- */
@@ -1351,26 +1480,23 @@
 
   /* Mục "Đo trên quá khứ" của bảng cài đặt: số đo của từng phần, để người dùng biết nên tin tới đâu. */
   function measuredTable() {
-    const band = { 5: 80, 10: 79, 15: 79, 20: 79 }; // vùng vận động 80% chứa giá thật (120 mã, khung Ngày, 2020–2026)
-    const rows = Object.keys(band).map((h) => {
-      const m = MEASURED[h];
-      return [`${h} nến`, m ? `${m[0]}/100` : "—", m ? `${m[1]}/100` : "—", `${band[h]}/100`];
-    });
+    const rows = Object.entries(AI_MEASURED).map(([h, m]) => [`${h} phiên`, `${measuredOf(m[0])}%`, `${measuredOf(m[1])}%`, `${m[2]}/100`, `${m[3]}/100`]);
     const ml = globalThis.HocMayModel && globalThis.HocMayModel.measured;
     const notes = [
-      "120 mã thanh khoản, khung Ngày; mỗi lần đo chỉ dùng nến có tới lúc đó. Khung khác chưa đo.",
+      "Đường Dự đoán AI: 120 mã thanh khoản, khung Ngày 2016–2026, mỗi 3 phiên một mốc (98.573 mốc); mỗi lần đo chỉ dùng nến có tới lúc đó. Lệch: trung bình |đường − giá đóng cửa thật|, % giá lúc dự báo. Khung khác không có đường AI.",
+      "Luật vượt hay quay đầu khi gặp vùng đúng 51–52/100 lần, luôn đoán quay đầu đúng 50–51/100: mới nhỉnh hơn rất ít.",
       "Hướng gộp của ô Tổng hợp (phiếu các phương pháp): đúng chiều sau N phiên khoảng 50/100.",
       "Kịch bản chạm vùng nào trước (dòng Chạm vùng trước): báo 65% thì đúng khoảng 66% (tầm 10 nến, 60 mã 2014–2026).",
     ];
     if (ml) notes.push(`Học máy, tin cao (chạm +1 ATR trước −1 ATR trong 10 phiên): đúng ${ml.strong.dev.pct}/100 (${ml.devYears}), ${ml.strong.check.pct}/100 (${ml.checkYears}).`);
-    return { head: ["Tầm", "Mũi tên chính trúng ±3%", "Đoán giá đứng yên trúng ±3%", "Vùng vận động 80% chứa giá"], rows, notes };
+    return { head: ["Tầm", "Đường AI lệch", "Đứng yên lệch", "Mốc đường sát hơn", `Dải ${AI_SIGMA} chứa giá`], rows, notes };
   }
 
   function legend(out) {
     if (!out.info) return [];
     const { res, p, price, now, ahead, gap, support, resistance, trend, frames, bands, signals } = out.info;
     const round = (v) => (v >= 10000 ? Math.round(v) : v); // giá cổ phiếu tính bằng đồng: bỏ số lẻ
-    const rows = sceneRows(out.info, round);
+    const rows = [aiRow(out.info, round), ...sceneRows(out.info, round)].filter(Boolean);
     rows.push(cloudRow(ahead.cloud, res, p));
     const pass = passRow(ahead, now, price, res, p);
     if (pass) rows.push(pass);
@@ -1408,30 +1534,28 @@
     frames: true,
     // Dự phóng chạy nền (người dùng yêu cầu 24/12/2026): bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku thì vẫn tính đủ,
     // nhưng chỉ vẽ các phần này; các đường Ichimoku ẩn đi. Xem priceOnly, quiet trong chart-indicators.js.
-    priceOnly: ["pricePath", "priceRange", "outlook", "past", "drawnAhead"],
+    priceOnly: ["aiPath", "aiBand", "trustArrow", "outlook", "past", "drawnAhead"],
     needs: () => ["HOSE:VNINDEX"], // phiếu VNINDEX và tương quan của phần Tổng hợp
     // Ô nhỏ Tổng hợp ở góc khung giá; ẩn hiện theo plot "outlook" (nút Giá, tab Hiển thị).
     card: (out, p) => (out.info && out.info.outlook && globalThis.TongHop ? globalThis.TongHop.card(out.info.outlook, p) : null),
     cardPlot: "outlook",
     params: [
       ...base.params,
-      { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 10, min: 1, max: 26, hint: "N: mũi tên giá chỉ giá ở nến thứ N; 10 nến đầu vẽ đậm" },
+      { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 10, min: 1, max: 26, hint: "N: đường Dự đoán AI và các đường dự phóng dài N nến; 10 nến đầu vẽ đậm" },
       { key: "kumo", short: "Mây tới", label: "Mây dự phóng, nối sau phần mây đã biết (nến, không dài hơn số nến dự phóng)", type: "int", default: 10, min: 1, max: 26 },
       { key: "thin", short: "Mây mỏng", label: "Mây mỏng khi dày dưới (ATR)", type: "number", default: 1, min: 0.1, max: 5, step: 0.1 },
       { key: "zone", short: "Vùng", label: "Vùng đỡ/cản: các mốc cách nhau tối đa (ATR)", type: "number", default: 0.5, min: 0.1, max: 3, step: 0.1 },
-      { key: "tol", short: "Sai số", label: "Mũi tên giá: sai số tính là trúng (±%)", type: "number", default: 3, min: 0.5, max: 15, step: 0.5, hint: "giá đóng cửa nến thứ N cách đầu mũi tên trong khoảng này là trúng" },
-      { key: "arrows", short: "Số mũi tên", label: "Mũi tên giá: tối đa (mũi tên)", type: "int", default: 3, min: 1, max: 5, hint: "mũi tên chính luôn vẽ; các mũi tên sau vẽ mảnh, nhạt dần" },
-      { key: "least", short: "Vẽ từ", label: "Mũi tên phụ: chỉ vẽ khi khả năng trúng từ (%)", type: "int", default: 10, min: 1, max: 50, hint: "mũi tên phụ ít khả năng hơn mức này thì bỏ cho đỡ rối" },
-      { key: "cover", short: "Độ phủ", label: "Vùng vận động: chứa bao nhiêu % kịch bản", type: "int", default: 80, min: 50, max: 95, hint: "vùng 80% đo trên quá khứ chứa giá thật khoảng 80/100 lần" },
+      // Sai số, số mũi tên, độ phủ vùng vận động bỏ khỏi bảng ⚙ ngày 28/12/2026 (mũi tên và vùng không còn vẽ); phần tính bên trong
+      // vẫn dùng mặc định ±3%, 3 mũi tên, 10%, 80% (p.tol ?? 3...).
     ],
     // Bảng cài đặt chia mục (nút ⚙ cuối thanh Dự phóng, người dùng yêu cầu 25/12/2026 "một bảng khoa học"): mỗi mục một tab gồm tham số
     // và phần vẽ của nó; mục có table chỉ để đọc. Tham số, phần vẽ không nằm trong mục nào thì hiện ở mục đầu (chart-indicators.js).
     sections: [
       {
         title: "Dự phóng giá",
-        note: "Mũi tên chỉ mức giá ở nến thứ N, luôn nằm trong vùng vận động. % là khả năng giá đóng cửa nến đó cách đầu mũi tên trong ±sai số. Mũi tên trúng nhiều nhất vẽ đậm, các mũi tên sau mảnh và nhạt dần.",
-        params: ["ahead", "tol", "arrows", "least", "cover"],
-        plots: ["pricePath", "priceRange", "outlook", "past"],
+        note: "Đường tím là Dự đoán AI, do server tính bằng đúng code trang backtest (chỉ khung Ngày): theo xu hướng SMC, gặp vùng cản hay hỗ trợ thì đi ngang 3–5 phiên rồi vượt hoặc quay đầu. Dải tím là ±0,67σ quanh đường, như Bollinger quanh MA20 nhưng đường giữa là giá dự đoán; khoảng 2/3 số lần giá ra ngoài dải. Đo trên 120 mã: đường chưa hơn đoán giá đứng yên. Mũi tên trắng nét đứt chỉ hiện khi có dự đoán uy tín (đo đúng từ 60/100; tới nay chỉ học máy tin cao): giá dễ chạm ±1 ATR trước trong 10 phiên.",
+        params: ["ahead"],
+        plots: ["aiPath", "aiBand", "trustArrow", "outlook", "past"],
       },
       {
         title: "Ichimoku",
@@ -1449,8 +1573,9 @@
     ],
     plots: [
       ...base.plots.map((x) => (COLORS[x.key] ? { ...x, color: COLORS[x.key] } : x)),
-      { key: "priceRange", label: (p) => `Vùng vận động (${p.cover ?? 80}% kịch bản)`, type: "draw", color: "#ffffff", reach: (p) => p.ahead },
-      { key: "pricePath", label: (p) => `Mũi tên giá (giá nến thứ ${p.ahead}, ±${p.tol ?? 3}%)`, type: "draw", weight: 4, color: "#ffffff", reach: (p) => p.ahead },
+      { key: "aiBand", label: `Dải ${AI_SIGMA} quanh Dự đoán AI`, type: "draw", color: AI_COLOR, reach: (p) => p.ahead },
+      { key: "aiPath", label: (p) => `Dự đoán AI (${p.ahead} phiên, khung Ngày)`, type: "draw", weight: 3, color: AI_COLOR, reach: (p) => p.ahead },
+      { key: "trustArrow", label: `Mũi tên trắng: dự đoán uy tín (đo đúng từ ${TRUST_MIN}/100)`, type: "draw", weight: 4, color: TRUST_COLOR, reach: () => 10 },
       { key: "outlook", label: "Ô Tổng hợp", type: "draw" },
       { key: "forecast", label: "Đường Ichimoku dự phóng", type: "draw", weight: 3, reach: (p) => p.ahead },
       {

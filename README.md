@@ -7,7 +7,7 @@
 - **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
 - **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
-- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 17 chỉ báo kỹ thuật và Ichimoku dự phóng (Khối lượng bật sẵn; Ichimoku dự phóng bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 4) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Cố định / Tự động, khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
+- **Biểu đồ lịch sử** (HOSE, HNX, UPCOM): nến + khối lượng + 17 chỉ báo kỹ thuật và Ichimoku dự phóng (Khối lượng bật sẵn; Ichimoku dự phóng bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 4) (tìm và thêm, cài đặt riêng từng chỉ báo), thang giá Cố định / Tự động (nút A), khung 1m/5m/15m/30m/1h/Ngày/Tuần/Tháng (và 1s/5s/15s/30s cho mã có giá realtime DNSE). Dữ liệu được **lấy theo yêu cầu** khi mở trang chi tiết (không lưu trữ sẵn).
 - **Biểu đồ TradingView nhúng** cho các sàn còn lại (Mỹ, v.v.).
 - **Tìm kiếm mã** toàn cục trên thanh trên cùng.
 
@@ -45,7 +45,7 @@ app/
   routes/pages.py          trang HTML (/, /filter, /rrg, /symbol/<ticker>)
   templates/               base.html, index.html, filter.html, rrg.html, symbol.html
   static/css/style.css
-  static/js/               common, realtime (SSE giá DNSE), screener, symbol, history-chart (nối các phần của trang biểu đồ), chart-cell (một ô biểu đồ), chart-tabs (các tab), chart-layout (chia màn hình, kéo thả tab), chart-indicators, chart-groups (hàng nút khối lượng và 6 nhóm chỉ báo), chart-drawings (thanh công cụ vẽ), stock-panel (thanh thông tin bên phải), watchlist (danh mục theo dõi, nút sao), filter, rrg (biểu đồ RRG SVG)
+  static/js/               common, realtime (SSE giá DNSE), screener, symbol, history-chart (nối các phần của trang biểu đồ), chart-cell (một ô biểu đồ), chart-tabs (các tab), chart-layout (chia màn hình, kéo thả tab), chart-indicators, chart-groups (danh sách nhóm chỉ báo, nút ⚙ và bảng cài đặt), chart-drawings (thanh công cụ vẽ), stock-panel (thanh thông tin bên phải), watchlist (danh mục theo dõi, nút sao), filter, rrg (biểu đồ RRG SVG)
   static/js/indicators/    core.js (hàm tính dùng chung + sổ đăng ký), mỗi chỉ báo một file, groups.js (nhóm nào gồm chỉ báo nào)
   static/vendor/           lightweight-charts (TradingView, Apache-2.0)
 tests/                     test API + lịch sử (không gọi mạng); tests/js: test chỉ báo
@@ -69,11 +69,11 @@ run.py                     entrypoint
 Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thuat.md). Có Khối lượng (Volume) và đủ 12 chỉ báo của tài liệu: Ichimoku Trịnh Phát, Moving Average (SMA/EMA/WMA/RMA), RSI, MACD, Aroon, DMI, RVGI, SuperTrend, Bollinger Bands, VPVR, Correlation Coefficient, Fibonacci. Thêm MFI và Vortex Indicator.
 
 - **Thêm chỉ báo:** nút **ƒx Chỉ báo** mở hộp tìm. Gõ để lọc (không cần dấu: "trung binh", "fibo"), bấm hoặc Enter để thêm. Thêm được nhiều lần cùng một chỉ báo (ví dụ hai đường MA); lần sau tự đổi màu cho dễ phân biệt.
-- **Bật cả nhóm chỉ báo một lần:** hàng nút dưới thanh công cụ có Khối lượng và 6 nhóm, giống trang backtest. Nút xanh là đang bật. Áp dụng cho biểu đồ đang chọn, mỗi biểu đồ nhớ riêng.
+- **Bật cả nhóm chỉ báo một lần:** nút thả xuống **Nhóm chỉ báo** trên thanh công cụ (rê chuột vào để mở) liệt kê 6 nhóm, giống trang backtest; bấm một dòng để bật / tắt, dấu ✓ là đang bật, bật được nhiều nhóm cùng lúc. Chữ trên nút là nhóm đang bật (nhiều nhóm thì ghi nhóm đầu và "+ số nhóm còn lại"). Áp dụng cho biểu đồ đang chọn, mỗi biểu đồ nhớ riêng. Khối lượng không còn nằm ở đây (28/12/2026): nó là chỉ báo mặc định, ẩn hiện và cài đặt ở dòng của nó trên chú thích.
 
   | Nút | Bật lên |
   |---|---|
-  | Nhóm 1: Trade | Ichimoku dự phóng, RSI và MFI chung một khung, MACD (cột thấp thì nhạt), Bollinger 20, VPVR 50 hàng |
+  | Nhóm 1: Trade | Ichimoku dự phóng, RSI và MFI chung một khung, MACD (mỗi sóng cột cao nhất đậm nhất, nhạt dần ra hai bên, cột đặc), Bollinger 20, VPVR 50 hàng |
   | Nhóm 2: Cường độ | Ichimoku dự phóng, DMI, Aroon, Bollinger Bands, VPVR |
   | Nhóm 3: Tâm lý thị trường | Psychological Line 12 (nét đứt 75, 25), Ulcer Index 10 (đỏ khi vượt ngưỡng 5), Bạch tuộc (Earth-2: cặp trong đỏ, cặp ngoài hồng tím khi đi lên, xanh khi đi xuống, cột và chấm xanh lá) |
   | Nhóm 4: Tương quan | Ichimoku dự phóng, Correlation, Bollinger Bands, VPVR |
@@ -81,9 +81,9 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
   | Nhóm 6: Thị trường | VPVR, Bollinger 22, SuperTrend 12 – 2, RVGI 10, Vortex 12 |
 
   - Chỉ báo có ở hai nhóm đang bật thì chỉ vẽ một lần. Bạn đã tự thêm sẵn (ví dụ MA 200) thì nhóm dùng luôn. Tắt nhóm thì biểu đồ về như trước khi bật.
-  - Nút **⚙** mở bảng tham số, màu và độ đậm nét của nhóm, nổi trên biểu đồ; sửa ô nào thấy ngay ô đó. Tắt nhóm rồi bật lại vẫn còn cài đặt. **Về mặc định** trả lại số, màu và độ đậm gốc. Vị trí và ẩn từng đường thì chỉnh ở popup của từng chỉ báo.
-  - **Thêm, bớt chỉ báo trong nhóm** (bảng ⚙): nút **✕** cạnh tên bỏ chỉ báo đó khỏi nhóm; dòng **Thêm vào nhóm** ở cuối bảng chọn chỉ báo và tham số rồi bấm **Thêm**. Một chỉ báo thêm được nhiều lần với tham số khác (MA 20 và MA 50); bản sau cùng loại tự lấy màu khác. Thêm, bớt áp dụng cho mọi biểu đồ (mọi tab, mọi mã); tham số, màu, độ đậm vẫn riêng từng biểu đồ. **Lấy lại danh sách gốc** (chỉ hiện khi nhóm đã sửa) trả nhóm về như bảng trên. Nhóm Khối lượng không sửa được. Trang backtest vẫn dùng nhóm gốc.
-  - **Đổi tên nhóm** (bảng ⚙, ô **Tên nhóm**): gõ tên mới rồi Enter hoặc bấm ra ngoài; áp dụng cho mọi biểu đồ, tối đa 40 ký tự, để trống thì giữ tên cũ. Đổi được 6 nhóm gốc và nhóm tự tạo, trừ Khối lượng. Muốn về tên gốc thì gõ lại đúng tên gốc (ví dụ "Nhóm 1: Trade").
+  - Nút **⚙** cạnh nút Nhóm chỉ báo (một nút chung) mở bảng của nhóm bấm gần nhất: tham số, màu và độ đậm nét, nổi trên biểu đồ; sửa ô nào thấy ngay ô đó. Tắt nhóm rồi bật lại vẫn còn cài đặt. **Về mặc định** trả lại số, màu và độ đậm gốc. Vị trí và ẩn từng đường thì chỉnh ở popup của từng chỉ báo.
+  - **Thêm, bớt chỉ báo trong nhóm** (bảng ⚙): nút **✕** cạnh tên bỏ chỉ báo đó khỏi nhóm; dòng **Thêm vào nhóm** ở cuối bảng chọn chỉ báo và tham số rồi bấm **Thêm**. Một chỉ báo thêm được nhiều lần với tham số khác (MA 20 và MA 50); bản sau cùng loại tự lấy màu khác. Thêm, bớt áp dụng cho mọi biểu đồ (mọi tab, mọi mã); tham số, màu, độ đậm vẫn riêng từng biểu đồ. **Lấy lại danh sách gốc** (chỉ hiện khi nhóm đã sửa) trả nhóm về như bảng trên. Trang backtest vẫn dùng nhóm gốc.
+  - **Đổi tên nhóm** (bảng ⚙, ô **Tên nhóm**): gõ tên mới rồi Enter hoặc bấm ra ngoài; áp dụng cho mọi biểu đồ, tối đa 40 ký tự, để trống thì giữ tên cũ. Đổi được 6 nhóm gốc và nhóm tự tạo. Muốn về tên gốc thì gõ lại đúng tên gốc (ví dụ "Nhóm 1: Trade").
   - ⚙ của Nhóm 3 có bảng hệ số tương quan: mã đang xem so với VNINDEX, VN30 và các mã bạn gõ thêm. Bấm **Vẽ** ở dòng nào thì đường Tương quan theo mã đó. Khác trang backtest: chưa so được với chỉ số ngành.
 - **Rê chuột vào một đường** (cách đường không quá 6 px) để xem giải thích: tên đường, giá trị và ngày của nến dưới con trỏ, đường đó tính thế nào. Đường dự phóng còn cho biết đoạn đang chỉ có đáng tin không. Dùng được cho mọi chỉ báo, ở khung nến, khung riêng và toàn màn hình; trên điện thoại thì nhấn giữ vào biểu đồ.
 - **Nhãn chữ trên biểu đồ** (tên đường dự phóng, vùng đỡ / cản, mức Fibonacci, POC…) được ẩn cho đỡ rối: rê chuột vào đường hoặc vùng giá nào thì hiện nhãn của nó.
@@ -98,13 +98,12 @@ Công thức: [docs/cong-thuc-chi-bao-ky-thuat.md](docs/cong-thuc-chi-bao-ky-thu
 - Chỉ báo tự tính lại khi đổi khung thời gian hoặc loại giá.
 - **Khung 4h:** mỗi phiên hai nến, sáng (từ 9:00) và chiều (từ 13:00), gộp từ nến 1 giờ của DNSE ngay trên trình duyệt vì nguồn không có sẵn. Có khoảng 3 năm.
 - **Khung Tuần, Tháng** gộp từ nến ngày ngay trên trình duyệt (nguồn không có sẵn), nên dùng được cả giá điều chỉnh lẫn giá gốc. Nến cuối là tuần / tháng đang chạy, cập nhật theo nến ngày realtime.
-- **Thang giá:** **Cố định** (mặc định) giữ biểu đồ đứng yên theo chiều dọc, thang giá tự vừa với vùng đang xem. **Tự động** cho kéo biểu đồ tự do theo cả chiều ngang lẫn chiều dọc, thang giá giữ nguyên trong lúc kéo. Kéo trục giá để co giãn tay cũng chuyển sang Tự động; nhấp đúp trục giá để về Cố định. Mỗi khung chỉ báo riêng (RSI, MACD…) có nút **A** ở góc dưới bên phải: A sáng là khung đó tự vừa và đứng yên, tắt A thì kéo, co giãn tay được. **⟲** đưa về các phiên gần nhất và vừa thang giá. Lựa chọn được nhớ (khóa `stockboard.priceScale`) cho ô đầu; khi chia màn hình, các ô thêm (ví dụ ô W, M) luôn mở ở Cố định.
+- **Thang giá:** nút **A** sát trái nút Toàn màn hình. A sáng là **Cố định** (mặc định): biểu đồ đứng yên theo chiều dọc, thang giá tự vừa với vùng đang xem. Tắt A là **Tự động**: kéo biểu đồ tự do theo cả chiều ngang lẫn chiều dọc, thang giá giữ nguyên trong lúc kéo. Kéo trục giá để co giãn tay cũng chuyển sang Tự động; nhấp đúp trục giá để về Cố định. Mỗi khung chỉ báo riêng (RSI, MACD…) có nút **A** ở góc dưới bên phải: A sáng là khung đó tự vừa và đứng yên, tắt A thì kéo, co giãn tay được. **⟲** đưa về các phiên gần nhất và vừa thang giá. Lựa chọn được nhớ (khóa `stockboard.priceScale`) cho ô đầu; khi chia màn hình, các ô thêm (ví dụ ô W, M) luôn mở ở Cố định.
 
 ### Bố cục trang biểu đồ
 
 - **Đầu trang:** mã, tên công ty và giá một dòng; các chỉ số (mở cửa, cao, thấp, khối lượng, vốn hóa, P/E…) gom thành một dải ô nhỏ. Trang rộng tối đa 1720 px như trang RRG.
-- **Hàng 1 (thanh công cụ), xếp theo việc:** khung thời gian (khi không chia ô), **ƒx Chỉ báo**, **Vẽ**, **Loại giá** (Điều chỉnh / Gốc), **Thang giá** (Tự động / Cố định / ⟲); bên phải là **Mở trên TradingView**, **Toàn màn hình**. Bảng Thông số cũ đã gộp vào mục Thông tin của thanh bên phải (24/12/2026).
-- **Hàng 2:** Khối lượng và 6 nhóm chỉ báo bên trái; mọi nút dự phóng bên phải (tầm dự phóng, Giá, Ichimoku, Dự phóng cũ). Màn hình hẹp thì phần dự phóng xuống dòng chứ không cuộn ngang.
+- **Thanh công cụ một hàng** (28/12/2026): khung thời gian (khi không chia ô), **ƒx Chỉ báo**, **Vẽ**, loại giá (Điều chỉnh / Gốc), **Nhóm chỉ báo** và ⚙, **Dự phóng** (hình ba gạch đứt) và ⚙; bên phải là **Mở trên TradingView**, **⟲**, **A** (thang giá), **Toàn màn hình**. Khung thời gian, loại giá, nhóm chỉ báo, dự phóng là nút thả xuống: rê chuột vào thì mở danh sách, chọn khung hay loại giá xong thì tự đóng; cảm ứng, bàn phím thì bấm nút (Enter) để mở, Esc để đóng. Màn hình hẹp thì thanh xuống dòng chứ không cuộn ngang. Bảng Thông số cũ đã gộp vào mục Thông tin của thanh bên phải (24/12/2026).
 - **Thanh dọc bên trái:** công cụ vẽ (rộng 56 px). **Thanh dọc bên phải:** các nút Thông tin, Theo dõi, Tín hiệu và Trợ lý AI (khi có khóa mô hình); bấm một nút thì mở bảng rộng 340 px (Trợ lý AI 400 px), bấm lại thì đóng. Kéo mép trái của bảng (hoặc chọn mép rồi bấm phím mũi tên) để đổi độ rộng, từ 280 px (Trợ lý AI 320 px) tới 720 px và không quá 60% cửa sổ; trình duyệt nhớ độ rộng, Trợ lý AI nhớ riêng. Bảng hẹp thì tên dòng, tên tab cắt bằng "…", số giữ đủ. Trình duyệt nhớ bảng nào đang mở, trừ Trợ lý AI: mở mục đó là tự gửi bản phân tích nên không tự mở lại khi tải trang.
 
 ### Thanh thông tin bên phải
@@ -145,11 +144,11 @@ Chỉ có cho mã sàn HOSE, HNX, UPCOM, chỉ số thị trường và chỉ s�
 
 ### Dự phóng trên biểu đồ
 
-- Nút **Dự phóng 5 / 10 / 15 / 20 / 26 / Tắt** (bên phải hàng nút nhóm chỉ báo, cùng chỗ với các nút Giá, Ichimoku, Dự phóng cũ) áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn trên 10 thì 10 nến đầu vẽ mũi tên đậm, phần sau nhạt hơn.
+- Nút **Dự phóng** (hình ba gạch đứt trên thanh công cụ, sáng màu khi đang bật): rê chuột vào để mở số phiên **5 / 10 / 15 / 20 / 26 / Tắt** và các nút Giá, Ichimoku, Dự phóng cũ; áp dụng cho ô đang chọn. "Phiên" ở đây là nến của khung đang xem: 10 nến khung Tuần là 10 tuần. Chọn trên 10 thì 10 nến đầu vẽ mũi tên đậm, phần sau nhạt hơn.
 - **Dự phóng chạy nền:** bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku (ví dụ chỉ dùng Nhóm 5, 6) thì Ichimoku vẫn được tính nhưng không vẽ; chỉ hiện mũi tên giá, xác suất và số liệu ở mục Dự phóng của thanh Thông tin, chú thích ghi "Dự phóng giá … · Ichimoku chạy nền". Bật một nhóm có Ichimoku (Nhóm 1, 2, 4) thì hiện đủ đường; tắt nhóm đó thì dự phóng vẫn chạy nền. Dự phóng chỉ dựng từ Ichimoku như trang backtest đã kiểm, không dựng từ các chỉ báo khác đang bật.
 - **Mũi tên trắng là giá sau N phiên** (sửa 25/12/2026, người dùng yêu cầu): mũi tên đi thẳng từ giá hiện tại tới mức giá mà nến thứ N dễ đóng cửa trong ±3% nhất, luôn nằm trong vùng vận động. Mũi tên chính nét đứt đậm; mũi tên phụ (không trùng khoảng ±3% của mũi tên trước) là kịch bản dự phòng, mảnh và nhạt dần, chỉ vẽ khi từ 10% trở lên, và không bao giờ ghi % cao hơn mũi tên chính. Mỗi mũi tên ghi xác suất làm tròn 5% (`≈35%`).
 - **Xác suất là khả năng nến thứ N đóng cửa trong ±3% quanh đầu mũi tên, không phải xác suất tăng giá.** Mũi tên chính khung Ngày, ±3%, tầm từ 10 phiên đã hiệu chỉnh theo quá khứ (khớp trên 2020–2023, kiểm trên 2024–2026) vì số thô hơi cao. Giá dễ chạm vùng nào trước vẫn ghi ở dòng "Chạm vùng trước" của chú thích. Số này nhạy: giá nhích một bước giá có thể đổi vài điểm. Khung Tháng ít dữ liệu, chỉ để tham khảo.
-- Bánh răng **⚙** cuối hàng nút Dự phóng mở bảng cài đặt 4 tab: **Dự phóng giá** (tầm N, sai số ±%, số mũi tên, xác suất tối thiểu của mũi tên phụ, độ rộng vùng vận động), **Ichimoku**, **Mốc và vùng**, **Đo trên quá khứ** (bảng số đo). Mỗi tham số ghi khoảng cho phép, mặc định và giải thích.
+- Bánh răng **⚙** cạnh nút Dự phóng mở bảng cài đặt 4 tab: **Dự phóng giá** (tầm N, sai số ±%, số mũi tên, xác suất tối thiểu của mũi tên phụ, độ rộng vùng vận động), **Ichimoku**, **Mốc và vùng**, **Đo trên quá khứ** (bảng số đo). Mỗi tham số ghi khoảng cho phép, mặc định và giải thích.
 - Nút **Giá** (cạnh nút tầm dự phóng) ẩn hoặc hiện phần dự phóng giá (mũi tên, vùng vận động, ô Tổng hợp), các đường Ichimoku vẫn còn.
 - Nút **Ichimoku** cạnh nút Giá ẩn hoặc hiện phần dự phóng của Tenkan, Kijun, mây, dao găm ở mọi biểu đồ trong tab đang mở. Mũi tên giá vẫn còn. Lúc dự phóng chạy nền nút này mờ đi.
 - Đường Ichimoku dự phóng vẽ đi ngang rồi bẻ chéo ở đúng nến mà đỉnh hay đáy cũ rơi khỏi cửa sổ (chỗ công thức (cao nhất + thấp nhất) ÷ 2 đổi), như đường trong lịch sử. Chỉ đổi nét vẽ, con số dự phóng giữ nguyên.
@@ -168,7 +167,7 @@ Mỗi tab nhớ cách chia ô; mỗi ô nhớ mã, khung thời gian, loại gi�
 
 | Làm gì | Cách làm |
 |---|---|
-| Thêm tab trống | nút **+**: cùng mã, cùng khung, chỉ có nến (Khối lượng đang tắt, bấm vào tên để bật) |
+| Thêm tab trống | nút **+**: cùng mã, cùng khung, chỉ có nến và Khối lượng (giá và khối lượng luôn có sẵn, 28/12/2026) |
 | Sao chép tab | nút hai ô vuông chồng nhau, hoặc chuột phải vào tab: chép mọi ô, chỉ báo và hình vẽ; sửa bản sao không đụng bản gốc |
 | Tách một ô thành tab riêng | kéo tên ô lên dải tab, hoặc bấm nút tách ở góc ô; các ô còn lại tự dồn cho kín |
 | Nhúng một tab vào tab đang mở | kéo tab đó thả vào ô; tab đang có một ô thì hai bên đứng cạnh nhau |
@@ -219,10 +218,11 @@ Chia mục như TradingView, FireAnt. Mỗi mục là một nút mang công cụ
 | Đường kẻ | đường xu hướng (bấm hai điểm hoặc nhấn - kéo - thả; lúc vẽ và lúc chọn ghi % thay đổi, số nến), tia, đường kéo dài hai phía, đường ngang (giá hiện trên trục giá), tia ngang, đường dọc, kênh song song (bấm hai điểm cạnh đầu rồi chỗ đặt cạnh kia), **kênh hồi quy tuyến tính** (bấm nến đầu, nến cuối: đường giữa là hồi quy giá đóng cửa, hai đường kia cách 2 lần độ lệch chuẩn), **chĩa ba Andrews** (bấm điểm gốc, rồi đỉnh và đáy kế tiếp) |
 | Fibonacci và Gann | Fibonacci thoái lui (đầu sóng rồi cuối sóng; 0 ở cuối sóng, 1 ở đầu sóng), Fibonacci mở rộng (đầu sóng, cuối sóng, điểm hồi → mức 0,382 … 2,618 tính từ điểm hồi), Fibonacci vùng thời gian (nến đầu, nến cách một đơn vị → đường dọc ở 1, 2, 3, 5, 8, 13… đơn vị), **quạt Fibonacci**, **quạt Gann** (đường 1/1 nối hai điểm bấm, thêm 8/1 … 1/8). Mỗi mức một màu, khoảng giữa hai mức tô nhạt |
 | Mẫu hình | đánh sóng (bấm lần lượt đỉnh, đáy; bấm đúp, Enter hoặc chuột phải để kết thúc), ABCD, XABCD (ghi tỉ lệ các chân sóng theo giá), vai – đầu – vai (7 điểm, kẻ đường viền cổ), sóng Elliott 1 – 5, sóng điều chỉnh A – B – C |
-| Dự báo và đo | **Vị thế mua (Long)**, **Vị thế bán (Short)**: bấm một lần vào giá vào, cắt lỗ đặt sẵn, chốt lời xa gấp 2 lần, kéo chấm để đổi; **vùng giá** (chênh lệch và %), **khoảng ngày** (số nến, số ngày, khối lượng); thước đo (không lưu, bấm chỗ khác là mất) |
+| Dự báo và đo | **Vị thế mua (Long)**, **Vị thế bán (Short)**: bấm một lần vào giá vào, cắt lỗ đặt sẵn, chốt lời xa gấp 2 lần, kéo chấm để đổi; **vùng giá** (chênh lệch và %), **khoảng ngày** (số nến, số ngày, khối lượng) |
+| Thước đo | nút riêng ngay trên nam châm (28/12/2026): bấm điểm đầu, điểm cuối để đo % thay đổi, số nến, số ngày, khối lượng; không lưu, bấm chỗ khác là mất |
 | Hình và cọ | cọ vẽ (giữ chuột và kéo), **bút dạ quang** (nét to, trong, màu vàng), chữ nhật, tròn / elip, tam giác, mũi tên |
 | Ghi chú | ghi chú (Enter để xong, Shift+Enter xuống dòng, bấm đúp để sửa), **nhãn giá** (bong bóng ghi giá ở điểm bấm) |
-| Nam châm | hút điểm vẽ vào giá mở, cao, thấp, đóng của nến ở gần con trỏ |
+| Nam châm | bấm để bật/tắt, mũi tên bên cạnh chọn chế độ. Hít nhẹ: con trỏ ở nửa trên nến thì khớp đỉnh râu, nửa dưới thì khớp chân râu; ngoài nến dưới 20 px vẫn hút, xa hơn thì tự do. Hít mạnh: luôn khớp vào giá mở, cao, thấp, đóng gần con trỏ nhất |
 | Khóa | không cho chọn, kéo nhầm hình đã vẽ |
 | Con mắt | ẩn / hiện mọi hình vẽ (không nhớ qua lần mở sau) |
 | Thùng rác | đang chọn hình nào thì xóa hình đó, không chọn thì xóa hết của mã đang xem (có nút Hoàn tác) |

@@ -3,6 +3,9 @@
 > Trạng thái: **đã làm** ngày 25/12/2026 (thay bộ lọc một điều kiện "giá cắt SMA" cũ); trang Tín hiệu làm lại ngày 26/12/2026 (mục 5). Kế hoạch gốc: [ke-hoach-bo-loc-chi-bao.md](ke-hoach-bo-loc-chi-bao.md).
 > Mở rộng 26/12/2026 (người dùng yêu cầu): 112 tiêu chí (thêm mọi chỉ báo của nhóm chỉ báo biểu đồ, dòng tiền, khối ngoại nhiều
 > phiên, cơ bản kiểu Vietstock / FireAnt), bộ lọc đã lưu trên server dùng chung cho trang Tín hiệu và Quản lý danh mục (mục 6).
+> Mở rộng 28/12/2026 (người dùng yêu cầu): 124 tiêu chí, thêm mục Ichimoku Trịnh Phát theo toàn bộ tài liệu ITP (5 chiến lược bán,
+> 5 bước, Khách sạn, định thời gian, khung tuần; ngưỡng chỉnh được ở ô "Tùy chỉnh ngưỡng"), tâm lý ngược dòng PSY + Ulcer (mã và
+> VN-Index), Fibonacci tỷ lệ vàng hỗ trợ – kháng cự. Trang Tín hiệu không đổi.
 > Code: `app/services/filter_criteria.py` (danh mục), `app/services/filters.py` (engine), `app/services/signals.py` (Tín hiệu),
 > `app/services/saved_filters.py` (bộ lọc đã lưu),
 > `app/services/trade_levels.py` (mốc giá của điểm mua, mục tiêu),
@@ -54,7 +57,7 @@ giá mã hôm nay với chỉ số hôm qua. Lỗi nguồn: cảnh báo, điều
 
 `filters.levels`: đỉnh/đáy xoay N = 3 (cùng định nghĩa Price Action của trợ lý) trong 120 phiên gần nhất. Hỗ trợ = đáy xoay gần nhất dưới giá (không có thì đáy 20 phiên). Kháng cự = đỉnh xoay gần nhất trên giá, tính cả giá cao của 3 phiên gần nhất (chưa đủ nến bên phải để thành đỉnh xoay). Đóng cửa đúng ở giá cao nhất mọi thời đoạn thì không có kháng cự.
 
-## 2. Danh mục tiêu chí (112)
+## 2. Danh mục tiêu chí (124)
 
 Tham số mặc định và khoảng cho phép: `GET /api/filter/catalog`. Công thức chỉ báo: [cong-thuc-chi-bao-ky-thuat.md](cong-thuc-chi-bao-ky-thuat.md) (Stochastic, ADX, OBV, CMF ở phụ lục "Chỉ báo chỉ dùng trong bộ lọc").
 
@@ -63,13 +66,14 @@ Tham số mặc định và khoảng cho phép: `GET /api/filter/catalog`. Công
 | Kỹ thuật | Giá & biến động | Khoảng giá, % thay đổi N phiên, gần đỉnh / vượt đỉnh N phiên, gần đáy / thủng đáy N phiên, chuỗi phiên tăng/giảm, gap, nến mạnh |
 | | Đường trung bình | Giá so với MA, giá cắt MA, MA ngắn so với / cắt MA dài, MA xếp tầng, khoảng cách giá – MA, độ dốc MA (SMA, EMA, WMA, RMA) |
 | | Động lượng | RSI trong khoảng / cắt ngưỡng, MACD cắt Signal (vùng trên/dưới 0), trạng thái MACD (thêm histogram đổi chiều), MACD cắt 0, phân kỳ RSI / MFI / MACD (đáy, đỉnh xoay), Stochastic cắt / trong khoảng |
-| | Xu hướng | ADX (kèm DI+ > DI−), DI+ cắt DI−, ADX tăng / DI mở rộng, Aroon, Aroon cắt / vượt ngưỡng, SuperTrend (tăng, giảm, vừa đảo), Ichimoku Trịnh Phát (19 trạng thái: trên/dưới/vượt mây, Tenkan–Kijun, Chikou so với mây, mây tương lai, kumo twist, Kijun dốc/phẳng, mây mỏng, khoảng trống mây như Ichimoku dự phóng), dao găm 65/129, Vortex, RVGI |
+| | Xu hướng | ADX (kèm DI+ > DI−), DI+ cắt DI−, ADX tăng / DI mở rộng, Aroon, Aroon cắt / vượt ngưỡng, SuperTrend (tăng, giảm, vừa đảo), Vortex, RVGI |
+| | Ichimoku Trịnh Phát (28/12/2026) | Theo tài liệu ITP Club (10/2025), luật ở cuối `services/ichimoku_tp.py`: 5 chiến lược mua kèm cổng Chikou thoáng (trang Tín hiệu dùng tiêu chí này, ngưỡng mặc định), 5 chiến lược bán (chạm dao găm phẳng từ dưới, song kiếm giảm, chui mây, breakdown, cường độ yếu phía tăng), bước 1 xu hướng (tăng / giảm / mạnh / không xu hướng / vừa chuyển giao), bước 2 trạng thái và cường độ 2 kiếm, bước 3 Chikou (trên / dưới / trong mây, thoáng, bị chặn, sắp gặp chỗ mỏng, dao găm phẳng đỡ / cản), bước 4 hỗ trợ - kháng cự (chạm, chạm mốc mạnh, dư địa, trên / dưới mọi mốc), 5 bước đồng thuận (đếm bước thuận chiều), Khách sạn TH1 / TH2 (xa Kijun, đang về, chạm Kijun), định thời gian (điểm gãy tương lai của Tenkan, Kijun, dao găm khi giá đứng yên; 2 kiếm sắp chập / cắt), khung tuần (nến tuần gộp từ nến ngày); Ichimoku 19 trạng thái (mây, Tenkan–Kijun, Chikou, kumo twist, khoảng trống mây như Ichimoku dự phóng), dao găm 65/129. Ngưỡng ATR, số phiên của từng khái niệm chỉnh ở ô "Tùy chỉnh ngưỡng" của mỗi điều kiện; câu mô tả chỉ ghi ngưỡng đã đổi |
 | | Biến động & dải băng | Vị trí giá trong Bollinger, %B, Bollinger co hẹp nhất N phiên, Bollinger mở rộng, ATR theo % giá |
 | | Hồ sơ khối lượng | VPVR: giá trên / dưới POC, trong vùng giá trị, vượt VAH, thủng VAL, gần POC, cắt lên POC / VAH (`trade_levels.volume_profile`, khớp `vpvr.js`) |
-| | Tâm lý | PSY, PSY cắt ngưỡng, Ulcer Index (thêm cắt ngưỡng), Bạch tuộc (chấm, cột, cặp ngoài lên/xuống, đổi chiều, co hẹp, mở; bản Python khớp `bachtuoc.js` và AmiBroker) |
+| | Tâm lý | PSY, PSY cắt ngưỡng, Ulcer Index (cắt ngưỡng; thêm 28/12: hạ nhiệt, đang tăng), Bạch tuộc (chấm, cột, cặp ngoài lên/xuống, đổi chiều, co hẹp, mở; thêm 28/12: thắt rồi mở, chấm hoặc cột; bản Python khớp `bachtuoc.js` và AmiBroker), ngược dòng tâm lý PSY 12 + Ulcer 10 của mã (hoảng loạn, qua hoảng loạn, hưng phấn, hết hưng phấn, ngại rủi ro, an toàn, bình thường; ngưỡng 25 / 75 / 5 như tài liệu ITP), cùng các trạng thái đó trên VN-Index (tâm lý thị trường chung) |
 | | So với thị trường | Tương quan với VN-Index, mạnh hơn VN-Index N phiên, xếp hạng sức mạnh giá RS 1–99 |
-| | Phương pháp | Price Action: cấu trúc (tăng, giảm, BOS, đảo chiều), quét đáy rồi quay lên (dùng `price_action.py`, `wyckoff.py`); SMC: giá về order block / FVG; Fibonacci: giá trong vùng thoái lui |
-| | Điểm mua | Ichimoku Trịnh Phát: 5 chiến lược mua kèm cổng Chikou thoáng (trang Tín hiệu dùng tiêu chí này); chạm trendline dưới có lực đỡ, giảm mạnh về hỗ trợ cứng, đang rơi có dòng tiền vào, rơi mạnh về dao găm (công thức ở phụ lục [cong-thuc-chi-bao-ky-thuat.md](cong-thuc-chi-bao-ky-thuat.md)) |
+| | Phương pháp | Price Action: cấu trúc (tăng, giảm, BOS, đảo chiều), quét đáy rồi quay lên (dùng `price_action.py`, `wyckoff.py`); SMC: giá về order block / FVG; Fibonacci: giá trong vùng thoái lui; Fibonacci tỷ lệ vàng hỗ trợ – kháng cự (thêm 28/12: chạm hỗ trợ / kháng cự, vừa vượt / thủng một mức, sát một mức, lời / lỗ tới mức kế tiếp; bộ mức tỷ lệ vàng 0,382 / 0,618 / mở rộng 0,618 / 1,618 / 2,618, thoái lui chính hoặc mọi mức; sóng và mức như `fibonacci.js`, bản Python `indicators.fibonacci`) |
+| | Điểm mua | Chạm trendline dưới có lực đỡ, giảm mạnh về hỗ trợ cứng, đang rơi có dòng tiền vào, rơi mạnh về dao găm (công thức ở phụ lục [cong-thuc-chi-bao-ky-thuat.md](cong-thuc-chi-bao-ky-thuat.md)) |
 | | Giá & biến động (thêm) | Hiệu suất 1 tuần / 1 / 3 / 6 tháng / 1 năm / từ đầu năm, tăng trần / giảm sàn (HOSE 7%, HNX 10%, UPCOM 15%) |
 | Cơ bản | Định giá | P/E, P/B, P/S, EV/EBITDA, PEG, P/FCF, BVPS, tỷ suất cổ tức, tỷ lệ chi trả cổ tức, định giá so với trung vị nhóm ngành (cần ≥ 5 mã cùng nhóm) |
 | | Quy mô | Vốn hóa, doanh thu, lợi nhuận ròng, tổng tài sản, vốn chủ sở hữu (tỷ đồng) |
@@ -84,7 +88,7 @@ Tham số mặc định và khoảng cho phép: `GET /api/filter/catalog`. Công
 
 Chỉ số cơ bản lấy từ bảng `fundamentals` (TradingView, VNDirect lấp chỗ thiếu; cập nhật hằng ngày lúc 15:30): tỷ số giữ nguyên, phần trăm là %, vốn hóa và số tiền đổi sang tỷ đồng. 21 cột thêm 26/12/2026 (migration `f6a8c0e2b4d9`, `flask refresh-fundamentals` lấp số).
 
-**23 bộ lọc mẫu** (`PRESETS`): 9 kỹ thuật (vượt đỉnh kèm KL, golden cross, RSI thoát quá bán, MACD cắt dưới 0, xu hướng tăng mạnh, vượt mây Ichimoku, nền chặt, Price Action phá đỉnh, quét đáy), 6 theo nhóm chỉ báo của biểu đồ (Trade, Cường độ, Tâm lý bi quan, Tương quan, Phương tây, Thị trường), 4 cơ bản, 3 dòng tiền, 1 kết hợp ba nhóm. Mẫu nhận thêm sàn, nhóm ngành, giới hạn; điều kiện và logic giữ của mẫu.
+**32 bộ lọc mẫu** (`PRESETS`): 9 kỹ thuật (vượt đỉnh kèm KL, golden cross, RSI thoát quá bán, MACD cắt dưới 0, xu hướng tăng mạnh, vượt mây Ichimoku, nền chặt, Price Action phá đỉnh, quét đáy), 6 Ichimoku Trịnh Phát (điểm mua, 5 bước đồng thuận tăng, khách sạn về Kijun, sắp song kiếm, thuận khung tuần, tín hiệu thoát), 3 tâm lý & Fibonacci (qua hoảng loạn kèm Bạch tuộc mở, thị trường hoảng loạn mà mã chạm hỗ trợ mạnh, bật từ Fibonacci tỷ lệ vàng), 6 theo nhóm chỉ báo của biểu đồ (Trade, Cường độ, Tâm lý bi quan, Tương quan, Phương tây, Thị trường), 4 cơ bản, 3 dòng tiền, 1 kết hợp ba nhóm. Mẫu nhận thêm sàn, nhóm ngành, giới hạn; điều kiện và logic giữ của mẫu.
 
 ## 3. API
 

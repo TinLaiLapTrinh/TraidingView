@@ -30,6 +30,10 @@ class Config:
     HISTORY_EXCHANGES = _csv_set("HISTORY_EXCHANGES", "HOSE,HNX,UPCOM")
     HISTORY_CACHE_TTL = int(os.getenv("HISTORY_CACHE_TTL", "60"))  # giây, 0 = tắt cache
 
+    # Nút "Xuất báo cáo doanh nghiệp" in PDF bằng Chrome/Edge chạy ẩn (services/pdf_render.py). Trống = tự tìm ở chỗ cài
+    # mặc định của Windows (Program Files) và PATH.
+    BROWSER_PATH = os.getenv("BROWSER_PATH", "").strip()
+
     # DNSE OpenAPI: giá khớp lệnh realtime (WebSocket) cho mã sàn Việt Nam.
     # Để trống key/secret -> tắt realtime, app chạy như cũ (chỉ TradingView).
     DNSE_API_KEY = os.getenv("DNSE_API_KEY", "").strip()
