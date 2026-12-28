@@ -186,7 +186,7 @@ tr.pf-hit > td { animation: pf-hit-row 1.6s ease-out; }
 .pf-task-meta { font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .pf-task-content { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font-size: 12.5px; line-height: 1.45; }
 .pf-task-status { justify-self: start; font-size: 12px; padding: 2px 6px; }
-.pf-link { padding: 0; border: 0; background: transparent; color: var(--accent); font-weight: 600; }
+.pf-link { padding: 0; border: 0; background: transparent; color: var(--accent-text); font-weight: 600; }
 .pf-link:hover { text-decoration: underline; }
 .pf-dragging { opacity: .5; outline: 2px dashed var(--accent); }
 .pf-task-form { display: grid; gap: 6px; margin-bottom: 8px; }
@@ -298,7 +298,7 @@ tr.pf-hit > td { animation: pf-hit-row 1.6s ease-out; }
 .pf-size-list li { color: var(--muted); }
 .pf-size-list li b { color: var(--text); }
 .pf-size-list li.pf-binding { color: var(--text); }
-.pf-size-list li.pf-binding::before { content: "▸ "; color: var(--accent); }
+.pf-size-list li.pf-binding::before { content: "▸ "; color: var(--accent-text); }
 .pf-trade-hint .pf-warns { margin: 4px 0 0; }
 
 /* Sổ lệnh */

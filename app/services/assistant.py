@@ -22,7 +22,7 @@ from sqlalchemy import func, or_, select
 
 from .. import db
 from ..models import AssistantChat, AssistantMessage, Fundamental, Symbol
-from . import price_action, sector_index, wyckoff
+from . import ai_quota, price_action, sector_index, wyckoff
 from .llm import LlmError
 
 log = logging.getLogger(__name__)
@@ -758,17 +758,19 @@ class AssistantService:
         if busy >= self.max_running:
             raise AssistantError(f"Trợ lý đang trả lời {busy} câu cùng lúc, đợi vài giây rồi thử lại")
 
-    def _launch(self, job, entry, messages, system=None):
+    def _launch(self, job, entry, messages, system=None, owner=None):
         app = current_app._get_current_object()
         client = self._clients[entry["provider"]]
         threading.Thread(
-            target=self._run, args=(app, job, client, entry, messages, system or SYSTEM_PROMPT), daemon=True,
+            target=self._run, args=(app, job, client, entry, messages, system or SYSTEM_PROMPT, owner), daemon=True,
             name=f"assistant-{job.message_id}",
         ).start()
 
-    def _run(self, app, job, client, entry, messages, system=SYSTEM_PROMPT):
+    def _run(self, app, job, client, entry, messages, system=SYSTEM_PROMPT, owner=None):
+        usage = {}  # mô hình báo số token thì điền vào (llm.py); không báo thì ước tính theo số ký tự (ai_quota)
         try:
-            for chunk in client.stream(entry["id"], system, messages, max_tokens=self.max_tokens, extra=entry.get("params")):
+            for chunk in client.stream(entry["id"], system, messages, max_tokens=self.max_tokens, extra=entry.get("params"),
+                                       usage=usage):
                 job.add(chunk)
             if not job.text.strip():
                 raise LlmError("Mô hình không trả về chữ nào. Thử lại hoặc chọn model khác.")
@@ -793,8 +795,15 @@ class AssistantService:
                 log.exception("Trợ lý: không lưu được tin %s", job.message_id)
                 db.session.rollback()
                 status, error = "error", "Không lưu được câu trả lời vào database"
-            finally:
-                db.session.remove()
+            if owner is not None and (final or usage.get("total")):
+                try:  # hạn mức token mỗi ngày của tài khoản (services/ai_quota.py)
+                    total = usage.get("total")
+                    ai_quota.record(owner, total or ai_quota.estimate(system, *(m["content"] for m in messages), final),
+                                    estimated=not total)
+                except Exception:  # noqa: BLE001  ghi hạn mức lỗi không được làm hỏng câu trả lời đã lưu
+                    log.exception("Trợ lý: không ghi được số token của tin %s", job.message_id)
+                    db.session.rollback()
+            db.session.remove()
         job.finish(status, error, final)  # sau khi ghi database: trang đọc lại sau sự kiện "end" thấy bản cuối
 
     # ----- Chat -----
@@ -812,10 +821,11 @@ class AssistantService:
         }
 
     def start_chat(self, ticker, view, info=None, info_note=None, model_id=None, market=None, market_note=None,
-                   question=None):
+                   question=None, owner=None):
         """Chat mới cho mã đang xem, kèm ngữ cảnh, rồi gửi ngay câu hỏi đầu. Trả chat kèm hai tin.
 
-        question None: câu của nút "Phân tích" ("Phân tích FPT khung Ngày"); có chữ: câu người dùng tự gõ (chat tự do)."""
+        question None: câu của nút "Phân tích" ("Phân tích FPT khung Ngày"); có chữ: câu người dùng tự gõ (chat tự do).
+        owner: id tài khoản chủ chat (None khi tắt đăng nhập); chỉ chủ đọc, hỏi tiếp được, token tính vào hạn mức của chủ."""
         if question is not None:
             question = clean_question(question)
         entry = self.pick_model(model_id)
@@ -831,7 +841,8 @@ class AssistantService:
         label = (stored.get("group") or symbol) if exchange == sector_index.EXCHANGE else symbol
         request_text = question or analysis_request(label, frame)
 
-        chat = AssistantChat(ticker=ticker, title=f"{label} · {frame}", frame=view.get("res"), model=entry["id"], context=context)
+        chat = AssistantChat(ticker=ticker, title=f"{label} · {frame}", frame=view.get("res"), model=entry["id"], context=context,
+                             user_id=owner)
         db.session.add(chat)
         db.session.flush()
         user = AssistantMessage(chat_id=chat.id, role="user", content=request_text, status="done")
@@ -844,15 +855,16 @@ class AssistantService:
         except Exception:
             self._release(reply.id)
             raise
-        self._launch(job, entry, build_messages(context, [("user", request_text, "done")]))
+        self._launch(job, entry, build_messages(context, [("user", request_text, "done")]), owner=owner)
         return chat_dict(chat, [user, reply], self._jobs)
 
     @staticmethod
-    def _allowed(ticker, prefix):
-        """prefix None: chỉ chat trang biểu đồ; có prefix: chỉ chat loại đó (ô Trợ lý danh mục đi qua đăng nhập riêng)."""
-        return kind_of(ticker) == prefix
+    def _allowed(chat, prefix, owner=None):
+        """prefix None: chỉ chat trang biểu đồ; có prefix: chỉ chat loại đó (ô Trợ lý danh mục đi qua đăng nhập riêng).
+        owner: chỉ chat của tài khoản này (None: tắt đăng nhập, mọi chat)."""
+        return kind_of(chat.ticker) == prefix and (owner is None or chat.user_id == owner)
 
-    def start_kind_chat(self, prefix, ticker, title, frame, context, question, model_id=None):
+    def start_kind_chat(self, prefix, ticker, title, frame, context, question, model_id=None, owner=None):
         """Chat mới của một loại đã đăng ký (register_kind): ngữ cảnh do service của loại đó dựng sẵn, câu hỏi đầu do người
         dùng gõ. Trả chat kèm hai tin như start_chat."""
         kind = KINDS[prefix]
@@ -865,7 +877,7 @@ class AssistantService:
             raise ValueError(f"Câu hỏi dài quá {MAX_QUESTION} ký tự")
         entry = self.pick_model(model_id)
         self._check_capacity()
-        chat = AssistantChat(ticker=ticker, title=title[:255], frame=frame, model=entry["id"], context=context)
+        chat = AssistantChat(ticker=ticker, title=title[:255], frame=frame, model=entry["id"], context=context, user_id=owner)
         db.session.add(chat)
         db.session.flush()
         user = AssistantMessage(chat_id=chat.id, role="user", content=question, status="done")
@@ -878,10 +890,11 @@ class AssistantService:
         except Exception:
             self._release(reply.id)
             raise
-        self._launch(job, entry, build_messages(context, [("user", question, "done")], first=kind["first"]), kind["system"])
+        self._launch(job, entry, build_messages(context, [("user", question, "done")], first=kind["first"]), kind["system"],
+                     owner=owner)
         return chat_dict(chat, [user, reply], self._jobs)
 
-    def ask(self, chat_id, question, model_id=None, prefix=None):
+    def ask(self, chat_id, question, model_id=None, prefix=None, owner=None):
         """Câu hỏi tiếp theo trong chat; None nếu không có chat (hoặc chat khác loại prefix)."""
         question = (question or "").strip()
         if not question:
@@ -889,7 +902,7 @@ class AssistantService:
         if len(question) > MAX_QUESTION:
             raise ValueError(f"Câu hỏi dài quá {MAX_QUESTION} ký tự")
         chat = db.session.get(AssistantChat, chat_id)
-        if chat is None or not self._allowed(chat.ticker, prefix):
+        if chat is None or not self._allowed(chat, prefix, owner):
             return None
         entry = self.pick_model(model_id)
         history = db.session.scalars(
@@ -912,7 +925,8 @@ class AssistantService:
             raise
         turns = [(m.role, m.content, m.status) for m in history] + [("user", question, "done")]
         kind = KINDS.get(prefix) if prefix else None
-        self._launch(job, entry, build_messages(chat.context, turns, first=kind and kind["first"]), kind and kind["system"])
+        self._launch(job, entry, build_messages(chat.context, turns, first=kind and kind["first"]), kind and kind["system"],
+                     owner=owner)
         return {"chat": chat_dict(chat, context=False), "messages": [message_dict(user), message_dict(reply, job)]}
 
     def _settle(self, messages):
@@ -923,20 +937,20 @@ class AssistantService:
         if stale:
             db.session.commit()
 
-    def message(self, message_id, prefix=None):
+    def message(self, message_id, prefix=None, owner=None):
         msg = db.session.get(AssistantMessage, message_id)
         if msg is None:
             return None
         chat = db.session.get(AssistantChat, msg.chat_id)
-        if chat is None or not self._allowed(chat.ticker, prefix):
+        if chat is None or not self._allowed(chat, prefix, owner):
             return None
         self._settle([msg])
         return dict(message_dict(msg, self._jobs.get(message_id)), ticker=chat.ticker if chat else None,
                     title=chat.title if chat else None)
 
-    def chat(self, chat_id, prefix=None):
+    def chat(self, chat_id, prefix=None, owner=None):
         chat = db.session.get(AssistantChat, chat_id)
-        if chat is None or not self._allowed(chat.ticker, prefix):
+        if chat is None or not self._allowed(chat, prefix, owner):
             return None
         messages = db.session.scalars(
             select(AssistantMessage).where(AssistantMessage.chat_id == chat_id).order_by(AssistantMessage.id)
@@ -944,11 +958,14 @@ class AssistantService:
         self._settle(messages)
         return chat_dict(chat, messages, self._jobs)
 
-    def chats(self, ticker=None, query=None, limit=30, prefix=None):
+    def chats(self, ticker=None, query=None, limit=30, prefix=None, owner=None):
         """Danh sách chat mới nhất trước; lọc theo mã, tìm chữ trong tiêu đề, mã hoặc nội dung tin.
 
-        prefix None: chỉ chat trang biểu đồ (chat của loại khác như ô Trợ lý danh mục không lẫn vào); có prefix: chỉ loại đó."""
+        prefix None: chỉ chat trang biểu đồ (chat của loại khác như ô Trợ lý danh mục không lẫn vào); có prefix: chỉ loại đó.
+        owner: chỉ chat của tài khoản này (None: tắt đăng nhập, mọi chat)."""
         stmt = select(AssistantChat)
+        if owner is not None:
+            stmt = stmt.where(AssistantChat.user_id == owner)
         if prefix:
             stmt = stmt.where(AssistantChat.ticker.startswith(prefix, autoescape=True))
         else:

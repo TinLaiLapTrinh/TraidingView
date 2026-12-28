@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản trị API · StockBoard</title>
+  {# Swagger UI cho admin (routes/admin.py, người dùng chốt 28/12/2026: tạm dùng Swagger cho phần cài đặt của admin).
+     Nạp swagger-ui-dist từ jsDelivr, khóa phiên bản và mã SRI: file trên CDN bị đổi thì trình duyệt không chạy.
+     Đang đăng nhập bằng admin thì "Try it out" gửi kèm cookie, không cần bấm Authorize #}
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@{{ version }}/swagger-ui.css" integrity="{{ css_sri }}" crossorigin="anonymous">
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .sb-bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 10px 20px; color: #e9e5f7; background: #151029; border-bottom: 2px solid #7b2ff7; font-size: 14px; }
+    .sb-bar a { color: #a78bfa; }
+    .sb-bar b { color: #fff; }
+    .sb-offline { margin: 24px; padding: 14px 16px; border: 1px solid #ef5350; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <div class="sb-bar">
+    <b>StockBoard · Quản trị API</b>
+    <span>Duyệt tài khoản: <code>GET /api/admin/users?status=pending</code> rồi <code>POST …/approve</code></span>
+    <span>Danh mục quyền: <code>GET /api/admin/catalog</code></span>
+    <a href="/">← Về StockBoard</a>
+  </div>
+  <div id="swagger-ui"></div>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@{{ version }}/swagger-ui-bundle.js" integrity="{{ js_sri }}" crossorigin="anonymous"></script>
+  <script>
+    if (window.SwaggerUIBundle) {
+      window.ui = SwaggerUIBundle({
+        url: "{{ url_for('admin.openapi') }}", dom_id: "#swagger-ui", deepLinking: true, docExpansion: "none", filter: true,
+        tryItOutEnabled: true, persistAuthorization: false, displayRequestDuration: true,
+      });
+    } else {
+      document.getElementById("swagger-ui").innerHTML = '<p class="sb-offline">Không tải được Swagger UI từ cdn.jsdelivr.net (mất mạng hoặc bị chặn). ' +
+        'Tài liệu API vẫn xem được dạng JSON ở <a href="{{ url_for('admin.openapi') }}">/api/openapi.json</a>.</p>';
+    }
+  </script>
+</body>
+</html>

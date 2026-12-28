@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{# Trang báo chưa được cấp quyền (routes/guard.py: _forbidden): client mở trang admin chưa cấp. Danh mục bên trái chỉ còn mục được dùng #}
+{% block title %}Chưa được cấp quyền · StockBoard{% endblock %}
+{% block content %}
+<section class="card forbidden">
+  <h1>Chưa được cấp quyền</h1>
+  <p>{{ message }}</p>
+  {% if permission %}<p class="muted">Mã mục: <code>{{ permission }}</code></p>{% endif %}
+  <p><a href="javascript:history.back()">Quay lại trang trước</a></p>
+</section>
+{% endblock %}

@@ -49,8 +49,9 @@ Chat tự do (từ 28/12/2026): ô nhập mở ngay cả khi chưa có chat. Câ
 
 1. Route trong `routes/pages.py`, template kế thừa `base.html`.
 2. Thêm mục vào danh mục bên trái trong `base.html` bằng macro `nav_item(endpoint, tên, biểu tượng)` (biểu tượng là nội dung SVG 24×24 vẽ nét), đặt trên `.side-nav-account`; macro tự so `request.endpoint` để tô mục đang mở. Bình thường chỉ hiện cột biểu tượng (cả trên điện thoại) nên mục nào cũng phải có biểu tượng; tên hiện khi bấm nút tròn trên mép phải cột hoặc khi rê chuột vào biểu tượng.
-3. File JavaScript riêng, nạp trong khối `scripts`.
-4. Test trang trả về 200 trong `tests/test_api.py`.
+3. Thêm mục `page.*` (và mục `api.*` cho API của trang, ghi vào `needs`) trong `CATALOG` của `services/permissions.py`. Khi bật đăng nhập, `nav_item` chỉ hiện mục với người được cấp; route không thuộc mục nào thì client bị 403.
+4. File JavaScript riêng, nạp trong khối `scripts`. Khóa localStorage đặt tên `stockboard.*` là tự lưu theo tài khoản (`js/settings-sync.js`).
+5. Test trang trả về 200 trong `tests/test_api.py`; `tests/test_auth.py` kiểm route đã có mục quyền.
 
 ## CSS
 
@@ -62,7 +63,7 @@ Một file `style.css`, chia phần bằng chú thích `/* ---------- Tên -----
 - Không chỉ dùng màu để truyền thông tin, luôn kèm chữ hoặc dấu.
 - Cột số dùng lớp `num` (căn phải, chữ số đều nhau).
 - Tôn trọng `prefers-reduced-motion`, kiểm tra màn hẹp.
-- Giao diện tím đen (28/12/2026): khung (thẻ, bảng, bộ lọc) viền `--frame`, rê chuột `--frame-hover`; phần tử trong khung nền `--panel-2`. Nền nhấn trong suốt viết `rgba(var(--accent-rgb), .2)`. Hiệu ứng, khung xương lúc tải ở phần "Giao diện tím đen" cuối `style.css`; macro khung xương ở `templates/_skeleton.html`. `Theme.chart` (`common.js`) đọc `--panel`, `--chart-grid`, `--border`, `--text`, `--legend-bg`: các biến này phải là mã màu thuần (`#rrggbb`, `rgba()`), không lồng `var()`.
+- Giao diện tím đen (28/12/2026): khung (thẻ, bảng, bộ lọc) viền `--frame`, rê chuột `--frame-hover`; phần tử trong khung nền `--panel-2`. Nền nhấn trong suốt viết `rgba(var(--accent-rgb), .2)`. Màu chính `--accent` là tím đậm (nền nút, viền, vạch); chữ màu nhấn dùng `--accent-text` (nền tối là tím sáng hơn cho đủ tương phản). Hiệu ứng, khung xương lúc tải ở phần "Giao diện tím đen" cuối `style.css`; macro khung xương ở `templates/_skeleton.html`. `Theme.chart` (`common.js`) đọc `--panel`, `--chart-grid`, `--border`, `--text`, `--legend-bg`: các biến này phải là mã màu thuần (`#rrggbb`, `rgba()`), không lồng `var()`.
 - Không đặt `transform`, `filter`, `backdrop-filter`, `contain` lâu dài lên khung chứa phần tử `position: fixed` (chú thích `.hm-tip` trang chủ, phần nổi trên biểu đồ, nhãn nổi tên mục trong `.side-nav .tab`): phần tử đó sẽ bám theo khung thay vì màn hình, và bị khung cắt.
 
 ## Thêm một chỉ báo

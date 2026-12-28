@@ -168,8 +168,27 @@
     return { ...group, ...(Object.hasOwn(groups, id) ? { items: groups[id] } : {}), ...(Object.hasOwn(names, id) ? { name: names[id] } : {}) };
   }
 
-  /* Mọi nhóm theo thứ tự trên hàng nút: các nhóm gốc, rồi nhóm người dùng tự tạo. */
-  const list = () => [...GROUPS.map((g) => groupOf(g.id)), ...state().made.map((g) => ({ ...g }))];
+  /* ---------- Quyền theo nhóm (đăng nhập, người dùng chốt 28/12/2026) ----------
+   * Admin cấp cho từng client các nhóm gốc (khóa ind.<id> ở services/permissions.py; window.STOCKBOARD_USER do js/settings-sync.js
+   * đặt). Nhóm chưa cấp không có nút; mục gốc chỉ nằm trong nhóm chưa cấp (theo GROUPS gốc, không theo bản người dùng sửa) không vẽ,
+   * kể cả khi người dùng thêm nó vào nhóm khác hay nhóm tự tạo. Chỉ chặn trên giao diện: chỉ báo tính ở trình duyệt; chỉ báo lẻ thêm
+   * từ ô tìm chỉ báo không bị chặn. Không đăng nhập (không có STOCKBOARD_USER) hoặc admin thì không chặn gì. */
+  function blocked(id) {
+    const user = root.STOCKBOARD_USER;
+    if (!user || user.role === "admin" || !GROUPS.some((g) => g.id === id)) return false;
+    return !(user.perms || []).includes(`ind.${id}`);
+  }
+
+  function lockedItem(key) {
+    if (!Object.hasOwn(ITEMS, key)) return false; // mục tự thêm (ma#1): không thuộc nhóm gốc nào
+    const homes = GROUPS.filter((g) => g.items.includes(key));
+    return homes.length > 0 && homes.every((g) => blocked(g.id));
+  }
+
+  const strip = (g) => (g.items.some(lockedItem) ? { ...g, items: g.items.filter((k) => !lockedItem(k)) } : g);
+
+  /* Mọi nhóm theo thứ tự trên hàng nút: các nhóm gốc, rồi nhóm người dùng tự tạo (bỏ nhóm, mục tài khoản chưa được cấp). */
+  const list = () => [...GROUPS.filter((g) => !blocked(g.id)).map((g) => strip(groupOf(g.id))), ...state().made.map((g) => strip({ ...g }))];
 
   /* Các mục của những nhóm này, không trùng, theo thứ tự nhóm. */
   const itemsOf = (ids) => [...new Set(list().filter((g) => ids.includes(g.id)).flatMap((g) => g.items))];
@@ -282,6 +301,7 @@
   root.IndicatorGroups = {
     TONES, ITEMS, GROUPS, PARTS, PAIRS, CUSTOM_KEY, CHANGE, MADE_RE,
     item, groupOf, list, itemsOf, members, editable, edited, isMade, fits, add, remove, restore, createGroup, renameGroup, deleteGroup, reload, readCustom,
+    blocked, lockedItem,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.IndicatorGroups;
 })(globalThis);

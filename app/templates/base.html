@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}TradingView Stocks{% endblock %}</title>
+  {% if boot %}
+  {# Đăng nhập (routes/guard.py: boot_data): tài khoản, quyền, bản cài đặt riêng. js/settings-sync.js chép cài đặt của tài khoản vào
+     localStorage nên phải chạy trước mọi script đọc localStorage, kể cả dòng đặt giao diện sáng / tối ngay dưới #}
+  <script id="sb-boot" type="application/json">{{ boot | tojson }}</script>
+  <script src="{{ url_for('static', filename='js/settings-sync.js') }}"></script>
+  {% endif %}
   {# Giao diện sáng / tối: đặt trước khi trang hiện để khỏi chớp nền tối; nút gạt và sự kiện đổi giao diện ở js/common.js #}
   <script>
     try { document.documentElement.dataset.theme = localStorage.getItem("stockboard.theme") === "light" ? "light" : "dark"; }
@@ -24,7 +30,7 @@
     {# Nút riêng của từng trang trên thanh này (trang chủ: Xuất ảnh bản tin) #}
     {% block topbar_actions %}{% endblock %}
     <span id="rt-status" class="rt-badge" hidden></span>
-    <span class="topbar-note muted">{{ "Giá VN realtime: DNSE · Còn lại: TradingView" if realtime.enabled else "Dữ liệu từ TradingView" }}</span>
+    <!-- <span class="topbar-note muted">{{ "Giá VN realtime: DNSE · Còn lại: TradingView" if realtime.enabled else "Dữ liệu từ TradingView" }}</span> -->
     {# Nút gạt giao diện: gạt sang phải là nền sáng. Trang biểu đồ toàn màn hình mang nút này lên dải tab (history-chart.js) #}
     <label class="theme-switch" id="theme-switch" title="Đổi giao diện sáng / tối">
       <input type="checkbox" role="switch" id="theme-input" aria-label="Giao diện sáng">
@@ -38,9 +44,11 @@
 
   {# Mỗi mục: biểu tượng nét 24×24 (nội dung SVG ở tham số icon) + tên; mục của trang đang mở có lớp active.
      Bình thường chỉ hiện biểu tượng (rê chuột vào thì tên nổi cạnh cột); nút tròn trên mép cột mở cột ra kèm tên mục
-     (style.css: "Danh mục chức năng bên trái") #}
+     (style.css: "Danh mục chức năng bên trái"). Bật đăng nhập thì chỉ hiện mục tài khoản được dùng (nav_allowed, routes/guard.py) #}
   {% macro nav_item(endpoint, label, icon) -%}
+  {% if nav_allowed(endpoint) %}
   <a href="{{ url_for(endpoint) }}" class="tab{{ ' active' if request.endpoint == endpoint else '' }}"><svg class="tab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ icon | safe }}</svg><span class="tab-label">{{ label }}</span>{{ caller() if caller }}</a>
+  {% endif %}
   {%- endmacro %}
   <nav class="side-nav" id="side-nav" aria-label="Chức năng">
     {{ nav_item('pages.home', 'Tổng quan', '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>') }}
@@ -54,8 +62,20 @@
     {{ nav_item('pages.rates_page', 'Lãi suất', '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>') }}
     {{ nav_item('portfolio.page', 'Quản lý danh mục', '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>') }}
     {{ nav_item('pages.news_page', 'Tin tức', '<path d="M4 5h13v14a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2V5z"/><path d="M17 9h3v10a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5M8 17h3"/>') }}
-    {# Đáy thanh để trống, có vạch ngăn: chỗ dành cho phần tài khoản sau này (người dùng yêu cầu 28/12/2026). Mục mới thêm vào danh mục đặt TRÊN dòng này #}
+    {# Đáy thanh, có vạch ngăn: phần tài khoản (người dùng yêu cầu 28/12/2026). Mục mới thêm vào danh mục đặt TRÊN dòng này.
+       Nút Đăng xuất do js/settings-sync.js xử lý; admin có thêm mục Quản trị (/quan-tri: duyệt tài khoản, cấp quyền), số trên
+       biểu tượng là số tài khoản chờ duyệt (pending_users, routes/guard.py) #}
+    {% if current_user %}
+    <div class="side-nav-account">
+      {% if current_user.role == 'admin' %}
+      <a href="{{ url_for('admin.settings_page') }}" class="tab{{ ' active' if request.endpoint == 'admin.settings_page' else '' }}"><svg class="tab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/></svg><span class="tab-label">Quản trị</span>{% if pending_users %}<span class="nav-badge" id="admin-badge" title="{{ pending_users }} tài khoản chờ duyệt">{{ pending_users }}</span>{% endif %}</a>
+      {% endif %}
+      <div class="tab nav-user" title="{{ current_user.email }}"><span class="nav-avatar" aria-hidden="true">{{ (current_user.name or current_user.email)[:1] | upper }}</span><span class="tab-label"><b>{{ current_user.name or current_user.email }}</b><small>{{ 'Quản trị viên' if current_user.role == 'admin' else 'Người dùng' }}</small></span></div>
+      <button type="button" class="tab nav-logout" id="nav-logout"><svg class="tab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/></svg><span class="tab-label">Đăng xuất</span></button>
+    </div>
+    {% else %}
     <div class="side-nav-account" aria-hidden="true"></div>
+    {% endif %}
   </nav>
   {# Nút tròn nhỏ trên mép phải cột: mở rộng / thu gọn (js/common.js: initSideNav; người dùng chọn 28/12/2026, thay nút ba gạch
      trên thanh trên cùng và việc rê chuột vào là mở). Đặt ngay sau <nav>: cột cuộn được nên cắt phần thò ra ngoài mép;
@@ -78,8 +98,10 @@
   <script>window.REALTIME = {{ realtime | tojson }};</script>
   <script src="{{ url_for('static', filename='js/common.js') }}"></script>
   <script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
+  {% if nav_allowed('pages.signals_page') %}{# tài khoản không được xem Tín hiệu thì không hỏi /api/signals mỗi phút #}
   <script src="{{ url_for('static', filename='js/signal-core.js') }}"></script>
   <script src="{{ url_for('static', filename='js/signal-watch.js') }}"></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

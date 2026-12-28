@@ -130,6 +130,7 @@ def server_app(tmp_path_factory):
         "DNSE_API_KEY": "", "DNSE_API_SECRET": "", "NVIDIA_API_KEY": "", "GEMINI_API_KEY": "", "PORTFOLIO_PASSWORD": "",
         "DEFAULT_MARKET": "vietnam", "HISTORY_EXCHANGES": {"HOSE", "HNX", "UPCOM"},
         "REFRESH_INTERVAL": 0,  # trang không tự tải lại giữa lúc test đang bấm
+        "AUTH_ENABLED": False,  # các test trang viết cho app một người dùng; đăng nhập có test riêng (test_auth_ui.py)
     })
     real_getaddrinfo = socket.getaddrinfo
 

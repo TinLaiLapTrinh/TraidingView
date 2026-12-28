@@ -112,6 +112,50 @@ def test_search_box_lists_matches_and_enter_opens_the_first(page):
     expect(page).to_have_url(re.compile(r"/symbol/HOSE(:|%3A)HPG"))
 
 
+# ---------- Trang chủ ----------
+def mood_gauge(label, score, prev, psy, ulcer, days):
+    note = f"trong {days[0]} phiên gần nhất", f"Ulcer Index {days[1]} phiên của chỉ số"
+    return {"group": label, "label": label, "note": f"Nhóm {label}", "score": score, "prev": prev, "parts": [
+        {"key": "psy", "label": "PSY", "value": psy, "prev": psy, "note": note[0], "weight": 1.0},
+        {"key": "ulcer", "label": "Ulcer", "value": ulcer, "prev": ulcer, "note": note[1], "weight": 1.0},
+        {"key": "trend", "label": "Xu hướng giá", "value": 5.0, "prev": 5.0, "note": "", "weight": 0.0}]}
+
+
+# Số thật /api/home/mood phiên 25/12/2026 (như tests/js/home-report.fixture.js); SmallCap trung hạn để trống như khi chưa đủ phiên
+MOOD = {
+    "session": "2026-12-25", "live": None, "zone_names": {"fear": "Sợ hãi", "neutral": "Trung tính", "greed": "Hưng phấn"},
+    "frames": {
+        "short": {"zones": [25, 75], "gauges": [
+            mood_gauge("VN30", 36.4, 40.6, 33.3, 39.4, (12, 14)), mood_gauge("VNINDEX", 40.4, 42.4, 33.3, 47.4, (12, 14)),
+            mood_gauge("MidCap", 41.4, 42.2, 33.3, 49.4, (12, 14)), mood_gauge("SmallCap", 34.7, 37.9, 41.7, 27.8, (12, 14))]},
+        "mid": {"zones": [25, 75], "gauges": [
+            mood_gauge("VN30", 18.0, 28.7, 21.0, 15.0, (24, 50)), mood_gauge("VNINDEX", 27.5, 25.6, 37.5, 17.4, (24, 50)),
+            mood_gauge("MidCap", 81.5, 45.5, 83.0, 80.0, (24, 50)), {"group": "SMALLCAP", "label": "SmallCap", "note": "Nhóm", "score": None}]},
+    },
+}
+
+
+def test_mood_dials_point_at_the_score_and_follow_the_timeframe(page):
+    page.route("**/api/home/mood", lambda route: route.fulfill(json=MOOD))
+    page.goto("/")
+    dials = page.locator("#hm-mood .hm-gauge")
+    expect(dials).to_have_count(4)
+    vn30 = page.locator('.hm-gauge[data-gauge="VN30"]')
+    expect(vn30).to_contain_text("36")
+    expect(vn30).to_contain_text("Trung tính")
+    expect(vn30.locator(".needle")).to_have_attribute("style", re.compile(r"rotate\(65\.5deg\)"))
+    expect(vn30).to_have_attribute("title", re.compile("PSY 12 phiên: 33,3 và Ulcer 14 phiên: 39,4"))
+    expect(vn30).not_to_have_attribute("title", re.compile("Xu hướng giá"))  # phần tham khảo không vào điểm thì không kể
+
+    page.locator('#hm-mood-frame [data-frame="mid"]').click()
+    expect(vn30).to_contain_text("Sợ hãi")
+    expect(vn30.locator(".needle")).to_have_attribute("style", re.compile(r"rotate\(32\.4deg\)"))
+    expect(page.locator('.hm-gauge[data-gauge="MidCap"]')).to_contain_text("Hưng phấn")
+    small = page.locator('.hm-gauge[data-gauge="SmallCap"]')
+    expect(small).to_contain_text("Chưa đủ số")
+    expect(small.locator(".needle")).to_have_count(0)
+
+
 # ---------- Bảng giá ----------
 def test_price_board_shows_prices_in_dong_with_colors(page):
     page.goto("/bang-gia")

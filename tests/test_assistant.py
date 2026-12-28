@@ -212,12 +212,14 @@ def test_build_messages_context_first_and_merges_unanswered():
 # ---------- Dịch vụ + API (SQLite tạm, mô hình giả) ----------
 
 class FakeLlm:
-    def __init__(self, chunks=("### Tóm tắt\n", "Giá trên **SMA 20**."), error=None, gate=None):
-        self.chunks, self.error, self.gate = chunks, error, gate
+    def __init__(self, chunks=("### Tóm tắt\n", "Giá trên **SMA 20**."), error=None, gate=None, usage=None):
+        self.chunks, self.error, self.gate, self.usage = chunks, error, gate, usage
         self.calls = []
 
-    def stream(self, model, system, messages, max_tokens=2048, extra=None):
+    def stream(self, model, system, messages, max_tokens=2048, extra=None, usage=None):
         self.calls.append({"model": model, "system": system, "messages": messages, "extra": extra})
+        if usage is not None and self.usage:
+            usage.update(self.usage)
         for c in self.chunks:
             if self.gate is not None:
                 self.gate.wait(5)

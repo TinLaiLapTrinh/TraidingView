@@ -1,4 +1,4 @@
-/* Test thanh nhiệt tâm lý (home-mood.js) và hàm số, biểu đồ của ảnh bản tin (nội dung ảnh: home-report.test.js). Chạy: node --test "tests/js/*.test.js" */
+/* Test đồng hồ tâm lý (home-mood.js) và hàm số, biểu đồ của ảnh bản tin (nội dung ảnh: home-report.test.js). Chạy: node --test "tests/js/*.test.js" */
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -22,25 +22,40 @@ test("số phiên đọc từ ghi chú của server", () => {
   assert.equal(MoodCore.spanOf(undefined), null);
 });
 
-test("thanh nhiệt: chấm ở điểm nay theo vùng, gạch dọc ở phiên trước, vạch ngưỡng theo vùng", () => {
+test("đồng hồ: kim quay đúng góc của điểm, chỉ cung của vùng hiện tại đậm", () => {
   const zones = [25, 75];
-  const bar = MoodCore.heatBar(41.7, 33.3, zones);
-  assert.ok(bar.includes("--a:25%;--b:75%"), "vạch ngưỡng ở 25 và 75");
-  assert.ok(bar.includes('class="dot z-neutral" style="left:41.7%"'), "chấm ở 41,7, vùng Trung tính");
-  assert.ok(bar.includes('class="was" style="left:33.3%"'), "gạch dọc ở điểm phiên trước");
-  assert.ok(bar.includes('aria-label="điểm 41.7, phiên trước 33.3"'));
-  assert.ok(MoodCore.heatBar(15, 14, zones).includes("dot z-fear"));
-  assert.ok(MoodCore.heatBar(80, null, zones).includes("dot z-greed"));
+  const at = (v) => /class="needle" style="transform:rotate\(([\d.]+)deg\)"/.exec(MoodCore.dial(v, null, zones))[1];
+  assert.equal(at(0), "0"); // nằm ngang bên trái
+  assert.equal(at(50), "90"); // chỉ thẳng lên
+  assert.equal(at(100), "180"); // nằm ngang bên phải
+  assert.equal(at(36.4), "65.5"); // VN30 ngắn hạn phiên 25/12/2026: 36,4 × 1,8
+  const on = (v) => [...MoodCore.dial(v, null, zones).matchAll(/class="z-(\w+) on"/g)].map((m) => m[1]);
+  assert.deepEqual(on(25), ["fear"]);
+  assert.deepEqual(on(36.4), ["neutral"]);
+  assert.deepEqual(on(75), ["greed"]);
 });
 
-test("thanh nhiệt: phiên trước gần trùng thì không vẽ gạch; ngoài 0–100 thì kẹp lại; thiếu điểm thì không có chấm", () => {
+test("đồng hồ: ba cung chia đúng ở ngưỡng vùng", () => {
+  // Cung bán kính 82 quanh tâm (100, 100): điểm 25 ở góc 45 độ là (42, 42), điểm 75 đối xứng là (158, 42); khe 0,8 điểm mỗi bên
+  const ends = [...MoodCore.dial(50, null, [25, 75]).matchAll(/class="z-\w+(?: on)?" d="M([\d.]+) ([\d.]+)A82 82 0 0 1 ([\d.]+) ([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
+  assert.equal(ends.length, 3);
+  assert.deepEqual(ends[0].slice(0, 2), [18, 100]);
+  assert.deepEqual(ends[2].slice(2), [182, 100]);
+  for (const [x, y] of [ends[0].slice(2), ends[1].slice(0, 2)]) assert.ok(Math.hypot(x - 42, y - 42) < 2.2, `${x}, ${y} sát ngưỡng 25`);
+  for (const [x, y] of [ends[1].slice(2), ends[2].slice(0, 2)]) assert.ok(Math.hypot(x - 158, y - 42) < 2.2, `${x}, ${y} sát ngưỡng 75`);
+});
+
+test("đồng hồ: phiên trước gần trùng thì không vẽ vạch; ngoài 0–100 thì kẹp lại; thiếu điểm thì không có kim", () => {
   const zones = [25, 75];
-  assert.ok(!MoodCore.heatBar(45.8, 45.8, zones).includes('class="was"'));
-  assert.ok(!MoodCore.heatBar(45.8, 45.5, zones).includes('class="was"'));
-  assert.ok(MoodCore.heatBar(130, -4, zones).includes('style="left:100%"'));
-  assert.ok(MoodCore.heatBar(130, -4, zones).includes('class="was" style="left:0%"'));
-  const none = MoodCore.heatBar(null, 40, zones);
-  assert.ok(none.includes("hm-heat none") && !none.includes("dot"));
+  assert.ok(MoodCore.dial(41.7, 33.3, zones).includes('class="was"'));
+  assert.ok(MoodCore.dial(41.7, 33.3, zones).includes('aria-label="điểm 41,7, phiên trước 33,3"'));
+  assert.ok(!MoodCore.dial(45.8, 45.5, zones).includes('class="was"'));
+  assert.ok(MoodCore.dial(130, -4, zones).includes("rotate(180deg)"));
+  for (const missing of [null, undefined, NaN]) {
+    const none = MoodCore.dial(missing, 40, zones);
+    assert.ok(none.includes("hm-dial none") && none.includes("chưa có điểm"));
+    assert.ok(!none.includes("needle") && !none.includes('class="was"') && !none.includes(" on"));
+  }
 });
 
 test("ngày kiểu ảnh mẫu dd-mm-yyyy", () => {

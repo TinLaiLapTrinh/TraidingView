@@ -8,12 +8,13 @@ import time
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 
 from .. import db
-from ..services import market_index, sector_index, stock_panel
+from ..services import ai_quota, market_index, sector_index, stock_panel
 from ..services.ai_forecast import NotEnoughData
 from ..services.dnse import BAR_RESOLUTIONS, SECOND_RESOLUTIONS, DnseError
 from ..services.history import HistoryError
 from ..services.tradingview import MARKETS, TradingViewError
 from ..services.vps import VpsError
+from . import guard
 
 bp = Blueprint("api", __name__)
 
@@ -866,7 +867,17 @@ def _filter_symbols(raw):
 
 
 def saved_filters_svc():
-    return current_app.extensions["saved_filters"]
+    """Bộ lọc đã lưu của người đang dùng: admin (và lúc tắt đăng nhập) dùng bản chung, client dùng bản riêng của mình."""
+    if guard.is_admin():
+        return current_app.extensions["saved_filters"]
+    return current_app.extensions["saved_filters_users"].get(guard.owner_id())
+
+
+def check_ai_quota():
+    """Hết hạn mức token AI hôm nay thì QuotaError (429). Tắt đăng nhập: không giới hạn như trước."""
+    user = guard.current_user()
+    if user is not None:
+        ai_quota.check(user, current_app.config["AI_TOKEN_LIMIT"])
 
 
 @bp.get("/filters/saved")
@@ -1283,6 +1294,7 @@ def assistant_chats():
         ticker=_valid_ticker(ticker) if ticker else None,
         query=(request.args.get("q") or "").strip()[:100] or None,
         limit=_int_arg("limit", 30, 1, MAX_CHATS),
+        owner=guard.owner_id(),
     ))
 
 
@@ -1304,16 +1316,17 @@ def assistant_new_chat():
     model = body.get("model")
     svc = assistant()
     svc.pick_model(model)  # báo thiếu khóa, model sai, câu hỏi trống trước khi hỏi TradingView
+    check_ai_quota()
     info, note = _assistant_info(ticker)
     market, market_note = _assistant_market(ticker, view)
     return jsonify(svc.start_chat(ticker, view, info=info, info_note=note, model_id=model,
-                                  market=market, market_note=market_note, question=question)), 201
+                                  market=market, market_note=market_note, question=question, owner=guard.owner_id())), 201
 
 
 @bp.get("/assistant/chats/<int:chat_id>")
 def assistant_chat(chat_id):
     """GET /api/assistant/chats/12 — một chat với ngữ cảnh và mọi tin (tin đang chạy có phần chữ đã viết)."""
-    data = assistant().chat(chat_id)
+    data = assistant().chat(chat_id, owner=guard.owner_id())
     return jsonify(data) if data else (jsonify(error=f"Không có chat {chat_id}"), 404)
 
 
@@ -1321,14 +1334,16 @@ def assistant_chat(chat_id):
 def assistant_ask(chat_id):
     """POST /api/assistant/chats/12/messages {content, model} — hỏi tiếp trong chat, dùng lại ngữ cảnh của chat."""
     body = _json_body()
-    data = assistant().ask(chat_id, body.get("content") if isinstance(body.get("content"), str) else "", body.get("model"))
+    check_ai_quota()
+    data = assistant().ask(chat_id, body.get("content") if isinstance(body.get("content"), str) else "", body.get("model"),
+                           owner=guard.owner_id())
     return (jsonify(data), 201) if data else (jsonify(error=f"Không có chat {chat_id}"), 404)
 
 
 @bp.get("/assistant/messages/<int:message_id>")
 def assistant_message(message_id):
     """GET /api/assistant/messages/34 — trạng thái một tin (running/done/error), kèm ticker, title của chat."""
-    data = assistant().message(message_id)
+    data = assistant().message(message_id, owner=guard.owner_id())
     return jsonify(data) if data else (jsonify(error=f"Không có tin {message_id}"), 404)
 
 
@@ -1346,7 +1361,7 @@ def assistant_stream(message_id):
 def assistant_sse(message_id, prefix=None):
     """Luồng SSE của một tin. prefix: loại chat (assistant.KINDS) được phép đọc, None = chỉ chat trang biểu đồ."""
     svc = assistant()
-    msg = svc.message(message_id, prefix=prefix)
+    msg = svc.message(message_id, prefix=prefix, owner=guard.owner_id())
     if msg is None:
         return jsonify(error=f"Không có tin {message_id}"), 404
     job = svc.job(message_id)

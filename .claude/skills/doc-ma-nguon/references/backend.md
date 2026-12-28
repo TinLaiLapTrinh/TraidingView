@@ -5,12 +5,12 @@
 | File | Vai trò | Điểm chính |
 |---|---|---|
 | `run.py` | Điểm chạy | `check_database()` thử kết nối DB và dừng nếu sai cấu hình, rồi `app.run` |
-| `app/__init__.py` | `create_app()` | Chọn DB (`resolve_database_uri`), tạo service vào `app.extensions`, đăng ký blueprint, CLI, error handler. `database_label` in chuỗi kết nối đã che mật khẩu |
-| `app/config.py` | `Config` | Mọi biến môi trường và mặc định; `_csv_set` đọc danh sách sàn |
-| `app/models.py` | Schema | `Symbol`, `Candle`, `SignalCache` (chưa dùng), `Fundamental` |
+| `app/__init__.py` | `create_app()` | Chọn DB (`resolve_database_uri`), tạo service vào `app.extensions`, đăng ký blueprint, CLI, error handler (`AuthError` → mã của nó, `QuotaError` → 429), `guard.install(app)`. `database_label` in chuỗi kết nối đã che mật khẩu |
+| `app/config.py` | `Config` | Mọi biến môi trường và mặc định; `_csv_set` đọc danh sách sàn. Đăng nhập: `AUTH_ENABLED`, `JWT_SECRET`, `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `AUTH_COOKIE_SECURE`, `GOOGLE_*`, `ADMIN_EMAILS`, `AI_TOKEN_LIMIT` |
+| `app/models.py` | Schema | `Symbol`, `Candle`, `SignalCache` (chưa dùng), `Fundamental`; tài khoản: `User`, `UserPermission`, `PermissionSetting`, `RefreshToken`, `UserSetting`, `AiUsage` |
 | `app/cli.py` | Lệnh `flask ...` | Xem bảng CLI |
 
-`app.extensions`: `tradingview` → `TradingViewClient`, `history` → `HistoryClient`, `dnse` → `DnseStream` hoặc `None`, `dnse_chart` → `DnseChartClient` (nến 1 giờ, không cần key), `vps` → `VpsFeed` hoặc `None`, `rrg` → `RrgService`.
+`app.extensions`: `tradingview` → `TradingViewClient`, `history` → `HistoryClient`, `dnse` → `DnseStream` hoặc `None`, `dnse_chart` → `DnseChartClient` (nến 1 giờ, không cần key), `vps` → `VpsFeed` hoặc `None`, `rrg` → `RrgService`, `saved_filters_users` → `SavedFilterBook` (bộ lọc đã lưu riêng từng client), `google` → `GoogleOAuth`.
 
 ## Bảng DB
 
@@ -20,8 +20,16 @@
 | `candles` | (`symbol`, `time`) | nến ngày, giá điều chỉnh (đồng), mã trần | `refresh-candles` |
 | `fundamentals` | `ticker` | P/E, P/B, vốn hóa, ngành, ROE... bản mới nhất | `refresh-fundamentals` |
 | `signal_cache` | (`filter_key`, `date`) | để dành, chưa có code dùng | không có |
+| `users` | `id` | email (chữ thường, duy nhất), `password_hash` (rỗng nếu chỉ đăng nhập Google), `google_sub`, `role` admin/client, `status` pending/active/denied/disabled, `ai_token_limit` (rỗng = theo `AI_TOKEN_LIMIT`), `token_version` (tăng là mọi access token cũ hết hiệu lực), `settings_version` | `services/auth.py`, CLI `create-admin` |
+| `user_permissions` | (`user_id`, `perm`) | mục admin đã cấp cho client (`page.*`, `api.*`, `ind.*`) | `permissions.grant`/`revoke`/`set_grants` |
+| `permission_settings` | `perm` | công tắc chung `enabled`, `default_grant` (cấp sẵn khi duyệt); thiếu dòng là theo `CATALOG` | `permissions.set_switch` |
+| `refresh_tokens` | `id` | chỉ lưu SHA-256 của refresh token, hạn, lúc thu hồi, trình duyệt, IP | `auth.issue_refresh`, `rotate_refresh`, `revoke_*` |
+| `user_settings` | (`user_id`, `name`) | bản sao các khóa localStorage `stockboard.*` của từng tài khoản | `user_settings.save` |
+| `ai_usage` | (`user_id`, `day`) | token trợ lý AI theo ngày giờ Việt Nam, số lần hỏi, cờ `estimated` | `ai_quota.record` |
 
-Migration: `70016b2e2981_` (bảng gốc) → `6064503c1db4_add_fundamentals_table` → `a1c3e5f7b902_add_symbol_group_name`.
+Cột tên `perm`, `name` chứ không phải `key`: KEY là từ khóa của MySQL. `assistant_chats.user_id` là chủ chat (rỗng = chat từ trước khi có đăng nhập; `create-admin` lần đầu gán cho admin đó).
+
+Migration: `70016b2e2981_` (bảng gốc) → `6064503c1db4_add_fundamentals_table` → `a1c3e5f7b902_add_symbol_group_name` → … → `c3e5a7b9d1f4_add_users_auth` (mới nhất: 6 bảng tài khoản, `assistant_chats.user_id`).
 Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) là mặc định của Flask-Migrate.
 
 ## Routes
@@ -54,6 +62,14 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 | `/forecast/ai/<ticker>` | `forecast_ai` | đường Dự đoán AI (đường tím của Ichimoku dự phóng), khung Ngày: gọi thẳng hàm `history` (cùng bộ nến biểu đồ, cùng `adjust`) rồi `ai_forecast.py`; thiếu nến 503 |
 | `/news/symbol/<ticker>` | `news_symbol` | `scope` company: `NewsService.company` (CafeF, VNDirect, bài báo nhắc mã); group (`NGANH:...`): `board(group=...)`; market (chỉ số): `board()` |
 
+### Đăng nhập và phân quyền (`AUTH_ENABLED=1`, mặc định)
+
+| File | Vai trò |
+|---|---|
+| `app/routes/guard.py` | `before_request` cho mọi request: nhận diện (Bearer → cookie `sb_access` → cookie `sb_refresh`, cấp lại access cookie ngay trong request) → endpoint công khai cho qua → chưa đăng nhập: trang chuyển `/dang-nhap?next=`, API 401 → chống CSRF (cookie + phương thức ghi: Origin/Referer phải cùng host) → kiểm quyền (`permissions.can`). Đọc lại user từ DB mỗi request nên khóa, đổi vai trò có hiệu lực ngay. Chưa `db upgrade`: API 503, trang về `/dang-nhap` kèm hướng dẫn. Context processor: `current_user`, `nav_allowed(endpoint)`, `boot` (bản cài đặt nhúng vào trang), `pending_users` (số tài khoản chờ duyệt, chỉ admin; số trên mục Quản trị). `owner_id()`: chủ dữ liệu riêng (chat AI). `AUTH_ENABLED=0`: không chặn gì, `is_admin()` luôn đúng |
+| `app/routes/auth.py` | `/dang-nhap`, `/dang-ky`, `POST /api/auth/login` (cookie), `/api/auth/register` (chờ duyệt), `/api/auth/token` (OAuth2: grant password, refresh_token; lỗi kiểu RFC 6749), `/api/auth/logout` (`everywhere`), `/api/auth/me` (không trả `note`: ghi chú của admin), `GET/PUT /api/me/settings`, `/auth/google` + `/auth/google/callback` (PKCE, state trong session). `safe_next` chỉ nhận đường dẫn trong site |
+| `app/routes/admin.py` | Chỉ admin (tiền tố endpoint `admin.`): trang Quản trị `/quan-tri` (`admin.html`, `js/admin.js`, thay việc bấm Swagger); duyệt/từ chối/khóa/xóa tài khoản, đổi vai trò, hạn mức token, cấp quyền, đăng xuất từ xa, xóa cài đặt; `/api/admin/catalog` (công tắc chung), `/api/admin/usage`; Swagger `/api/docs` (CDN jsDelivr + SRI) và `/api/openapi.json` (`build_spec` sinh từ url_map, tóm tắt lấy từ docstring, nhóm theo mục quyền). `AUTH_ENABLED=0`: mọi route của blueprint trừ Swagger trả 404 (không có `g.user`, và khỏi lộ danh sách email) |
+
 ## Services
 
 | File | Lớp / hàm chính | Ghi chú |
@@ -76,6 +92,12 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 | `collector.py` | `refresh_universe_vn`, `refresh_universe`, `refresh_fundamentals`, `refresh_fundamentals_vnd`, `backfill_candles` | Chỉ CLI gọi |
 | `store.py` | `_bulk_upsert`, `upsert_symbols`, `upsert_candles`, `upsert_fundamentals`, `active_symbols`, `move_listings`, `moved_tickers`, `listed_tickers`, `listing` | Upsert riêng cho MySQL và SQLite; `listing` là thông tin mã khi TradingView tra không ra |
 | `home.py` | `HomeService` (các khối trang chủ, `price_board` cho Bảng giá Việt Nam, `stock_info` cho đầu trang mã TradingView không có), `stock_rows`, `board_page` | Giá phiên mọi mã từ VNDirect `session_prices`, giữ 30 giây trong phiên (`_stocks`) |
+| `auth.py` | `register`, `authenticate`, `google_user`, `create_admin`, `claim_legacy`, `set_status`, `set_role`, `delete_user`; token: `issue_access`, `read_access` (JWT HS256, PyJWT), `issue_refresh`, `rotate_refresh`, `revoke_refresh`, `revoke_all`; `pending_count` (số chờ duyệt cho menu) | Khóa ký = SHA-256 của `JWT_SECRET` (hoặc `SECRET_KEY`); khóa là giá trị mặc định công khai (`PUBLIC_SECRETS`) thì dùng khóa ngẫu nhiên mỗi lần chạy app. Refresh token ngẫu nhiên, DB chỉ giữ băm. Sai mật khẩu: 5 lần/email, 20 lần/IP trong 15 phút (`FAILS`, bộ nhớ một tiến trình). Không khóa/hạ vai trò admin cuối cùng, không tự khóa mình |
+| `permissions.py` | `CATALOG` (mục `page.*`, `api.*`, `ind.*`: nhãn, mẫu endpoint fnmatch, `needs`, `default`, `grantable`), `key_for`, `can`, `allowed_keys`, `grant`, `revoke`, `set_grants`, `grant_defaults`, `set_switch`, `catalog` | Client dùng được mục khi: được cấp VÀ công tắc chung bật VÀ `grantable`. Endpoint không có trong danh mục thì client bị chặn. Cache 5 giây, `forget()` khi admin sửa |
+| `user_settings.py` | `snapshot`, `current`, `save`, `clear` | Cài đặt giao diện theo tài khoản: khóa `stockboard.*` (trừ `SKIP`), giới hạn cỡ (`MAX_VALUE`, `MAX_TOTAL`, `MAX_KEYS`); `users.settings_version` + cookie `sb_sync` để chỉ nhúng bản cài đặt vào trang khi trình duyệt chưa có |
+| `ai_quota.py` | `check`, `record`, `summary`, `history`, `estimate` | Hạn mức token trợ lý AI mỗi ngày (giờ Việt Nam), admin không giới hạn; mô hình không báo số token thì ước 3 ký tự = 1 token (`estimated`). Hết hạn mức: `QuotaError` → 429 |
+| `google_oauth.py` | `GoogleOAuth`: `new_flow`, `authorize_url`, `user_from_code` | Nơi duy nhất gọi Google (authorization code + PKCE S256, lấy email ở userinfo) |
+| `saved_filters.py` | `SavedFilters`, `SavedFilterBook` | Admin dùng `instance/saved_filters.json` (chung, chọn bộ lọc cho Tín hiệu, Quản lý danh mục); mỗi client một file `instance/users/u<id>/saved_filters.json`, không chọn bộ lọc dùng chung được |
 
 `app/routes/__init__.py`, `app/services/__init__.py`, `tests/__init__.py` để trống.
 
@@ -112,6 +134,7 @@ Khung: `H` (giờ), `D` (ngày), `W` (tuần). Ngưỡng: `MIN_GROUP`, `TOP_STRO
 | `refresh-candles [--limit N] [--full]` | nến ngày | có |
 | `dnse-watch FPT HPG [--seconds N]` | in giá realtime ra terminal | không |
 | `db-info` | DB đang dùng, migration, số dòng | không |
+| `create-admin EMAIL [--name] [--password] [--google-only] [--claim/--no-claim]` | tạo (hoặc nâng) tài khoản admin đang hoạt động; hỏi mật khẩu ẩn; admin đầu tiên nhận các chat AI cũ | có |
 
 Kho trống thì chạy: `db upgrade` → `refresh-universe` → `refresh-fundamentals` → `refresh-groups` → `refresh-candles --full`. Gán nhóm lại sau `refresh-fundamentals` vì bước gán có dùng ngành TradingView.
 
@@ -148,6 +171,9 @@ Script độc lập, không thuộc app web, không dùng DB: lấy nến ngày 
 | `tests/js/home-mood.test.js`, `tests/js/home-report.test.js`, `tests/js/finance.test.js` | thanh nhiệt tâm lý, ảnh bản tin (`ReportCore`, số thật phiên 25/12 trong `home-report.fixture.js`), tab Tài chính |
 | `tests/js/indicators.test.js` | công thức mọi chỉ báo, dự phóng Ichimoku, trục thời gian, gộp tuần/tháng, vị trí, độ đậm, xếp nhãn, đọc bản lưu cũ |
 | `tests_ui/test_ui.py` (`conftest.py`: máy chủ thử, nguồn giả) | giao diện bằng Chrome qua Playwright: mở mọi trang, bảng giá, biểu đồ, bộ lọc, tin tức, danh mục khách |
+| `tests/test_auth.py` | đăng nhập, đăng ký, duyệt, khóa, OAuth2 token, cookie tự gia hạn, CSRF, quyền client, công tắc chung, menu, cài đặt đồng bộ, bộ lọc đã lưu riêng, chat AI riêng và hạn mức, Swagger, trang Quản trị (chỉ admin, số chờ duyệt trên menu, 404 khi tắt đăng nhập), ghi chú admin không lộ qua `me`, khóa ký không dùng mặc định công khai, Google (giả), `create-admin`; mọi `CATALOG` khớp route và `GROUPS` của `groups.js` |
+| `tests/conftest.py` | đặt `AUTH_ENABLED=0` cho các test cũ (test đăng nhập tự bật lại) |
+| `tests_ui/test_auth_ui.py` | máy chủ thử riêng có bật đăng nhập: chuyển về trang đăng nhập, menu theo quyền, cài đặt theo tài khoản, đăng xuất, đăng ký chờ duyệt; trang Quản trị: từ chối qua hộp xác nhận, duyệt kèm quyền đang tích, sửa quyền, công tắc chung; Swagger mở từ trang Quản trị |
 
 CI: `.github/workflows/ci.yml` chạy ba bộ test khi đẩy code và khi mở PR.
 

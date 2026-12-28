@@ -77,6 +77,28 @@ class Config:
     # không có thì mỗi lần khởi động lại server phải đăng nhập lại.
     PORTFOLIO_PASSWORD = os.getenv("PORTFOLIO_PASSWORD", "")
 
+    # Đăng nhập (người dùng chốt 28/12/2026; routes/guard.py, services/auth.py, services/permissions.py). Bật thì chưa đăng nhập chỉ
+    # vào được trang Đăng nhập, Đăng ký; client chỉ dùng mục admin đã cấp. 0 = tắt hẳn: app chạy như trước, một người dùng.
+    AUTH_ENABLED = os.getenv("AUTH_ENABLED", "1") == "1"
+    # Khóa ký access token (JWT HS256). Trống thì dùng SECRET_KEY; SECRET_KEY cũng chưa đặt (còn giá trị mặc định) thì mỗi lần chạy
+    # một khóa ngẫu nhiên: access token cũ hết hiệu lực khi khởi động lại, trình duyệt tự xin lại bằng refresh token (lưu database)
+    # nên không phải đăng nhập lại; script dùng Bearer thì phải xin token mới. Lên server thì đặt một chuỗi ngẫu nhiên dài.
+    JWT_SECRET = os.getenv("JWT_SECRET", "").strip()
+    ACCESS_TOKEN_TTL = int(os.getenv("ACCESS_TOKEN_TTL", "900"))  # giây, 15 phút
+    REFRESH_TOKEN_TTL = int(os.getenv("REFRESH_TOKEN_TTL", str(7 * 86400)))  # giây, 7 ngày
+    # Cookie đăng nhập chỉ gửi qua HTTPS: 1 bật, 0 tắt, trống = theo trang (https thì bật; http://127.0.0.1 khi thử trên máy thì tắt).
+    AUTH_COOKIE_SECURE = os.getenv("AUTH_COOKIE_SECURE", "").strip()
+    # Đăng nhập Google (OAuth 2.0, services/google_oauth.py): OAuth client loại "Web application" tạo ở Google Cloud Console.
+    # Thiếu ID hoặc secret thì ẩn nút Google. Redirect URI trống = <địa chỉ trang>/auth/google/callback.
+    GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
+    # Email Google (đã xác minh) đăng nhập lần đầu thì thành admin, không chờ duyệt. Chỉ áp dụng cho Google: email đăng ký bằng mật
+    # khẩu chưa ai xác minh, ai cũng gõ được.
+    ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
+    # Hạn mức token trợ lý AI mỗi ngày (giờ Việt Nam) của một client; admin không giới hạn. Sửa riêng từng người ở /api/admin/users.
+    AI_TOKEN_LIMIT = int(os.getenv("AI_TOKEN_LIMIT", "200000"))
+
     # Sàn mà widget biểu đồ miễn phí của TradingView từ chối ("Mã giao dịch này chỉ có
     # trên TradingView") rồi tự đổi sang mã mặc định (Apple). Đã kiểm tra: HOSE bị chặn,
     # HNX và UPCOM thì không. Các sàn khác chưa kiểm tra — thêm vào đây nếu gặp lỗi tương tự.

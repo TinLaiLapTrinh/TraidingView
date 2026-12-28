@@ -19,6 +19,8 @@ Xử lý tập trung ở `create_app()`:
 | `ValueError` | 400 |
 | `TradingViewError`, `HistoryError` | 502 |
 | `RrgError` | 503 |
+| `AuthError` (`services/auth.py`) | mã mang theo (401 sai thông tin, 403 tài khoản chưa dùng được, 409 email đã gắn tài khoản Google khác, 429 sai quá nhiều lần), thêm trường `code`. Email đăng ký đã có là `ValueError` (400) |
+| `QuotaError` (`services/ai_quota.py`) | 429: hết hạn mức token trợ lý AI trong ngày |
 | Đường dẫn `/api/...` không tồn tại | 404 dạng JSON |
 
 `DnseError` và `VpsError` **không** có handler chung: route gọi DNSE phải tự bắt và trả 502, như `_second_history`. Chưa có khóa DNSE thì `extensions["dnse"]` là `None`, trả 503.
@@ -36,6 +38,22 @@ Xem `/api/stream` và `/api/rrg/stream` làm mẫu:
 - Gọi `db.session.remove()` sau mỗi lần tính, để luồng dài không giữ giao dịch database mở.
 
 Mỗi người xem SSE giữ một luồng của server. Khi triển khai, WSGI server cần đủ luồng và chỉ **một tiến trình**: mỗi tiến trình mở riêng một kết nối VPS và DNSE.
+
+## Đăng nhập và phân quyền
+
+Từ 28/12/2026 (`AUTH_ENABLED=1`, mặc định): chưa đăng nhập thì chỉ mở được `/dang-nhap`, `/dang-ky` và các endpoint trong `PUBLIC` của `services/permissions.py`. Admin dùng mọi thứ; client chỉ dùng mục admin đã cấp. Chặn ở một chỗ: `before_request` của `routes/guard.py`.
+
+- **Route mới phải thuộc một mục của `CATALOG`** (`endpoints`: tên endpoint Flask, cho phép `*` như `api.rate_*`). Không thuộc mục nào thì client nhận 403, admin vẫn dùng được, nên lỗi này không thấy khi thử bằng tài khoản admin. `test_every_endpoint_has_a_permission_place` bắt chỗ thiếu.
+- Route chỉ admin: đặt trong blueprint `admin` (tiền tố endpoint `admin.`), hoặc mục có `grantable: False` (Quản lý danh mục, sửa Tín hiệu, sửa lịch sự kiện trang chủ: dữ liệu dùng chung, chưa tách theo người).
+- Blueprint `admin` trả 404 khi `AUTH_ENABLED=0` (trừ Swagger, OpenAPI): khi đó guard không chạy, không có `g.user`. Trang Quản trị `/quan-tri` (`js/admin.js`) đọc thẳng JSON của `/api/admin/*`: đổi tên trường thì sửa cả JS và `tests_ui/test_auth_ui.py`. Ghi chú (`note`) của admin không trả cho chính người dùng (`/api/auth/me`).
+- Trang, nút trong menu: `nav_item` tự ẩn mục chưa được cấp (`nav_allowed`). Script chỉ trang được cấp mới cần thì bọc `{% if nav_allowed('pages.<tên>') %}`.
+- Dữ liệu riêng từng người: lấy chủ bằng `guard.owner_id()` (None khi tắt đăng nhập, để chạy như app một người dùng). Phần dùng chung mà chỉ admin được sửa: `guard.is_admin()`.
+- Request ghi (POST, PUT, PATCH, DELETE) dùng cookie phải cùng Origin: `fetch` trong trang tự đạt; script ngoài dùng `Authorization: Bearer` (token từ `POST /api/auth/token`).
+- Trợ lý AI: route tạo chat, hỏi tiếp gọi `check_ai_quota()` trước khi chạy; số token ghi trong `assistant._run` qua `ai_quota.record`.
+- Khóa localStorage mới đặt tên `stockboard.*` là tự đồng bộ theo tài khoản (`services/user_settings.py`, `js/settings-sync.js`). Khóa tạm không nên đồng bộ thì thêm vào `SKIP` của `user_settings.py`.
+- Test cũ chạy với `AUTH_ENABLED=0` (`tests/conftest.py`, `tests_ui/conftest.py`). Test đăng nhập (`tests/test_auth.py`, `tests_ui/test_auth_ui.py`) tự tạo app có bật.
+- DB mới hoặc vừa thêm bảng: `db upgrade` rồi `create-admin EMAIL` (hỏi người dùng trước, ghi vào DB trong `.env`). Chưa có bảng `users` thì API trả 503, trang chuyển về `/dang-nhap` kèm hướng dẫn.
+- Giới hạn đã biết: đếm lần sai mật khẩu và cache quyền (5 giây) nằm trong bộ nhớ một tiến trình; khóa nhóm chỉ báo chỉ chặn trên giao diện (chỉ báo tính ở trình duyệt); luồng SSE chỉ kiểm quyền lúc mở.
 
 ## Database
 
@@ -113,7 +131,7 @@ Từ 25/12/2026 bộ lọc là engine nhiều điều kiện, mô tả đầy đ
 - `services/signals.py`: trang Tín hiệu (từ 26/12/2026: điểm mua tạm chỉ theo 5 chiến lược Ichimoku Trịnh Phát của `services/ichimoku_tp.py`, bắt buộc Chikou thoáng, cắt lỗ giá vào − 4% làm tròn bước giá cho mọi mục, thoát khác theo chiến lược chính lưu ở cột `strategy`; nhóm chỉ báo xác nhận; mua gia tăng mục tiêu cản đầu tiên cách ≥ 3 ATR), bảng `signal_entries` (khóa `id`, một mã nhiều mục; mọi mục đang theo dõi + 20 mục đã đóng) và `signal_events` (lịch sử thay đổi, xóa theo mục), mốc quét ở `instance/signals.json` (không còn cấu hình: luôn tự động), luồng quét do `run.py` bật (`SIGNAL_SCAN`): quét 15 phút một lần trong phiên, giữa hai lần quét `watch_live` đọc giá DNSE (một `Subscriber` trên kết nối chung) để cắt lỗ / chốt lời ngay. Server thử nghiệm đặt `SIGNAL_SCAN=0` cùng `AUTO_UPDATE_AT=off`.
 - `services/trade_levels.py`: mốc giá thuần cho điểm mua và mục tiêu (trendline, hỗ trợ cứng, dao găm, VPVR bản Python, chọn mục tiêu). VPVR phải chia khối lượng giống `static/js/indicators/vpvr.js` (test đối chiếu trong `tests/test_trade_levels.py`).
 - `filters.run(..., only=, extra=)`: `only` chỉ xét vài mã, `extra(s)` gắn số liệu thêm vào mỗi mã đạt và mã theo dõi.
-- `services/saved_filters.py` (từ 26/12/2026): bộ lọc người dùng đã lưu ở `instance/saved_filters.json` (`app.extensions["saved_filters"]`), đánh số theo thứ tự, `uses` chọn bộ lọc cho trang Tín hiệu (`spec_for("signals")`, `SignalService._user_filter` lọc thêm điểm mua mới) và Quản lý danh mục (`POST /api/filter/run {saved, symbols}` trả `tracked`). Test tạo app nhớ thay `app.extensions["saved_filters"]` bằng bản ở `tmp_path`: mặc định nó đọc `instance/` thật.
+- `services/saved_filters.py` (từ 26/12/2026): bộ lọc người dùng đã lưu ở `instance/saved_filters.json` (`app.extensions["saved_filters"]`; từ 28/12/2026 đó là bản của admin, mỗi client một file `instance/users/u<id>/saved_filters.json` qua `app.extensions["saved_filters_users"]`, lấy đúng bản bằng `saved_filters_svc()` trong `api.py`, client không chọn được `uses`), đánh số theo thứ tự, `uses` chọn bộ lọc cho trang Tín hiệu (`spec_for("signals")`, `SignalService._user_filter` lọc thêm điểm mua mới) và Quản lý danh mục (`POST /api/filter/run {saved, symbols}` trả `tracked`). Test tạo app nhớ thay `app.extensions["saved_filters"]` bằng bản ở `tmp_path`: mặc định nó đọc `instance/` thật.
 - Tiêu chí có `needs`: `"index"` (VN-Index qua `FilterData.index_closes` → `app.extensions["history"]`, test phải thay bằng bản giả kẻo gọi VNDirect), `"rank"` (xếp hạng RS tính trong `run`), `"foreign"` (bảng `foreign_flows`, `FilterData.foreign`), `"fundamental"`, `"live"`. Thêm loại `needs` mới thì nạp dữ liệu một lần trong `run` rồi để vào `ctx` hoặc `Series`, đừng gọi DB / mạng trong hàm tiêu chí.
 - `INDICATORS` trong `filter_criteria.py`: id chỉ báo biểu đồ → tiêu chí và cách đổi tham số, cho tab Nhóm chỉ báo của trang Bộ lọc. Thêm chỉ báo vào `ITEMS` của `indicators/groups.js` thì thêm dòng ở đây (test `test_indicator_map_covers_chart_groups`).
 
