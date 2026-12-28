@@ -155,6 +155,41 @@ test("ô Tổng hợp: học máy tin cao lên dòng đầu, có số đo; chưa
   }
 });
 
+test("mũi tên trắng nét đứt đậm chỉ hiện khi học máy tin cao và nhóm tin cao đo đúng từ 60/100: tới ±1 ATR sau 10 phiên", () => {
+  const c = fakeCandles(700);
+  const vni = fakeVni(700);
+  const last = c.length - 1;
+  const run = (model, res = "D") => {
+    globalThis.HocMayModel = model;
+    const out = def.compute(c, Indicators.defaults(def, {}), { res, timing: true, closes: () => vni });
+    return { out, ml: out.info.outlook && out.info.outlook.ml };
+  };
+  try {
+    const { out, ml } = run(tinyModel(0.1));
+    assert.ok(ml.strong);
+    const [line] = out.trustArrow.lines;
+    const to = ml.side > 0 ? ml.up : ml.down;
+    assert.deepEqual(line.points, [{ i: last, price: ml.price }, { i: last + 10, price: to }]); // từ giá nến cuối tới ±1 ATR, 10 phiên
+    assert.ok(Math.abs(Math.abs(to - ml.price) - ml.atr) < 1e-9);
+    assert.deepEqual([line.dash, line.arrow, line.fit], [true, true, true]); // nét đứt, có đầu mũi tên
+    assert.equal(line.tag, `${ml.side > 0 ? "▲" : "▼"} đo đúng 65–67/100`);
+    assert.match(line.note, /Chỉ vẽ loại dự đoán đã đo đúng từ 60\/100: đo ngoài mẫu, nhóm tin cao đúng 66,9\/100 \(2018–2024\) và 65,2\/100 \(2025–2026\)/);
+    assert.ok(!/\b(mua|bán|khuyến nghị)\b/.test(line.note), line.note);
+    const plot = def.plots.find((x) => x.key === "trustArrow");
+    assert.deepEqual([plot.type, plot.color, plot.weight], ["draw", "#ffffff", 4]);
+    assert.ok(def.priceOnly.includes("trustArrow")); // dự phóng chạy nền (nút Giá) vẫn hiện
+    // Chưa đủ tự tin, khung khác Ngày, không có mô hình: không có mũi tên
+    assert.equal(run(tinyModel(0.49)).out.trustArrow, null);
+    assert.equal(run(tinyModel(0.1), "60").out.trustArrow, null);
+    assert.equal(run(undefined).out.trustArrow, null);
+    // Nhóm tin cao đo dưới 60/100 ở một giai đoạn: không còn là dự đoán uy tín
+    const weak = { ...measured, strong: { dev: { pct: 66.9, n: 1700 }, check: { pct: 58.4, n: 420 } } };
+    assert.equal(run({ ...tinyModel(0.1), measured: weak }).out.trustArrow, null);
+  } finally {
+    delete globalThis.HocMayModel;
+  }
+});
+
 test("học máy bỏ qua mã kém thanh khoản, chỉ số / mã nước ngoài (giá lẻ); thiếu VNINDEX thì nói đúng lý do", () => {
   globalThis.HocMayModel = tinyModel();
   try {

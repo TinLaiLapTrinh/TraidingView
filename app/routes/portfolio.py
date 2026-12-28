@@ -10,6 +10,7 @@ Tách khỏi routes/api.py vì phần này có nhiều API riêng. Cùng quy ư�
 """
 
 import hmac
+import logging
 import secrets
 import threading
 import time
@@ -18,10 +19,11 @@ from urllib.parse import urlparse
 
 from flask import Blueprint, current_app, jsonify, render_template, request, session
 
-from ..services import clients
+from ..services import clients, portfolio_ai
 from ..services import portfolio_rules as R
 
 bp = Blueprint("portfolio", __name__)
+log = logging.getLogger(__name__)
 
 DEFAULT_SECRET = "dev-only-change-me"  # giá trị mặc định của SECRET_KEY trong config.py
 SESSION_KEY = "portfolio_login_at"
@@ -63,7 +65,10 @@ def _session_info():
             "login_hours": R.LOGIN_HOURS,
             # Danh mục lựa chọn cho giao diện, dạng danh sách để giữ thứ tự (JSON của Flask sắp khóa dict theo bảng chữ cái).
             "rules": {"levels": [list(x) for x in R.LEVELS], "task_statuses": [list(x) for x in R.TASK_STATUSES],
-                      "supports": [list(x) for x in R.SUPPORTS]}}
+                      "supports": [list(x) for x in R.SUPPORTS], "accounts": [list(x) for x in R.ACCOUNTS],
+                      "trade_sides": [list(x) for x in R.TRADE_SIDES], "limit_fields": clients.limit_fields(),
+                      "regimes": [list(x) for x in R.REGIMES], "settle": f"T+{R.SETTLE_DAYS} từ {R.SETTLE_HOUR}:00",
+                      "min_returns": R.MIN_RETURNS, "margin_initial_pct": R.MARGIN_INITIAL_PCT}}
 
 
 @bp.get("/api/portfolio/session")
@@ -127,9 +132,47 @@ def _not_found(what):
 @bp.get("/api/portfolio/board")
 @admin_api
 def portfolio_board():
-    """Khách và mã từng khách, bảng tổng hợp (mỗi mã một dòng), tín hiệu chi tiết từng mã (signals), data_date (phiên nến mới
-    nhất). Không ghi gì vào database."""
+    """GET /api/portfolio/board — khách và mã từng khách (kèm tiền, NAV, Heat, tỷ trọng, sổ lệnh), bảng tổng hợp (mỗi mã một
+    dòng), tín hiệu chi tiết từng mã (signals), data_date (phiên nến mới nhất), limits, regime (chế độ theo VNINDEX), totals (thẻ
+    tổng mọi khách). Không ghi gì vào database."""
     return jsonify(clients.board())
+
+
+# ---------- Rủi ro & hiệu suất (người dùng chốt 28/12/2026 theo ảnh mẫu bảng PMS/RMS) ----------
+
+@bp.get("/api/portfolio/performance")
+@admin_api
+def portfolio_performance():
+    """GET /api/portfolio/performance?client=3 — đường NAV so VNINDEX (gốc 100), Max drawdown, Sharpe, Sortino, Alpha, Winrate,
+    Profit factor, bảng lợi nhuận tháng từ ảnh chụp NAV; bỏ client là mọi khách."""
+    raw = request.args.get("client", "").strip()
+    cid = None
+    if raw and raw != "all":
+        if not raw.isdigit() or clients.get_client(int(raw)) is None:
+            return _not_found("khách")
+        cid = int(raw)
+    return jsonify(clients.performance(cid))
+
+
+@bp.post("/api/portfolio/nav/snapshot")
+@admin_api
+def portfolio_snapshot():
+    """POST /api/portfolio/nav/snapshot — nút "Cập nhật NAV & Risk": chụp NAV mọi khách ở phiên mới nhất trong kho."""
+    return jsonify(clients.snapshot_all())
+
+
+@bp.get("/api/portfolio/limits")
+@admin_api
+def limits_get():
+    """GET /api/portfolio/limits — khung hạn mức rủi ro {risk_pct, heat_pct, symbol_pct, sector_pct} (% NAV)."""
+    return jsonify(clients.limits())
+
+
+@bp.put("/api/portfolio/limits")
+@admin_api
+def limits_set():
+    """PUT /api/portfolio/limits {"risk_pct": 2, ...} — lưu khung hạn mức (dùng chung mọi khách)."""
+    return jsonify(current_app.extensions["portfolio_limits"].save(_body()))
 
 
 # ---------- Khách ----------
@@ -144,6 +187,7 @@ def client_create():
 @bp.patch("/api/clients/<int:cid>")
 @admin_api
 def client_update(cid):
+    """PATCH /api/clients/3 {"code", "note", "cash_normal", "cash_margin", "margin_debt"} — sửa tay tiền, dư nợ ghi thành nạp/rút."""
     c = clients.get_client(cid)
     if c is None:
         return _not_found("khách")
@@ -153,7 +197,7 @@ def client_update(cid):
 @bp.delete("/api/clients/<int:cid>")
 @admin_api
 def client_delete(cid):
-    """Xóa khách cùng mọi mã và việc gắn với khách. Gửi {"confirm": "<mã khách>"} để xác nhận."""
+    """Xóa khách cùng mọi mã, lệnh, ảnh chụp NAV và việc gắn với khách. Gửi {"confirm": "<mã khách>"} để xác nhận."""
     c = clients.get_client(cid)
     if c is None:
         return _not_found("khách")
@@ -162,10 +206,45 @@ def client_delete(cid):
     return jsonify(deleted=code, **removed)
 
 
+@bp.get("/api/clients/<int:cid>/sizing")
+@admin_api
+def client_sizing(cid):
+    """GET /api/clients/3/sizing?account=thuong&symbol=FPT&price=120000&stop=112000 — khối lượng gợi ý cho lệnh mua theo % rủi ro,
+    Heat còn lại, trần một mã, sức mua và chế độ thị trường."""
+    c = clients.get_client(cid)
+    if c is None:
+        return _not_found("khách")
+    return jsonify(clients.sizing(c, request.args.to_dict()))
+
+
+@bp.post("/api/clients/<int:cid>/trades")
+@admin_api
+def trade_create(cid):
+    """POST /api/clients/3/trades {"side": "mua"|"ban", "account", "symbol", "qty", "price", "fee", "trade_date", "note"} (lệnh mua
+    nhận thêm "stop_loss", "take_profit") — ghi sổ lệnh; khối lượng, giá vốn, tiền tự cập nhật."""
+    c = clients.get_client(cid)
+    if c is None:
+        return _not_found("khách")
+    t, info = clients.create_trade(c, _body())
+    return jsonify(clients.trade_public(t) | info), 201
+
+
+@bp.delete("/api/client-trades/<int:tid>")
+@admin_api
+def trade_delete(tid):
+    """DELETE /api/client-trades/12 — hủy lệnh ghi nhầm: trả khối lượng, giá vốn, tiền về như trước lệnh."""
+    t = clients.get_trade(tid)
+    if t is None:
+        return _not_found("lệnh")
+    clients.delete_trade(t)
+    return jsonify(deleted=tid)
+
+
 @bp.post("/api/clients/<int:cid>/positions")
 @admin_api
 def position_create(cid):
-    """{"symbol", "qty", "avg_cost", "stop_loss", "take_profit" (đồng), "note"}; chỉ symbol bắt buộc."""
+    """{"symbol", "account", "qty", "avg_cost", "stop_loss", "take_profit" (đồng), "note"}; chỉ symbol bắt buộc, tiểu khoản mặc
+    định TK thường. Nhập tay mã khách đã có (ghi thành nạp/rút); mua mới thì dùng /trades."""
     c = clients.get_client(cid)
     if c is None:
         return _not_found("khách")
@@ -242,3 +321,107 @@ def task_delete(tid):
         return _not_found("việc")
     clients.delete_task(t)
     return jsonify(deleted=tid)
+
+
+# ---------- Ô Trợ lý danh mục (services/portfolio_ai.py, người dùng yêu cầu 27/12/2026) ----------
+# Dùng chung trợ lý của trang biểu đồ (model, khóa, chạy nền, bảng chat) nhưng lời dặn riêng; chat loại này chỉ đọc qua các API
+# dưới đây (đi qua đăng nhập), API /api/assistant/... của trang biểu đồ không trả chat loại này.
+
+def _ai():
+    return current_app.extensions["assistant"]
+
+
+def _market():
+    """Số liệu thị trường đã có ở trang chủ cho ngữ cảnh: (story, mood, phần thiếu). Nguồn lỗi thì vẫn hỏi được, ngữ cảnh
+    ghi rõ thiếu phần nào (không im lặng bỏ qua)."""
+    story = mood = None
+    notes = []
+    try:
+        story = current_app.extensions["home"].story()
+    except Exception as exc:  # noqa: BLE001  mọi lỗi nguồn của trang chủ: ghi vào ngữ cảnh
+        log.warning("Trợ lý danh mục: không lấy được số liệu trang chủ", exc_info=True)
+        notes.append(f"số liệu phiên của trang chủ ({exc.__class__.__name__})")
+    try:
+        mood = current_app.extensions["market_mood"].mood()
+    except Exception as exc:  # noqa: BLE001  đồng hồ tâm lý chưa tính xong (lần đầu 1–2 phút) hoặc lỗi nguồn
+        log.warning("Trợ lý danh mục: chưa có đồng hồ tâm lý", exc_info=True)
+        notes.append(f"đồng hồ tâm lý thị trường ({exc.__class__.__name__})")
+    return story, mood, notes
+
+
+def _with_checks(chat):
+    """Thêm `unverified` (số trong câu trả lời không có trong dữ liệu đã gửi) cho mỗi câu trả lời đã xong."""
+    for m in chat.get("messages") or []:
+        if m["role"] == "assistant" and m["status"] == "done":
+            m["unverified"] = portfolio_ai.check_message(m["id"]) or []
+    return chat
+
+
+@bp.get("/api/portfolio/ai")
+@admin_api
+def ai_info():
+    """GET /api/portfolio/ai — model cho chọn (chung với trợ lý biểu đồ), model mặc định, lịch sử hỏi đáp gần đây của ô."""
+    svc = _ai()
+    return jsonify(svc.public() | {"chats": svc.chats(prefix=portfolio_ai.PREFIX, limit=R.AI_RECENT_CHATS)})
+
+
+@bp.post("/api/portfolio/ai/chats")
+@admin_api
+def ai_new_chat():
+    """POST /api/portfolio/ai/chats {scope: "all" | id khách, question, model} — hỏi mới, kèm ngữ cảnh đã lọc của phạm vi đó.
+
+    Trả chat (kèm `context` đã gửi, để người dùng xem AI nhận gì) và hai tin; câu trả lời theo dõi qua
+    /api/portfolio/ai/messages/<id>/stream. 503: chưa có khóa NVIDIA/Gemini hoặc trợ lý đang bận.
+    """
+    body = _body()
+    svc = _ai()
+    model = body.get("model")
+    svc.pick_model(model)  # báo thiếu khóa, model sai trước khi đọc kho
+    question = body.get("question") if isinstance(body.get("question"), str) else ""
+    board = clients.board()
+    scope, ticker, label = portfolio_ai.scope_of(body.get("scope"), board)
+    story, mood, notes = _market()
+    context = portfolio_ai.build_context(board, scope, story=story, mood=mood, market_notes=notes)
+    title = f"{label} · {' '.join(question.split())[:80]}"
+    chat = svc.start_kind_chat(portfolio_ai.PREFIX, ticker, title, "all" if scope is None else "client", context, question, model)
+    return jsonify(chat), 201
+
+
+@bp.get("/api/portfolio/ai/chats/<int:chat_id>")
+@admin_api
+def ai_chat(chat_id):
+    """GET /api/portfolio/ai/chats/12 — một cuộc hỏi đáp của ô, kèm ngữ cảnh và mọi tin."""
+    data = _ai().chat(chat_id, prefix=portfolio_ai.PREFIX)
+    return jsonify(_with_checks(data)) if data else _not_found("cuộc hỏi đáp")
+
+
+@bp.post("/api/portfolio/ai/chats/<int:chat_id>/messages")
+@admin_api
+def ai_ask(chat_id):
+    """POST /api/portfolio/ai/chats/12/messages {content, model} — hỏi tiếp, dùng lại ngữ cảnh lúc bắt đầu cuộc hỏi đáp."""
+    body = _body()
+    content = body.get("content") if isinstance(body.get("content"), str) else ""
+    data = _ai().ask(chat_id, content, body.get("model"), prefix=portfolio_ai.PREFIX)
+    return (jsonify(data), 201) if data else _not_found("cuộc hỏi đáp")
+
+
+@bp.get("/api/portfolio/ai/messages/<int:message_id>")
+@admin_api
+def ai_message(message_id):
+    """GET /api/portfolio/ai/messages/34 — trạng thái một câu trả lời, kèm `unverified` khi đã xong."""
+    data = _ai().message(message_id, prefix=portfolio_ai.PREFIX)
+    if data is None:
+        return _not_found("tin")
+    if data["role"] == "assistant" and data["status"] == "done":
+        data["unverified"] = portfolio_ai.check_message(message_id) or []
+    return jsonify(data)
+
+
+@bp.get("/api/portfolio/ai/messages/<int:message_id>/stream")
+@admin_api
+def ai_stream(message_id):
+    """GET /api/portfolio/ai/messages/34/stream — Server-Sent Events như /api/assistant/messages/<id>/stream (snapshot, delta,
+    end); sau `end` trang hỏi /api/portfolio/ai/messages/<id> để lấy số chưa kiểm chứng."""
+    from .api import assistant_sse
+
+    return assistant_sse(message_id, prefix=portfolio_ai.PREFIX)

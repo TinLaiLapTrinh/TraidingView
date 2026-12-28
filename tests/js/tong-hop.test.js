@@ -94,20 +94,42 @@ test("ô nhỏ: ngắn, ghi điều kiện theo dõi chứ không ra lệnh mua 
   const card = def.card(out, p);
   assert.match(card.title, /^[▲▼–] Tổng hợp 10 phiên: (nghiêng tăng|nghiêng giảm|chưa nghiêng bên nào)/);
   assert.ok(card.lines.length <= 6);
-  assert.match(card.lines[0], /^Mũi tên giá: phiên 10 quanh [\d.]+, khả năng trúng ±3% ≈\d+%$/); // giá đồng: số nguyên, dấu chấm ngăn nghìn
-  assert.match(card.lines[1], /^Vùng vận động: [\d.]+ – [\d.]+, giữa [\d.]+$/);
-  assert.match(card.lines.at(-1), /^Theo dõi: phiên 10 đóng cửa trong [\d.]+ – [\d.]+ là trúng; ngoài [\d.]+ – [\d.]+ là ra khỏi vùng vận động$/);
+  // Chưa có đường Dự đoán AI (ngoài biểu đồ thật): ghi vùng vận động; mũi tên giá không còn vẽ nên không còn dòng (28/12/2026)
+  assert.match(card.lines[0], /^Vùng vận động: [\d.]+ – [\d.]+, giữa [\d.]+$/); // giá đồng: số nguyên, dấu chấm ngăn nghìn
+  assert.match(card.lines.at(-1), /^Theo dõi: giá trong [\d.]+ – [\d.]+; ra khỏi vùng mới rõ hướng$/);
   assert.match(card.foot, /đúng chiều ~50\/100.*Chỉ tham khảo/);
   const all = [card.title, ...card.lines, card.foot].join(" ").toLowerCase();
   assert.ok(!/\b(mua|bán|khuyến nghị)\b/.test(all), all);
   const labels = card.rows.map((r) => r.label);
-  for (const want of ["Hướng gộp 10 phiên", "Phiếu", "Vùng vận động (80% kịch bản)", "Mũi tên giá chính (giá phiên 10, ±3%)", "Ý chính", "Đo trên quá khứ"]) assert.ok(labels.includes(want), want);
-  const aim = card.rows.find((r) => r.label.startsWith("Mũi tên giá chính"));
-  assert.match(aim.text, /^[\d.]+, khả năng trúng khoảng \d+% \(trúng khi đóng cửa trong [\d.]+ – [\d.]+\)/);
+  for (const want of ["Hướng gộp 10 phiên", "Phiếu", "Vùng vận động (80% kịch bản)", "Ý chính", "Đo trên quá khứ"]) assert.ok(labels.includes(want), want);
+  assert.ok(!labels.some((l) => l.startsWith("Mũi tên")), labels.join(" | "));
   // Mỗi phương pháp 1 phiếu: không còn dấu ×2 của Ichimoku, thang −6 tới +6.
   assert.ok(card.lines.some((l) => /^Ichimoku [▲▼–] · Wyckoff [▲▼–] · PA /.test(l)), card.lines.join(" | "));
   assert.ok(!all.includes("×2") && !card.rows.some((r) => r.text.includes("×2")));
   assert.match(card.rows.find((r) => r.label === "Hướng gộp 10 phiên").text, /trên thang −6 tới \+6 \(mỗi phương pháp 1 phiếu\)$/);
+});
+
+test("ô nhỏ: có đường Dự đoán AI thì ghi giá đường tím và dải tím thay cho vùng vận động; dòng gửi trợ lý có các nhịp", () => {
+  const candles = fakeCandles(420, 23);
+  const at = candles.length - 1;
+  const path = Array.from({ length: 26 }, (_, k) => Math.round(candles[at].close * 1000) + 100 * (k + 1));
+  const ai = {
+    day: "2026-12-26", time: candles[at].time, close: Math.round(candles[at].close * 1000), atr: 800, digits: 0, trend: 1, sigma_k: 0.67, path,
+    band: path.map((v) => [v - 1500, v + 1500]),
+    legs: [{ act: "tới", way: 1, from: 0, to: 12, price: path[11], aim: "", why: [], text: "Nhịp 1: lên tới vùng, chậm dần khi tới gần: 30.000 sau khoảng 12 phiên." }],
+  };
+  // Giá đồng như trên biểu đồ thật để ô nhỏ in số nguyên có dấu chấm ngăn nghìn
+  const real = candles.map((c) => ({ ...c, open: c.open * 1000, high: c.high * 1000, low: c.low * 1000, close: c.close * 1000 }));
+  real[at].close = ai.close;
+  const p = Indicators.defaults(def, {});
+  const out = def.compute(real, p, { res: "D", timing: true, closes: () => null, ai: () => ai });
+  const card = def.card(out, p);
+  assert.match(card.lines[0], /^Dự đoán AI: phiên 10 quanh [\d.]+ \(\+[\d,]+%\), dải tím [\d.]+ – [\d.]+$/);
+  assert.ok(!card.lines.some((l) => l.startsWith("Vùng vận động")), card.lines.join(" | ")); // vùng vận động không còn vẽ
+  assert.equal(card.lines.at(-1), "Theo dõi: dải tím chỉ chứa giá khoảng 38/100 lần; giá đi xa hẳn khỏi dải là đường AI đã sai");
+  assert.match(card.foot, /đường AI lệch 4,82% \(đứng yên 4,15%\)\. Chỉ tham khảo\.$/);
+  const row = card.rows.find((r) => r.label === "Dự đoán AI (đường tím, phiên 10)");
+  assert.match(row.text, /^[\d.]+ \(\+[\d,]+%\), dải ±0,67σ [\d.]+ – [\d.]+\. Nhịp 1: lên tới vùng.*đoán giá đứng yên 4,15%$/);
 });
 
 test("ô nhỏ: theo tầm dự phóng; thiếu nến thì không có; khung khác Ngày hoặc tầm 26 thì ghi chưa đo", () => {

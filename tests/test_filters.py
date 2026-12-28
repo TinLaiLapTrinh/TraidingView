@@ -543,3 +543,139 @@ def test_indicator_map_covers_chart_groups():
     out = public_catalog()["indicators"]  # danh sách để giữ thứ tự: tiêu chí chính của chỉ báo đứng đầu
     assert {d: dict(pairs) for d, pairs in out.items()} == INDICATORS
     assert out["ma"][0][0] == "price_vs_ma"
+
+
+# ---------- Thêm 28/12/2026: Fibonacci tỷ lệ vàng, tâm lý ngược dòng (PSY + Ulcer), Ulcer, Bạch tuộc ----------
+def test_fibonacci_matches_js_reference(ohlcv):
+    """Mốc lấy từ app/static/js/indicators/fibonacci.js chạy bằng Node ngày 28/12/2026 trên cùng bộ nến."""
+    t, o, h, l, c, v = ohlcv
+    approx = lambda x: pytest.approx(x, rel=1e-12)  # noqa: E731
+    w = ind.fibonacci(h, l, 120)
+    assert w["up"] is False and w["a"] == (213, approx(36060.1276374702)) and w["b"] == (276, approx(30453.209911870417))
+    assert w["c"] == (291, approx(32509.29627637813))
+    assert w["retracement"][4] == (0.618, approx(33918.28506629108)) and w["extension"][3] == (1.618, approx(23437.30339635768))
+    w = ind.fibonacci(h, l, 60)
+    assert w["a"] == (252, approx(33322.87509940701)) and w["retracement"][4][1] == approx(32226.66299776803)
+    assert w["extension"][3][1] == approx(27866.178002943925)
+    w = ind.fibonacci(h, l, 30)
+    assert w["up"] is True and w["b"] == (291, approx(32509.29627637813)) and w["c"] == (296, approx(30951.952378895123))
+    assert w["retracement"][4][1] == approx(31238.634903112365) and w["extension"][3][1] == approx(34278.7001166686)
+    assert ind.fibonacci([5.0] * 10, [5.0] * 10) is None  # đi ngang: đỉnh và đáy cùng một nến
+    assert ind.fibonacci([1.0, 2.0, 3.0], [0.0, 1.0, 2.0])["extension"] == []  # chưa có nến sau đỉnh B
+
+
+def test_fib_levels_sets_and_names():
+    from app.services.filter_criteria import fib_levels
+
+    w = {"up": True, "a": (0, 100.0), "b": (10, 200.0), "c": (15, 150.0),
+         "retracement": [(r, 200 - r * 100) for r in ind.FIB_RETRACE], "extension": [(r, 150 + r * 100) for r in ind.FIB_EXTEND]}
+    golden = fib_levels(w, "golden")
+    assert [x[1] for x in golden] == ["thoái lui 0,618", "thoái lui 0,382", "mở rộng 0,618", "mở rộng 1,618", "mở rộng 2,618"]
+    assert [x[0] for x in golden] == pytest.approx([138.2, 161.8, 211.8, 311.8, 411.8])
+    assert [x[1] for x in fib_levels(w, "core")] == ["thoái lui 0,618", "thoái lui 0,5", "thoái lui 0,382"]
+    names = {n: p for p, n in fib_levels(w, "all")}
+    assert (names["đáy sóng"], names["đỉnh sóng"], names["mở rộng 1"]) == (100, 200, 250) and "mở rộng 1,272" in names
+    down = {"up": False, "a": (0, 200.0), "b": (10, 100.0), "c": None,
+            "retracement": [(r, 100 + r * 100) for r in ind.FIB_RETRACE], "extension": []}
+    names = {n: p for p, n in fib_levels(down, "all")}
+    assert (names["đáy sóng"], names["đỉnh sóng"]) == (100, 200)  # sóng giảm: tỷ lệ 0 là đáy B
+
+
+def fib_series(high, low, close):
+    """Sóng tăng 100 (phiên 10) → 200 (phiên 25), giảm dần về 145 rồi phiên cuối (cao, thấp, đóng cửa) tự chọn."""
+    c = [150.0] * 10 + [101.0] + [105 + 90 * k / 13 for k in range(14)] + [199.0] + [195 - 50 * k / 12 for k in range(13)] + [close]
+    h, l = [x + 1 for x in c], [x - 1 for x in c]
+    h[10], l[10], h[25], l[25], h[-1], l[-1] = 102.0, 100.0, 200.0, 198.0, high, low
+    return Series("AAA", TIMES[-len(c):], c, h, l, c, [1000] * len(c))
+
+
+def fib_check(s, **params):
+    cond = filters.normalize_condition({"id": "fib_level", "params": {"lookback": 40, **params}})
+    return CRITERIA["fib_level"]["test"](s, None, cond["params"], {})
+
+
+def test_fib_level_support_resistance_states():
+    s = fib_series(142.0, 138.0, 140.0)  # giá thấp 138 chạm thoái lui 0,618 = 138,2, đóng cửa 140 trên mức đó
+    ok, where, text = fib_check(s, state="support_touch")
+    assert ok and where == pytest.approx(60) and text.startswith("Chạm thoái lui 0,618 138, đóng cửa 140")
+    assert fib_check(s, state="resistance_touch")[0] is False
+    assert fib_check(s, state="near")[0] is False  # cách 1,8 ≈ 0,3 ATR > 0,25 ATR
+    assert fib_check(s, state="near", tol=0.5)[0] is True
+    ok, rr, _ = fib_check(s, state="reward_risk")
+    assert ok and rr == pytest.approx((161.8 - 140) / (140 - 138.2))  # tới thoái lui 0,382 ÷ tới thoái lui 0,618
+    assert fib_check(s, state="reward_risk", ratio=15)[0] is False
+    s = fib_series(141.0, 137.0, 137.5)  # đóng cửa 137,5 thủng mức 0,618
+    ok, _, text = fib_check(s, state="break_down")
+    assert ok and text.startswith("Thủng thoái lui 0,618 138 (phiên cuối)")
+    assert fib_check(s, state="support_touch")[0] is False
+
+
+MOOD = {"psy": 12, "ulcer": 10, "low": 25, "high": 75, "level": 5, "look": 10}
+PANIC = [100.0] * 30 + [100 * 0.98 ** k for k in range(1, 13)]  # 12 phiên giảm liền 2%
+EUPHORIA = [100 * 1.01 ** k for k in range(40)]  # 40 phiên tăng liền 1%
+
+
+def test_mood_contrarian_states():
+    from app.services.filter_criteria import mood_of
+
+    st = lambda closes, state: mood_of(closes, {**MOOD, "state": state})[0]  # noqa: E731
+    assert st(PANIC, "panic") and st(PANIC, "stress") and not st(PANIC, "safe") and not st(PANIC, "normal")
+    ok, psy, text = mood_of(PANIC, {**MOOD, "state": "panic"})
+    assert psy == 0 and text == "PSY 12 = 0, Ulcer 10 = 13,49 (tăng)"  # 12 phiên giảm liền: không phiên nào tăng
+    ease = PANIC + [PANIC[-1] * 1.01 ** k for k in range(1, 5)]
+    assert st(ease, "panic_ease") and not st(ease, "panic")  # 4/12 phiên tăng = 33 > 25, Ulcer bắt đầu giảm
+    assert st(EUPHORIA, "euphoria") and st(EUPHORIA, "safe") and not st(EUPHORIA, "stress")
+    fade = EUPHORIA + [EUPHORIA[-1] * 0.995 ** k for k in range(1, 5)]
+    assert st(fade, "euphoria_fade") and not st(fade, "euphoria")  # PSY về 67 < 75
+    assert mood_of(PANIC[:5], {**MOOD, "state": "panic"})[0] is None
+
+
+def test_market_mood_uses_index_and_caches():
+    times = TIMES[-len(PANIC):]
+    flat = [20000.0] * len(times)
+    s = Series("AAA", times, flat, flat, flat, flat, [1000] * len(times))
+    cond = filters.normalize_condition({"id": "market_mood", "params": {"state": "panic"}})
+    ctx = {"index": dict(zip(times, PANIC))}
+    ok, psy, text = CRITERIA["market_mood"]["test"](s, None, cond["params"], ctx)
+    assert ok and psy == 0 and text.startswith("VN-Index: PSY 12 = 0")
+    CRITERIA["market_mood"]["test"](s, None, cond["params"], ctx)
+    assert len(ctx["_cache"]) == 1  # mã khác cùng phiên cuối dùng lại kết quả
+    more = times + [times[-1] + 86400]  # mã đã có nến hôm nay, chỉ số chưa có: tính tới phiên chung cuối
+    s2 = Series("BBB", more, flat + [1.0], flat + [1.0], flat + [1.0], flat + [1.0], [1000] * len(more))
+    text = CRITERIA["market_mood"]["test"](s2, None, cond["params"], ctx)[2]
+    assert text.endswith(f" (tới phiên {datetime.fromtimestamp(times[-1], timezone.utc):%d/%m})")
+    assert CRITERIA["market_mood"]["test"](s, None, cond["params"], {})[0] is None  # chưa có nến VN-Index
+
+
+def test_ulcer_easing_and_rising():
+    def ulcer(closes, position):
+        cond = filters.normalize_condition({"id": "ulcer", "params": {"position": position}})
+        s = Series("AAA", TIMES[-len(closes):], closes, closes, closes, closes, [1000] * len(closes))
+        return CRITERIA["ulcer"]["test"](s, None, cond["params"], {})
+
+    drop = [100.0] * 20 + [100 * 0.97 ** k for k in range(1, 9)]  # 8 phiên giảm 3%
+    assert ulcer(drop, "rising")[0] and not ulcer(drop, "easing")[0]
+    back = drop + [drop[-1] * 1.03 ** k for k in range(1, 5)]  # 4 phiên hồi 3%: Ulcer qua đỉnh 14,88 rồi giảm
+    ok, change, _ = ulcer(back, "easing")
+    assert ok and change < 0 and not ulcer(back, "rising")[0]
+    assert ulcer(back[:-1], "easing")[0] is False  # mới 3 phiên hồi: Ulcer vẫn đang tăng
+
+
+def test_bachtuoc_squeeze_open_and_any_mark(monkeypatch):
+    fake = {"outer": [None] * 5 + [20.0, 12.0, 6.0, 3.0, 5.0, 9.0], "rising": [0] * 5 + [-1, -1, -1, -1, 1, 1],
+            "dot": [False] * 11, "column": [False] * 9 + [True, False], "inner": [None] * 11}
+    monkeypatch.setattr(ind, "bachtuoc", lambda *a, **k: fake)
+    c = [100.0] * 11
+    s = Series("AAA", TIMES[-11:], c, c, c, c, [1000] * 11)
+
+    def bt(**params):
+        cond = filters.normalize_condition({"id": "bachtuoc", "params": params})
+        return CRITERIA["bachtuoc"]["test"](s, None, cond["params"], {})
+
+    ok, v, text = bt(state="squeeze_open")
+    assert ok and v == 9.0 and "đổi sang đi lên ở 1 phiên trước" in text  # thắt về 3 (≤ 10) rồi cặp ngoài đổi sang đi lên
+    assert bt(state="squeeze_open", level=2)[0] is False  # chưa thắt đủ chặt
+    assert bt(state="squeeze_open", within=1)[0] is False  # đổi hướng đã 1 phiên trước, ngoài tầm 1 phiên
+    ok, _, text = bt(state="any_mark")
+    assert ok and text.startswith("Cột xanh (1 phiên trước)")
+    assert bt(state="any_mark", within=1)[0] is False

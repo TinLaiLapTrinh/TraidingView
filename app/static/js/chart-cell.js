@@ -18,6 +18,7 @@
   const LEAST_BARS = 60;
   const BAR_ROOM = 5; // px mỗi nến: ô hẹp thì hiện ít nến hơn, nếu không phần dự phóng ở mép phải dồn thành một cục
   const SCALE_KEY = "stockboard.priceScale";
+  const AXIS_WHEEL_STEP = 1.1; // mỗi nấc lăn trên trục giá co giãn 10% khoảng giá, bằng nhịp thư viện co giãn trục thời gian
   // Cột giá gọn (người dùng yêu cầu 22/12/2026): chữ trục nhỏ hơn mặc định 12px của thư viện, và giá cổ phiếu (đồng, bước giá ≥ 10)
   // không ghi phần lẻ. Thư viện đo độ rộng trục bằng một nhãn có thêm phần lẻ, nên ",11" cũng làm cột giá rộng ra. Chỉ số giữ 2 số lẻ.
   const AXIS_FONT = 11;
@@ -60,11 +61,11 @@
       "Khung giây: gom từ từng lệnh khớp lô chẵn của phiên gần nhất, giá gốc, giờ Việt Nam; chỉ có nến ở những " +
       "giây có khớp lệnh. Nguồn: DNSE.",
     sector:
-      "Chỉ số nhóm ngành tự tính từ giá điều chỉnh của các mã thanh khoản cao trong nhóm (giá trị khớp bình quân 60 phiên " +
-      "từ 20 tỷ, ít nhất 5 mã), tỉ trọng chia đều lại ở phiên đầu mỗi tháng, mốc 100 điểm ở phiên đầu năm 2024; khối lượng là " +
-      "tổng các mã đó. Mã không cùng nhịp ngành bị bỏ: tương quan lợi suất ngày một năm với các mã còn lại dưới 0,7 lần " +
-      "trung vị của nhóm (chỉ áp dụng khi nhóm vốn đi cùng nhau, ví dụ BĐS_TM bỏ NVL, VPI). " +
-      "Chỉ có khung Ngày, Tuần, Tháng, không realtime: " +
+      "Chỉ số nhóm ngành tự tính từ giá điều chỉnh, dựng như hai ảnh mẫu AmiBroker. Mặc định (như ảnh 8300 Ngân hàng): " +
+      "mọi mã niêm yết HOSE, HNX của nhóm, tỉ trọng theo vốn hóa, mỗi mã tối đa 15% (nhóm 4–6 mã vì vậy thành chia đều), " +
+      "mốc 100 điểm ngày 2/1/2020. BĐS_TM (như ảnh ^BDS_TM): các mã thanh khoản cao (giá trị khớp bình quân 60 phiên từ " +
+      "20 tỷ) cùng nhịp ngành, chia đều, mốc 100 điểm ngày 2/1/2024. Tỉ trọng chia lại ở phiên đầu mỗi tháng; giá làm " +
+      "tròn 2 số lẻ; khối lượng là tổng các mã thành viên. Chỉ có khung Ngày, Tuần, Tháng, không realtime: " +
       "phiên đang giao dịch hiện sau khi kho nạp nến cuối ngày.",
   };
 
@@ -255,6 +256,11 @@
       loadSymbol,
       // Giá gốc và giá điều chỉnh là hai bộ nến khác nhau, nên loại giá nằm trong key.
       ownSource: (res) => ticker && { key: `${ticker}|${res}|${isDaily(res) && state.wantRaw}`, load: () => loadSymbol(ticker, res) },
+      // Đường Dự đoán AI (khung Ngày) do server tính bằng code trang backtest: cùng loại giá với nến chính.
+      aiSource: () => ticker && {
+        key: `${ticker}|${state.wantRaw}`,
+        load: () => api("forecast/ai/" + encodeURIComponent(ticker), state.wantRaw ? { adjust: 0 } : {}),
+      },
       trendlines,
       priceDigits: () => priceDigits,
       onChange() {
@@ -423,6 +429,44 @@
     };
     ["pointerup", "dblclick"].forEach((ev) => surface.addEventListener(ev, () => setTimeout(syncFromChart, 0)));
     priceScale().applyOptions({ autoScale: scaleMode === "auto" });
+
+    /* ---------- Lăn chuột trên trục giá ---------- */
+    // Thư viện lăn ở đâu cũng co giãn trục thời gian. Trên trục giá thì co giãn trục giá của pane dưới con trỏ (người dùng yêu cầu
+    // 28/12/2026): lăn lên phóng to (khoảng giá hẹp lại, nến cao lên), lăn xuống thu nhỏ, giá ở chỗ con trỏ đứng yên. Trong vùng
+    // nến và trên trục thời gian vẫn để thư viện co giãn chiều ngang. Co giãn tay thì thang giá sang "fixed", như kéo trục giá.
+    function axisPaneAt(e) {
+      const box = chart.chartElement().getBoundingClientRect();
+      const axis = priceScale().width();
+      if (!axis || e.clientX < box.right - axis) return null;
+      return chart.panes().find((p) => {
+        const r = p.getHTMLElement()?.getBoundingClientRect();
+        return r && e.clientY >= r.top && e.clientY < r.bottom;
+      }) || null; // trục thời gian không thuộc pane nào
+    }
+
+    surface.addEventListener("wheel", (e) => {
+      if (!e.deltaY || e.ctrlKey) return; // Ctrl + lăn: trình duyệt phóng cả trang
+      const pane = axisPaneAt(e);
+      if (!pane) return;
+      const index = pane.paneIndex();
+      const scale = chart.priceScale("right", index);
+      const range = scale.getVisibleRange();
+      const rect = pane.getHTMLElement().getBoundingClientRect();
+      if (!range || !rect.height) return;
+      // Chặn trước khi tới thư viện (nó nghe ở phần tử con của surface), nếu không trục thời gian cũng co giãn theo.
+      e.preventDefault();
+      e.stopPropagation();
+      const lo = Math.min(range.from, range.to);
+      const hi = Math.max(range.from, range.to);
+      // Khoảng giá của thư viện ứng với phần pane trừ lề trên/dưới (scaleMargins): tính giá dưới con trỏ trong phần đó.
+      const { top, bottom } = scale.options().scaleMargins;
+      const inner = rect.height * (1 - top - bottom);
+      const at = hi - ((e.clientY - rect.top - rect.height * top) / inner) * (hi - lo);
+      const px = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 120 : 1);
+      const k = Math.pow(AXIS_WHEEL_STEP, Math.max(-1, Math.min(1, px / 100))); // lăn lên: deltaY < 0, k < 1
+      scale.setVisibleRange({ from: at - (at - lo) * k, to: at + (hi - at) * k });
+      if (index === 0) syncFromChart();
+    }, { passive: false, capture: true });
 
     /* ---------- Đoạn đang xem của từng tab ---------- */
 

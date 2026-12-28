@@ -27,7 +27,7 @@ paths:
 - Gọi API bất đồng bộ: dùng biến `seq` để bỏ kết quả của yêu cầu cũ.
 - Tự làm mới hoặc giữ luồng thì kiểm tra `document.hidden`. Hiệu ứng chuyển động phải tôn trọng `prefers-reduced-motion`.
 - Số, ngày hiển thị kiểu `vi-VN`. Màu tăng/giảm/trần/sàn dùng class `up`, `down`, `flat`, `ceil`, `floor` và biến CSS ở `:root` trong `style.css`.
-- Đổi cấu trúc dữ liệu lưu trong localStorage thì đổi khóa hoặc đọc được bản cũ. Khóa đang dùng: `stockboard.indicators.v3`, `stockboard.priceScale`, `stockboard.rrg`, `stockboard.drawTools`, `stockboard.tabs.v1` (gồm cả cách chia ô của từng tab; `stockboard.layout.v1` là bản cũ, chỉ đọc để chuyển sang), `stockboard.views` (sessionStorage), `stockboard.infoPanel`, `stockboard.chartFull`, `stockboard.newsPanel` (bộ lọc mục Tin tức), `stockboard.drawings.v1.<mã>`. Chỉ báo và hình vẽ của đồ thị khác đồ thị đầu tiên có `@<id>` sau tên khóa: luôn ghép khóa bằng `ChartTabs.tabKey`.
+- Đổi cấu trúc dữ liệu lưu trong localStorage thì đổi khóa hoặc đọc được bản cũ. Khóa đang dùng: `stockboard.indicators.v3`, `stockboard.priceScale`, `stockboard.rrg`, `stockboard.drawTools`, `stockboard.tabs.v1` (gồm cả cách chia ô của từng tab; `stockboard.layout.v1` là bản cũ, chỉ đọc để chuyển sang), `stockboard.views` (sessionStorage), `stockboard.infoPanel`, `stockboard.chartFull`, `stockboard.newsPanel` (bộ lọc mục Tin tức), `stockboard.drawings.v1.<mã>` (trang Lãi suất: `stockboard.drawings.v1@laisuat.<key>`). Chỉ báo và hình vẽ của đồ thị khác đồ thị đầu tiên có `@<id>` sau tên khóa: luôn ghép khóa bằng `ChartTabs.tabKey`.
 
 ## Biểu đồ nến
 
@@ -74,7 +74,7 @@ PORT=5057 VPS_ENABLED=0 DNSE_API_KEY= DNSE_API_SECRET= .venv/Scripts/python.exe 
 
 ## Trang mới
 
-Route trong `app/routes/pages.py` → template kế thừa `base.html` → thêm mục vào `<nav class="side-nav">` của `base.html`, đặt trên mục Tin tức (ghim cuối thanh, `.tab-pin`) → file JS riêng.
+Route trong `app/routes/pages.py` → template kế thừa `base.html` → thêm mục vào `<nav class="side-nav">` của `base.html`, đặt trên `.side-nav-account` (khoảng trống có vạch ngăn ở đáy thanh, dành cho phần tài khoản sau này) → file JS riêng.
 
 ## Màu nhóm ngành
 

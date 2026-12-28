@@ -191,7 +191,7 @@ class Sector(db.Model):
 
     code = Column(String(64), primary_key=True)               # "BDS_TM" (mã đầy đủ NGANH:BDS_TM)
     name = Column(String(64), nullable=False)                 # "BĐS_TM", tên nhóm trong services/groups.py
-    members = Column(Text, nullable=False, default="")        # mã thành viên cách nhau dấu cách, thanh khoản giảm dần
+    members = Column(Text, nullable=False, default="")        # mã thành viên cách nhau dấu cách (vốn hóa hoặc thanh khoản giảm dần)
     market_cap = Column(BigInteger)                           # VND, tổng vốn hóa các mã thành viên
     last_time = Column(Integer)                               # unix giây: nến mới nhất trong kho của các mã nhóm lúc tính
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
@@ -262,25 +262,31 @@ class SignalEvent(db.Model):
 # Thiết kế người dùng chốt 26/12/2026. Giá là đồng. Xóa khách thì xóa hết mã và việc gắn với khách (clients.delete_client).
 
 class Client(db.Model):
-    """Một khách: chỉ có mã (KH001) và ghi chú; người dùng tự giữ bảng đối chiếu tên, số tài khoản bên ngoài."""
+    """Một khách: mã (KH001), ghi chú, tiền hai tiểu khoản (người dùng chốt 28/12/2026); người dùng tự giữ bảng đối chiếu tên,
+    số tài khoản bên ngoài. Tiền trống (None) = chưa nhập, khác 0."""
 
     __tablename__ = "clients"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     code = Column(String(32), nullable=False, unique=True)    # "KH001"
     note = Column(Text)
+    cash_normal = Column(Double)                              # tiền TK thường, đồng
+    cash_margin = Column(Double)                              # tiền TK margin, đồng
+    margin_debt = Column(Double)                              # dư nợ margin, đồng (≥ 0)
     created_at = Column(DateTime, default=_utcnow)
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
 
 
 class ClientPosition(db.Model):
-    """Một mã khách đang giữ, người dùng nhập và sửa trực tiếp. Mỗi khách một dòng mỗi mã."""
+    """Một mã khách đang giữ ở một tiểu khoản: người dùng nhập, sửa trực tiếp, hoặc lệnh Mua/Bán tự cập nhật. Mỗi khách một dòng
+    mỗi mã mỗi tiểu khoản."""
 
     __tablename__ = "client_positions"
-    __table_args__ = (UniqueConstraint("client_id", "symbol", name="uq_client_positions_symbol"),)
+    __table_args__ = (UniqueConstraint("client_id", "account", "symbol", name="uq_client_positions_account_symbol"),)
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    account = Column(String(8), nullable=False, default="thuong", server_default="thuong")  # portfolio_rules.ACCOUNTS
     symbol = Column(String(20), nullable=False)               # "FPT" (dạng của bảng candles)
     qty = Column(BigInteger)                                  # khối lượng, cổ phiếu
     avg_cost = Column(Double)                                 # giá vốn, đồng
@@ -315,4 +321,47 @@ class PortfolioTask(db.Model):
     status = Column(String(16), nullable=False, default="chua_lam")  # portfolio_rules.TASK_STATUSES
     position = Column(Integer, nullable=False, default=0, index=True)
     created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class ClientTrade(db.Model):
+    """Sổ lệnh (người dùng chốt 28/12/2026): mỗi lần Mua/Bán một mã ở một tiểu khoản. Ghi lệnh thì giá vốn, khối lượng, tiền tự
+    cập nhật; cash_change, debt_change lưu đúng phần tiền đã đổi để hủy lệnh trả lại chính xác."""
+
+    __tablename__ = "client_trades"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    account = Column(String(8), nullable=False)               # portfolio_rules.ACCOUNTS
+    symbol = Column(String(20), nullable=False)               # "FPT"
+    side = Column(String(4), nullable=False)                  # "mua" | "ban"
+    trade_date = Column(Date, nullable=False)
+    qty = Column(BigInteger, nullable=False)                  # cổ phiếu
+    price = Column(Double, nullable=False)                    # đồng
+    fee = Column(Double)                                      # phí + thuế, đồng
+    cost_basis = Column(Double)                               # lệnh bán: giá vốn bình quân lúc bán, đồng
+    realized_pnl = Column(Double)                             # lệnh bán: lãi/lỗ đã chốt sau phí, đồng
+    cash_change = Column(Double)                              # tiền tiểu khoản đã cộng (+) / trừ (−), đồng; None = chưa nhập tiền
+    debt_change = Column(Double)                              # dư nợ margin đã tăng (+) / giảm (−), đồng
+    note = Column(String(200))
+    created_at = Column(DateTime, default=_utcnow)
+
+
+class ClientNavSnapshot(db.Model):
+    """Ảnh chụp NAV một khách tại một phiên (người dùng chốt 28/12/2026: chụp mỗi ngày, không tính ngược). `day` là ngày của giá
+    đóng cửa đã dùng (phiên mới nhất trong kho), không phải ngày bấm. `flow` = nạp/rút ròng trong phiên (sửa tay tiền, dư nợ,
+    khối lượng), trừ ra khi tính lợi nhuận."""
+
+    __tablename__ = "client_nav_snapshots"
+    __table_args__ = (UniqueConstraint("client_id", "day", name="uq_client_nav_day"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    day = Column(Date, nullable=False)
+    nav = Column(Double, nullable=False)                      # tiền + giá trị cổ phiếu − dư nợ, đồng
+    cash = Column(Double, nullable=False, default=0)
+    stock_value = Column(Double, nullable=False, default=0)
+    margin_debt = Column(Double, nullable=False, default=0)
+    flow = Column(Double, nullable=False, default=0)          # đồng
+    complete = Column(Boolean, nullable=False, default=True)  # False: có mã thiếu giá, NAV thấp hơn thật
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)

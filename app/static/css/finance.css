@@ -1,0 +1,149 @@
+/* Tab "Tài chính" của thanh Thông tin và nút "Báo cáo DN" (js/finance-panel.js). Tách khỏi style.css cho dễ tìm; màu lấy biến
+   chung ở :root của style.css (up, down, flat, accent). */
+
+.fp-report {
+  margin-left: auto;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.fp-report:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+.fp-report:disabled { opacity: .7; cursor: progress; }
+
+.fp-period {
+  display: flex;
+  gap: 4px;
+  padding: 10px 16px 0;
+}
+
+.fp-period button {
+  flex: 1;
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.fp-period button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: rgba(41, 98, 255, .15); }
+
+.fp-score { display: flex; align-items: baseline; justify-content: space-between; }
+.fp-total b { font-size: 30px; font-weight: 700; color: var(--text); }
+.fp-total span { margin-left: 2px; font-size: 13px; color: var(--muted); }
+.fp-f { font-size: 12px; color: var(--muted); }
+.fp-f b { color: var(--text); }
+
+.fp-radar { display: block; width: 100%; max-width: 320px; margin: 2px auto 0; }
+.fp-ring { fill: none; stroke: var(--border); }
+.fp-area { fill: rgba(41, 98, 255, .28); stroke: #5b8cff; stroke-width: 1.6; }
+.fp-axis { font-size: 10px; fill: var(--muted); }
+.fp-axis-v { font-size: 10.5px; font-weight: 700; fill: #f5a623; }
+
+.fp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px 8px;
+  margin: 8px 0 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.fp-grid div { min-width: 0; }
+.fp-grid dt { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-grid dd { margin: 1px 0 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.fp-note { margin: 6px 0 4px; font-size: 11px; line-height: 1.4; }
+
+.fp-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 6px; } /* xếp dọc: thanh bên hẹp, đặt cạnh nhau thì chữ trong SVG co còn một nửa */
+.fp-charts small { font-size: 10.5px; }
+.fp-bars { display: block; width: 100%; height: 96px; }
+.fp-zero { stroke: var(--border); }
+.fp-pos { fill: #2f6fd6; }
+.fp-neg { fill: var(--down); }
+.fp-lab, .fp-val { font-size: 9px; fill: var(--muted); }
+.fp-val { fill: var(--text); }
+
+.fp-wrap { overflow-x: auto; margin: 0 -4px; }
+.fp-table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.fp-table th, .fp-table td { padding: 3px 3px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.fp-table thead th { font-size: 10.5px; font-weight: 600; color: var(--muted); }
+.fp-table tbody th { font-weight: 400; text-align: left; color: var(--muted); white-space: normal; min-width: 70px; max-width: 96px; line-height: 1.25; }
+.fp-table td:last-child { font-weight: 600; }
+/* Cột tên chỉ tiêu đứng yên khi cuộn ngang (số ngân hàng tới 7 chữ số làm bảng rộng hơn thanh bên). */
+.fp-wrap .fp-table tbody th, .fp-wrap .fp-table thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }
+.fp-table .up { color: var(--up); }
+.fp-table .down { color: var(--down); }
+
+.fp-more {
+  width: 100%;
+  margin: 8px 0 6px;
+  padding: 5px 0;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.fp-more:hover { border-color: var(--accent); }
+
+.fp-views { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.fp-view { padding: 6px; border: 1px solid var(--border); border-radius: 6px; min-width: 0; }
+.fp-view small { display: block; font-size: 10px; }
+.fp-view b { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.3; }
+.fp-view .up, .fp-list .up { color: var(--up); }
+.fp-view .down, .fp-list .down { color: var(--down); }
+.fp-view .flat, .fp-list .flat { color: var(--flat); }
+
+.fp-list { margin: 0; padding: 0; list-style: none; }
+.fp-list li {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  grid-template-areas: "mark crit lbl" ". now now";
+  column-gap: 4px;
+  padding: 4px 0;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  cursor: help;
+}
+
+.fp-mark { grid-area: mark; }
+.fp-crit { grid-area: crit; min-width: 0; }
+.fp-lbl { grid-area: lbl; font-size: 11px; }
+.fp-now { grid-area: now; font-size: 11px; color: var(--muted); }
+
+/* Hộp thoại bảng đầy đủ */
+.fp-dialog {
+  width: min(980px, 94vw);
+  max-height: 88vh;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px var(--shadow);
+}
+
+.fp-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.fp-dhead { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 6px; }
+.fp-dhead h2 { margin: 0; font-size: 16px; }
+.fp-close { font-size: 20px; line-height: 1; color: var(--muted); background: none; border: 0; cursor: pointer; }
+.fp-dtabs { display: flex; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+.fp-dtabs button { padding: 7px 10px; font-size: 13px; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; }
+.fp-dtabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.fp-dwrap { max-height: calc(88vh - 150px); overflow: auto; padding: 0 16px; }
+.fp-full { font-size: 12.5px; }
+.fp-full thead th { position: sticky; top: 0; background: var(--panel); }
+.fp-full tbody th { max-width: 420px; white-space: normal; }
+.fp-full tr.lv0 th, .fp-full tr.lv1 th { color: var(--text); font-weight: 600; }
+.fp-full tr.lv2 th { padding-left: 16px; }
+.fp-full tr.lv3 th { padding-left: 28px; }
+.fp-dialog .sp-src { padding: 8px 16px 12px; }

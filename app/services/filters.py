@@ -71,6 +71,11 @@ COST.update({cid: 0 for cid in ("value_last", "perf", "ceiling_floor", "rs_rank"
 COST.update({cid: 2 for cid in ("divergence", "vpvr", "bachtuoc", "smc_zone", "adx_move", "aroon_signal", "dagger", "fib_zone",
                                 "correlation", "rs_index", "bb_expand")})
 COST["ichimoku_tp"] = 3  # dựng cả khung Ichimoku, đỉnh xoay, dao găm của mã: xét sau các điều kiện rẻ
+# Các tiêu chí Ichimoku TP thêm 28/12/2026 dùng chung khung đó (dựng một lần mỗi mã); khung tuần gộp lại nến cả đuôi.
+COST.update({cid: 3 for cid in ("itp_sell", "itp_trend", "itp_state", "itp_hotel", "itp_chikou", "itp_level", "itp_steps",
+                                "itp_timing", "itp_weekly")})
+COST.update({cid: 2 for cid in ("mood_contrarian", "fib_level")})
+COST["market_mood"] = 0  # cùng một kết quả cho mọi mã (tính một lần mỗi lần lọc)
 
 
 def _vn_now():
@@ -298,7 +303,10 @@ def _param_text(p, v):
 def condition_text(cond):
     """"RSI trong khoảng (số phiên 14, từ 50, đến 70)" — để hiện trên giao diện, ghi chú tín hiệu và về sau gửi trợ lý AI."""
     c = CRITERIA[cond["id"]]
-    parts = [f"{p['label'].lower()} {t}" for p in c["params"] if (t := _param_text(p, cond["params"].get(p["key"])))]
+    # Ngưỡng tùy chỉnh (advanced) chỉ ghi khi người dùng đổi khỏi mặc định, để câu mô tả không dài cả chục ô.
+    parts = [f"{p['label'].lower()} {t}" for p in c["params"]
+             if not (p.get("advanced") and cond["params"].get(p["key"]) == p["default"])
+             and (t := _param_text(p, cond["params"].get(p["key"])))]
     return f"{c['label']} ({', '.join(parts)})" + (" [bắt buộc]" if cond.get("required") else "")
 
 

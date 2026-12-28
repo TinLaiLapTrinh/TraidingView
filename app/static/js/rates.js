@@ -24,6 +24,16 @@
   const RANGES = { "1T": 30, "3T": 91, "6T": 182, "1N": 365, "3N": 1096, "5N": 1826, "10N": 3652, ALL: 0 };  // ngày
   const DEFAULT_RANGE = "5N";
   const AXIS_FONT = 11;
+  const UP = "#26a69a";    // nến tăng, giảm: cùng màu biểu đồ cổ phiếu (chart-cell.js)
+  const DOWN = "#ef5350";
+  const TZ = 7 * 3600;     // nến trong ngày: cộng 7 giờ khi vẽ (giờ Việt Nam); dữ liệu vẫn là UTC
+  // Khung nến: 15, 60, 240 phút lấy từ TradingView (rates.INTRADAY, chỉ giá thị trường); D là nến ngày; W, M gộp từ nến ngày.
+  const RESOLUTIONS = ["15", "60", "240", "D", "W", "M"];
+  const INTRADAY = new Set(["15", "60", "240"]);
+  const STYLES = ["line", "area", "candle", "bar", "heikin"];  // kiểu vẽ đường chính (nút ở hàng công cụ)
+  const INTRADAY_VIEW = 150;  // số nến hiện khi chuyển sang khung trong ngày
+  // Khóa lưu hình vẽ (ChartTabs.tabKey): stockboard.drawings.v1@laisuat.<khóa lãi suất>, không lẫn với biểu đồ cổ phiếu.
+  const DRAW_TAB = "laisuat";
   // Tab ẩn lâu hơn chừng này (ms) thì khi hiện lại tải lại lịch sử: luồng realtime chỉ gửi nến của ngày đang chạy, các
   // ngày ở giữa (ẩn qua đêm, qua cuối tuần) phải lấy lại. Server giữ lịch sử 300 giây (HISTORY_CACHE_TTL).
   const STALE_MS = 5 * 60 * 1000;
@@ -35,7 +45,7 @@
   // Chấm xanh lá sau tên số realtime (TradingView). Màu theo body[data-live] (setLive): chỉ xanh khi luồng đang nối.
   const RT_DOT = `<i class="ls-rt" title="Realtime: TradingView đẩy số ngay khi đổi" aria-label="realtime"></i>`;
   const VS = {
-    bond: "phiên trước", daily: "phiên trước", auction: "phiên đấu thầu trước", monthly: "tháng trước",
+    bond: "phiên trước", index: "phiên trước", daily: "phiên trước", auction: "phiên đấu thầu trước", monthly: "tháng trước",
     macro: "lần công bố trước", policy: "lần công bố trước",
   };
 
@@ -45,21 +55,30 @@
     series: $("ls-series"), add: $("ls-add"), menu: $("ls-menu"), ranges: $("ls-ranges"),
     chart: $("ls-chart"), loading: $("ls-loading"), stats: $("ls-stats"), diff: $("ls-diff"),
     list: $("ls-list"), status: $("ls-status"),
+    res: $("ls-res"), styles: $("ls-styles"),
+    chartBody: $("ls-chart-body"), chartWrap: $("ls-chart-wrap"), drawBar: $("draw-bar"), drawToggle: $("draw-toggle"),
     omoKpis: $("omo-kpis"), omoChart: $("omo-chart"), omoLegend: $("omo-legend"), omoRates: $("omo-rates"),
     omoStatus: $("omo-status"),
     depChannel: $("dep-channel"), depTable: $("dep-table"), depStatus: $("dep-status"), depCurve: $("dep-curve"),
-    depMore: $("dep-more"), depWarn: $("dep-warn"), depSorted: $("dep-sorted"),
+    depMore: $("dep-more"), depWarn: $("dep-warn"),
     bankTable: $("bank-table"), bankMore: $("bank-more"), bankStatus: $("bank-status"), bankVs: $("bank-vs"),
-    ovRates: $("ov-rates"), ovSpreads: $("ov-spreads"), ovStatus: $("ov-status"),
+    ovRates: $("ov-rates"), ovSpreads: $("ov-spreads"),
     curveKind: $("curve-kind"), curveStatus: $("curve-status"), curveLegend: $("curve-legend"),
     curveChart: $("curve-chart"), curveTip: $("curve-tip"), curveTable: $("curve-table"),
   };
 
-  const state = { main: null, compare: [], range: DEFAULT_RANGE };  // compare: [{key, slot}]
+  // compare: [{key, slot}]. mainSlot: ô màu của đường chính (0, trừ khi bỏ đường chính: đường so sánh lên thay giữ màu).
+  // res: khung nến; style: kiểu vẽ đường chính; rangePicked: đã bấm nút khoảng sau khi đổi sang khung trong ngày.
+  const state = { main: null, mainSlot: 0, compare: [], range: DEFAULT_RANGE, res: "D", style: "line", rangePicked: false };
   let board = null;            // /api/rates
   const histories = new Map(); // key -> Promise<payload>
   const loaded = new Map();    // key -> payload đã tải xong
   const lines = new Map();     // key -> series của Lightweight Charts
+  const kinds = new Map();     // key -> kiểu vẽ của series đó (kindOf): đổi kiểu thì dựng lại series
+  const intra = new Map();     // "key|khung" -> Promise nến trong ngày
+  const intraLoaded = new Map();  // "key|khung" -> payload đã tải xong
+  const plotted = new Map();   // key -> [{time, value}] đang vẽ (theo khung đang chọn): số khi rê chuột
+  let axisTimes = [];          // các mốc của trục thời gian, theo thứ tự (thanh vẽ đổi chỉ số mốc <-> thời gian)
   let seq = 0;
   let hoverT = null;           // ngày đang rê chuột trên đồ thị (null: không rê)
   // Hai nguồn lỗi riêng: danh sách tự làm mới thành công không được xóa lỗi tải lịch sử (đường vẫn đang thiếu).
@@ -81,8 +100,35 @@
     return r === 0 ? "0" : (r > 0 ? "+" : "") + r.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
   }
   const bpSpan = (v) => (isNum(v) ? `<span class="${changeClass(Number(v.toFixed(1)))}">${bp(v)} bp</span>` : "—");
+  // Đơn vị (unit của KINDS bên Python): "%" là lãi suất, thay đổi tính bằng bp; "điểm" là chỉ số (DXY), thay đổi tính
+  // bằng điểm (các trường *_bp khi đó mang số điểm). p: item của danh sách hoặc payload lịch sử (có digits, unit).
+  const unitOfP = (p) => (p && p.unit) || "%";
+  const plainNum = (v, digits) => (isNum(v)
+    ? v.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits }) : "—");
+  const fmtVal = (v, p) => (unitOfP(p) === "%" ? pct(v, p.digits) : plainNum(v, p.digits));
+  function signedPts(v, digits) {  // thay đổi bằng điểm: dấu + khi tăng, làm tròn về 0 thì "0"
+    if (!isNum(v)) return "—";
+    const r = Number(v.toFixed(digits));
+    return r === 0 ? "0" : (r > 0 ? "+" : "") + r.toLocaleString("vi-VN", { maximumFractionDigits: digits });
+  }
+  const fmtChg = (v, p) => (unitOfP(p) === "%" ? bp(v) : signedPts(v, p.digits));  // cột hẹp, không ghi đơn vị
+  const chgSpan = (v, p) => (unitOfP(p) === "%" ? bpSpan(v)
+    : isNum(v) ? `<span class="${changeClass(Number(v.toFixed(p.digits)))}">${signedPts(v, p.digits)} điểm</span>` : "—");
   // Thời gian là 00:00 UTC của ngày: đọc theo UTC để không lệch ngày.
   const dateVN = (t) => (isNum(t) ? new Date(t * 1000).toLocaleDateString("vi-VN", { timeZone: "UTC" }) : "—");
+  // Mốc trên trục đang vẽ: khung trong ngày có giờ (đã cộng TZ nên đọc theo UTC), tuần, tháng ghi đầu kỳ.
+  function whenVN(t) {
+    if (state.res === "M") { const d = new Date(t * 1000); return `Tháng ${d.getUTCMonth() + 1}/${d.getUTCFullYear()}`; }
+    if (!INTRADAY.has(state.res)) return (state.res === "W" ? "Tuần từ " : "") + dateVN(t);
+    return `${new Date(t * 1000).toLocaleTimeString("vi-VN", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", hour12: false })} ${dateVN(t)}`;
+  }
+  // Ngày ngắn (cột hẹp): năm nay chỉ "24/12", năm khác "24/12/25". Ngày đủ ở title.
+  function shortDate(t) {
+    if (!isNum(t)) return "";
+    const d = new Date(t * 1000);
+    const dm = `${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
+    return d.getUTCFullYear() === new Date().getFullYear() ? dm : `${dm}/${String(d.getUTCFullYear()).slice(2)}`;
+  }
   const clockVN = (ms) => new Date(ms).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour12: false });
   // Số realtime có giờ của số cuối (giờ VN, có thể sang ngày sau ngày giao dịch: TPCP Mỹ đóng phiên lúc 5 giờ sáng VN);
   // không có thì ngày của điểm cuối.
@@ -102,6 +148,9 @@
   // Tỷ đồng: số lớn bỏ phần lẻ (12.102), số nhỏ giữ 2 số lẻ.
   const bn = (v) => (isNum(v)
     ? v.toLocaleString("vi-VN", { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 }) : "—");
+  // Cuộn tới một phần của trang: mượt, trừ khi người dùng chọn giảm chuyển động.
+  const scrollToNode = (node) => node.scrollIntoView({
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
   function itemOf(key) {
@@ -124,7 +173,12 @@
   }
 
   const keys = () => [state.main, ...state.compare.map((c) => c.key)];
-  const slotOf = (key) => (key === state.main ? 0 : (state.compare.find((c) => c.key === key) || {}).slot);
+  const slotOf = (key) => (key === state.main ? state.mainSlot : (state.compare.find((c) => c.key === key) || {}).slot);
+  // Không vẽ hai đơn vị chung một trục (điểm DXY ~100 đè dẹt lãi suất ~4%): đường khác đơn vị với đường chính sang khung
+  // dưới (pane 1), có trục giá riêng và chung trục thời gian, con trỏ. Khung dưới thấp bằng PANE_RATIO khung trên.
+  const PANE_RATIO = 0.5;
+  const unitOfKey = (k) => unitOfP(loaded.get(k) || itemOf(k));
+  const paneOf = (k) => (unitOfKey(k) === unitOfKey(state.main) ? 0 : 1);
 
   /* ---------- URL ---------- */
   function readUrl() {
@@ -132,6 +186,7 @@
     const valid = (k) => k && itemOf(k);
     const explicit = valid(p.get("ma"));
     state.main = explicit ? p.get("ma") : board.default.main;
+    state.mainSlot = 0;
     const wanted = explicit ? (p.get("ss") || "").split(",") : board.default.compare;
     state.compare = [];
     for (const k of wanted) {
@@ -140,6 +195,9 @@
       }
     }
     state.range = p.get("kh") in RANGES ? p.get("kh") : DEFAULT_RANGE;
+    state.res = RESOLUTIONS.includes(p.get("khung")) ? p.get("khung") : "D";
+    state.style = STYLES.includes(p.get("kieu")) ? p.get("kieu") : "line";
+    state.rangePicked = false;
   }
 
   function writeUrl() {
@@ -147,6 +205,8 @@
     p.set("ma", state.main);
     if (state.compare.length) p.set("ss", state.compare.map((c) => c.key).join(",")); else p.delete("ss");
     p.set("kh", state.range);
+    p.set("khung", state.res);
+    p.set("kieu", state.style);
     history.replaceState(null, "", "?" + p);
   }
 
@@ -154,11 +214,14 @@
   function chartLook() {
     const c = Theme.chart;
     return {
-      layout: { background: { type: LW.ColorType.Solid, color: c.background }, textColor: c.text, fontSize: AXIS_FONT },
+      layout: {
+        background: { type: LW.ColorType.Solid, color: c.background }, textColor: c.text, fontSize: AXIS_FONT,
+        panes: { separatorColor: c.border, separatorHoverColor: c.border },
+      },
       grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
       rightPriceScale: { borderColor: c.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
       // minBarSpacing mặc định 0,5 px chỉ chứa ~1.700 mốc trên 850 px: 10 năm và "Tất cả" bị cắt. Trục có một mốc mỗi
-      // ngày dương lịch (calendar bên dưới), FED từ 1971 là ~20.000 mốc: 0,02 px chứa được trên 850 px.
+      // ngày làm việc (calendar bên dưới), FED từ 1971 là ~14.000 mốc: 0,02 px chứa được trên 850 px.
       timeScale: { borderColor: c.border, timeVisible: false, rightOffset: 3, minBarSpacing: 0.02 },
     };
   }
@@ -169,59 +232,176 @@
     crosshair: { mode: LW.CrosshairMode.Normal },
     localization: { locale: "vi-VN", dateFormat: "dd/MM/yyyy" },
   });
-
   // Lightweight Charts chia trục ngang đều theo MỐC, không theo thời gian: FED trước 1990 chỉ có số theo tháng nên 20 năm
-  // bị ép hẹp hơn 2 năm số liệu ngày. Một series rỗng (whitespace) có đủ mỗi ngày dương lịch từ điểm đầu tới điểm cuối
-  // của các đường đang vẽ làm trục đều theo ngày; mỗi đường vẫn nối các điểm của chính nó.
+  // bị ép hẹp hơn 2 năm số liệu ngày. Một series rỗng (whitespace) có đủ mỗi kỳ (ngày làm việc, tuần, tháng) từ điểm đầu
+  // tới điểm cuối của các đường đang vẽ làm trục đều theo thời gian; mỗi đường vẫn nối các điểm của chính nó. Khung trong
+  // ngày không cần: mọi đường vẽ theo đúng các nến của đường chính (resample).
   // Thang giá riêng, ẩn ("calendar"): series này không được làm thang giá bên phải mất định dạng "4,50%".
   const calendar = chart.addSeries(LW.LineSeries, {
     priceScaleId: "calendar", lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false,
   });
 
-  // Ngày đầu, ngày cuối của các đường đang vẽ (theo số liệu thật, chưa kéo dài).
-  function span() {
-    const all = [...lines.keys()].map((k) => loaded.get(k).points).filter((pts) => pts.length);
-    if (!all.length) return null;
-    return { first: Math.min(...all.map((pts) => pts[0].time)), last: Math.max(...all.map((pts) => pts[pts.length - 1].time)) };
-  }
+  const isIntraday = (res = state.res) => INTRADAY.has(res);
+  const marketOf = (k) => { const it = itemOf(k) || loaded.get(k); return !!(it && it.market); };
+  const stepOf = (k) => { const it = loaded.get(k) || itemOf(k); return !!(it && it.step); };
+  // Kiểu vẽ của một đường: mức điều hành (bậc thang) luôn là đường bậc thang; đường chính theo nút kiểu vẽ; đường so sánh
+  // luôn là đường (nhiều bộ nến chồng nhau không đọc được).
+  const kindOf = (k) => (stepOf(k) ? "step" : k === state.main ? state.style : "line");
+  const SERIES = {
+    line: LW.LineSeries, step: LW.LineSeries, area: LW.AreaSeries,
+    candle: LW.CandlestickSeries, heikin: LW.CandlestickSeries, bar: LW.BarSeries,
+  };
+  const isOhlc = (kind) => kind === "candle" || kind === "heikin" || kind === "bar";
 
-  // Đường bậc thang (số công bố theo kỳ) kéo mức đang có hiệu lực tới ngày cuối của đồ thị, như số hiện khi rê chuột
-  // (valueAt): FED đổi lần cuối 09/12 vẫn là 4,25% ở ngày 25/12. Ngày số liệu thật ghi ở ô Thông tin ("Số liệu đến").
-  function plotData(key, end) {
-    const p = loaded.get(key);
-    const pts = p.points;
-    if (!p.step || !pts.length || !isNum(end) || end <= pts[pts.length - 1].time) return pts;
-    return pts.concat({ time: end, value: pts[pts.length - 1].value });
-  }
-
-  function fillCalendar(range) {
-    const days = [];
-    if (range) for (let t = range.first; t <= range.last; t += DAY) days.push({ time: t });
-    calendar.setData(days);
+  function seriesLook(key, kind) {
+    const color = colorOf(slotOf(key));
+    if (kind === "candle" || kind === "heikin") {
+      return { upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN };
+    }
+    if (kind === "bar") return { upColor: UP, downColor: DOWN, thinBars: false };
+    if (kind === "area") {
+      return { lineColor: color, topColor: ChartIndicators.withAlpha(color, 0.28), bottomColor: ChartIndicators.withAlpha(color, 0.02), lineWidth: 2 };
+    }
+    // Số công bố theo kỳ chỉ có điểm ở ngày công bố: bậc thang, mức giữ nguyên tới lần đổi sau.
+    return { color, lineWidth: 2, lineType: kind === "step" ? LW.LineType.WithSteps : LW.LineType.Simple };
   }
 
   function addLine(key, payload) {
-    const series = chart.addSeries(LW.LineSeries, {
-      color: colorOf(slotOf(key)),
-      lineWidth: 2,
-      // Số công bố theo kỳ chỉ có điểm ở ngày công bố: bậc thang, mức giữ nguyên tới lần đổi sau.
-      lineType: payload.step ? LW.LineType.WithSteps : LW.LineType.Simple,
+    const kind = kindOf(key);
+    const series = chart.addSeries(SERIES[kind], {
+      ...seriesLook(key, kind),
       priceLineVisible: false,
       lastValueVisible: true,
-      crosshairMarkerRadius: 4,
-      priceFormat: { type: "custom", formatter: (v) => pct(v, 2), minMove: 0.001 },
-    });
+      ...(isOhlc(kind) ? {} : { crosshairMarkerRadius: 4 }),
+      priceFormat: { type: "custom", formatter: (v) => (unitOfP(payload) === "%" ? pct(v, 2) : plainNum(v, 2)), minMove: 0.001 },
+    }, paneOf(key));
+    kinds.set(key, kind);
     return series;
   }
 
+  function removeLine(key) {
+    const s = lines.get(key);
+    if (s === drawHost) { s.detachPrimitive(drawPrim); drawHost = null; }
+    chart.removeSeries(s);
+    lines.delete(key);
+    kinds.delete(key);
+  }
+
+  // Nến của một đường ở khung đang chọn, thời gian theo trục đang vẽ: nến trong ngày cộng TZ (giờ Việt Nam), nến ngày giữ
+  // 00:00 UTC, tuần và tháng gộp từ nến ngày (TA.group, như biểu đồ cổ phiếu). Số chỉ có một giá mỗi ngày: mở = cao = thấp =
+  // đóng. null: chưa tải hoặc đường này không có khung đó.
+  const toBar = (q, shift) => ({
+    time: q.time + shift, open: q.open ?? q.value, high: q.high ?? q.value, low: q.low ?? q.value, close: q.value,
+  });
+  function barsOf(key) {
+    if (isIntraday()) {
+      const ip = intraLoaded.get(`${key}|${state.res}`);
+      return ip ? ip.points.map((q) => toBar(q, TZ)) : null;
+    }
+    const p = loaded.get(key);
+    if (!p) return null;
+    const daily = p.points.map((q) => toBar(q, 0));
+    return state.res === "D" ? daily : Indicators.TA.group(daily, state.res);
+  }
+
+  // Dữ liệu cho series theo kiểu vẽ. Đường bậc thang kéo mức đang có hiệu lực tới cuối trục (`end`), như số hiện khi rê
+  // chuột: FED đổi lần cuối 09/12 vẫn là 4,25% ở ngày 25/12. Ngày số liệu thật ghi ở ô Thông tin ("Số liệu đến").
+  function seriesData(bars, kind, end) {
+    if (kind === "candle" || kind === "bar") return bars;
+    if (kind === "heikin") return Indicators.TA.heikinAshi(bars);
+    const pts = bars.map((b) => ({ time: b.time, value: b.close }));
+    const last = pts[pts.length - 1];
+    if (kind === "step" && last && isNum(end) && end > last.time) pts.push({ time: end, value: last.value });
+    return pts;
+  }
+
+  // Khung trong ngày: đường so sánh lấy mức đang có hiệu lực ở từng nến của đường chính (từ nến trong ngày của chính nó, không
+  // có thì từ số theo ngày), để trục chỉ có các nến của đường chính. Số không bậc thang không kéo quá kỳ cuối của nó.
+  function resample(key, times) {
+    const own = barsOf(key);
+    const intra = !!(own && own.length);
+    const src = intra ? own : (loaded.get(key) ? loaded.get(key).points.map((q) => toBar(q, 0)) : []);
+    if (!src.length) return [];
+    const pts = src.map((b) => ({ time: b.time, value: b.close }));
+    const until = stepOf(key) ? Infinity : pts[pts.length - 1].time + (intra ? Number(state.res) * 60 : DAY);
+    const out = [];
+    for (const t of times) {
+      if (t < pts[0].time || t >= until) continue;
+      const v = valueAt(pts, t);
+      if (isNum(v)) out.push({ time: t, value: v });
+    }
+    return out;
+  }
+
+  const weekend = (t) => { const d = new Date(t * 1000).getUTCDay(); return d === 0 || d === 6; };
+  // Mọi kỳ từ first tới last: ngày làm việc (khung ngày), đầu tuần, đầu tháng.
+  function periods(first, last) {
+    const out = [];
+    if (state.res === "D") {
+      for (let t = first; t <= last; t += DAY) if (!weekend(t)) out.push(t);
+      return out;
+    }
+    const { periodStart } = Indicators.TA;
+    for (let t = periodStart(first, state.res); t <= last; t = periodStart(t + (state.res === "W" ? 7 : 32) * DAY, state.res)) out.push(t);
+    return out;
+  }
+
+  // Đặt lại dữ liệu mọi đường, trục thời gian và dữ liệu của thanh vẽ (không đổi khoảng đang xem).
+  function redraw() {
+    const raw = new Map([...lines.keys()].map((k) => [k, barsOf(k) || []]));
+    let times;
+    if (isIntraday()) {
+      times = (raw.get(state.main) || []).map((b) => b.time);
+    } else {
+      const all = new Set();
+      for (const bars of raw.values()) for (const b of bars) all.add(b.time);
+      const sorted = [...all].sort((a, b) => a - b);
+      if (sorted.length) for (const t of periods(sorted[0], sorted[sorted.length - 1])) all.add(t);
+      times = [...all].sort((a, b) => a - b);
+    }
+    axisTimes = times;
+    const end = times[times.length - 1];
+    plotted.clear();
+    let mainData = [];
+    for (const [k, s] of lines) {
+      const kind = kinds.get(k);
+      const data = isIntraday() && k !== state.main ? resample(k, times) : seriesData(raw.get(k), kind, end);
+      s.setData(data);
+      plotted.set(k, data.map((d) => ({ time: d.time, value: isNum(d.close) ? d.close : d.value })));
+      if (k === state.main) mainData = data;
+    }
+    calendar.setData(times.map((time) => ({ time })));
+    // Thanh vẽ cần một nến cho mỗi mốc của trục (nam châm hút vào mở/cao/thấp/đóng, thước đo): mốc trống là {}.
+    const at = new Map(mainData.map((d) => [d.time, isNum(d.close) ? d : { open: d.value, high: d.value, low: d.value, close: d.value }]));
+    drawings.setData(times.map((t) => at.get(t) || {}), times, state.res);
+  }
+
+  // Số realtime đến dồn dập: vẽ lại tối đa mỗi REDRAW_MS (dựng lại cả trục, gộp tuần tháng).
+  const REDRAW_MS = 300;
+  let redrawTimer = null;
+  function queueRedraw() {
+    if (redrawTimer) return;
+    redrawTimer = setTimeout(() => {
+      redrawTimer = null;
+      redraw();
+      updateValues(hoverT);
+    }, REDRAW_MS);
+  }
+
+  // Khoảng đang xem. Khung trong ngày mới chọn: hiện INTRADAY_VIEW nến cuối (khoảng 5 năm thì hàng nghìn nến dính vào nhau);
+  // bấm một nút khoảng thì theo nút đó.
   function applyRange() {
-    el.ranges.querySelectorAll("[data-range]").forEach((b) => b.classList.toggle("active", b.dataset.range === state.range));
+    const byBars = isIntraday() && !state.rangePicked;
+    el.ranges.querySelectorAll("[data-range]").forEach((b) => b.classList.toggle("active", !byBars && b.dataset.range === state.range));
     const ts = chart.timeScale();
+    const n = axisTimes.length;
+    if (!n) return;
+    if (byBars) { ts.setVisibleLogicalRange({ from: Math.max(0, n - INTRADAY_VIEW), to: n - 1 + 3 }); return; }
     const days = RANGES[state.range];
-    const range = span();
+    const first = axisTimes[0];
+    const to = axisTimes[n - 1];
     // Dữ liệu ngắn hơn khoảng chọn (số NHNN mới lưu được vài tuần): vừa khung, không để khoảng trống bên trái.
-    if (!days || !range || range.last - range.first <= days * DAY) { ts.fitContent(); return; }
-    const to = range.last;
+    if (!days || to - first <= days * DAY) { ts.fitContent(); return; }
     try {
       ts.setVisibleRange({ from: to - days * DAY, to });
     } catch (_) {
@@ -238,32 +418,75 @@
     return histories.get(key);
   }
 
-  // Vẽ lại theo state: tải lịch sử còn thiếu, bỏ đường thừa, thêm đường mới, tô màu theo ô.
+  // Nến trong ngày (chỉ giá thị trường). Server giữ 60 giây; nến cuối do số realtime cập nhật (tickIntraday).
+  function loadIntraday(key, res) {
+    const id = `${key}|${res}`;
+    if (!intra.has(id)) {
+      const p = api(`rates/history/${encodeURIComponent(key)}?resolution=${res}`).then((d) => { intraLoaded.set(id, d); return d; });
+      p.catch(() => intra.delete(id));
+      intra.set(id, p);
+    }
+    return intra.get(id);
+  }
+
+  // Đường chính không có nến trong ngày (số NHNN, mức điều hành) thì về khung ngày.
+  function fixRes() {
+    if (isIntraday() && !marketOf(state.main)) {
+      state.res = "D";
+      state.rangePicked = false;
+      writeUrl();
+    }
+  }
+
+  // Vẽ lại theo state: tải lịch sử còn thiếu, bỏ đường thừa hoặc đổi kiểu, thêm đường mới, tô màu theo ô.
   async function show() {
     const mine = ++seq;
+    fixRes();
     const want = keys();
+    const res = state.res;
     el.loading.hidden = false;
     renderHead();
     renderMenu();
     renderList();
-    const results = await Promise.allSettled(want.map(load));
+    renderTools();
+    const [daily, intraday] = await Promise.all([
+      Promise.allSettled(want.map(load)),
+      Promise.allSettled(want.map((k) => (isIntraday(res) && marketOf(k) ? loadIntraday(k, res) : Promise.resolve(null)))),
+    ]);
     if (mine !== seq) return;
     el.loading.hidden = true;
 
-    for (const [k, s] of lines) {
-      if (!want.includes(k)) { chart.removeSeries(s); lines.delete(k); }
+    for (const k of [...lines.keys()]) {
+      if (!want.includes(k) || kinds.get(k) !== kindOf(k)) removeLine(k);
     }
     const failed = [];
+    let reason = null;
     want.forEach((k, i) => {
-      if (results[i].status !== "fulfilled") { failed.push((itemOf(k) || { name: k }).name); return; }
-      if (lines.has(k)) lines.get(k).applyOptions({ color: colorOf(slotOf(k)) });
-      else lines.set(k, addLine(k, results[i].value));
+      const bad = daily[i].status === "rejected" ? daily[i] : (k === state.main && intraday[i].status === "rejected" ? intraday[i] : null);
+      if (bad) { failed.push((itemOf(k) || { name: k }).name); reason = reason || bad.reason; return; }
+      if (!lines.has(k)) { lines.set(k, addLine(k, daily[i].value)); return; }
+      const line = lines.get(k);
+      line.applyOptions(seriesLook(k, kinds.get(k)));
+      if (line.getPane().paneIndex() !== paneOf(k)) line.moveToPane(paneOf(k));  // đổi đường chính khác đơn vị
     });
-    const reason = results.find((r) => r.status === "rejected");
-    errors.history = failed.length ? `Không tải được lịch sử ${failed.join(", ")}: ${reason.reason.message}` : "";
+    errors.history = failed.length ? `Không tải được lịch sử ${failed.join(", ")}: ${reason.message}` : "";
     report();
+    const panes = chart.panes();
+    if (panes[1]) panes[1].setStretchFactor(PANE_RATIO * panes[0].getStretchFactor());
+    chart.applyOptions({ timeScale: { timeVisible: isIntraday() } });
 
+    // Hình vẽ gắn vào series của đường chính: đổi đường chính hay kiểu vẽ thì chuyển sang series mới.
+    const host = lines.get(state.main) || null;
+    if (host !== drawHost) {
+      if (drawHost) drawHost.detachPrimitive(drawPrim);
+      if (host && drawPrim) host.attachPrimitive(drawPrim);
+      drawHost = host;
+    }
     redraw();
+    if (drawnFor !== state.main) {  // mỗi loại lãi suất một bộ hình vẽ
+      drawings.open(DRAW_TAB, state.main);
+      drawnFor = state.main;
+    }
     applyRange();
     renderHead();
     renderLegend();
@@ -273,12 +496,63 @@
     openStream();
   }
 
-  // Đặt lại dữ liệu mọi đường và trục ngày (không đổi khoảng đang xem).
-  function redraw() {
-    const range = span();
-    for (const [k, s] of lines) s.setData(plotData(k, range && range.last));
-    fillCalendar(range);
+  /* ---------- Khung thời gian, kiểu vẽ ---------- */
+  function renderTools() {
+    const market = marketOf(state.main);
+    const step = stepOf(state.main);
+    el.res.querySelectorAll("[data-res]").forEach((b) => {
+      const off = isIntraday(b.dataset.res) && !market;
+      b.classList.toggle("active", b.dataset.res === state.res);
+      b.setAttribute("aria-pressed", String(b.dataset.res === state.res));
+      b.disabled = off;
+      b.title = off ? `${b.dataset.title}: chỉ có với lợi suất trái phiếu, DXY (giá TradingView)` : b.dataset.title;
+    });
+    el.styles.querySelectorAll("[data-style]").forEach((b) => {
+      const on = !step && b.dataset.style === state.style;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+      b.disabled = step;
+      b.title = step ? `${b.dataset.title}: mức điều hành chỉ đổi ở ngày công bố, luôn vẽ đường bậc thang` : b.dataset.title;
+    });
   }
+
+  el.res.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-res]");
+    if (!btn || btn.disabled || btn.dataset.res === state.res) return;
+    state.res = btn.dataset.res;
+    state.rangePicked = false;
+    writeUrl();
+    show();
+  });
+  el.styles.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-style]");
+    if (!btn || btn.disabled || btn.dataset.style === state.style) return;
+    state.style = btn.dataset.style;
+    writeUrl();
+    show();
+  });
+
+  /* ---------- Công cụ vẽ (chart-drawings.js, như biểu đồ cổ phiếu) ----------
+   * Thanh vẽ gắn hình bằng một primitive vào series của đường chính. Series đó đổi khi đổi đường chính hay kiểu vẽ, nên
+   * đưa cho thanh vẽ một series "đại diện": giữ primitive và chuyển nó sang series mới (show). */
+  let drawPrim = null;
+  let drawHost = null;  // series đang giữ primitive
+  let drawnFor = null;  // loại lãi suất đang mở bộ hình vẽ
+  const mainSeries = () => lines.get(state.main);
+  const drawings = ChartDrawings.create({
+    chart,
+    series: {
+      attachPrimitive(p) {
+        drawPrim = p;
+        if (mainSeries()) { mainSeries().attachPrimitive(p); drawHost = mainSeries(); }
+      },
+      priceToCoordinate: (p) => (mainSeries() ? mainSeries().priceToCoordinate(p) : null),
+      coordinateToPrice: (y) => (mainSeries() ? mainSeries().coordinateToPrice(y) : null),
+    },
+    wrap: el.chartWrap, surface: el.chart, body: el.chartBody, bar: el.drawBar, toggle: el.drawToggle,
+    isActive: () => true,
+  });
+
 
   /* ---------- Đầu trang, chú thích, thông tin ---------- */
   function renderHead() {
@@ -286,12 +560,13 @@
     const it = itemOf(state.main) || {};
     el.name.textContent = (p && p.name) || it.name || "Lãi suất";
     const ticker = (p && p.ticker) || it.ticker || "";
-    const note = p && p.note ? `${esc(p.note)} · ` : "";
     // Mã TradingView: liên kết mở biểu đồ ở TradingView; số NHNN, HNX: liên kết trang nguồn (ghi nguồn theo CC BY 4.0).
+    // Mô tả của loại lãi suất (note) để ở title của tên.
+    el.name.title = (p && p.note) || "";
     if (ticker) {
-      el.sub.innerHTML = `${note}${esc(ticker)} · <a class="ext" href="${tvUrl(ticker)}" target="_blank" rel="noopener">Mở trên TradingView</a>`;
+      el.sub.innerHTML = `<a class="ext" href="${tvUrl(ticker)}" target="_blank" rel="noopener" title="Mở trên TradingView">${esc(ticker)}</a>`;
     } else {
-      el.sub.innerHTML = p ? `${note}Nguồn: ${link(p.source)}` : "";
+      el.sub.innerHTML = p ? link(p.source) : "";
     }
     const s = p && p.stats;
     if (!s) {
@@ -299,8 +574,8 @@
       el.change.innerHTML = "";
       return;
     }
-    el.value.textContent = pct(s.value, p.digits);
-    el.change.innerHTML = `${bpSpan(s.change_bp)} <span class="muted">${changeWhen(p, s)} · số liệu đến ${asOf(s)}</span>`;
+    el.value.textContent = fmtVal(s.value, p);
+    el.change.innerHTML = `${chgSpan(s.change_bp, p)} <span class="muted">${changeWhen(p, s)} · ${asOf(s)}</span>`;
   }
 
   // "so với gì" của thay đổi ở đầu trang: số theo phiên/tháng so với điểm trước; mức điều hành so với lần đổi gần nhất.
@@ -313,8 +588,10 @@
   function renderLegend() {
     el.series.innerHTML = `<span class="ls-when muted" id="ls-when"></span>` + keys().filter((k) => lines.has(k)).map((k) => {
       const p = loaded.get(k);
-      const remove = k === state.main ? ""
-        : `<button type="button" class="ls-chip-x" data-remove="${esc(k)}" aria-label="Bỏ đường ${esc(p.name)}" title="Bỏ đường so sánh">×</button>`;
+      // Đường chính bỏ được khi còn đường so sánh (đường so sánh đầu tiên lên thay); đồ thị luôn còn ít nhất một đường.
+      const tip = k !== state.main ? "Bỏ đường so sánh" : "Bỏ đường này, đường so sánh đầu tiên thành đường chính";
+      const remove = k === state.main && !state.compare.length ? ""
+        : `<button type="button" class="ls-chip-x" data-remove="${esc(k)}" aria-label="Bỏ đường ${esc(p.name)}" title="${tip}">×</button>`;
       return `<span class="ls-chip${k === state.main ? " main" : ""}" style="--c:${colorOf(slotOf(k))}">
         <i class="ls-sw${p.step ? " step" : ""}" aria-hidden="true"></i><span class="ls-chip-name">${esc(p.name)}${p.live ? RT_DOT : ""}</span>
         <span class="num ls-chip-val" data-val="${esc(k)}"></span>${remove}</span>`;
@@ -323,12 +600,13 @@
 
   function updateValues(t) {
     const when = $("ls-when");
-    if (when) when.textContent = isNum(t) ? dateVN(t) : "Mới nhất";
+    if (when) when.textContent = isNum(t) ? whenVN(t) : "Mới nhất";
     el.series.querySelectorAll("[data-val]").forEach((span) => {
       const p = loaded.get(span.dataset.val);
       if (!p) return;
-      const v = isNum(t) ? valueAt(p.points, t) : p.stats && p.stats.value;
-      span.textContent = pct(v, p.digits);
+      const pts = plotted.get(span.dataset.val);
+      const v = isNum(t) ? (pts ? valueAt(pts, t) : null) : p.stats && p.stats.value;
+      span.textContent = fmtVal(v, p);
     });
   }
 
@@ -345,11 +623,11 @@
       return;
     }
     const d = p.digits;
-    const span = (lo, hi) => (isNum(lo) && isNum(hi) ? `${pct(lo, d)} – ${pct(hi, d)}` : "—");
-    const band = isNum(s.band_low) ? `<div class="desc">Biên độ ${pct(s.band_low, d)} – ${pct(s.value, d)}</div>` : "";
-    const rows = [["Mức hiện tại", `<strong>${pct(s.value, d)}</strong>${band}`]];
+    const span = (lo, hi) => (isNum(lo) && isNum(hi) ? `${fmtVal(lo, p)} – ${fmtVal(hi, p)}` : "—");
+    const rows = [["Mức hiện tại", `<strong>${fmtVal(s.value, p)}</strong>`]];
+    if (isNum(s.band_low)) rows.push(["Biên độ", `${pct(s.band_low, d)} – ${pct(s.value, d)}`]);
     if (p.prev_label) {
-      rows.push([p.prev_label, pct(s.prev, d)]);
+      rows.push([p.prev_label, fmtVal(s.prev, p)]);
       if (isNum(s.day_low)) rows.push(["Biên độ phiên", span(s.day_low, s.day_high)]);
     } else {
       rows.push(["Mức trước", pct(s.prev, d)],
@@ -358,9 +636,9 @@
     // Chưa đủ một năm dữ liệu (số NHNN lưu dần từ 12/2026): ghi rõ khoảng thật thay vì "52 tuần".
     const short = isNum(s.first) && s.first > s.as_of - 365 * DAY;
     rows.push(
-      [short ? `Thấp – cao từ ${dateVN(s.first)}` : "Thấp – cao 52 tuần", span(s.low_52w, s.high_52w)],
-      ["Thay đổi 1 tháng", bpSpan(s.m1_bp)],
-      ["Thay đổi 1 năm", bpSpan(s.y1_bp)],
+      [short ? `Thấp – cao từ ${shortDate(s.first)}` : "Thấp – cao 52 tuần", span(s.low_52w, s.high_52w)],
+      ["± 1 tháng", chgSpan(s.m1_bp, p)],
+      ["± 1 năm", chgSpan(s.y1_bp, p)],
       ["Số liệu đến", asOf(s)],
       ["Nguồn", link(p.source)],
     );
@@ -368,17 +646,18 @@
   }
 
   // Chênh lệch đường chính − từng đường so sánh, theo số mới nhất của mỗi bên (ghi ngày vì hai bên có thể khác ngày).
+  // Chỉ tính với đường cùng đơn vị (lãi suất trừ lãi suất); DXY so với lãi suất không có chênh lệch.
   function renderDiff() {
     const m = loaded.get(state.main);
     const others = state.compare.filter((c) => lines.has(c.key)).map((c) => ({ key: c.key, p: loaded.get(c.key) }))
-      .filter((o) => o.p.stats);
+      .filter((o) => o.p.stats && m && unitOfP(o.p) === unitOfP(m));
     if (!m || !m.stats || !lines.has(state.main) || !others.length) { el.diff.innerHTML = ""; return; }
-    el.diff.innerHTML = `<h3 class="ls-info-h">Chênh lệch so với đường chính</h3>` + others.map(({ key, p }) => {
-      const diff = (m.stats.value - p.stats.value) * 100;
-      return `<div class="ls-diff-row">
+    el.diff.innerHTML = `<h3 class="ls-info-h">Chênh lệch với đường chính</h3>` + others.map(({ key, p }) => {
+      const diff = m.stats.value - p.stats.value;
+      const tip = `${fmtVal(m.stats.value, m)} (${dateVN(m.stats.as_of)}) − ${fmtVal(p.stats.value, p)} (${dateVN(p.stats.as_of)})`;
+      return `<div class="ls-diff-row" title="${esc(tip)}">
         <span class="ls-diff-name"><i class="ls-sw" style="--c:${colorOf(slotOf(key))}" aria-hidden="true"></i>${esc(p.name)}</span>
-        <strong class="num">${bpSpan(diff)}</strong>
-        <div class="desc">${pct(m.stats.value, m.digits)} (${dateVN(m.stats.as_of)}) − ${pct(p.stats.value, p.digits)} (${dateVN(p.stats.as_of)})</div>
+        <strong class="num">${chgSpan(unitOfP(m) === "%" ? diff * 100 : diff, m)}</strong>
       </div>`;
     }).join("");
   }
@@ -392,7 +671,7 @@
     el.menu.innerHTML = `<div class="ls-menu-h">Thêm đường so sánh</div>` + board.groups.map((g) =>
       `<div class="ls-menu-g">${esc(g.name)}</div>` + g.items.map((it) =>
         `<button type="button" class="ls-menu-i" data-add="${esc(it.key)}"${used.has(it.key) ? " disabled" : ""}>
-          <span>${esc(it.name)}${it.live ? RT_DOT : ""}</span><span class="num muted">${pct(it.value, it.digits)}</span></button>`).join("")).join("");
+          <span>${esc(it.name)}${it.live ? RT_DOT : ""}</span><span class="num muted">${fmtVal(it.value, it)}</span></button>`).join("")).join("");
   }
 
   function setMenu(open) {
@@ -408,8 +687,8 @@
   el.menu.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-add]");
     if (!btn || btn.disabled) return;
-    const free = [1, 2, 3].find((s) => !state.compare.some((c) => c.slot === s));
-    if (!free || state.compare.length >= board.max_compare) return;
+    const free = [0, 1, 2, 3].find((s) => s !== state.mainSlot && !state.compare.some((c) => c.slot === s));
+    if (free === undefined || state.compare.length >= board.max_compare) return;  // ô 0 cũng là ô trống hợp lệ
     state.compare.push({ key: btn.dataset.add, slot: free });
     setMenu(false);
     writeUrl();
@@ -425,7 +704,15 @@
   el.series.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-remove]");
     if (!btn) return;
-    state.compare = state.compare.filter((c) => c.key !== btn.dataset.remove);
+    if (btn.dataset.remove === state.main) {
+      if (!state.compare.length) return;
+      const [next, ...rest] = state.compare;  // đường so sánh đầu tiên lên làm đường chính, giữ màu của nó
+      state.main = next.key;
+      state.mainSlot = next.slot;
+      state.compare = rest;
+    } else {
+      state.compare = state.compare.filter((c) => c.key !== btn.dataset.remove);
+    }
     writeUrl();
     show();
   });
@@ -434,24 +721,26 @@
     const btn = e.target.closest("[data-range]");
     if (!btn) return;
     state.range = btn.dataset.range;
+    state.rangePicked = true;
     writeUrl();
     applyRange();
   });
 
   /* ---------- Danh sách ---------- */
-  // Mỗi mục một khối: tên, mô tả, các dòng. Số không realtime ghi ngày của số dưới tên (số NHNN là của phiên trước).
+  // Mỗi mục một khối: tên (mô tả ở title), các dòng một hàng. Số không realtime ghi ngày ngắn của số ở cột riêng (số NHNN
+  // là của phiên trước); số realtime có chấm xanh thay cho ngày.
   function renderList() {
     el.list.innerHTML = board.groups.map((g) => `<section class="ls-group">
-      <h4 class="ls-group-h">${esc(g.name)}</h4><p class="ls-group-desc muted">${esc(g.desc || "")}</p>`
+      <h4 class="ls-group-h" title="${esc(g.desc || "")}">${esc(g.name)}</h4>`
       + g.items.map((it) => {
         const slot = slotOf(it.key);
         const sw = isNum(slot) ? `<i class="ls-sw" style="--c:${colorOf(slot)}" aria-hidden="true"></i>` : `<i class="ls-sw none" aria-hidden="true"></i>`;
-        const tip = `bp so với ${VS[it.kind] || "kỳ trước"}`;
-        const date = !it.live && isNum(it.as_of) ? `<span class="ls-row-date muted">${dateVN(it.as_of)}</span>` : "";
-        return `<button type="button" class="ls-row${it.key === state.main ? " active" : ""}" data-main="${esc(it.key)}" title="${esc(it.name)}: xem đồ thị">
-          ${sw}<span class="ls-row-name"><span class="ls-row-label">${esc(it.name)}${it.live ? RT_DOT : ""}</span>${date}</span>
-          <span class="num ls-row-val">${pct(it.value, it.digits)}</span>
-          <span class="num ls-row-chg ${changeClass(it.change_bp)}" title="${tip}">${bp(it.change_bp)}</span></button>`;
+        const tip = `${unitOfP(it) === "%" ? "bp" : "điểm"} so với ${VS[it.kind] || "kỳ trước"}`;
+        const date = !it.live && isNum(it.as_of) ? shortDate(it.as_of) : "";
+        return `<button type="button" class="ls-row${it.key === state.main ? " active" : ""}" data-main="${esc(it.key)}" title="${esc(it.name)}${isNum(it.as_of) ? ` · số liệu ${dateVN(it.as_of)}` : ""}">
+          ${sw}<span class="ls-row-label">${esc(it.name)}${it.live ? RT_DOT : ""}</span><span class="ls-row-date muted">${date}</span>
+          <span class="num ls-row-val">${fmtVal(it.value, it)}</span>
+          <span class="num ls-row-chg ${changeClass(it.change_bp)}" title="${tip}">${fmtChg(it.change_bp, it)}</span></button>`;
       }).join("") + `</section>`).join("");
   }
 
@@ -462,12 +751,12 @@
     state.compare = state.compare.filter((c) => c.key !== state.main);
     writeUrl();
     show();
-    document.querySelector(".ls-main").scrollIntoView({ behavior: "smooth", block: "start" });
+    scrollToNode(document.querySelector(".ls-main"));
   });
 
   addEventListener("themechange", () => {
     chart.applyOptions(chartLook());
-    for (const [k, s] of lines) s.applyOptions({ color: colorOf(slotOf(k)) });
+    for (const [k, s] of lines) s.applyOptions(seriesLook(k, kinds.get(k)));
     renderLegend();
     updateValues(null);
     renderDiff();
@@ -515,10 +804,10 @@
   function renderStatus() {
     const missing = board && board.missing.length ? ` · ${board.missing.length} loại chưa có số` : "";
     const at = stamp ? clockVN(stamp) : "—";
-    const slow = ` · số NHNN, HNX, ngân hàng tự làm mới mỗi ${Math.round(window.APP.slowRefresh / 60)} phút`;
-    el.status.textContent = live.state === "connected"
-      ? `Realtime: số TradingView đổi là hiện ngay · nhận số lần cuối lúc ${at}${slow}${missing}`
-      : `Làm mới lúc ${at} · realtime chưa chạy, tự làm mới mỗi ${window.APP.refreshInterval} giây${missing}`;
+    el.status.textContent = `Cập nhật ${at}${live.state === "connected" ? "" : " · realtime ngắt"}${missing}`;
+    el.status.title = live.state === "connected"
+      ? `Số TradingView đổi là hiện ngay; số NHNN, HNX, ngân hàng tự làm mới mỗi ${Math.round(window.APP.slowRefresh / 60)} phút`
+      : `Realtime chưa chạy: tự làm mới mỗi ${window.APP.refreshInterval} giây`;
   }
 
   // Một dòng danh sách đổi số: sửa tại chỗ (không dựng lại danh sách và menu, để menu đang mở không mất tiêu điểm).
@@ -532,16 +821,38 @@
     const row = el.list.querySelector(`[data-main="${CSS.escape(d.key)}"]`);
     if (row) {
       const val = row.querySelector(".ls-row-val");
-      val.textContent = pct(it.value, it.digits);
+      val.textContent = fmtVal(it.value, it);
       const chg = row.querySelector(".ls-row-chg");
       chg.className = `num ls-row-chg ${changeClass(it.change_bp)}`;
-      chg.textContent = bp(it.change_bp);
+      chg.textContent = fmtChg(it.change_bp, it);
       if (isNum(old) && isNum(it.value) && old !== it.value) flash(val, it.value > old);
     }
     const menuVal = el.menu.querySelector(`[data-add="${CSS.escape(d.key)}"] .num`);
-    if (menuVal) menuVal.textContent = pct(it.value, it.digits);
+    if (menuVal) menuVal.textContent = fmtVal(it.value, it);
+    if (INTRADAY.has(state.res) && lines.has(d.key)) tickIntraday(d);
     renderStatus();
     scheduleLive();
+  }
+
+  // Khung trong ngày: số realtime cập nhật nến cuối (cùng khung) hoặc mở nến mới, giữ lưới giờ của TradingView (nến mới cách
+  // nến cuối một số nguyên lần độ dài khung). d.time: unix giây UTC của số.
+  function tickIntraday(d) {
+    const ip = intraLoaded.get(`${d.key}|${state.res}`);
+    if (!ip || !isNum(d.value) || !isNum(d.time)) return;
+    const pts = ip.points;
+    const last = pts[pts.length - 1];
+    const size = Number(state.res) * 60;
+    if (!last || d.time < last.time) return;
+    if (d.time < last.time + size) {
+      if (last.value === d.value) return;
+      last.high = Math.max(isNum(last.high) ? last.high : last.value, d.value);
+      last.low = Math.min(isNum(last.low) ? last.low : last.value, d.value);
+      last.value = d.value;
+    } else {
+      const time = last.time + Math.floor((d.time - last.time) / size) * size;
+      pts.push({ time, value: d.value, open: d.value, high: d.value, low: d.value });
+    }
+    queueRedraw();
   }
 
   // Điểm cuối của một đường đang vẽ: cùng ngày thì thay, ngày mới thì nối thêm; thông tin cơ bản thay bằng bản server tính.
@@ -563,12 +874,10 @@
     }
     p.stats = d.stats;
     stamp = Date.now();
-    if (changed) {
-      // Đường thường: series.update thay điểm cuối. Đường bậc thang có điểm kéo dài tới cuối đồ thị (plotData), điểm
-      // mới nằm trước điểm đó nên Lightweight Charts không cho update: đặt lại dữ liệu; ngày mới cũng vậy (trục ngày dài ra).
-      if (!p.step && last && d.point.time === last.time) s.update(d.point);
-      else redraw();
-    }
+    // Vẽ lại cả đường (gộp: tối đa mỗi REDRAW_MS): nến tuần, tháng gộp lại từ nến ngày; đường bậc thang có điểm kéo dài tới
+    // cuối trục; ngày mới làm trục dài ra. Khung trong ngày: nến của đường chính do tickIntraday cập nhật, ở đây chỉ còn
+    // đường so sánh theo số ngày.
+    if (changed) queueRedraw();
     if (d.key === state.main) {
       renderHead();
       if (isNum(old) && isNum(p.stats && p.stats.value) && old !== p.stats.value) flash(el.value, p.stats.value > old);
@@ -627,8 +936,9 @@
     if (hiddenAt && Date.now() - hiddenAt > STALE_MS) {
       histories.clear();
       loaded.clear();
-      for (const s of lines.values()) chart.removeSeries(s);
-      lines.clear();
+      intra.clear();
+      intraLoaded.clear();
+      for (const k of [...lines.keys()]) removeLine(k);
       loadList();
       show();
       loadOmo();
@@ -673,23 +983,25 @@
   function renderOmo(d) {
     omoData = d;
     const last = d.sessions[d.sessions.length - 1] || {};
-    const kpi = (label, value, desc) => `<div class="ls-kpi"><div class="ls-kpi-l">${label}</div>
-      <div class="ls-kpi-v num">${value}</div><div class="ls-kpi-d muted">${desc}</div></div>`;
+    // Ô số: nhãn, số tỷ đồng, chữ bơm/hút ròng (tô màu tăng/giảm) để không chỉ dựa vào màu.
+    const kpi = (label, value, word, cls) => `<div class="ls-kpi"><div class="ls-kpi-l">${label}</div>
+      <div class="ls-kpi-v"><span class="num">${value}</span>${word ? ` <span class="ls-kpi-d ${cls}">${word}</span>` : ""}</div></div>`;
     const flow = (v) => (isNum(v) ? `${bn(Math.abs(v))}` : "—");
+    const sign = (v) => (isNum(v) ? (v > 0 ? "up" : v < 0 ? "down" : "flat") : "");
     el.omoKpis.innerHTML = [
-      kpi(`Phiên ${dateVN(last.time)}`, flow(last.net), flowWord(last.net) || "—"),
-      ...Object.entries(d.sums).map(([n, v]) => kpi(`Cộng dồn ${n} phiên`, flow(v), flowWord(v) || "Chưa đủ phiên")),
-      kpi("OMO đang lưu hành", bn(d.outstanding.omo), `NHNN đang cho vay · ${dateVN(d.outstanding.time)}`),
-      kpi("Tín phiếu đang lưu hành", bn(d.outstanding.bills), "NHNN đang hút về"),
+      kpi(`Phiên ${shortDate(last.time)}`, flow(last.net), flowWord(last.net), sign(last.net)),
+      ...Object.entries(d.sums).map(([n, v]) => kpi(`Cộng dồn ${n} phiên`, flow(v), flowWord(v) || "chưa đủ phiên", sign(v))),
+      kpi(`OMO lưu hành ${shortDate(d.outstanding.time)}`, bn(d.outstanding.omo), "", ""),
+      kpi("Tín phiếu lưu hành", bn(d.outstanding.bills), "", ""),
     ].join("");
     omoBars.setData(omoPoints(d));
     omoChart.timeScale().fitContent();
     omoLegend(null);
     el.omoRates.innerHTML = d.rates.length
-      ? `<dl class="ls-stats">${d.rates.map((r) => `<div class="ls-stat"><dt>${r.tenor} ngày</dt>
-          <dd><strong>${pct(r.value, 2)}</strong><div class="desc">phiên ${dateVN(r.time)}</div></dd></div>`).join("")}</dl>`
+      ? `<dl class="ls-stats">${d.rates.map((r) => `<div class="ls-stat" title="Phiên ${dateVN(r.time)}"><dt>${r.tenor} ngày</dt>
+          <dd><strong>${pct(r.value, 2)}</strong> <span class="muted ls-stat-t">${shortDate(r.time)}</span></dd></div>`).join("")}</dl>`
       : `<div class="muted">Không có số</div>`;
-    el.omoStatus.innerHTML = `Số liệu đến ${dateVN(d.as_of)} · ${d.sessions.length} phiên · Nguồn: ${link(d.source)}`;
+    el.omoStatus.innerHTML = `${dateVN(d.as_of)} · ${d.sessions.length} phiên · ${link(d.source)}`;
   }
 
   async function loadOmo() {
@@ -710,7 +1022,7 @@
   const rate2 = (v) => (isNum(v) ? v.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
   const banksText = (names) => (names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0] || "");
 
-  function renderCurve(ch, tenors) {
+  function renderDepCurve(ch, tenors) {
     if (!tenors.length) {
       el.depCurve.innerHTML = `<tbody><tr><td class="empty">Không có số</td></tr></tbody>`;
       return;
@@ -783,9 +1095,6 @@
     el.depMore.hidden = rows.length <= DEP_TOP;
     el.depMore.textContent = dep.all ? "Thu gọn" : `Xem đủ ${rows.length} ngân hàng`;
     el.depMore.setAttribute("aria-expanded", String(dep.all));
-    el.depSorted.textContent = dep.sort === "name" ? "· xếp theo tên"
-      : dep.sort === "applied" ? `· ${dep.asc ? "lâu chưa đổi" : "mới đổi biểu lãi suất"} trước`
-        : `· xếp theo kỳ hạn ${dep.sort} tháng, ${dep.asc ? "thấp" : "cao"} trước`;
   }
 
   function renderDeposits() {
@@ -804,11 +1113,11 @@
     if (dep.sort !== "name" && dep.sort !== "applied" && !tenors.includes(dep.sort)) {
       dep.sort = tenors.includes("12") ? "12" : tenors[0];
     }
-    renderCurve(ch, tenors);
+    renderDepCurve(ch, tenors);
     renderBanks(ch, tenors);
     el.depWarn.hidden = !d.fallback;
     el.depWarn.textContent = d.fallback ? `⚠ Nguồn dự phòng: ${d.fallback}` : "";
-    el.depStatus.innerHTML = `${ch.rows.length} ngân hàng · ${link(d.source)} cập nhật ${dateVN(d.updated)}`;
+    el.depStatus.innerHTML = `${ch.rows.length} ngân hàng · ${link(d.source)} · ${dateVN(d.updated)}`;
     renderOverview();
   }
 
@@ -913,7 +1222,7 @@
     el.bankMore.hidden = rows.length <= DEP_TOP;
     el.bankMore.textContent = bank.all ? "Thu gọn" : `Xem đủ ${rows.length} ngân hàng`;
     el.bankMore.setAttribute("aria-expanded", String(bank.all));
-    el.bankVs.textContent = d.prev_period ? `số nhỏ: thay đổi so với ${d.prev_period}, bp` : "";
+    el.bankVs.textContent = d.prev_period ? `số nhỏ: ± so với ${d.prev_period} (bp)` : "";
     el.bankStatus.innerHTML = `${rows.length} ngân hàng · ${esc(d.period)} · ${link(d.source)}`;
   }
 
@@ -955,28 +1264,27 @@
   // Hành lang lãi suất liên ngân hàng: tái chiết khấu là sàn, cho vay qua đêm là trần (mô tả mục Điều hành NHNN).
   const OV_CORRIDOR = { key: "lnh-qua-dem", floor: "vn-tai-chiet-khau", ceil: "vn-cho-vay-qua-dem" };
   const bpText = (v) => `${bp(Math.round(v))} bp`;  // chênh lệch: số nguyên bp, cùng kiểu dấu với cột thay đổi
-  // Ngày của số: số realtime (TradingView) không có as_of, giờ đi theo luồng; số khác ghi ngày của số.
-  const ovWhen = (it) => (isNum(it.as_of) ? `Số liệu ${dateVN(it.as_of)}` : "Realtime");
+  // Một ô: nhãn (chấm xanh nếu realtime), dòng số (mức, thay đổi, ngày ngắn của số nếu không realtime). Câu giải thích
+  // và ngày đủ ở title.
+  const ovBox = (attrs, title, label, value, extra) => `<button type="button" class="ls-ov" ${attrs} title="${esc(title)}">`
+    + `<span class="ls-ov-l">${label}</span><span class="ls-ov-row"><span class="ls-ov-v">${value}</span>${extra}</span></button>`;
 
   function ovRate(key) {
     if (key === "deposit-12") return ovDeposit();
     const it = itemOf(key);
     if (!it) return "";
-    return `<button type="button" class="ls-ov" data-main="${esc(key)}">`
-      + `<span class="ls-ov-l">${esc(it.name)}${it.live ? RT_DOT : ""}</span>`
-      + `<span class="ls-ov-v">${pct(it.value, it.digits)}</span>`
-      + `<span class="ls-ov-d">${bpSpan(it.change_bp)} <span class="muted">so với ${VS[it.kind] || "kỳ trước"}</span></span>`
-      + `<span class="ls-ov-t muted">${ovWhen(it)}</span></button>`;
+    const title = `${it.name}: thay đổi so với ${VS[it.kind] || "kỳ trước"}${isNum(it.as_of) ? ` · số liệu ${dateVN(it.as_of)}` : ""}`;
+    return ovBox(`data-main="${esc(key)}"`, title, `${esc(it.name)}${it.live ? RT_DOT : ""}`, fmtVal(it.value, it),
+      `<span class="ls-ov-d">${chgSpan(it.change_bp, it)}</span><span class="ls-ov-t muted">${shortDate(it.as_of)}</span>`);
   }
 
   function ovDeposit() {
     const s = dep.data && dep.data.channels.counter && dep.data.channels.counter.summary["12"];
-    const head = `<span class="ls-ov-l">Tiết kiệm 12 tháng</span>`;
-    if (!s) return `<div class="ls-ov">${head}<span class="ls-ov-v">—</span><span class="ls-ov-t muted">Đang tải…</span></div>`;
-    return `<button type="button" class="ls-ov" data-scroll="tiet-kiem">${head}`
-      + `<span class="ls-ov-v">${pct(s.median, 2)}</span>`
-      + `<span class="ls-ov-d muted">trung vị · Big4 ${pct(s.big4, 2)} · cao nhất ${pct(s.max, 2)}</span>`
-      + `<span class="ls-ov-t muted">Tại quầy, ${s.count} ngân hàng · ${dateVN(dep.data.updated)}</span></button>`;
+    const head = "Tiết kiệm 12 tháng";
+    if (!s) return `<div class="ls-ov"><span class="ls-ov-l">${head}</span><span class="ls-ov-row"><span class="ls-ov-v">—</span></span></div>`;
+    const title = `Trung vị tại quầy, ${s.count} ngân hàng · Big4 ${pct(s.big4, 2)} · cao nhất ${pct(s.max, 2)} · ${dateVN(dep.data.updated)}`;
+    return ovBox(`data-scroll="tiet-kiem"`, title, head, pct(s.median, 2),
+      `<span class="ls-ov-d muted">cao nhất ${pct(s.max, 2)}</span>`);
   }
 
   function ovSpread(sp) {
@@ -986,12 +1294,10 @@
     const v = (a.value - b.value) * 100;
     const asOf = [a, b].map((x) => x.as_of).filter(isNum);
     const live = a.live && b.live && !asOf.length;
-    return `<button type="button" class="ls-ov" data-main="${esc(sp.a)}" data-compare="${esc(sp.b)}">`
-      + `<span class="ls-ov-l">${esc(sp.label)}${live ? RT_DOT : ""}</span>`
-      + `<span class="ls-ov-v">${bpText(v)}</span>`
-      + `<span class="ls-ov-d">${esc(sp.read(v))}</span>`
-      + `<span class="ls-ov-t muted">${pct(a.value, a.digits)} − ${pct(b.value, b.digits)}`
-      + `${asOf.length ? ` · số liệu ${dateVN(Math.min(...asOf))}` : " · realtime"}</span></button>`;
+    const title = `${sp.read(v)} · ${pct(a.value, a.digits)} − ${pct(b.value, b.digits)}`
+      + (asOf.length ? ` · số liệu ${dateVN(Math.min(...asOf))}` : "");
+    return ovBox(`data-main="${esc(sp.a)}" data-compare="${esc(sp.b)}"`, title, `${esc(sp.label)}${live ? RT_DOT : ""}`, bpText(v),
+      `<span class="ls-ov-t muted">${pct(a.value, a.digits)} − ${pct(b.value, b.digits)}</span>`);
   }
 
   function ovCorridor() {
@@ -1003,36 +1309,35 @@
     const read = on.value > hi.value ? `Vượt trần hành lang ${bpText((on.value - hi.value) * 100)}`
       : on.value < lo.value ? `Dưới sàn hành lang ${bpText((lo.value - on.value) * 100)}`
         : `Trong hành lang, cách trần ${bpText((hi.value - on.value) * 100).replace("+", "")}`;
-    return `<button type="button" class="ls-ov" data-main="${esc(OV_CORRIDOR.key)}" data-compare="${esc(OV_CORRIDOR.floor)},${esc(OV_CORRIDOR.ceil)}">`
+    return `<button type="button" class="ls-ov" data-main="${esc(OV_CORRIDOR.key)}" data-compare="${esc(OV_CORRIDOR.floor)},${esc(OV_CORRIDOR.ceil)}" title="${esc(read)}">`
       + `<span class="ls-ov-l">Liên NH qua đêm trong hành lang</span>`
-      + `<span class="ls-ov-v">${pct(on.value, on.digits)}</span>`
+      + `<span class="ls-ov-row"><span class="ls-ov-t muted">${pct(lo.value, 2)}</span>`
       + `<span class="ls-ov-band" aria-hidden="true"><i style="left:${pos.toFixed(1)}%"></i></span>`
-      + `<span class="ls-ov-band-l muted"><span>sàn ${pct(lo.value, 2)}</span><span>trần ${pct(hi.value, 2)}</span></span>`
-      + `<span class="ls-ov-d">${read}</span></button>`;
+      + `<span class="ls-ov-t muted">${pct(hi.value, 2)}</span></span></button>`;
   }
 
   function renderOverview() {
     if (!board) return;
     el.ovRates.innerHTML = OV_RATES.map(ovRate).join("");
     el.ovSpreads.innerHTML = OV_SPREADS.map(ovSpread).join("") + ovCorridor();
-    el.ovStatus.textContent = live.state === "connected" ? "Số có chấm xanh đổi ngay khi nguồn đổi" : "Realtime đang ngắt";
   }
 
   // Mở đồ thị chính từ ô tổng quan hoặc bảng đường cong. compare = null: giữ các đường so sánh đang có (như danh sách).
   function openChart(main, compare) {
     state.main = main;
+    if (compare) state.mainSlot = 0;
     const keep = compare ? compare.map((key, i) => ({ key, slot: i + 1 })) : state.compare;
     state.compare = keep.filter((c) => c.key !== main && itemOf(c.key)).slice(0, board.max_compare);
     writeUrl();
     show();
-    $("do-thi").scrollIntoView({ behavior: "smooth", block: "start" });
+    scrollToNode($("do-thi"));
   }
 
   for (const box of [el.ovRates, el.ovSpreads]) {
     box.addEventListener("click", (e) => {
       const btn = e.target.closest("button.ls-ov");
       if (!btn || !board) return;
-      if (btn.dataset.scroll) { $(btn.dataset.scroll).scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+      if (btn.dataset.scroll) { scrollToNode($(btn.dataset.scroll)); return; }
       openChart(btn.dataset.main, btn.dataset.compare ? btn.dataset.compare.split(",") : null);
     });
   }
@@ -1053,8 +1358,8 @@
    * SVG vẽ tay: trục ngang là kỳ hạn (không phải thời gian nên không dùng Lightweight Charts), các kỳ hạn cách đều. Mốc
    * "Mới nhất" đậm, có chấm; các mốc trước cùng một màu nhạt dần và nét đứt khác nhau (thứ tự thời gian, không dựa riêng
    * vào màu). Mức mới nhất lấy từ danh sách nên lợi suất TPCP đổi theo realtime. */
-  const CV = { h: 280, top: 14, right: 16, bottom: 30, left: 52 };  // px
-  const curve = { kind: "tpcp", data: {}, hover: null };
+  const CV = { h: 230, top: 10, right: 12, bottom: 24, left: 46 };  // px
+  const curve = { kind: "tpcp", data: {}, seq: {}, hover: null };  // seq: số lần tải của từng loại, bỏ kết quả cũ
 
   const curveNow = (row) => { const it = itemOf(row.key); return it && isNum(it.value) ? it.value : row.now && row.now.value; };
   const curveVal = (row, sid) => (sid === "now" ? curveNow(row) : row[sid] && row[sid].value);
@@ -1098,7 +1403,7 @@
         + `<text class="cv-ylab" x="${CV.left - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">`
         + `${v.toLocaleString("vi-VN", { minimumFractionDigits: dg, maximumFractionDigits: dg })}%</text>`;
     }
-    const xlab = d.tenors.map((r, i) => `<text class="cv-xlab${curve.hover === i ? " on" : ""}" x="${X(i).toFixed(1)}" y="${CV.h - 9}" text-anchor="middle">${esc(r.label)}</text>`).join("");
+    const xlab = d.tenors.map((r, i) => `<text class="cv-xlab${curve.hover === i ? " on" : ""}" x="${X(i).toFixed(1)}" y="${CV.h - 6}" text-anchor="middle">${esc(r.label)}</text>`).join("");
     const lines = snaps.slice().reverse().map((sn) => {  // mốc cũ vẽ trước, "Mới nhất" nằm trên cùng
       const path = curveLine(d.tenors.map((r, i) => { const v = curveVal(r, sn.id); return isNum(v) ? [X(i), Y(v)] : null; }));
       return path ? `<path class="cv-line cv-${sn.id}" d="${path}"/>` : "";
@@ -1159,15 +1464,20 @@
     renderCurveTable();
     if (curve.hover != null) curveTip(curve.hover);
     const miss = d.errors && d.errors.length ? ` · thiếu: ${d.errors.join("; ")}` : "";
-    el.curveStatus.textContent = `${d.name} · số liệu đến ${dateVN(d.snapshots[0].time)}${miss}`;
+    el.curveStatus.textContent = `${dateVN(d.snapshots[0].time)}${miss}`;
+    el.curveStatus.title = d.name;
   }
 
   async function loadCurve(kind) {
+    const seq = (curve.seq[kind] || 0) + 1;
+    curve.seq[kind] = seq;
     try {
-      curve.data[kind] = await api(`rates/curve/${kind}`);
+      const d = await api(`rates/curve/${kind}`);
+      if (seq !== curve.seq[kind]) return;
+      curve.data[kind] = d;
       if (kind === curve.kind) renderCurve();
     } catch (err) {
-      if (kind === curve.kind) el.curveStatus.textContent = `Không tải được đường cong: ${err.message}`;
+      if (seq === curve.seq[kind] && kind === curve.kind) el.curveStatus.textContent = `Không tải được đường cong: ${err.message}`;
     }
   }
 
@@ -1237,8 +1547,9 @@
     for (const k of keys()) {
       const p = loaded.get(k);
       if (p && !p.live) histories.delete(k);
+      intra.delete(`${k}|${state.res}`);  // nến trong ngày: lấy lại phòng khi luồng realtime lỡ số
     }
-    if (keys().some((k) => !histories.has(k))) show();
+    if (keys().some((k) => !histories.has(k)) || INTRADAY.has(state.res)) show();
     for (const kind of Object.keys(curve.data)) loadCurve(kind);
     loadOmo();
     loadDeposits();

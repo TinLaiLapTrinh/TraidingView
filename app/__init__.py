@@ -164,6 +164,11 @@ def create_app(config_object="app.config.Config"):
 
     app.extensions["saved_filters"] = SavedFilters(app.instance_path)
 
+    # Khung hạn mức rủi ro của trang Quản lý danh mục (instance/portfolio_limits.json, người dùng chốt 28/12/2026).
+    from .services.clients import PortfolioLimits
+
+    app.extensions["portfolio_limits"] = PortfolioLimits(app.instance_path)
+
     # Trang Tín hiệu: cấu hình ở instance/signals.json, danh sách ở bảng signal_entries. Luồng quét nền do run.py bật.
     from .services.signals import SignalService
 
@@ -179,10 +184,23 @@ def create_app(config_object="app.config.Config"):
 
     app.extensions["groups"] = GroupBoard()
 
+    # Đường Dự đoán AI của Ichimoku dự phóng: tính bằng code trang backtest khi có người xem; module đó nạp ở lần đầu cần tới.
+    from .services.ai_forecast import AiForecast
+
+    app.extensions["ai_forecast"] = AiForecast()
+
     # Trang chủ Tổng quan thị trường: chỉ tạo đối tượng, gọi nguồn khi có người mở trang.
     from .services.home import HomeService
 
     app.extensions["home"] = HomeService(app.extensions["tradingview"], app.extensions["history"], app.instance_path)
+
+    # Trang chủ: đồng hồ tâm lý thị trường, dòng tiền theo nhóm vốn hóa (đọc kho khi có người mở hoặc lúc warm_up).
+    # Thanh Thông tin trang biểu đồ: BCTC 5 quý, điểm doanh nghiệp và báo cáo PDF. Chỉ tạo đối tượng, chưa gọi mạng.
+    from .services.financials import FinancialService
+    from .services.market_mood import MarketMoodService, MoodError
+
+    app.extensions["market_mood"] = MarketMoodService(app.extensions["history"], app.extensions["home"], app.instance_path)
+    app.extensions["financials"] = FinancialService(app.extensions["history"])
 
     # Trợ lý AI của trang biểu đồ: chỉ tạo client, chưa gọi mạng. Thiếu khóa nào thì model của nhà cung cấp đó không hiện.
     from .services.assistant import AssistantError, AssistantService
@@ -263,6 +281,7 @@ def create_app(config_object="app.config.Config"):
 
     @app.errorhandler(RrgError)
     @app.errorhandler(AssistantError)
+    @app.errorhandler(MoodError)
     def handle_unavailable(exc):
         return jsonify(error=str(exc)), 503
 

@@ -30,6 +30,7 @@ GROUPS = [
         {"id": "ma", "name": "Đường trung bình"},
         {"id": "momentum", "name": "Động lượng"},
         {"id": "trend", "name": "Xu hướng"},
+        {"id": "itp", "name": "Ichimoku Trịnh Phát"},
         {"id": "volatility", "name": "Biến động & dải băng"},
         {"id": "volume_profile", "name": "Hồ sơ khối lượng (VPVR)"},
         {"id": "mood", "name": "Tâm lý thị trường"},
@@ -75,8 +76,10 @@ def ago(k):
 
 
 # ---------- Khai báo ----------
-def P(key, label, type="int", default=None, min=None, max=None, step=None, options=None, optional=False, unit=None):
-    """Một tham số. type: int | float | choice. optional: được để trống (không giới hạn phía đó)."""
+def P(key, label, type="int", default=None, min=None, max=None, step=None, options=None, optional=False, unit=None,
+      advanced=False):
+    """Một tham số. type: int | float | choice. optional: được để trống (không giới hạn phía đó). advanced: ngưỡng tùy chỉnh,
+    trang Bộ lọc gói vào mục "Tùy chỉnh ngưỡng", câu mô tả bộ lọc bỏ qua khi còn giá trị mặc định."""
     spec = {"key": key, "label": label, "type": type, "default": default}
     for k, v in (("min", min), ("max", max), ("step", step), ("unit", unit)):
         if v is not None:
@@ -85,6 +88,8 @@ def P(key, label, type="int", default=None, min=None, max=None, step=None, optio
         spec["options"] = [{"value": v, "label": lbl} for v, lbl in options]
     if optional:
         spec["optional"] = True
+    if advanced:
+        spec["advanced"] = True
     return spec
 
 
@@ -677,7 +682,7 @@ def cloud_gap(closes, a, b, atr, shift=ICHI_SHIFT, ahead=ICHI_AHEAD, thin=ICHI_T
     return None
 
 
-@criterion("ichimoku", "technical", "trend", "Ichimoku Trịnh Phát",
+@criterion("ichimoku", "technical", "itp", "Ichimoku Trịnh Phát",
            "Ichimoku tham số 9 – 17 – 26 (dịch 26 phiên) như biểu đồ. Mây tại phiên hiện tại là Senkou tính từ 26 phiên trước.",
            [P("state", "Điều kiện", "choice", "above_cloud", options=ICHI_STATES), _within(3),
             P("tenkan", "Tenkan", default=9, min=2, max=60), P("kijun", "Kijun", default=17, min=2, max=120),
@@ -892,7 +897,9 @@ def _psy(s, f, p, ctx):
            [P("period", "Số phiên", default=10, min=2, max=100), P("level", "Ngưỡng", "float", 5, 0.5, 50, 0.5),
             P("position", "Ulcer", "choice", "below", options=[("below", "dưới ngưỡng (yên ổn)"), ("above", "trên ngưỡng (căng thẳng)"),
                                                                ("cross_up", "vừa vượt lên ngưỡng (bắt đầu căng thẳng)"),
-                                                               ("cross_down", "vừa về dưới ngưỡng (hết căng thẳng)")]),
+                                                               ("cross_down", "vừa về dưới ngưỡng (hết căng thẳng)"),
+                                                               ("easing", "hạ nhiệt: trên ngưỡng trong N phiên, nay đi xuống"),
+                                                               ("rising", "đang tăng (căng thẳng tăng dần)")]),
             _within(3)],
            bars=lambda p: 2 * p["period"] + p["within"])
 def _ulcer(s, f, p, ctx):
@@ -900,6 +907,17 @@ def _ulcer(s, f, p, ctx):
     v = _last(line)
     if v is None:
         return None, None, "Chưa đủ nến"
+    if p["position"] in ("easing", "rising"):
+        # Thêm 28/12/2026 (người dùng: thêm bộ lọc cho chỉ báo tâm lý): Ulcer qua đỉnh trên ngưỡng là nỗi sợ bắt đầu dịu, cách đọc
+        # "ngược dòng tâm lý" của tài liệu ITP (trang 119 – 122); đang tăng là căng thẳng chưa dứt.
+        prev = _last(line, 1)
+        if prev is None:
+            return None, None, "Chưa đủ nến"
+        if p["position"] == "rising":
+            return v > prev, v - prev, f"Ulcer {vn(prev, 2)} → {vn(v, 2)}"
+        peak = max((x for x in line[-p["within"]:] if x is not None), default=None)
+        ok = peak is not None and peak > p["level"] and v < prev
+        return ok, v - prev, f"Ulcer {vn(prev, 2)} → {vn(v, 2)}, cao nhất {p['within']} phiên {vn(peak, 2)} (ngưỡng {vn(p['level'], 1)})"
     if p["position"] in ("cross_up", "cross_down"):
         up = p["position"] == "cross_up"
         k = ind.crossed_within(line, p["level"], p["within"], up)
@@ -1069,9 +1087,57 @@ def _entry_dagger(s, f, p, ctx):
 ICHI_CHOICES = [("any", "Bất kỳ chiến lược nào")] + list(itp.STRATEGIES)
 
 
-def ichi_snapshot(s):
-    """Số liệu Ichimoku Trịnh Phát của mã ở nến cuối (ichimoku_tp.snapshot), tính một lần mỗi lần lọc."""
-    return s.calc("ichimoku_tp", lambda: itp.snapshot(s.tuples(len(s))))
+def itp_frame(s):
+    """Khung Ichimoku Trịnh Phát của mã (ichimoku_tp.Frame), dựng một lần mỗi lần lọc, dùng chung cho mọi tiêu chí ITP."""
+    return s.calc("itp_frame", lambda: itp.Frame(s.tuples(len(s))))
+
+
+def ichi_snapshot(s, params=None):
+    """Số liệu Ichimoku Trịnh Phát của mã ở nến cuối (ichimoku_tp.snapshot_of), tính một lần mỗi lần lọc cho mỗi bộ ngưỡng."""
+    key = ("ichimoku_tp",) + tuple(sorted(params.items())) if params else "ichimoku_tp"
+    return s.calc(key, lambda: itp.snapshot_of(itp_frame(s), params))
+
+
+# Ngưỡng tùy chỉnh của các tiêu chí Ichimoku TP (người dùng 28/12/2026: "bộ lọc tuỳ biến"). Mặc định = ichimoku_tp.DEFAULTS,
+# EXTRA; tài liệu không ghi con số cho các khái niệm này nên để người dùng chỉnh.
+_D = {**itp.DEFAULTS, **itp.EXTRA}
+CONFIRMS = [("none", "không chờ (chạm là mua)"), ("any", "một tín hiệu đảo chiều"), ("two", "hai tín hiệu khác nhau"),
+            ("group6", "Nhóm 6 bật (≥ 3/4)")]
+TUNE = {
+    "near": P("near", "2 kiếm chập: cách nhau tối đa (ATR)", "float", _D["near"], 0, 3, 0.05, advanced=True),
+    "far": P("far", "2 kiếm xa nhau: từ (ATR)", "float", _D["far"], 0.5, 10, 0.1, advanced=True),
+    "flat": P("flat", "Dao găm / Kijun phẳng: từ (phiên)", default=_D["flat"], min=2, max=60, advanced=True),
+    "thick": P("thick", "Mây / ao sen dày: từ (ATR)", "float", _D["thick"], 0.1, 10, 0.1, advanced=True),
+    "touch": P("touch", "Chạm mốc: cách tối đa (ATR)", "float", _D["touch"], 0, 2, 0.05, advanced=True),
+    "reach": P("reach", "Chikou thoáng: xét vật cản trong (ATR)", "float", _D["reach"], 0.1, 10, 0.1, advanced=True),
+    "ahead": P("ahead", "Chikou thoáng: xét thêm (vị trí tới)", default=_D["ahead"], min=0, max=26, advanced=True),
+    "drop": P("drop", "Mua tại dao găm: rơi từ (ATR)", "float", _D["drop"], 0, 20, 0.5, advanced=True),
+    "base_min": P("base_min", "Breakout: nền dài từ (phiên)", default=_D["base_min"], min=2, max=60, advanced=True),
+    "roof": P("roof", "Bỏ song kiếm / vượt mây / breakout khi còn dao găm phía trên", "choice", "yes",
+              options=[("yes", "có (bước 4)"), ("no", "không")], advanced=True),
+    "confirm_dagger": P("confirm_dagger", "Mua tại dao găm: chờ xác nhận", "choice", _D["confirm_dagger"], options=CONFIRMS,
+                        advanced=True),
+    "confirm_weak": P("confirm_weak", "Cường độ yếu: chờ xác nhận", "choice", _D["confirm_weak"], options=CONFIRMS, advanced=True),
+    "hotel": P("hotel", "Khách sạn: mất cân bằng khi cách Kijun từ (ATR)", "float", _D["hotel"], 0.5, 15, 0.5, advanced=True),
+    "hotel_bars": P("hotel_bars", "Khách sạn: tìm trong (phiên)", default=_D["hotel_bars"], min=2, max=60, advanced=True),
+    "strong": P("strong", "Xu hướng mạnh: ao sen cách mây từ (ATR)", "float", _D["strong"], 0.1, 15, 0.1, advanced=True),
+    "room": P("room", "Dư địa: kháng cự cách từ (ATR)", "float", _D["room"], 0.5, 20, 0.5, advanced=True),
+}
+
+
+def _tune(*keys):
+    return [TUNE[k] for k in keys]
+
+
+def tune_of(p):
+    """Ngưỡng tùy chỉnh trong tham số tiêu chí -> tham số của ichimoku_tp (chỉ những ô khác mặc định; None nếu không có)."""
+    out = {}
+    for k in TUNE:
+        if k in p:
+            v = (p[k] == "yes") if k == "roof" else p[k]
+            if v != _D[k]:
+                out[k] = v
+    return out or None
 
 
 def chikou_text(snap):
@@ -1090,23 +1156,366 @@ def roof_text(snap):
     return f"bỏ {', '.join(itp.NAMES[s] for s in r['sids'])} vì {r['src']} {vn(r['price'])} phía trên"
 
 
-@criterion("ichimoku_tp", "technical", "entry", "Ichimoku Trịnh Phát: 5 chiến lược mua",
+ITP_BARS = lambda p: itp.MIN_BARS + 25  # noqa: E731  dao găm 129 ở vị trí Chikou cần 155 nến, thêm chỗ cho Chikou vượt mây
+
+
+@criterion("ichimoku_tp", "technical", "itp", "Ichimoku Trịnh Phát: 5 chiến lược mua",
            "Theo tài liệu ITP (bộ số 9 – 17 – 26 – 26 – 65 – 129): mua tại dao găm (rơi ≥ 5 ATR về chạm dao găm phẳng ≥ 5 phiên), "
            "song kiếm hợp bích (Tenkan trùng Kijun, giá phá đỉnh gần nhất), vượt mây (Chikou vượt lên trên mây và ao sen), breakout "
            "(2 kiếm trùng suốt nền, phá đỉnh, Chikou trên mây), cường độ yếu (2 kiếm cách ≥ 2 ATR, chạm dao găm phẳng hoặc mây dày, "
            "chờ một tín hiệu đảo chiều). Song kiếm, vượt mây, breakout chỉ tính khi giá đã trên cả hai dao găm (không còn dao găm "
-           "kháng cự). Chikou thoáng: trong 1 ATR phía trên Chikou không có mây / ao sen dày, dao găm phẳng.",
+           "kháng cự). Chikou thoáng: trong 1 ATR phía trên Chikou không có mây / ao sen dày, dao găm phẳng. Trang Tín hiệu dùng tiêu "
+           "chí này với ngưỡng mặc định; các ngưỡng chỉnh được ở mục Tùy chỉnh ngưỡng.",
            [P("strategy", "Chiến lược", "choice", "any", options=ICHI_CHOICES),
-            P("gate", "Chikou thoáng", "choice", "yes", options=[("yes", "Bắt buộc"), ("no", "Không xét")])],
-           bars=lambda p: itp.MIN_BARS + 25, unit="chiến lược")
+            P("gate", "Chikou thoáng", "choice", "yes", options=[("yes", "Bắt buộc"), ("no", "Không xét")])]
+           + _tune("near", "far", "flat", "thick", "touch", "drop", "base_min", "roof", "confirm_dagger", "confirm_weak", "reach",
+                   "ahead"),
+           bars=ITP_BARS, unit="chiến lược")
 def _ichimoku_tp(s, f, p, ctx):
-    snap = ichi_snapshot(s)
+    snap = ichi_snapshot(s, tune_of(p))
     if snap is None:
         return None, None, "Chưa đủ nến"
     hits = [k for k, _ in itp.STRATEGIES if k in snap["hits"] and p["strategy"] in ("any", k)]
     names = ", ".join(itp.NAMES[k] for k in hits) or "Chưa đạt chiến lược nào"
     text = "; ".join(x for x in (names, chikou_text(snap), roof_text(snap)) if x)
     return bool(hits) and (snap["clear"] or p["gate"] == "no"), len(hits), text
+
+
+# ---------- Ichimoku Trịnh Phát: các phần còn lại của tài liệu (thêm 28/12/2026) ----------
+# Chiều bán của 5 chiến lược, 5 bước (xu hướng, trạng thái, khả năng, hỗ trợ - kháng cự), Khách sạn, định thời gian, đa khung.
+# Luật ở services/ichimoku_tp.py (phần cuối file); ở đây chỉ chọn trạng thái và viết câu giải thích.
+def _itp_p(p):
+    return itp.params_of(tune_of(p))
+
+
+def _atr_text(x, signed=True):
+    x = round(x, 1) + 0.0  # −0,02 -> 0,0 (không hiện "-0,0")
+    return f"{pct(x, 1, signed).rstrip('%')} ATR"
+
+
+def _sell_text(k, h):
+    if k == "dagger":
+        return f"Chạm kháng cự {h['resistance_src']} {vn(h['resistance'])}"
+    if k == "swords":
+        return f"Song kiếm giảm: thủng đáy {vn(h['trough'])} ({h['trough_ago']} phiên trước)"
+    if k == "cloud":
+        return f"Chikou chui xuống dưới mây và ao sen ({ago(h['ago'])})"
+    if k == "breakdown":
+        return "Breakdown" + (" mạnh (dao găm 65 sát Kijun)" if h["strong"] else "") + f": thủng đáy nền {vn(h['trough'])}"
+    return f"Cường độ yếu phía tăng (2 kiếm cách {_atr_text(h['swords_gap'])}), chạm {h['resistance_src']} {vn(h['resistance'])}"
+
+
+@criterion("itp_sell", "technical", "itp", "Ichimoku Trịnh Phát: 5 chiến lược bán",
+           "Chiều bán của 5 chiến lược mua bán trong tài liệu: chạm kháng cự dao găm phẳng (đóng cửa không vượt), song kiếm giảm "
+           "(2 kiếm chập rồi giá thủng đáy gần nhất, kiếm hướng xuống), chui mây (Chikou xuống dưới mây và ao sen), breakdown (2 kiếm "
+           "chập suốt nền rồi thủng đáy, Chikou dưới mây), cường độ yếu phía tăng (2 kiếm xa nhau, giá chạm kháng cự mạnh). Dùng để "
+           "loại mã xấu hoặc tìm điểm thoát.",
+           [P("strategy", "Chiến lược", "choice", "any", options=[("any", "Bất kỳ chiến lược nào")] + list(itp.SELLS)), _within(3)]
+           + _tune("near", "far", "flat", "thick", "touch", "base_min"),
+           bars=ITP_BARS, unit="chiến lược")
+def _itp_sell(s, f, p, ctx):
+    hits = itp.evaluate_sell(itp_frame(s), params={**(tune_of(p) or {}), "within": p["within"]})
+    if hits is None:
+        return None, None, "Chưa đủ nến"
+    got = [k for k, _ in itp.SELLS if k in hits and p["strategy"] in ("any", k)]
+    if not got:
+        return False, 0, "Chưa có tín hiệu bán"
+    return True, len(got), "; ".join(_sell_text(k, hits[k]) for k in got)
+
+
+def _itp_steps(s, p):
+    fr = itp_frame(s)
+    return fr, itp.steps(fr, fr.n - 1, _itp_p(p))
+
+
+TREND_STATES = [("up", "Xu hướng tăng (ao sen trên mây)"), ("strong_up", "Tăng mạnh (ao sen cách xa mây)"),
+                ("down", "Xu hướng giảm (ao sen dưới mây)"), ("strong_down", "Giảm mạnh (ao sen cách xa mây)"),
+                ("none", "Không xu hướng (ao sen chạm mây)"), ("turn_up", "Vừa chuyển giao sang tăng"),
+                ("turn_down", "Vừa chuyển giao sang giảm")]
+
+
+@criterion("itp_trend", "technical", "itp", "Ichimoku TP bước 1: xu hướng",
+           "So ao sen (vùng giữa Tenkan 9 và Kijun 17) với mây: ao sen trên mây là xu hướng tăng, dưới mây là giảm, chạm mây là không "
+           "xu hướng; càng xa càng mạnh (tài liệu trang 31 – 36, 105, 106). Chuyển giao: trong N phiên gần nhất xu hướng vừa đổi sang.",
+           [P("state", "Điều kiện", "choice", "up", options=TREND_STATES), _within(5)] + _tune("strong", "near"),
+           bars=ITP_BARS, unit="ATR")
+def _itp_trend(s, f, p, ctx):
+    fr, st = _itp_steps(s, p)
+    if st is None:
+        return None, None, "Chưa đủ nến"
+    way, gap, state = st["trend"], st["trend_gap"], p["state"]
+    signed = gap if way == "tăng" else -gap
+    text = (f"Ao sen {'trên' if way == 'tăng' else 'dưới'} mây, cách {_atr_text(gap, False)}" + (" (mạnh)" if st["strong"] else "")
+            if way != "không rõ" else "Ao sen chạm mây: không xu hướng")
+    if state in ("turn_up", "turn_down"):
+        want = "tăng" if state == "turn_up" else "giảm"
+        q = _itp_p(p)
+        if way != want:
+            return False, signed, text
+        back = next((k for k in range(1, p["within"] + 1)
+                     if (old := itp.trend(fr, fr.n - 1 - k, q)) and old["trend"] != want), None)
+        return back is not None, signed, (f"{text}; chuyển sang {want} ở {ago(back - 1)}" if back is not None
+                                          else f"{text}; đã {want} hơn {p['within']} phiên")
+    ok = {"up": way == "tăng", "strong_up": way == "tăng" and st["strong"], "down": way == "giảm",
+          "strong_down": way == "giảm" and st["strong"], "none": way == "không rõ"}[state]
+    return ok, signed, text
+
+
+STATE_STATES = [("up", "Trạng thái tăng (Tenkan trên Kijun)"), ("down", "Trạng thái giảm (Tenkan dưới Kijun)"),
+                ("flat", "Tích lũy: 2 kiếm chập (cường độ mạnh)"), ("mid", "Cường độ vừa"),
+                ("weak_up", "Cường độ yếu phía tăng (Tenkan trên, xa Kijun)"),
+                ("weak_down", "Cường độ yếu phía giảm (Tenkan dưới, xa Kijun)")]
+
+
+@criterion("itp_state", "technical", "itp", "Ichimoku TP bước 2: trạng thái, cường độ",
+           "Hình thái 2 kiếm (tài liệu trang 48 – 52, 107, 108): Tenkan trên Kijun là trạng thái tăng, dưới là giảm, chập vào nhau "
+           "là tích lũy. 2 kiếm gần nhau là cường độ mạnh (sắp chạy), xa nhau là cường độ yếu (đi nhanh nhưng thiếu bền, dễ điều chỉnh).",
+           [P("state", "Điều kiện", "choice", "flat", options=STATE_STATES)] + _tune("near", "far"),
+           bars=ITP_BARS, unit="ATR")
+def _itp_state(s, f, p, ctx):
+    fr, st = _itp_steps(s, p)
+    if st is None:
+        return None, None, "Chưa đủ nến"
+    g = st["swords_gap"]
+    text = f"Trạng thái {st['state']}, cường độ {st['power']} (Tenkan − Kijun = {_atr_text(g)})"
+    ok = {"up": g > 0, "down": g < 0, "flat": st["state"] == "tích lũy", "mid": st["power"] == "vừa",
+          "weak_up": st["power"] == "yếu" and g > 0, "weak_down": st["power"] == "yếu" and g < 0}[p["state"]]
+    return ok, g, text
+
+
+HOTEL_STATES = [("up_kijun", "TH1 điều chỉnh: giá về chạm Kijun (điểm mua khách sạn)"),
+                ("up_return", "TH1 điều chỉnh: giá qua Tenkan, đang về Kijun"),
+                ("up_stretch", "TH1: tăng xa Kijun, dự báo sắp điều chỉnh"),
+                ("down_kijun", "TH2 hồi phục: giá hồi chạm Kijun (điểm bán)"),
+                ("down_return", "TH2 hồi phục: giá qua Tenkan, đang hồi về Kijun"),
+                ("down_stretch", "TH2: giảm xa Kijun, dự báo sắp hồi phục")]
+HOTEL_WORDS = {"stretch": "đang xa Kijun", "return": "đang về Kijun", "kijun": "đã về chạm Kijun", None: "chưa mất cân bằng"}
+
+
+@criterion("itp_hotel", "technical", "itp", "Ichimoku TP: Khách sạn (điều chỉnh / hồi phục về Kijun)",
+           "Khách sạn (tài liệu trang 53 – 57, 109, 110): sau một đợt tăng (giảm) giá đi xa Kijun là mất cân bằng; giá có xu hướng đi "
+           "ngược về Kijun để cân bằng rồi tiếp tục xu hướng cũ. TH1 điều chỉnh: Tenkan trên Kijun, giá rơi qua Tenkan về Kijun. TH2 "
+           "hồi phục: Tenkan dưới Kijun, giá nhích qua Tenkan về Kijun. Mất cân bằng = giá đóng cửa cách Kijun từ X ATR trong N phiên "
+           "gần nhất (ngưỡng do Claude chọn, tài liệu không ghi số).",
+           [P("state", "Điều kiện", "choice", "up_kijun", options=HOTEL_STATES)] + _tune("hotel", "hotel_bars", "touch"),
+           bars=ITP_BARS, unit="ATR")
+def _itp_hotel(s, f, p, ctx):
+    fr = itp_frame(s)
+    if not fr.ready(fr.n - 1):
+        return None, None, "Chưa đủ nến"
+    h = itp.hotel(fr, fr.n - 1, _itp_p(p))
+    if h is None:
+        return False, None, "2 kiếm chập hoặc Kijun đi ngược xu hướng: không xét khách sạn"
+    case, phase = p["state"].split("_")
+    head = "TH1 (Tenkan trên Kijun)" if h["case"] == "up" else "TH2 (Tenkan dưới Kijun)"
+    text = (f"{head}: {HOTEL_WORDS[h['phase']]}; giá cách Kijun {vn(h['kijun'])} {_atr_text(h['gap'])}, "
+            f"xa nhất {_atr_text(h['peak'])} trong {p['hotel_bars']} phiên")
+    return h["case"] == case and h["phase"] == phase, h["gap"], text
+
+
+CHIKOU_STATES = [("above", "Chikou trên mây và ao sen"), ("below", "Chikou dưới mây và ao sen"),
+                 ("inside", "Chikou trong mây / ao sen"), ("clear", "Chikou thoáng (không vật cản phía trên)"),
+                 ("blocked", "Chikou bị chặn (mây / ao sen dày, dao găm phẳng phía trên)"),
+                 ("thin_ahead", "Chikou sắp gặp chỗ mây / ao sen mỏng (dễ xuyên)"),
+                 ("dagger_support", "Chikou được dao găm phẳng đỡ ngay dưới"),
+                 ("dagger_resist", "Chikou bị dao găm phẳng cản ngay trên")]
+
+
+@criterion("itp_chikou", "technical", "itp", "Ichimoku TP bước 3: khả năng (Chikou)",
+           "Chikou là giá đóng cửa đặt lùi 26 phiên, \"chìa khóa vạn năng\" (tài liệu trang 38 – 46, 111): so với mây, ao sen, dao "
+           "găm ở chỗ nó đang nằm. Mây / ao sen dày, dao găm phẳng là hỗ trợ - kháng cự mạnh của Chikou; Chikou rất dễ xuyên chỗ mây / "
+           "ao sen mỏng (tài liệu ghi 90%). Chỗ mỏng: cả mây và ao sen dày dưới X ATR trong các vị trí Chikou sắp đi qua.",
+           [P("state", "Điều kiện", "choice", "clear", options=CHIKOU_STATES)] + _tune("reach", "ahead", "thick", "flat"),
+           bars=ITP_BARS)
+def _itp_chikou(s, f, p, ctx):
+    fr, st = _itp_steps(s, p)
+    if st is None:
+        return None, None, "Chưa đủ nến"
+    q, i = _itp_p(p), fr.n - 1
+    c, a, j = fr.c[i], fr.atr[i], i - itp.SHIFT
+    base = f"Chikou {vn(c)} {st['chikou']} mây và ao sen 26 phiên trước"
+    state = p["state"]
+    if state in ("above", "below", "inside"):
+        return st["chikou"] == {"above": "trên", "below": "dưới", "inside": "trong"}[state], None, base
+    if state in ("clear", "blocked"):
+        snap = {"blocker": st["blocker"]}
+        return st["clear"] == (state == "clear"), None, f"{base}; {chikou_text(snap)}"
+    if state == "thin_ahead":
+        if c > fr.chikou_top(j):
+            return False, None, f"{base}: đã vượt"
+        for k in range(min(q["ahead"], i - j) + 1):
+            cl, pd = fr.cloud(j + k), fr.pond(j + k)
+            if not cl or not pd:
+                continue
+            thin = cl[1] - cl[0] < q["thick"] * a and pd[1] - pd[0] < q["thick"] * a
+            if thin and max(cl[1], pd[1]) - c <= q["reach"] * a:
+                return True, k, f"{base}; sau {k} vị trí mây và ao sen chỉ dày dưới {vn(q['thick'], 1)} ATR, đỉnh {vn(max(cl[1], pd[1]))}"
+        return False, None, f"{base}; không có chỗ mỏng trong {q['ahead']} vị trí tới"
+    below = state == "dagger_support"
+    for n in itp.DAGGERS:
+        v = fr.dg[n][j]
+        if v is None or itp.flat_len(fr.dg[n], j) < q["flat"]:
+            continue
+        if (v <= c <= v + q["reach"] * a) if below else (c < v <= c + q["reach"] * a):
+            return True, n, f"{base}; dao găm {n} phẳng {vn(v)} {'ngay dưới' if below else 'ngay trên'} Chikou"
+    return False, None, f"{base}; không có dao găm phẳng {'ngay dưới' if below else 'ngay trên'} trong {vn(q['reach'], 1)} ATR"
+
+
+LEVEL_STATES = [("at_support", "Giá chạm hỗ trợ Ichimoku rồi đóng cửa trên"),
+                ("at_strong_support", "Chạm hỗ trợ mạnh (dao găm / Kijun phẳng, mây dày)"),
+                ("at_resistance", "Giá chạm kháng cự rồi đóng cửa dưới"),
+                ("room_up", "Còn dư địa: kháng cự gần nhất cách xa"), ("near_resistance", "Sát kháng cự gần nhất"),
+                ("above_all", "Giá trên mọi mốc (không còn kháng cự Ichimoku)"), ("below_all", "Giá dưới mọi mốc")]
+
+
+def _level_text(x, c, a, word):
+    return f"{word} {x[1]} {vn(x[0])} ({_atr_text((x[0] - c) / a)})" if x else f"không có {word.lower()} Ichimoku"
+
+
+@criterion("itp_level", "technical", "itp", "Ichimoku TP bước 4: hỗ trợ - kháng cự",
+           "Mốc của giá theo tài liệu (trang 37 – 47, 112): dao găm 65, 129 (phẳng là mạnh), Kijun (đi ngang là mạnh), đỉnh và đáy mây "
+           "(dày là mạnh). Hỗ trợ = mốc gần nhất dưới giá, kháng cự = mốc gần nhất trên giá. Chạm: giá thấp (cao) cách mốc tối đa X "
+           "ATR mà đóng cửa không thủng (không vượt).",
+           [P("state", "Điều kiện", "choice", "at_support", options=LEVEL_STATES)] + _tune("room", "touch", "flat", "thick"),
+           bars=ITP_BARS, unit="ATR")
+def _itp_level(s, f, p, ctx):
+    fr, st = _itp_steps(s, p)
+    if st is None:
+        return None, None, "Chưa đủ nến"
+    q, i = _itp_p(p), fr.n - 1
+    c, a, lo, hi = fr.c[i], fr.atr[i], fr.l[i], fr.h[i]
+    sup, res = st["support"], st["resistance"]
+    room = (res[0] - c) / a if res else None
+    text = f"{_level_text(sup, c, a, 'HT')}; {_level_text(res, c, a, 'KC')}"
+    lv = itp.levels(fr, i, q)
+    state = p["state"]
+    if state in ("at_support", "at_strong_support"):
+        hits = [x for x in lv if lo <= x[0] + q["touch"] * a and c >= x[0] and (x[2] or state == "at_support")]
+        if not hits:
+            return False, room, text
+        x = max(hits)
+        return True, room, f"Chạm {x[1]} {vn(x[0])}, đóng cửa {vn(c)}; {_level_text(res, c, a, 'KC')}"
+    if state == "at_resistance":
+        hits = [x for x in lv if hi >= x[0] - q["touch"] * a and c <= x[0]]
+        if not hits:
+            return False, room, text
+        x = min(hits)
+        return True, room, f"Chạm {x[1]} {vn(x[0])}, đóng cửa {vn(c)} chưa vượt"
+    ok = {"room_up": res is None or room >= q["room"], "near_resistance": res is not None and room < q["room"],
+          "above_all": res is None, "below_all": sup is None}[state]
+    return ok, room, text
+
+
+@criterion("itp_steps", "technical", "itp", "Ichimoku TP: 5 bước đồng thuận",
+           "Đếm số bước thuận chiều trong 5 bước làm chủ công cụ (tài liệu trang 103 – 114). Chiều tăng: 1 ao sen trên mây, 2 Tenkan "
+           "trên Kijun, 3 Chikou trên mây và ao sen, thoáng, 4 giá trên cả hai dao găm và trên Kijun. Chiều giảm ngược lại (Chikou "
+           "dưới, giá dưới cả hai dao găm và Kijun). Bước 5 là hành động: thêm tiêu chí 5 chiến lược mua / bán.",
+           [P("direction", "Chiều", "choice", "bull", options=[("bull", "tăng"), ("bear", "giảm")]),
+            P("min", "Đạt ít nhất (bước)", default=4, min=1, max=4)] + _tune("near", "far", "strong", "reach", "ahead", "thick", "flat"),
+           bars=ITP_BARS, unit="bước")
+def _itp_steps_crit(s, f, p, ctx):
+    fr, st = _itp_steps(s, p)
+    if st is None:
+        return None, None, "Chưa đủ nến"
+    flags = st["bull"] if p["direction"] == "bull" else st["bear"]
+    up = p["direction"] == "bull"
+    words = [f"xu hướng {st['trend']}" + (" mạnh" if st["strong"] else ""),
+             f"trạng thái {st['state']}, cường độ {st['power']}",
+             f"Chikou {st['chikou']} mây" + ("" if not up else (", thoáng" if st["clear"] else ", bị chặn")),
+             f"{st['daggers_above']} dao găm phía trên, giá {'trên' if fr.c[-1] > fr.kj[-1] else 'dưới'} Kijun"]
+    n = sum(flags)
+    return n >= p["min"], n, " · ".join(f"{k + 1} {w} {'✓' if ok else '✗'}" for k, (w, ok) in enumerate(zip(words, flags)))
+
+
+TIMING_STATES = [("kijun_up", "Kijun sắp đi lên"), ("kijun_down", "Kijun sắp đi xuống"), ("tenkan_up", "Tenkan sắp đi lên"),
+                 ("tenkan_down", "Tenkan sắp đi xuống"), ("dagger_up", "Dao găm 65 hoặc 129 sắp đi lên"),
+                 ("dagger_down", "Dao găm 65 hoặc 129 sắp đi xuống"), ("dagger_flat", "Cả hai dao găm còn phẳng suốt tầm xét"),
+                 ("swords_merge", "2 kiếm sắp chập vào nhau (song kiếm)"), ("tk_cross_up", "Tenkan sắp cắt lên Kijun"),
+                 ("tk_cross_down", "Tenkan sắp cắt xuống Kijun")]
+LINE_NAMES = {"tenkan": "Tenkan", "kijun": "Kijun", "dg65": "dao găm 65", "dg129": "dao găm 129"}
+
+
+@criterion("itp_timing", "technical", "itp", "Ichimoku TP: định thời gian (điểm gãy tương lai)",
+           "Tenkan, Kijun, dao găm là (cao nhất + thấp nhất) ÷ 2 của 9, 17, 65, 129 phiên nên đổi hướng khi đỉnh / đáy cũ rơi khỏi cửa "
+           "sổ: biết trước được \"điểm gãy tương lai\" của 2 kiếm, 2 dao găm (tài liệu trang 58 – 66). Tính với giả định giá đứng yên "
+           "ở giá đóng cửa hiện tại trong N phiên tới, như đường dự phóng của Ichimoku dự phóng; giá chạy mạnh thì đường đổi sớm hơn.",
+           [P("state", "Điều kiện", "choice", "kijun_up", options=TIMING_STATES),
+            P("horizon", "Trong N phiên tới", default=5, min=1, max=26)] + _tune("near"),
+           bars=lambda p: max(itp.DAGGERS) + 1, unit="phiên")
+def _itp_timing(s, f, p, ctx):
+    fr = itp_frame(s)
+    a = fr.atr[-1]
+    if not a or len(s) < max(itp.DAGGERS):
+        return None, None, "Chưa đủ nến"
+    tm, state, hz = itp.timing(fr, p["horizon"]), p["state"], p["horizon"]
+
+    def line_text(name):
+        x = tm[name]
+        if x["turn"] is None:
+            return f"{LINE_NAMES[name]} {vn(x['now'])} giữ nguyên {hz} phiên tới"
+        return (f"{LINE_NAMES[name]} {vn(x['now'])} {'lên' if x['dir'] > 0 else 'xuống'} {vn(x['path'][x['turn'] - 1])} "
+                f"sau {x['turn']} phiên")
+    if state in ("kijun_up", "kijun_down", "tenkan_up", "tenkan_down"):
+        name, way = state.split("_")
+        x = tm[name]
+        return x["dir"] == (1 if way == "up" else -1), x["turn"], line_text(name)
+    if state in ("dagger_up", "dagger_down", "dagger_flat"):
+        text = "; ".join(line_text(n) for n in ("dg65", "dg129"))
+        if state == "dagger_flat":
+            return all(tm[n]["turn"] is None for n in ("dg65", "dg129")), hz, text
+        want = 1 if state == "dagger_up" else -1
+        turns = [tm[n]["turn"] for n in ("dg65", "dg129") if tm[n]["dir"] == want]
+        return bool(turns), min(turns) if turns else None, text
+    tk, kj = tm["tenkan"], tm["kijun"]
+    d0 = tk["now"] - kj["now"]
+    diffs = [None if x is None or y is None else x - y for x, y in zip(tk["path"], kj["path"])]
+    if state == "swords_merge":
+        tol = p["near"] * a + 1e-9
+        if abs(d0) <= tol:
+            return False, 0, f"2 kiếm đã chập (Tenkan {vn(tk['now'])}, Kijun {vn(kj['now'])})"
+        k = next((k for k, d in enumerate(diffs, 1) if d is not None and abs(d) <= tol), None)
+        return k is not None, k, (f"2 kiếm chập sau {k} phiên ở {vn(tk['path'][k - 1])}" if k is not None
+                                  else f"2 kiếm chưa chập trong {hz} phiên tới (cách {_atr_text(d0 / a)})")
+    up = state == "tk_cross_up"
+    if (d0 > 0) if up else (d0 < 0):
+        return False, 0, f"Tenkan đã {'trên' if up else 'dưới'} Kijun"
+    k = next((k for k, d in enumerate(diffs, 1) if d is not None and ((d > 0) if up else (d < 0))), None)
+    return k is not None, k, (f"Tenkan cắt {'lên' if up else 'xuống'} Kijun sau {k} phiên" if k is not None
+                              else f"Tenkan chưa cắt {'lên' if up else 'xuống'} Kijun trong {hz} phiên tới")
+
+
+WEEK_STATES = [("trend_up", "Xu hướng tuần tăng (ao sen trên mây)"), ("trend_down", "Xu hướng tuần giảm"),
+               ("above_cloud", "Giá trên mây tuần"), ("below_cloud", "Giá dưới mây tuần"),
+               ("tk_above", "Tenkan tuần trên Kijun tuần"), ("tk_below", "Tenkan tuần dưới Kijun tuần"),
+               ("above_kijun", "Giá trên Kijun tuần"), ("cloud_ahead_green", "Mây tuần phía trước xanh")]
+WEEK_MIN = itp.SENKOU + itp.SHIFT  # nến tuần để có mây ở tuần hiện tại (Senkou B 26 tuần dịch 26 tuần)
+
+
+@criterion("itp_weekly", "technical", "itp", "Ichimoku TP đa khung: khung tuần",
+           "Ichimoku Trịnh Phát (9 – 17 – 26 – 26) trên nến tuần gộp từ nến ngày (tuần đang chạy tính tới phiên mới nhất). Tài liệu "
+           "dạy xem đa khung thời gian: thuận xu hướng tuần thì lệnh ngày bền hơn. Cần khoảng 52 tuần nến; dao găm và Chikou khung "
+           "tuần cần nhiều năm nến nên chưa xét.",
+           [P("state", "Điều kiện", "choice", "trend_up", options=WEEK_STATES)],
+           bars=lambda p: WEEK_MIN * 5 + 5)
+def _itp_weekly(s, f, p, ctx):
+    def build():
+        w = itp.weekly(s.tuples(len(s)))
+        h, l, c = [x[2] for x in w], [x[3] for x in w], [x[4] for x in w]
+        tk, kj, sa, sb = ind.ichimoku(h, l, itp.TENKAN, itp.KIJUN, itp.SENKOU, itp.SHIFT)
+        b_now = ind.midpoint(h, l, itp.SENKOU)
+        return c, tk, kj, sa, sb, b_now
+    c, tk, kj, sa, sb, b_now = s.calc("itp_weekly", build)
+    if len(c) < WEEK_MIN or None in (_last(sa), _last(sb), _last(tk), _last(kj), _last(b_now)):
+        return None, None, f"Chưa đủ nến tuần (có {len(c)}, cần {WEEK_MIN})"
+    x, t, k = c[-1], tk[-1], kj[-1]
+    top, bot = max(sa[-1], sb[-1]), min(sa[-1], sb[-1])
+    pond_lo, pond_hi = min(t, k), max(t, k)
+    a_now = (t + k) / 2
+    trend = "tăng" if pond_lo > top else "giảm" if pond_hi < bot else "không rõ"
+    text = f"Tuần: giá {vn(x)}, mây {vn(bot)}–{vn(top)}, Tenkan {vn(t)}, Kijun {vn(k)} (xu hướng {trend})"
+    ok = {"trend_up": trend == "tăng", "trend_down": trend == "giảm", "above_cloud": x > top, "below_cloud": x < bot,
+          "tk_above": t > k, "tk_below": t < k, "above_kijun": x > k, "cloud_ahead_green": a_now > b_now[-1]}[p["state"]]
+    return ok, (x / top - 1) * 100, text
 
 
 # ---------- Bổ sung 26/12/2026: đủ tín hiệu của mọi chỉ báo trong các nhóm chỉ báo của biểu đồ ----------
@@ -1286,7 +1695,7 @@ def _aroon_signal(s, f, p, ctx):
     return (hit is not None), u - d, (f"Aroon {name} = 100 ({ago(hit)})" if hit is not None else f"Aroon Up {vn(u)}, Down {vn(d)}")
 
 
-@criterion("dagger", "technical", "trend", "Dao găm Ichimoku (65, 129)",
+@criterion("dagger", "technical", "itp", "Dao găm Ichimoku (65, 129)",
            "Dao găm của Ichimoku dự phóng: (cao nhất + thấp nhất) ÷ 2 của 65 hoặc 129 phiên. Nằm dưới giá là hỗ trợ, trên giá là "
            "kháng cự; vượt lên dao găm là phá kháng cự.",
            [P("line", "Dao găm", "choice", "both", options=[("65", "DG65"), ("129", "DG129"), ("both", "cả hai")]),
@@ -1333,7 +1742,11 @@ def _dagger(s, f, p, ctx):
 BT_STATES = [("dot", "Chấm xanh (mẫu Buy1)"), ("column", "Cột xanh (mẫu Buy2)"), ("outer_up", "Cặp ngoài đi lên (hồng tím)"),
              ("outer_down", "Cặp ngoài đi xuống (xanh)"), ("turn_up", "Cặp ngoài vừa đổi sang đi lên"),
              ("turn_down", "Cặp ngoài vừa đổi sang đi xuống"), ("squeeze", "Thắt: cặp ngoài co về gần 0"),
-             ("open", "Mở: cặp ngoài tách xa 0")]
+             ("open", "Mở: cặp ngoài tách xa 0"),
+             # Thêm 28/12/2026: cách đọc người dùng chia sẻ ("thắt lại rồi bắt đầu mở ra thì dễ đảo chiều tăng", mục 17 tài liệu
+             # công thức), và chấm hoặc cột xanh bất kỳ.
+             ("squeeze_open", "Thắt rồi mở: vừa co về gần 0, nay cặp ngoài đổi sang đi lên"),
+             ("any_mark", "Chấm hoặc cột xanh")]
 
 
 @criterion("bachtuoc", "technical", "mood", "Bạch tuộc (Earth-2)",
@@ -1343,8 +1756,9 @@ BT_STATES = [("dot", "Chấm xanh (mẫu Buy1)"), ("column", "Cột xanh (mẫu 
            [P("state", "Điều kiện", "choice", "dot", options=BT_STATES),
             P("level", "Ngưỡng thắt / mở (độ lớn cặp ngoài)", "float", 10, 0.5, 100, 0.5), _within(3),
             P("inner", "Số phiên cặp trong", default=15, min=2, max=200), P("outer", "Số phiên cặp ngoài", default=10, min=2, max=200),
-            P("trend", "Số phiên của chấm xanh", default=27, min=2, max=200)],
-           bars=lambda p: max(p["inner"], p["outer"] + 25, p["trend"] + 10) + p["within"])
+            P("trend", "Số phiên của chấm xanh", default=27, min=2, max=200),
+            P("look", "Thắt rồi mở: đã thắt trong N phiên", default=10, min=2, max=60)],
+           bars=lambda p: max(p["inner"], p["outer"] + 25, p["trend"] + 10) + max(p["within"], p["look"]))
 def _bachtuoc(s, f, p, ctx):
     bt = s.calc(("bachtuoc", p["inner"], p["outer"], p["trend"]),
                 lambda: ind.bachtuoc(s.o, s.h, s.l, s.c, p["inner"], p["outer"], p["trend"]))
@@ -1354,6 +1768,17 @@ def _bachtuoc(s, f, p, ctx):
     v, st = out[-1], p["state"]
     color = "đi lên" if rising[-1] == 1 else "đi xuống"
     base = f"Cặp ngoài {vn(v, 1)} ({color})"
+    if st == "any_mark":
+        hit = next(((k, name) for k in range(p["within"]) for key, name in (("dot", "Chấm xanh"), ("column", "Cột xanh"))
+                    if len(bt[key]) > k and bt[key][-1 - k]), None)
+        return (hit is not None), v, (f"{hit[1]} ({ago(hit[0])}); {base}" if hit else f"Không có chấm / cột xanh gần đây; {base}")
+    if st == "squeeze_open":
+        turn = next((k for k in range(p["within"]) if _last(rising, k) == 1 and _last(rising, k + 1) == -1), None)
+        tight = [abs(x) for x in out[-p["look"]:] if x is not None]
+        low = min(tight) if tight else None
+        ok = turn is not None and rising[-1] == 1 and low is not None and low <= p["level"]
+        return ok, v, (f"{base}; thấp nhất {p['look']} phiên {vn(low, 1)} (ngưỡng thắt {vn(p['level'], 1)})"
+                       + (f", đổi sang đi lên ở {ago(turn)}" if turn is not None else ", chưa đổi sang đi lên gần đây"))
     if st in ("dot", "column"):
         marks = bt[st]
         hit = next((k for k in range(p["within"]) if len(marks) > k and marks[-1 - k]), None)
@@ -1454,6 +1879,82 @@ def _psy_cross(s, f, p, ctx):
                                           else f"PSY {vn(_last(line))}, chưa cắt {word} {vn(p['level'])}")
 
 
+# ---------- Tâm lý: chiến lược ngược dòng (tài liệu ITP trang 118 – 122, thêm 28/12/2026) ----------
+# Ulcer đo mức ngại rủi ro, căng thẳng ("mất ăn mất ngủ" khi trên 5, "an toàn" khi thấp); PSY đo độ hưng phấn của số đông (75 hưng
+# phấn, 25 hoảng loạn). Ngược dòng: mua khi số đông hoảng loạn, thận trọng khi số đông hưng phấn. Ngưỡng 25 / 75 và 5 như ảnh
+# AmiBroker của tài liệu (PSY 12, Ulcer 10).
+MOOD_STATES = [
+    ("panic", "Hoảng loạn: PSY ≤ ngưỡng dưới, Ulcer trên ngưỡng (vùng mua ngược dòng)"),
+    ("panic_ease", "Qua hoảng loạn: từng hoảng loạn trong N phiên, nay PSY trên ngưỡng dưới và Ulcer đi xuống"),
+    ("euphoria", "Hưng phấn: PSY ≥ ngưỡng trên, Ulcer dưới ngưỡng (vùng thận trọng)"),
+    ("euphoria_fade", "Hết hưng phấn: từng hưng phấn trong N phiên, nay PSY dưới ngưỡng trên"),
+    ("stress", "Ngại rủi ro: Ulcer trên ngưỡng"), ("safe", "An toàn: Ulcer dưới ngưỡng"),
+    ("normal", "Bình thường: PSY giữa hai ngưỡng, Ulcer dưới ngưỡng"),
+]
+MOOD_PARAMS = [
+    P("state", "Trạng thái", "choice", "panic", options=MOOD_STATES),
+    P("psy", "PSY: số phiên", default=12, min=2, max=100), P("ulcer", "Ulcer: số phiên", default=10, min=2, max=100),
+    P("low", "PSY: ngưỡng hoảng loạn", "float", 25, 1, 50, 1), P("high", "PSY: ngưỡng hưng phấn", "float", 75, 50, 99, 1),
+    P("level", "Ulcer: ngưỡng căng thẳng", "float", 5, 0.5, 50, 0.5),
+    P("look", "Qua hoảng loạn / hết hưng phấn: trong N phiên", default=10, min=2, max=60),
+]
+
+
+def _mood_bars(p):
+    return max(p["psy"] + 1, 2 * p["ulcer"]) + p["look"] + 1
+
+
+def mood_of(closes, p):
+    """(đạt, PSY, câu) của trạng thái tâm lý p["state"] trên dãy giá đóng cửa (cổ phiếu hoặc chỉ số)."""
+    psy, ulc = ind.psy(closes, p["psy"]), ind.ulcer(closes, p["ulcer"])
+    v, u, u1 = _last(psy), _last(ulc), _last(ulc, 1)
+    if None in (v, u, u1):
+        return None, None, "Chưa đủ nến"
+
+    def at(k, euphoric):
+        x, y = _last(psy, k), _last(ulc, k)
+        if x is None or y is None:
+            return False
+        return (x >= p["high"] and y <= p["level"]) if euphoric else (x <= p["low"] and y > p["level"])
+    st, look = p["state"], range(1, p["look"] + 1)
+    ok = {"panic": lambda: at(0, False), "euphoria": lambda: at(0, True),
+          "panic_ease": lambda: v > p["low"] and u < u1 and any(at(k, False) for k in look),
+          "euphoria_fade": lambda: v < p["high"] and any(at(k, True) for k in look),
+          "stress": lambda: u > p["level"], "safe": lambda: u <= p["level"],
+          "normal": lambda: p["low"] < v < p["high"] and u <= p["level"]}[st]()
+    return ok, v, f"PSY {p['psy']} = {vn(v)}, Ulcer {p['ulcer']} = {vn(u, 2)} ({'tăng' if u > u1 else 'giảm' if u < u1 else 'đứng'})"
+
+
+@criterion("mood_contrarian", "technical", "mood", "Ngược dòng tâm lý (PSY + Ulcer)",
+           "Tâm lý số đông với chính mã này theo tài liệu ITP: Ulcer đo mức ngại rủi ro (trên 5 là căng thẳng), PSY đo độ hưng phấn "
+           "(≥ 75 hưng phấn, ≤ 25 hoảng loạn). Chiến lược ngược dòng: tìm mua khi hoảng loạn hoặc vừa qua hoảng loạn, thận trọng khi "
+           "hưng phấn. Chỉ là vùng để theo dõi, nên kết hợp tín hiệu Ichimoku hoặc hỗ trợ.",
+           MOOD_PARAMS, bars=_mood_bars)
+def _mood_contrarian(s, f, p, ctx):
+    return mood_of(s.c, p)
+
+
+@criterion("market_mood", "technical", "mood", "Tâm lý thị trường chung (VN-Index)",
+           "Như \"Ngược dòng tâm lý\" nhưng tính trên VN-Index (nến ngày VNDirect): mọi mã cùng một kết quả, dùng làm điều kiện thị "
+           "trường, ví dụ chỉ bắt đáy khi thị trường đang hoảng loạn hoặc vừa qua hoảng loạn. Tính tới phiên chung cuối cùng của mã "
+           "và chỉ số.",
+           MOOD_PARAMS, bars=lambda p: 2, needs="index")
+def _market_mood(s, f, p, ctx):
+    idx = ctx.get("index")
+    if not idx:
+        return None, None, ctx.get("index_error") or "Chưa có nến VN-Index"
+    key = ("_market_mood", s.t[-1]) + tuple(sorted(p.items()))
+    cache = ctx.setdefault("_cache", {})
+    if key not in cache:
+        times = sorted(t for t in idx if t <= s.t[-1])
+        if len(times) < _mood_bars(p):
+            cache[key] = (None, None, "Chưa đủ nến VN-Index")
+        else:
+            ok, v, text = mood_of([idx[t] for t in times], p)
+            cache[key] = (ok, v, f"VN-Index: {text}{_as_of(s, times[-1])}")
+    return cache[key]
+
+
 @criterion("smc_zone", "technical", "method", "SMC: giá về order block / FVG",
            "Vùng order block hoặc FVG (khoảng trống giá trị) sinh ra từ cú dịch chuyển có phá cấu trúc, còn hiệu lực (như CHoCH, BOS, "
            "OB vẽ trên trang backtest). Giá thấp phiên cuối chạm vùng tăng (hỗ trợ) hoặc giá cao chạm vùng giảm (kháng cự).",
@@ -1481,6 +1982,11 @@ def _smc_zone(s, f, p, ctx):
 FIB_LEVELS = (0.236, 0.382, 0.5, 0.618, 0.786)
 
 
+def _fib(s, lookback):
+    """Sóng và mức Fibonacci (ind.fibonacci, như fibonacci.js của biểu đồ), tính một lần mỗi lần lọc."""
+    return s.calc(("fib", lookback), lambda: ind.fibonacci(list(s.h), list(s.l), lookback))
+
+
 @criterion("fib_zone", "technical", "method", "Fibonacci: giá ở vùng thoái lui",
            "Sóng gần nhất trong N phiên như chỉ báo Fibonacci của biểu đồ (đáy thấp nhất trước đỉnh cao nhất là sóng tăng). Giá đóng "
            "cửa nằm giữa hai mức thoái lui đã chọn, ví dụ 0,5 – 0,618 của sóng tăng là vùng điều chỉnh đẹp.",
@@ -1490,16 +1996,13 @@ FIB_LEVELS = (0.236, 0.382, 0.5, 0.618, 0.786)
             P("to_level", "Đến mức", "choice", "0.618", options=[(str(x), vn(x, 3).rstrip("0")) for x in FIB_LEVELS])],
            bars=lambda p: p["lookback"], unit="%")
 def _fib_zone(s, f, p, ctx):
-    n = min(p["lookback"], len(s))
-    hs, ls = s.h[-n:], s.l[-n:]
-    hi = max(range(n), key=lambda i: (hs[i], -i))  # lần đầu đạt cao nhất, như vòng lặp của fibonacci.js
-    lo = min(range(n), key=lambda i: (ls[i], i))
-    if hi == lo:
+    w = _fib(s, p["lookback"])
+    if w is None:
         return None, None, "Giá đi ngang"
-    up = lo < hi
+    up = w["up"]
     if up != (p["wave"] == "up"):
         return False, None, f"Sóng gần nhất là sóng {'tăng' if up else 'giảm'}"
-    a, b = (ls[lo], hs[hi]) if up else (hs[hi], ls[lo])
+    a, b = w["a"][1], w["b"][1]
     r1, r2 = sorted((float(p["from_level"]), float(p["to_level"])))
     l1, l2 = b - r1 * (b - a), b - r2 * (b - a)
     c = s.c[-1]
@@ -1507,6 +2010,88 @@ def _fib_zone(s, f, p, ctx):
     ok = min(l1, l2) <= c <= max(l1, l2)
     return ok, None if where is None else where * 100, (f"Sóng {'tăng' if up else 'giảm'} {vn(a)} → {vn(b)}, giá {vn(c)} ở mức "
                                                         f"{vn(where, 3)} (vùng {vn(min(l1, l2))}–{vn(max(l1, l2))})")
+
+
+# ---------- Fibonacci tỷ lệ vàng: hỗ trợ - kháng cự (thêm 28/12/2026) ----------
+# Người dùng: "thêm tín hiệu fibo tỷ lệ vàng để đo hỗ trợ kháng cự". Mức lấy đúng như chỉ báo Fibonacci của biểu đồ (thoái lui
+# của sóng A → B, mở rộng từ C); hỗ trợ = mức gần nhất dưới giá đóng cửa, kháng cự = mức gần nhất trên.
+FIB_SETS = [("golden", "tỷ lệ vàng (0,382; 0,618; mở rộng 0,618; 1,618; 2,618)"),
+            ("core", "thoái lui chính (0,382; 0,5; 0,618)"), ("all", "mọi mức (kể cả đỉnh, đáy sóng)")]
+FIB_GOLDEN = {("r", 0.382), ("r", 0.618), ("e", 0.618), ("e", 1.618), ("e", 2.618)}
+FIB_CORE = {("r", 0.382), ("r", 0.5), ("r", 0.618)}
+FIB_STATES = [("support_touch", "Chạm hỗ trợ Fibonacci rồi đóng cửa trên (bật lên)"),
+              ("resistance_touch", "Chạm kháng cự Fibonacci rồi đóng cửa dưới"),
+              ("break_up", "Vừa vượt lên một mức Fibonacci (đóng cửa)"), ("break_down", "Vừa thủng một mức Fibonacci (đóng cửa)"),
+              ("near", "Sát một mức Fibonacci"), ("reward_risk", "Lời / lỗ ≥ R (tới kháng cự trên ÷ tới hỗ trợ dưới)")]
+
+
+def fib_levels(w, which):
+    """[(giá, tên)] các mức Fibonacci của sóng w (ind.fibonacci) thuộc bộ `which`, tăng dần theo giá."""
+    keep = {"golden": FIB_GOLDEN, "core": FIB_CORE}.get(which)
+    out = []
+    for kind, levels in (("r", w["retracement"]), ("e", w["extension"])):
+        for r, price in levels:
+            if keep is not None and (kind, r) not in keep:
+                continue
+            ratio = vn(r, 3).rstrip("0").rstrip(",")
+            if kind == "e":
+                name = f"mở rộng {ratio}"
+            elif r in (0, 1):  # tỷ lệ 0 là B, 1 là A: B là đỉnh của sóng tăng, đáy của sóng giảm
+                name = "đỉnh sóng" if w["up"] == (r == 0) else "đáy sóng"
+            else:
+                name = f"thoái lui {ratio}"
+            out.append((price, name))
+    return sorted(out)
+
+
+@criterion("fib_level", "technical", "method", "Fibonacci tỷ lệ vàng: hỗ trợ – kháng cự",
+           "Mức Fibonacci của sóng gần nhất trong N phiên như chỉ báo Fibonacci của biểu đồ: thoái lui B − tỷ lệ × (B − A), mở rộng "
+           "C + tỷ lệ × (B − A). Hỗ trợ là mức gần nhất dưới giá, kháng cự là mức gần nhất trên giá. Chạm: giá thấp (cao) cách mức "
+           "tối đa X ATR mà đóng cửa không thủng (không vượt). Lời / lỗ = (kháng cự − giá) ÷ (giá − hỗ trợ).",
+           [P("state", "Điều kiện", "choice", "support_touch", options=FIB_STATES),
+            P("levels", "Mức dùng", "choice", "golden", options=FIB_SETS),
+            P("lookback", "Tìm sóng trong N phiên", default=120, min=10, max=250),
+            P("tol", "Chạm / sát: cách tối đa (ATR)", "float", 0.25, 0, 3, 0.05), _within(3),
+            P("ratio", "Lời / lỗ tối thiểu", "float", 2, 0.5, 20, 0.5)],
+           bars=lambda p: p["lookback"], unit="%")
+def _fib_level(s, f, p, ctx):
+    w, a = _fib(s, p["lookback"]), _atr14(s)
+    if w is None or not a:
+        return None, None, "Giá đi ngang" if w is None else "Chưa đủ nến"
+    lv = fib_levels(w, p["levels"])
+    c, lo, hi = s.c[-1], s.l[-1], s.h[-1]
+    A, B = w["a"][1], w["b"][1]
+    where = (B - c) / (B - A) * 100 if B != A else None  # % thoái lui của giá hiện tại trong sóng
+    sup = max((x for x in lv if x[0] <= c), default=None)
+    res = min((x for x in lv if x[0] > c), default=None)
+    head = (f"Sóng {'tăng' if w['up'] else 'giảm'} {vn(A)} → {vn(B)}; "
+            + (f"HT {sup[1]} {vn(sup[0])}" if sup else "không còn hỗ trợ Fibonacci") + "; "
+            + (f"KC {res[1]} {vn(res[0])}" if res else "không còn kháng cự Fibonacci"))
+    st, tol = p["state"], p["tol"] * a
+    if st == "support_touch":
+        hits = [x for x in lv if lo <= x[0] + tol and c >= x[0]]
+        return bool(hits), where, (f"Chạm {max(hits)[1]} {vn(max(hits)[0])}, đóng cửa {vn(c)}; {head}" if hits else head)
+    if st == "resistance_touch":
+        hits = [x for x in lv if hi >= x[0] - tol and c <= x[0]]
+        return bool(hits), where, (f"Chạm {min(hits)[1]} {vn(min(hits)[0])}, đóng cửa {vn(c)} chưa vượt; {head}" if hits else head)
+    if st in ("break_up", "break_down"):
+        up = st == "break_up"
+        for k in range(min(p["within"], len(s) - 1)):
+            t = len(s) - 1 - k
+            before, now = s.c[t - 1], s.c[t]
+            crossed = [x for x in lv if (before <= x[0] < now if up else now < x[0] <= before)]
+            if crossed:
+                x = max(crossed) if up else min(crossed)
+                return True, where, f"{'Vượt lên' if up else 'Thủng'} {x[1]} {vn(x[0])} ({ago(k)}); {head}"
+        return False, where, head
+    if st == "near":
+        near = min(lv, key=lambda x: abs(x[0] - c), default=None)
+        ok = near is not None and abs(near[0] - c) <= tol
+        return ok, where, (f"Cách {near[1]} {vn(near[0])} {vn(abs(near[0] - c) / a, 2)} ATR; {head}" if near else head)
+    if not sup or not res:
+        return False, None, head
+    rr = (res[0] - c) / max(c - sup[0], tol, 1e-9)
+    return rr >= p["ratio"], rr, f"Lời / lỗ {vn(rr, 1)} lần; {head}"
 
 
 # ========== DÒNG TIỀN ==========
@@ -2009,6 +2594,47 @@ PRESETS = [
     {"id": "pa_spring", "category": "Kỹ thuật", "name": "Price Action: quét đáy rồi quay lên",
      "desc": "Râu nến lấy thanh khoản dưới đáy xoay rồi đóng cửa trở lại trong 5 phiên gần nhất.",
      "spec": {"logic": "all", "conditions": [{"id": "pa_sweep", "params": {"direction": "low", "within": 5}}, LIQUID]}},
+    # ---- Ichimoku Trịnh Phát (tài liệu ITP Club; thêm 28/12/2026)
+    {"id": "itp_buy", "category": "Ichimoku Trịnh Phát", "name": "ITP: 5 chiến lược mua",
+     "desc": "Một trong 5 chiến lược mua của tài liệu (như trang Tín hiệu), Chikou thoáng, GTGD ≥ 1 tỷ.",
+     "spec": {"logic": "all", "conditions": [{"id": "ichimoku_tp", "params": {"strategy": "any"}}, LIQUID]}},
+    {"id": "itp_steps_bull", "category": "Ichimoku Trịnh Phát", "name": "ITP: 5 bước đồng thuận tăng",
+     "desc": "Ao sen trên mây, Tenkan trên Kijun, Chikou trên mây và thoáng, giá trên cả hai dao găm và Kijun (đủ 4/4).",
+     "spec": {"logic": "all", "conditions": [{"id": "itp_steps", "params": {"direction": "bull", "min": 4}}, LIQUID]}},
+    {"id": "itp_hotel_buy", "category": "Ichimoku Trịnh Phát", "name": "ITP: Khách sạn, điều chỉnh về Kijun",
+     "desc": "Xu hướng tăng (ao sen trên mây), giá vừa đi xa Kijun ≥ 3 ATR rồi điều chỉnh về chạm Kijun, đóng cửa chưa thủng.",
+     "spec": {"logic": "all", "conditions": [{"id": "itp_hotel", "params": {"state": "up_kijun"}},
+                                             {"id": "itp_trend", "params": {"state": "up"}}, LIQUID]}},
+    {"id": "itp_swords_soon", "category": "Ichimoku Trịnh Phát", "name": "ITP: song kiếm sắp hợp",
+     "desc": "Xu hướng tăng, 2 kiếm sẽ chập trong 5 phiên tới nếu giá đứng yên (định thời gian): chờ phá đỉnh để vào song kiếm.",
+     "spec": {"logic": "all", "conditions": [{"id": "itp_timing", "params": {"state": "swords_merge", "horizon": 5}},
+                                             {"id": "itp_trend", "params": {"state": "up"}}, LIQUID]}},
+    {"id": "itp_weekly_daily", "category": "Ichimoku Trịnh Phát", "name": "ITP đa khung: tuần tăng, ngày vượt mây",
+     "desc": "Xu hướng tuần tăng (ao sen tuần trên mây tuần) và chiến lược Vượt mây ở khung ngày (Chikou vừa vượt mây và ao sen "
+             "trong 3 phiên, không còn dao găm phía trên).",
+     "spec": {"logic": "all", "conditions": [{"id": "itp_weekly", "params": {"state": "trend_up"}},
+                                             {"id": "ichimoku_tp", "params": {"strategy": "cloud", "gate": "no"}}, LIQUID]}},
+    {"id": "itp_exit", "category": "Ichimoku Trịnh Phát", "name": "ITP: tín hiệu bán (loại mã xấu)",
+     "desc": "Một trong 5 chiến lược bán: chạm kháng cự dao găm, song kiếm giảm, chui mây, breakdown, cường độ yếu phía tăng.",
+     "spec": {"logic": "all", "conditions": [{"id": "itp_sell", "params": {"strategy": "any"}}, LIQUID]}},
+    # ---- Tâm lý, Fibonacci (thêm 28/12/2026)
+    {"id": "mood_reversal", "category": "Tâm lý & Fibonacci", "name": "Qua hoảng loạn, Bạch tuộc mở",
+     "desc": "Mã vừa qua hoảng loạn (PSY12 từng ≤ 25 với Ulcer10 > 5 trong 10 phiên, nay PSY trên 25 và Ulcer giảm), Bạch tuộc thắt "
+             "rồi mở trong 5 phiên: đạt cả hai.",
+     "spec": {"logic": "all", "conditions": [{"id": "mood_contrarian", "params": {"state": "panic_ease"}},
+                                             {"id": "bachtuoc", "params": {"state": "squeeze_open", "within": 5}}, LIQUID]}},
+    {"id": "market_panic_dagger", "category": "Tâm lý & Fibonacci", "name": "Thị trường hoảng loạn, mã về dao găm",
+     "desc": "VN-Index hoảng loạn hoặc vừa qua hoảng loạn (ngược dòng tâm lý) và mã chạm hỗ trợ Ichimoku mạnh (dao găm / Kijun "
+             "phẳng, mây dày).",
+     "spec": {"logic": "min", "min_match": 3, "conditions": [  # 2 điều kiện bắt buộc + một trong hai trạng thái thị trường
+         {"id": "market_mood", "params": {"state": "panic"}}, {"id": "market_mood", "params": {"state": "panic_ease"}},
+         {"id": "itp_level", "params": {"state": "at_strong_support"}, "required": True}, LIQUID]}},
+    {"id": "fib_golden_bounce", "category": "Tâm lý & Fibonacci", "name": "Fibonacci: bật lên từ mức tỷ lệ vàng",
+     "desc": "Giá thấp chạm mức Fibonacci tỷ lệ vàng (0,382; 0,618 thoái lui hoặc mở rộng) rồi đóng cửa trên, lời / lỗ tới kháng "
+             "cự Fibonacci kế tiếp ≥ 2.",
+     "spec": {"logic": "all", "conditions": [{"id": "fib_level", "params": {"state": "support_touch", "levels": "golden"}},
+                                             {"id": "fib_level", "params": {"state": "reward_risk", "levels": "all", "ratio": 2}},
+                                             LIQUID]}},
     # ---- Nhóm chỉ báo trên biểu đồ
     {"id": "group_trade", "category": "Nhóm chỉ báo", "name": "Nhóm 1: Trade",
      "desc": "Giá trên mây, RSI 50–70, MFI 50–80, MACD trên Signal, giá trên dải giữa BB: đạt ít nhất 4/5.",
@@ -2100,8 +2726,11 @@ _VOL = {"maLength": "n"}
 INDICATORS = {
     "volume": {"volume_spike": _VOL, "price_volume_up": _VOL, "volume_dry": {}, "volume_avg": _VOL, "value_avg": _VOL,
                "value_last": {}, "value_ratio": {}},
-    "ichimoku-forecast": {"ichimoku": {"tenkan": "tenkan", "kijun": "kijun"}, "dagger": {}, "ichimoku_tp": {}, "entry_dagger": {}},
-    "ichimoku": {"ichimoku": {"tenkan": "tenkan", "kijun": "kijun"}, "dagger": {}},
+    "ichimoku-forecast": {"ichimoku": {"tenkan": "tenkan", "kijun": "kijun"}, "dagger": {}, "ichimoku_tp": {}, "itp_sell": {},
+                          "itp_steps": {}, "itp_trend": {}, "itp_state": {}, "itp_chikou": {}, "itp_level": {}, "itp_hotel": {},
+                          "itp_timing": {}, "itp_weekly": {}, "entry_dagger": {}},
+    "ichimoku": {"ichimoku": {"tenkan": "tenkan", "kijun": "kijun"}, "dagger": {}, "itp_trend": {}, "itp_state": {}, "itp_chikou": {},
+                 "itp_hotel": {}, "itp_timing": {}},
     "rsi": {"rsi_range": _P, "rsi_cross": _P, "divergence": {}},
     "mfi": {"mfi_range": _P, "mfi_cross": _P, "divergence": {}},
     "macd": {"macd_cross": _MACD, "macd_state": _MACD, "macd_zero": _MACD, "divergence": {}},
@@ -2115,11 +2744,13 @@ INDICATORS = {
     "supertrend": {"supertrend": {"period": "period", "factor": "factor"}},
     "rvgi": {"rvgi": _P},
     "vortex": {"vortex": _P},
-    "psy": {"psy": _P, "psy_cross": _P},
-    "ulcer": {"ulcer": {"period": "period", "threshold": "level"}},
+    "psy": {"psy": _P, "psy_cross": _P, "mood_contrarian": {"period": "psy", "upper": "high", "lower": "low"},
+            "market_mood": {"period": "psy", "upper": "high", "lower": "low"}},
+    "ulcer": {"ulcer": {"period": "period", "threshold": "level"}, "mood_contrarian": {"period": "ulcer", "threshold": "level"},
+              "market_mood": {"period": "ulcer", "threshold": "level"}},
     "bachtuoc": {"bachtuoc": {"inner": "inner", "outer": "outer", "trend": "trend"}},
     "smc": {"pa_structure": {}, "pa_sweep": {}, "smc_zone": {}},
-    "fibonacci": {"fib_zone": {"lookback": "lookback"}},
+    "fibonacci": {"fib_level": {"lookback": "lookback"}, "fib_zone": {"lookback": "lookback"}},
 }
 
 

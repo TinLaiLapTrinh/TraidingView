@@ -187,6 +187,26 @@
       ` value="${esc(vnNum.input(value))}"${p.optional ? ' placeholder="bỏ trống"' : ""}>`;
   }
 
+  const advChanged = (c, cond) => c.params.filter((p) => p.advanced && cond.params[p.key] !== p.default).length;
+  const paramLabel = (p, cond, i) =>
+    `<label class="fl-param"><span>${esc(p.label)}</span>${paramInput(p, cond.params[p.key], i)}</label>`;
+
+  /* Tham số thường hiện ngay; ngưỡng tùy chỉnh (advanced, như các ngưỡng ATR của Ichimoku Trịnh Phát) gói trong ô thu gọn để thẻ
+   * điều kiện không dài cả chục ô. Ô tự mở khi có ngưỡng đã đổi khỏi mặc định, để người dùng thấy bộ lọc đang khác bản gốc. */
+  function paramsHtml(c, cond, i) {
+    const basic = c.params.filter((p) => !p.advanced);
+    const adv = c.params.filter((p) => p.advanced);
+    let html = basic.length ? `<div class="fl-params">${basic.map((p) => paramLabel(p, cond, i)).join("")}</div>` : "";
+    if (adv.length) {
+      const changed = advChanged(c, cond);
+      html += `<details class="fl-adv"${changed ? " open" : ""}><summary>Tùy chỉnh ngưỡng (${adv.length})` +
+        ` <span class="fl-dirty" data-adv="${i}"${changed ? "" : " hidden"}>đã đổi ${changed}</span></summary>` +
+        `<div class="fl-params">${adv.map((p) => paramLabel(p, cond, i)).join("")}</div>` +
+        `<button type="button" class="fl-adv-reset" data-reset="${i}">Về mặc định</button></details>`;
+    }
+    return html;
+  }
+
   function renderConds() {
     if (!state.conditions.length) {
       el.conds.innerHTML = '<p class="muted fl-empty">Chưa có điều kiện. Bấm một tiêu chí ở cột trái, chọn một bộ lọc mẫu, hoặc mở bộ lọc đã lưu.</p>';
@@ -200,8 +220,7 @@
         `<strong title="${esc(c.desc)}">${esc(c.label)}</strong>` +
         (showReq ? `<label class="fl-req" title="Mã phải đạt điều kiện này dù chọn 'ít nhất K'"><input type="checkbox" data-req="${i}"${cond.required ? " checked" : ""}> Bắt buộc</label>` : "") +
         `<button type="button" class="fl-x" data-del="${i}" aria-label="Bỏ điều kiện ${esc(c.label)}">✕</button></div>` +
-        (c.params.length ? `<div class="fl-params">${c.params.map((p) =>
-          `<label class="fl-param"><span>${esc(p.label)}</span>${paramInput(p, cond.params[p.key], i)}</label>`).join("")}</div>` : "") +
+        paramsHtml(c, cond, i) +
         `<p class="fl-desc muted">${esc(c.desc)}</p></div>`;
     }).join("");
   }
@@ -616,6 +635,14 @@
       }
     });
     el.conds.addEventListener("click", (e) => {
+      const r = e.target.closest("[data-reset]");
+      if (r) { // trả các ngưỡng tùy chỉnh của điều kiện về mặc định, giữ tham số thường
+        const cond = state.conditions[Number(r.dataset.reset)];
+        for (const p of byId[cond.id].params) if (p.advanced) cond.params[p.key] = p.default;
+        edited();
+        renderConds();
+        return;
+      }
       const b = e.target.closest("[data-del]");
       if (!b) return;
       state.conditions.splice(Number(b.dataset.del), 1);
@@ -639,6 +666,13 @@
           }
           if (v === null) cond.params[p.key] = p.optional ? null : p.default;
           else cond.params[p.key] = p.type === "int" ? Math.round(v) : v;
+        }
+        // Cập nhật nhãn "đã đổi N" tại chỗ: vẽ lại cả thẻ sẽ làm mất ô đang được chọn khi người dùng bấm Tab sang ô kế
+        const badge = p.advanced && el.conds.querySelector(`[data-adv="${t.dataset.i}"]`);
+        if (badge) {
+          const n = advChanged(byId[cond.id], cond);
+          badge.textContent = `đã đổi ${n}`;
+          badge.hidden = !n;
         }
       } else return;
       edited();

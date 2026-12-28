@@ -9,6 +9,7 @@ from flask import Blueprint, Response, current_app, jsonify, request, stream_wit
 
 from .. import db
 from ..services import market_index, sector_index, stock_panel
+from ..services.ai_forecast import NotEnoughData
 from ..services.dnse import BAR_RESOLUTIONS, SECOND_RESOLUTIONS, DnseError
 from ..services.history import HistoryError
 from ..services.tradingview import MARKETS, TradingViewError
@@ -125,13 +126,16 @@ def home_service():
 
 @bp.get("/home/<block>")
 def home_block(block):
-    """GET /api/home/world | market | board | depth | story | events — từng khối của trang chủ, khối nào lỗi nguồn chỉ khối đó báo lỗi.
+    """GET /api/home/world | market | board | depth | story | derivatives | events — từng khối của trang chủ, khối nào lỗi nguồn
+    chỉ khối đó báo lỗi.
 
     world: chỉ số thế giới; market: thống kê từng sàn; board: bản đồ, mã kéo đè, ngành, danh sách nhanh; depth: mức giảm từ đỉnh,
-    độ rộng, khối ngoại, định giá; story: tiêu đề, ô số chính, nhận định theo quy tắc; events: lịch sự kiện.
+    độ rộng, khối ngoại, định giá; story: tiêu đề, ô số chính, nhận định theo quy tắc; derivatives: VN30F1M, OI, khối ngoại trên
+    phái sinh theo phiên (ảnh bản tin); events: lịch sự kiện.
     """
     svc = home_service()
-    blocks = {"world": svc.world, "market": svc.market, "board": svc.board, "depth": svc.depth, "story": svc.story}
+    blocks = {"world": svc.world, "market": svc.market, "board": svc.board, "depth": svc.depth, "story": svc.story,
+              "derivatives": svc.derivatives}
     if block == "events":
         return jsonify(items=svc.events())
     if block not in blocks:
@@ -139,6 +143,27 @@ def home_block(block):
     if block == "board":  # ?watch=VIC,HPG: chỉ gửi giá các mã đang theo dõi, không gửi cả ~1.540 mã
         return jsonify(svc.board([s for s in request.args.get("watch", "").upper().split(",") if s][:200]))
     return jsonify(blocks[block]())
+
+
+@bp.get("/home/mood")
+def home_mood():
+    """GET /api/home/mood — đồng hồ tâm lý thị trường 0–100 của VN30, VNINDEX, MidCap, SmallCap, hai khung Ngắn hạn, Trung hạn
+    (services/market_mood.py). Mỗi đồng hồ: điểm, điểm phiên trước, vùng (Sợ hãi / Trung tính / Hưng phấn), các thành phần kèm
+    cách tính, đường điểm 250 phiên. Lần đầu chưa có số liệu (đang tính từ kho, 1–2 phút) trả 503, trang tự hỏi lại."""
+    return jsonify(current_app.extensions["market_mood"].mood())
+
+
+@bp.get("/home/flow")
+def home_flow():
+    """GET /api/home/flow?range=1Y|3Y|5Y hoặc ?from=2026-06-22&to=2026-12-21 — dòng tiền cộng dồn (tỷ đồng) của VN30,
+    BLUECHIP, MIDCAP, SMALLCAP từ phiên đầu của khoảng chọn. Dòng tiền một phiên = giá trị giao dịch × vị trí giá đóng cửa
+    trong biên độ ngày (services/market_mood.py)."""
+    span = request.args.get("range", "1Y").upper()
+    start, end = request.args.get("from") or None, request.args.get("to") or None
+    for value in (start, end):
+        if value and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError("Ngày phải có dạng YYYY-MM-DD")
+    return jsonify(current_app.extensions["market_mood"].flow(span, start, end))
 
 
 @bp.get("/home/chart/<code>")
@@ -268,18 +293,21 @@ def _rate_bars(item):
 
 @bp.get("/rates/history/<key>")
 def rate_history(key):
-    """GET /api/rates/history/vn-10y — lịch sử một loại lãi suất (đồ thị đường) và thông tin cơ bản.
+    """GET /api/rates/history/vn-10y?resolution=60 — lịch sử một loại lãi suất và thông tin cơ bản.
 
-    points: [{time (unix giây, 00:00 UTC của ngày), value (%/năm)}] tăng dần; step: true thì vẽ bậc thang (chỉ đổi ở ngày
-    công bố); live: có số realtime; source: {name, url}; prev_label: "so với" gì. stats: xem rates.stats. Khóa lạ -> 400;
-    nguồn lỗi -> 502.
+    points: [{time (unix giây, 00:00 UTC của ngày), value (%/năm; DXY: điểm)}] tăng dần, giá thị trường (market) thêm
+    open, high, low; step: true thì vẽ bậc thang (chỉ đổi ở ngày công bố); live: có số realtime; source: {name, url};
+    prev_label: "so với" gì. stats: xem rates.stats (luôn theo nến ngày). resolution: "D" (mặc định) hoặc 15, 60, 240
+    (rates.INTRADAY; chỉ giá thị trường, time là giờ mở nến UTC). Khóa, khung lạ -> 400; nguồn lỗi -> 502.
     """
     from ..services import rates as rt
 
     item = rt.get(key)
+    resolution = rt.check_resolution(item, request.args.get("resolution", "D"))
     # đang có người xem realtime thì ghép số mới nhất (chỉ mã TradingView)
     quote = current_app.extensions["rate_quotes"].quote(item.ticker) if item.ticker else None
-    return jsonify(**rt.history(item, _rate_bars(item), quote))
+    intraday = tv().intraday_history(item.ticker, resolution) if resolution != "D" else None
+    return jsonify(**rt.history(item, _rate_bars(item), quote, resolution, intraday))
 
 
 @bp.get("/rates/omo")
@@ -511,6 +539,7 @@ def history(ticker):
     adjust: 1 (mặc định) = giá điều chỉnh theo cổ tức/thưởng/chia tách; 0 = giá gốc.
         Chỉ có hiệu lực với khung D của cổ phiếu/ETF. Phản hồi có `adjusted` (loại giá thực
         sự trả về) và `adjustable` (có chuyển đổi được hay không).
+    type=stock: người gọi biết chắc là cổ phiếu, khỏi hỏi TradingView loại mã (mã chỉ số trong danh sách cũng không hỏi).
     Khung 60, và khung D của chỉ số, lấy từ DNSE; lỗi hoặc không có mã thì lùi về VNDirect. `source` cho biết nguồn
     thực sự dùng. Chỉ số lấy DNSE vì giá cao, thấp giống AmiBroker của người dùng (chọn ngày 24/12/2026, xem dnse.py).
     Mã chỉ số ngành (NGANH:BDS_TM): xem _sector_history. Chỉ số thị trường (HOSE:VNMIDCAP...): xem _index_history.
@@ -532,11 +561,16 @@ def history(ticker):
         return jsonify(ticker=ticker, resolution=resolution, adjusted=False, adjustable=False, source=result["source"],
                        count=len(result["candles"]), candles=result["candles"])
 
-    # Cần loại mã: chỉ số có đơn vị giá khác và không có cổ tức/chia tách để điều chỉnh. TradingView tra không ra (mã mới niêm
-    # yết TradingView chưa thêm) thì lấy loại mã trong kho: nến vẫn từ DNSE / VNDirect như mọi mã.
+    # Cần loại mã: chỉ số có đơn vị giá khác và không có cổ tức/chia tách để điều chỉnh. type=stock: người gọi biết chắc là
+    # cổ phiếu (ảnh bản tin lấy mã từ bản đồ thị trường), khỏi hỏi TradingView: mỗi lần xuất ảnh hỏi 50 mã, sáng 28/12/2026
+    # TradingView chặn 403 làm thiếu 17/50 mã. TradingView tra không ra (mã mới niêm yết TradingView chưa thêm) thì lấy loại
+    # mã trong kho: nến vẫn từ DNSE / VNDirect như mọi mã.
     from ..services import store
 
-    info = tv().symbol(ticker) or store.listing(ticker)
+    known = request.args.get("type")
+    if known not in (None, "stock"):
+        raise ValueError("type chỉ nhận stock")
+    info = {"type": "stock"} if known else tv().symbol(ticker) or store.listing(ticker)
     if info is None:
         return jsonify(error=f"Không tìm thấy mã {ticker}"), 404
 
@@ -564,6 +598,28 @@ def history(ticker):
         count=len(result["candles"]),
         candles=result["candles"],
     )
+
+
+@bp.get("/forecast/ai/<ticker>")
+def forecast_ai(ticker):
+    """GET /api/forecast/ai/HOSE:HPG[?adjust=1|0] — đường Dự đoán AI (đường tím của Ichimoku dự phóng), khung Ngày.
+
+    Nến lấy qua chính route /api/history (khung D, cùng tham số adjust) để trùng bộ nến biểu đồ đang vẽ, kể cả nguồn lùi
+    dự phòng; phép tính ở services/ai_forecast.py (cùng code trang backtest). Ít hơn ai_forecast.MIN_BARS phiên thì 503.
+    """
+    ticker = _valid_ticker(ticker)
+    if request.args.get("resolution", "D") != "D":
+        raise ValueError("Dự đoán AI chỉ có khung Ngày")
+    resp = current_app.make_response(history(ticker))
+    if resp.status_code != 200:
+        return resp
+    data = resp.get_json()
+    key = f"{ticker}|{int(bool(data.get('adjusted')))}"
+    try:
+        out = current_app.extensions["ai_forecast"].forecast(key, data["candles"])
+    except NotEnoughData as exc:
+        return jsonify(error=str(exc)), 503
+    return jsonify(ticker=ticker, adjusted=data.get("adjusted"), source=data.get("source"), **out)
 
 
 def _sector_history(ticker, code):
@@ -700,6 +756,45 @@ def panel_overview(ticker):
         h.trading_values(symbol, stock_panel.FLOW_DAYS),
     )
     return jsonify(ticker=ticker, source="VNDirect", **data)
+
+
+@bp.get("/panel/financials/<ticker>")
+def panel_financials(ticker):
+    """GET /api/panel/financials/HOSE:PNJ?period=quarter|year — tab Tài chính của thanh Thông tin: 5 quý (hoặc 5 năm) gần nhất
+    của kết quả kinh doanh, cân đối kế toán, lưu chuyển tiền tệ (BCTC VNDirect, đồng), chỉ số tự tính, F-Score, điểm 5 trục và
+    lưới lọc 3 khung thời gian (services/financials.py). Mã chưa có BCTC (ETF, chứng quyền) trả 404."""
+    ticker, _, _ = _panel_stock(ticker)
+    period = request.args.get("period", "quarter")
+    if period not in ("quarter", "year"):
+        raise ValueError("period chỉ nhận quarter hoặc year")
+    try:
+        return jsonify(current_app.extensions["financials"].panel(ticker, annual=period == "year"))
+    except LookupError as exc:
+        return jsonify(error=str(exc)), 404
+
+
+@bp.get("/report/company/<ticker>")
+def company_report(ticker):
+    """GET /api/report/company/HOSE:PNJ — báo cáo phân tích cơ bản dạng slide (PDF 1280×720, tải về máy), số tự tính từ BCTC
+    VNDirect và kho giá (services/company_report.py), in PDF bằng Chrome/Edge chạy ẩn (services/pdf_render.py).
+    ?format=html trả bản HTML (mở bằng trình duyệt rồi in ra PDF). Máy không có Chrome/Edge: 503 kèm lời báo."""
+    from ..services import company_report as report_svc
+    from ..services import pdf_render
+
+    ticker, _, _ = _panel_stock(ticker)
+    try:
+        data = current_app.extensions["financials"].report(ticker)
+    except LookupError as exc:
+        return jsonify(error=str(exc)), 404
+    html = report_svc.render(data)
+    name = report_svc.file_name(data)
+    if request.args.get("format") == "html":
+        return Response(html, mimetype="text/html", headers={"Content-Disposition": f'attachment; filename="{name}.html"'})
+    try:
+        pdf = pdf_render.html_to_pdf(html, current_app.config.get("BROWSER_PATH") or None)
+    except pdf_render.PdfError as exc:
+        return jsonify(error=str(exc), html=f"/api/report/company/{ticker}?format=html"), 503
+    return Response(pdf, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'})
 
 
 @bp.get("/panel/book/<ticker>")
@@ -1182,23 +1277,26 @@ def assistant_chats():
 
 @bp.post("/assistant/chats")
 def assistant_new_chat():
-    """POST /api/assistant/chats {ticker, model, view} — chat mới kèm ngữ cảnh, gửi ngay câu "Phân tích FPT khung Ngày".
+    """POST /api/assistant/chats {ticker, model, view, content?} — chat mới kèm ngữ cảnh, gửi ngay câu hỏi đầu.
 
+    content: câu người dùng tự gõ (chat tự do); bỏ trống trường này thì câu hỏi đầu là "Phân tích FPT khung Ngày".
     view: số liệu ô biểu đồ đang xem (xem clean_view). Trả chat (kèm `context` đã gửi) và hai tin: câu hỏi, câu trả lời
     đang chạy (status running). Theo dõi câu trả lời qua /api/assistant/messages/<id>/stream. 503: chưa có khóa, đang bận.
     """
-    from ..services.assistant import clean_view
+    from ..services.assistant import clean_question, clean_view
 
     body = _json_body()
     ticker = _valid_ticker(str(body.get("ticker") or ""))
     view = clean_view(body.get("view"))
+    content = body.get("content")
+    question = None if content is None else clean_question(content if isinstance(content, str) else "")
     model = body.get("model")
     svc = assistant()
-    svc.pick_model(model)  # báo thiếu khóa, model sai trước khi hỏi TradingView
+    svc.pick_model(model)  # báo thiếu khóa, model sai, câu hỏi trống trước khi hỏi TradingView
     info, note = _assistant_info(ticker)
     market, market_note = _assistant_market(ticker, view)
     return jsonify(svc.start_chat(ticker, view, info=info, info_note=note, model_id=model,
-                                  market=market, market_note=market_note)), 201
+                                  market=market, market_note=market_note, question=question)), 201
 
 
 @bp.get("/assistant/chats/<int:chat_id>")
@@ -1229,10 +1327,15 @@ def assistant_stream(message_id):
 
     Sự kiện `snapshot` {text}: toàn bộ chữ đã có (mở lại luồng giữa chừng thì thay hẳn, không nối); `delta` {text}: phần
     mới; `end`: tin cuối cùng (như /api/assistant/messages/<id>), sau đó trang phải tự đóng luồng. Tin đã xong từ trước
-    thì gửi `end` ngay.
+    thì gửi `end` ngay. Chỉ tin của trang biểu đồ; ô Trợ lý danh mục dùng /api/portfolio/ai/messages/<id>/stream (qua đăng nhập).
     """
+    return assistant_sse(message_id)
+
+
+def assistant_sse(message_id, prefix=None):
+    """Luồng SSE của một tin. prefix: loại chat (assistant.KINDS) được phép đọc, None = chỉ chat trang biểu đồ."""
     svc = assistant()
-    msg = svc.message(message_id)
+    msg = svc.message(message_id, prefix=prefix)
     if msg is None:
         return jsonify(error=f"Không có tin {message_id}"), 404
     job = svc.job(message_id)
