@@ -53,7 +53,7 @@ File có trong danh sách mà bản đồ không nhắc là file mới: đọc n
 | Chỉ báo (công thức) | `docs/cong-thuc-chi-bao-ky-thuat.md`, `js/indicators/core.js`, file chỉ báo, `tests/js/indicators.test.js` |
 | Chỉ báo (vẽ, cài đặt, chú thích) | `js/chart-indicators.js`, `js/indicators/core.js` |
 | Chỉ báo: vị trí, độ đậm, bản lưu | `js/chart-indicators.js` (`PLACES`, `WEIGHTS`, `readList`, `Instance.attach`) |
-| Hàng nút khối lượng, 5 nhóm chỉ báo, bảng ⚙, bảng tương quan | `js/indicators/groups.js` (khai báo), `js/chart-groups.js` (nút, bảng), phần "Khối lượng và các nhóm chỉ báo" trong `js/chart-indicators.js`, `.study*`, `.set*` trong `style.css` |
+| Thanh công cụ (nút thả xuống, nút A), danh sách nhóm chỉ báo, bảng ⚙, bảng tương quan | `.chart-toolbar` trong `symbol.html`, `setDrop` và `syncToolbar` trong `js/history-chart.js`, `.tb-*` trong `style.css`; `js/indicators/groups.js` (khai báo), `js/chart-groups.js` (danh sách, ⚙, bảng), phần "Khối lượng và các nhóm chỉ báo" trong `js/chart-indicators.js`, `.study*`, `.set*` trong `style.css` |
 | Ichimoku | `js/indicators/ichimoku.js` |
 | Dự phóng Ichimoku trên web | `CONTEXT_CLAUDE_CODE.md`, phụ lục của `docs/cong-thuc-chi-bao-ky-thuat.md`, `docs/ly-thuyet-duong-gia-du-phong.md` (kịch bản giá), `docs/ly-thuyet-duong-gia-du-phong.md` (riêng đường giá), `js/indicators/ichimoku-forecast.js`, `drawShapes` trong `js/chart-indicators.js` |
 | Backtest dự phóng | `ichimoku_forecast/mo_phong_backtest.py`, `tests/test_mo_phong_backtest.py` |

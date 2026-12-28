@@ -292,21 +292,33 @@
 
   /* ---------- Gửi ---------- */
 
-  async function startAnalysis() {
+  // Nút "Phân tích <mã>": bản phân tích đủ cấu trúc. Gắn thẳng làm onclick được (không nhận tham số).
+  function startAnalysis() {
+    return startChat(null);
+  }
+
+  /* Chat mới với số liệu biểu đồ đang xem. question null: câu của nút Phân tích; có chữ: câu người dùng tự gõ (chat tự do). */
+  async function startChat(question) {
     if (starting) return;
     starting = true;
     showChat();
+    if (question && input.value.trim() === question) { // bấm Thử lại sau lỗi: câu đã trả về ô nhập thì dọn đi
+      input.value = "";
+      autosize();
+    }
     const t = ticker();
     const view = buildView();
     const label = isSector(t) ? "chỉ số ngành" : t.split(":").pop();
     // Hiện ngay câu hỏi và dấu "đang gõ" trong lúc chờ server dựng ngữ cảnh (TradingView, kho dữ liệu).
     chat = { id: null, ticker: t, title: `${label} · …`, messages: [] };
     chatBox.innerHTML = "";
-    appendMessage({ id: "tmp-q", role: "user", content: `Phân tích ${label}`, status: "done" }, { view });
+    appendMessage({ id: "tmp-q", role: "user", content: question || `Phân tích ${label}`, status: "done" }, { view });
     appendMessage({ id: "tmp-a", role: "assistant", content: "", status: "running", model_name: modelOf(modelSelect.value)?.name });
     syncHead();
+    const body = { ticker: t, model: modelSelect.value, view };
+    if (question) body.content = question;
     try {
-      const data = await post("assistant/chats", { ticker: t, model: modelSelect.value, view });
+      const data = await post("assistant/chats", body);
       chat = data;
       renderChat({ view });
       const reply = data.messages.find((m) => m.role === "assistant");
@@ -314,7 +326,12 @@
     } catch (e) {
       chat = null;
       chatBox.innerHTML = "";
-      appendMessage({ id: "tmp-e", role: "assistant", status: "error", error: e.message, content: "" }, { retry: startAnalysis });
+      appendMessage({ id: "tmp-e", role: "assistant", status: "error", error: e.message, content: "" },
+        { retry: () => startChat(question) });
+      if (question && !input.value) { // trả câu đã gõ về ô nhập, sửa lại hoặc gửi lại được
+        input.value = question;
+        autosize();
+      }
     } finally {
       starting = false;
       syncHead();
@@ -323,7 +340,13 @@
 
   async function send(text) {
     const question = text.trim();
-    if (!question || !chat || !chat.id) return;
+    if (!question || starting) return;
+    if (!chat || !chat.id) { // chưa có chat: câu đầu tiên mở chat mới kèm số liệu biểu đồ
+      input.value = "";
+      autosize();
+      chips.hidden = true;
+      return startChat(question);
+    }
     if (chat.messages.some((m) => m.status === "running")) return say("Trợ lý đang trả lời câu trước, đợi xong rồi hỏi tiếp.");
     input.value = "";
     autosize();
@@ -453,10 +476,11 @@
     if (!historyBox.hidden) sub.textContent = "Lịch sử chat";
     else if (chat && chat.title) sub.textContent = chat.title;
     else sub.textContent = String(ticker()).split(":").pop();
-    input.placeholder = chat && chat.id ? `Hỏi thêm về ${labelOf(chat)}…` : "Hỏi thêm trợ lý…";
+    const viewing = isSector(ticker()) ? "chỉ số ngành này" : String(ticker()).split(":").pop();
+    input.placeholder = chat && chat.id ? `Hỏi thêm về ${labelOf(chat)}…` : `Hỏi trợ lý về ${viewing}…`;
     const running = !!(chat && chat.messages && chat.messages.some((m) => m.status === "running"));
-    sendBtn.disabled = !chat || !chat.id || running || starting;
-    input.disabled = !chat || !chat.id || starting;
+    sendBtn.disabled = running || starting;
+    input.disabled = starting;
     syncOther();
     syncIntro();
   }
@@ -475,7 +499,7 @@
     }
     box.dataset.label = label;
     box.innerHTML = `<span class="ai-avatar">${CANDLES}</span>
-      <p>Trợ lý đọc số liệu của biểu đồ đang xem (nến, chỉ báo, giá realtime) rồi phân tích. Bấm nút dưới đây để bắt đầu.</p>
+      <p>Trợ lý đọc số liệu của biểu đồ đang xem (nến, chỉ báo, giá realtime). Bấm nút dưới đây để phân tích, hoặc gõ câu hỏi bất kỳ vào ô bên dưới.</p>
       <button type="button">${ICON.spark} Phân tích ${esc(label)}</button>`;
     box.querySelector("button").onclick = startAnalysis;
   }
@@ -702,7 +726,7 @@
             <span class="ai-h-preview">${esc((c.preview || "Chưa có câu trả lời").replace(/[#*_`>|]/g, "").slice(0, 140))}</span>
             <span class="ai-h-meta muted">${esc(c.model_name || "")} · ${c.count} tin</span>
           </button></li>`).join("")
-        : `<li class="ai-note">${searchInput.value.trim() ? "Không tìm thấy chat nào." : "Chưa có chat nào. Bấm ✦ để phân tích."}</li>`;
+        : `<li class="ai-note">${searchInput.value.trim() ? "Không tìm thấy chat nào." : "Chưa có chat nào. Bấm ✦ để phân tích, hoặc gõ câu hỏi."}</li>`;
     } catch (e) {
       if (mine !== historySeq) return;
       historyList.innerHTML = `<li class="ai-note bad">${esc(e.message)}</li>`;

@@ -3,11 +3,39 @@
 Mã có dạng NGANH:<CODE>, CODE là tên nhóm bỏ dấu, viết hoa, nối bằng "_" (BĐS_TM -> NGANH:BDS_TM,
 Nước & Môi trường -> NGANH:NUOC_MOI_TRUONG). Không có cho "ETF" và "Khác" vì đó không phải ngành.
 
-Người dùng muốn nến và khối lượng như một mã thường, thêm chỉ báo được, và khớp đồ thị nhóm ngành kiểu AmiBroker mà
-họ đang xem (ảnh ^BDS_TM gửi ngày 23/12/2026). Mức điểm trên trục tung ảnh chỉ là mức chỉ số: dòng "Avg Value" trong
-ảnh đúng bằng giá đóng cửa × "Avg Vol" (4.463.759.872 / 69.264.289 = 64,4453), không phải thước đo sức mạnh.
+Người dùng muốn nến và khối lượng như một mã thường, thêm chỉ báo được, và khớp gần như tuyệt đối hai đồ thị nhóm ngành
+AmiBroker họ gửi (yêu cầu 27/12/2026): ảnh ^BDS_TM (23/12/2026) và ảnh "8300 - Ngan hang" (27/12/2026, 8300 là mã ICB
+của ngành Ngân hàng). Mức điểm trên trục tung ảnh chỉ là mức chỉ số: dòng "Avg Value" trong ảnh ^BDS_TM đúng bằng giá
+đóng cửa × "Avg Vol" (4.463.759.872 / 69.264.289 = 64,4453), không phải thước đo sức mạnh.
 
-Cách tính (dò ngược từ ảnh, cách đo ở dưới). Một quy tắc chung cho mọi nhóm, không có danh sách mã gõ tay:
+Hai ảnh dựng theo hai cách khác nhau (dò ngược bằng trục tung và hoành, cách đo ở dưới), nên có hai cách dựng;
+recipe_of(code) chọn cách của từng nhóm, không có danh sách mã gõ tay:
+
+CAP, mặc định cho mọi nhóm (như ảnh 8300, một bộ chỉ số ngành có hệ thống theo mã ICB):
+- Thành viên: mọi mã active của nhóm niêm yết HOSE, HNX (LISTED_EXCHANGES), có vốn hóa và có nến trong
+  LOOKBACK_DAYS ngày; không lấy UPCOM. Xếp theo vốn hóa giảm dần.
+- Tỉ trọng theo vốn hóa, mỗi mã tối đa WEIGHT_CEILING = 15%: phiên đầu mỗi tháng chia giá trị chỉ số theo vốn hóa
+  lúc đó (số cổ phiếu × giá đóng cửa điều chỉnh phiên trước), mã vượt trần kẹp ở trần, phần dư chia cho các mã còn
+  lại theo vốn hóa (capped_weights). Số cổ phiếu = vốn hóa (bảng fundamentals) / giá đóng cửa mới nhất trong kho.
+  Nhóm có số mã × 15% ≤ 1 (4-6 mã: Họ Vin, Cao su, Cảng biển, Mía đường, Tài chính khác ngày 27/12/2026) thì trần ép
+  thành chia đều; describe() ghi rõ. Cả nhóm chưa có vốn hóa (kho mới) thì lùi về thành viên và cách chia của CORE,
+  describe() ghi "chưa có vốn hóa".
+- Mốc BASE_VALUE ở phiên đầu tiên từ CAP_BASE_TIME (2/1/2020).
+- Đo 27/12/2026 với ảnh 8300, KHÔNG co giãn (mốc 100 ngày 2/1/2020), số in trên tiêu đề ảnh:
+    nến                  ảnh (O H L C)                        tính (O H L C)                   lệch
+    tháng 12/2026        260,309 268,206 240,43 245,612       260,46 268,54 240,11 245,34      +0,06 +0,12 −0,13 −0,11%
+    tuần 30/11-4/12      257,46 268,206 256,105 262,895       259,34 268,54 256,70 263,10      +0,73 +0,12 +0,23 +0,08%
+  Thân 20 nến tuần đọc điểm ảnh (2026) lệch 0,31%, sát mức nhiễu đọc ảnh (0,3-0,5%). 58 giá mở/đóng của 29 nến tháng
+  2021-2026 lệch 2,3%, lệch trung bình theo năm 0,0/+2,9/−2,1/−1,0/+0,6/−0,1% (2021→2026): phần lệch cũ nhiều khả năng
+  do nguồn ảnh dùng số cổ phiếu và thành viên đúng từng thời điểm, còn kho chỉ có số cổ phiếu hiện tại.
+  So các lựa chọn (cùng mốc 2/1/2020, lệch 4 giá tháng 12 / thân nến tuần):
+    trần 14% / 16%: +1,6…+1,8% / −1,5…−1,8%, tuần 1,6% cả hai (trần quyết định mức: 15% là điểm khớp duy nhất)
+    cả 28 mã (thêm UPCOM ABB PCB PGB SGB): −0,16…−0,27%, tuần 0,65%
+    chỉ HOSE: +1,8…+2,8%, tuần 2,9%; 16 mã thanh khoản cùng nhịp (cách CORE): −0,7…−2,6%, tuần 1,7%
+    vốn hóa thuần (không trần): mốc 2020 lệch 12%, dạng đường 1,0-2,9% tùy bộ mã; chia đều 16 mã: dạng 4,1%
+  Ở trần 15%, phiên đầu năm 2020 quy về thang ảnh là 97,9-100,7 với mọi bộ mã thử, nên ảnh đặt mốc 100 ở đó.
+
+CORE, riêng BĐS_TM (RECIPES; như ảnh ^BDS_TM, một chỉ số tự dựng cho nhóm không có trong ICB):
 - Thành viên (choose_members) = mã thanh khoản cao VÀ cùng nhịp với ngành:
   1. liquid_members: giá trị khớp bình quân LIQUID_SESSIONS phiên gần nhất từ LIQUID_VALUE trở lên; nhóm chưa đủ
      MIN_MEMBERS mã thì lấy thêm mã thanh khoản cao nhất.
@@ -18,24 +46,29 @@ Cách tính (dò ngược từ ảnh, cách đo ở dưới). Một quy tắc ch
   Chọn theo dữ liệu hiện tại rồi tính cho cả quá khứ, như một danh mục theo dõi.
   Đối chiếu 23/12/2026: BĐS_TM 11 mã ≥ 20 tỷ, ρ/trung vị: VPI 0,39, NVL 0,61, rồi HDG 0,80 trở lên, nên quy tắc
   ra đúng 9 mã khớp ảnh (trước đây phải gõ tay bỏ NVL, VPI). Ngưỡng 0,7 nằm giữa khoảng trống đó; xê dịch 200-300
-  phiên, tỉ lệ 0,65-0,75 vẫn ra 9 mã. Nhóm khác: Họ Vin bỏ VEF; Ngân hàng bỏ LPB, STB, SSB, NVB; Đầu tư công bỏ
-  HUT (Tasco, nay chủ yếu ô tô) thêm FCN; Phân bón bỏ BFC. Ngưỡng cùng nhịp 0,55: ở 0,5 nhóm Bán lẻ (trung vị 0,52) bỏ
-  PNJ (đi theo giá vàng) để thêm CLX ít thanh khoản; ở 0,45 Hàng không bỏ cả VJC. 26 nhóm trung vị dưới 0,55 (Du
-  lịch, Dược, Khoáng sản...) không lọc vì các mã vốn không đi cùng nhau.
+  phiên, tỉ lệ 0,65-0,75 vẫn ra 9 mã. (Trước 27/12/2026 mọi nhóm dựng kiểu này: Họ Vin bỏ VEF; Ngân hàng bỏ LPB,
+  STB, SSB, NVB; Đầu tư công bỏ HUT thêm FCN; Phân bón bỏ BFC; 26 nhóm trung vị dưới 0,55 không lọc.)
 - Tỉ trọng đều: phiên đầu mỗi tháng chia đều giá trị chỉ số cho các mã đã có giá, trong tháng mỗi phần trôi theo giá
-  mã đó (mua giữ). Phiên t thay đổi bằng Σ phần_i × giá_t / đóng cửa_{t-1}, làm riêng cho giá mở, cao, thấp, đóng.
-  Người dùng thử tỉ trọng theo vốn hóa (23/12/2026) rồi yêu cầu trục tung khớp ảnh, nên quay về tỉ trọng đều. Dò
-  ngược theo mức tuyệt đối trên trục tung (mốc 100, không co giãn), BĐS_TM 9 mã, trọng số ∝ vốn hóa^α:
-  α = 0 (đều) lệch đóng cửa ngày 6-12/2026 1,5%, mốc tiêu đề 1,1%, đáy T10 64,35 / đỉnh T11 76,20 / 18/12 64,24
-  (ảnh ≈ 64 / ≈ 76 / 64,4453); α = 0,5 lệch 3,7% và 2,4%; α = 1 (vốn hóa thuần) lệch 6,6% và 5,3%, ra 60,8 / 71,4 / 60,2.
-  Bộ 9 trọng số tự do dò trên dữ liệu trước 9/2026 đổi hẳn so với dò trên cả kỳ (KDH 16% -> 1%, HDC 1% -> 12%) và
-  chấm trên 9-12/2026 kém tỉ trọng đều (đóng cửa ngày 2,4% so với 0,7%, phiên 18/12 3,0% so với 0,3%), tức chỉ khớp
-  nhiễu; vốn hóa lệch 6,3% và 6,8%. Vốn hóa thấp hơn vì số cổ phiếu cố định nên ở mốc 2/1/2024 PDR, DIG nặng 17%, 13%
-  (giá lúc đó cao) rồi giảm 55-58%, còn TCH là mã duy nhất tăng (+22%) chỉ nặng 7%; chia đều mỗi mã 11%.
-- Giá điều chỉnh (giá gốc khớp ảnh kém hơn).
-- Mốc BASE_VALUE điểm ở phiên đầu tiên từ BASE_TIME (2/1/2024): quy về thang của ảnh, chỉ số đúng 100,3 ở phiên này,
-  nên nhiều khả năng ảnh đặt mốc 100 đầu năm 2024. Trục số vì vậy gần trùng ảnh (đóng cửa 18/12/2026: 64,24, ảnh
-  64,4453). Nhóm có dữ liệu bắt đầu sau mốc thì phiên đầu tiên là BASE_VALUE.
+  mã đó (mua giữ).
+- Mốc BASE_VALUE ở phiên đầu tiên từ CORE_BASE_TIME (2/1/2024): quy về thang của ảnh, chỉ số đúng 100,3 ở phiên này.
+- Đo lại 27/12/2026, không co giãn: ngày 18/12/2026 lệch −0,10/−0,01/−0,14/−0,32% (O H L C), tuần 23-27/2/2026
+  +1,0/+0,9/+0,7/+0,5%, tháng 2/2026 +1,8/+1,2/+1,3/+0,5%. Cách CAP không khớp ảnh này: 9 mã vốn hóa trần 15% đúng
+  hình dạng hơn (12 số tiêu đề lệch 0,45% sau co giãn, chia đều 0,63%) nhưng mức tuyệt đối thấp hơn ảnh 3,1-4,3%
+  và không có ngày mốc tròn nào cho 100; bộ mã của CAP (64 mã HOSE, HNX) lệch dạng 5,7%, cả nhóm 7,2%.
+  Rà từng mã BĐS_TM (thêm/bớt một mã vào 9 mã): bớt KDH, DXG, TCH, CEO làm lệch tăng; thêm VPI +1,69, KOS +1,49,
+  SJS +1,26, NVL +0,39 điểm %; thêm/bớt các mã khác đổi dưới 0,25, trong mức nhiễu.
+
+Chung:
+- Giá điều chỉnh (giá gốc khớp ảnh kém hơn). Giá làm tròn DECIMALS = 2 số lẻ; mức thấp nhất từ 2013 của 39 nhóm
+  (27/12/2026) là 3,73 điểm (Hàng không), bước 0,01 vẫn dưới 0,3%.
+- Khối lượng: tổng khối lượng các mã thành viên. Chưa khớp ảnh: tháng 12/2026 ảnh 8300 ghi 2,56 tỷ cổ phiếu, 24 mã
+  cộng 4,60 tỷ (kho gồm cả thỏa thuận, có thể nguồn ảnh chỉ tính khớp lệnh); ảnh ^BDS_TM lại cao hơn 9 mã khoảng
+  13-17 triệu mỗi phiên (dưới đây). Khối lượng không ảnh hưởng giá chỉ số.
+
+Cách đo ảnh 8300 (27/12/2026, khung Tháng và Tuần, nến cuối tuần 21-25/12/2026): số chính xác lấy từ tiêu đề (nến
+tháng 12 và nến tuần 30/11-4/12 đang chọn, bảng trên). Thân nến giảm đọc theo điểm ảnh: khung Tháng giá = 380 −
+(y − 81) / 1,85, tháng 12/2026 ở x = 657, 6,635 điểm ảnh một tháng (đọc ra 260,27/245,68, tiêu đề 260,309/245,612);
+khung Tuần giá = 320 − (y − 112,5) / 2,0167, tuần cuối ở x = 1187, 6,335 điểm ảnh một tuần.
 
 Cách đo (23/12/2026, ảnh ^BDS_TM gồm ba khung Ngày, Tuần, Tháng). Nến cuối của ảnh là phiên 18/12/2026, không phải ngày
 23/12 ở con trỏ: giá mở/cao/thấp/đóng so với phiên trước +0,40/+0,94/−2,21/−1,81% của 9 mã khớp tiêu đề ảnh
@@ -45,8 +78,8 @@ Cách đo (23/12/2026, ảnh ^BDS_TM gồm ba khung Ngày, Tuần, Tháng). Nế
 - Tháng 2/2026 O 101,459 H 103,337 L 95,1841 C 98,1117 (−3,2%): lệch +1,8/+1,2/+1,3/+0,5%, đổi tháng −4,5%.
 - Tỉ số đóng cửa 27/2/2026 / 18/12/2026 lệch +0,8% với tỉ trọng đều (chia lại mỗi phiên +0,1%, vốn hóa +2,1%, cộng giá
   +2,3%).
-Theo vốn hóa (đo có co giãn về ảnh, cùng 9 mã): lệch nến tháng 3,1% → 4,4%, tỉ số dài hạn +0,8% → +2,1%; từ 2/1/2024
-thấp hơn tỉ trọng đều 6,6% (lúc xa nhất 8,3%). Các số đo dưới đây là của tỉ trọng đều.
+Theo vốn hóa thuần (đo có co giãn về ảnh, cùng 9 mã): lệch nến tháng 3,1% → 4,4%, tỉ số dài hạn +0,8% → +2,1%; từ
+2/1/2024 thấp hơn tỉ trọng đều 6,6% (lúc xa nhất 8,3%). Các số đo dưới đây (23/12/2026) là của tỉ trọng đều.
 Đọc điểm ảnh khung Ngày (6-12/2026): màu 124 cột khối lượng và đóng cửa 54 nến giảm (8,633 điểm ảnh một điểm):
 lệch log 1,30% (bỏ 10% phiên đọc nhầm), khớp tăng giảm 90%. 11 mã ≥ 20 tỷ lệch 2,2%; bỏ NVL và VPI (đi ngược nhóm:
 NVL +3,6%, VPI +3,4% khi nhóm −25% tháng 7/2026) còn 9 mã. Thêm/bớt mã khác chỉ đổi dưới 0,4%, trong mức nhiễu.
@@ -63,7 +96,6 @@ khớp mã nào trên sàn (NVL bị loại: phiên 9/10/2026 NVL khớp 73 tri�
 - Mã chỉ tham gia từ phiên thứ hai có nến (cần giá đóng cửa trước); phiên không có nến (không khớp lệnh) coi như
   đứng giá. Cao/thấp là trung bình % cao/thấp của từng mã (các mã không đạt đỉnh cùng lúc nên dải cao-thấp
   rộng hơn thật một chút), rồi nới để luôn chứa giá mở và đóng cửa.
-- Khối lượng: tổng khối lượng các mã thành viên (cổ phiếu, đã điều chỉnh như nến trong kho).
 - Nguồn là nến ngày giá điều chỉnh trong kho, nên chỉ có khung Ngày (Tuần, Tháng do biểu đồ gộp), không có nến
   phút/giờ và không chạy realtime: phiên đang giao dịch chỉ hiện sau khi kho nạp nến cuối ngày và chỉ số được tính
   lại (bảng sectors, sector_candles; tự chạy sau bước nạp nến hằng ngày, hoặc `flask refresh-sectors`).
@@ -89,8 +121,15 @@ from .indicators import sma
 
 EXCHANGE = "NGANH"  # phần trước dấu hai chấm của mã chỉ số ngành
 BASE_VALUE = 100.0  # điểm của phiên mốc
-BASE_TIME = calendar.timegm((2024, 1, 2, 0, 0, 0))  # phiên mốc: phiên đầu tiên từ ngày này (khớp ảnh ^BDS_TM, docstring)
-DECIMALS = 4  # số lẻ của nến: mốc 2024 nên năm 2013 chỉ còn vài điểm, làm tròn 2 số lẻ sẽ thành bậc thang
+DECIMALS = 2  # số lẻ của nến (người dùng yêu cầu 27/12/2026, như ảnh mẫu); mức thấp nhất từ 2013 các nhóm, xem docstring
+# Hai cách dựng, mỗi cách khớp một ảnh mẫu (docstring). Nhóm nào dựng cách nào: RECIPES, còn lại là CAP.
+CAP = "cap"  # gia quyền vốn hóa mọi mã niêm yết của nhóm, như ảnh "8300 - Ngan hang"
+CORE = "core"  # chia đều các mã thanh khoản cao cùng nhịp ngành, như ảnh ^BDS_TM
+RECIPES = {"BDS_TM": CORE}
+LISTED_EXCHANGES = ("HOSE", "HNX")  # cách CAP chỉ lấy mã niêm yết, không lấy UPCOM: khớp ảnh 8300 nhất (docstring)
+WEIGHT_CEILING = 0.15  # cách CAP: tỉ trọng tối đa của một mã mỗi lần chia lại (ảnh 8300: 14% hay 16% lệch hẳn)
+CAP_BASE_TIME = calendar.timegm((2020, 1, 2, 0, 0, 0))  # cách CAP: mốc 100 ở phiên đầu tiên từ ngày này (ảnh 8300)
+CORE_BASE_TIME = calendar.timegm((2024, 1, 2, 0, 0, 0))  # cách CORE: mốc 100 ở phiên đầu tiên từ ngày này (ảnh ^BDS_TM)
 # Giây giữ bản trong RAM. Hết hạn thì đọc lại bảng sectors (~30 ms), nên lệnh refresh-sectors chạy ở tiến trình
 # khác thì trang có số mới sau tối đa chừng này.
 CACHE_TTL = 300
@@ -258,23 +297,48 @@ def _month(t):
     return time.gmtime(t)[:2]  # (năm, tháng) của nến ngày (00:00 UTC)
 
 
-def composite_candles(bars, weights=None, base=BASE_VALUE, anchor=BASE_TIME):
+def capped_weights(caps, ceiling=WEIGHT_CEILING):
+    """{mã: tỉ trọng, tổng 1} theo `caps` ({mã: vốn hóa > 0}), không mã nào quá `ceiling`.
+
+    Mã vượt trần bị kẹp ở trần, phần dư chia cho các mã còn lại theo vốn hóa; lặp lại vì chia xong có thể thêm mã vượt.
+    Số mã × trần ≤ 1 thì không đủ chỗ cho trần: chia đều."""
+    caps = {s: c for s, c in caps.items() if c and c > 0}
+    if not caps:
+        return {}
+    if ceiling * len(caps) <= 1:
+        return {s: 1 / len(caps) for s in caps}
+    fixed = set()
+    while True:
+        free = {s: c for s, c in caps.items() if s not in fixed}
+        room = 1 - ceiling * len(fixed)
+        total = sum(free.values())
+        over = {s for s, c in free.items() if c / total * room > ceiling + 1e-12}
+        if not over:  # mã cuối cùng không bao giờ vượt: room = 1 - trần × (n-1) < trần khi trần × n > 1
+            return {**{s: ceiling for s in fixed}, **{s: c / total * room for s, c in free.items()}}
+        fixed |= over
+
+
+def composite_candles(bars, weights=None, base=BASE_VALUE, anchor=CAP_BASE_TIME, shares=None, ceiling=WEIGHT_CEILING):
     """Nến ngày của chỉ số ngành từ nến các mã, xem docstring đầu file.
 
     bars: {mã: {time: (open, high, low, close, volume)}}.
-    weights: {mã: tỉ trọng}, bỏ trống = đều. Mã có tỉ trọng 0 hoặc không có trong weights thì không vào chỉ số
-    (khối lượng cũng không cộng).
+    shares: {mã: số cổ phiếu}: tỉ trọng theo vốn hóa = số cổ phiếu × giá đóng cửa phiên trước, kẹp trần `ceiling`
+    (capped_weights). Không có shares thì dùng weights: {mã: tỉ trọng cố định}, bỏ trống = đều. Mã có tỉ trọng
+    (hoặc số cổ phiếu) 0 hoặc không có trong đó thì không vào chỉ số (khối lượng cũng không cộng).
     Phiên đầu mỗi tháng chia lại giá trị chỉ số theo tỉ trọng cho các mã đã có giá; trong tháng mỗi phần trôi theo giá
     của mã đó (mua giữ). Mã mới có giá vào từ tháng sau. Giá đóng cửa của phiên đầu tiên từ `anchor` là `base`
     (dữ liệu kết thúc trước `anchor` thì phiên đầu tiên là `base`).
-    Trả danh sách nến {time, open, high, low, close, volume}."""
+    Trả danh sách nến {time, open, high, low, close, volume}, giá làm tròn DECIMALS số lẻ."""
     clean = {}  # bỏ nến có giá đóng cửa hỏng: coi như phiên đó không có nến
     for sym, by in bars.items():
         good = {t: bar for t, bar in by.items() if bar[3] and bar[3] > 0}
         if good:
             clean[sym] = good
-    weights = weights or {sym: 1.0 for sym in clean}
-    clean = {s: by for s, by in clean.items() if weights.get(s)}  # mã không có tỉ trọng: bỏ hẳn
+    if shares is None:
+        weights = weights or {sym: 1.0 for sym in clean}
+        clean = {s: by for s, by in clean.items() if weights.get(s)}  # mã không có tỉ trọng: bỏ hẳn
+    else:
+        clean = {s: by for s, by in clean.items() if (shares.get(s) or 0) > 0}
     timeline = sorted({t for by in clean.values() for t in by})
     last = {}  # mã -> giá đóng cửa gần nhất
     hold = {}  # mã -> phần giá trị chỉ số đang nằm ở mã đó
@@ -283,7 +347,10 @@ def composite_candles(bars, weights=None, base=BASE_VALUE, anchor=BASE_TIME):
     out = []
     for t in timeline:
         if _month(t) != month or not hold:
-            parts = {s: weights[s] for s in clean if s in last and weights[s] > 0}
+            if shares is None:
+                parts = {s: weights[s] for s in clean if s in last and weights[s] > 0}
+            else:
+                parts = capped_weights({s: shares[s] * last[s] for s in clean if s in last}, ceiling)
             total = sum(parts.values())
             if total > 0:
                 hold = {s: level * w / total for s, w in parts.items()}
@@ -323,6 +390,30 @@ def composite_candles(bars, weights=None, base=BASE_VALUE, anchor=BASE_TIME):
     ]
 
 
+def recipe_of(code):
+    """Cách dựng chỉ số của nhóm `code`: CORE nếu nhóm có trong RECIPES, còn lại CAP."""
+    return RECIPES.get(code, CAP)
+
+
+def _date(t):
+    g = time.gmtime(t)
+    return f"{g.tm_mday}/{g.tm_mon}/{g.tm_year}"
+
+
+def describe(code, data):
+    """Câu mô tả cách dựng thực tế của một nhóm cho đầu trang (không lùi về chia đều trong im lặng)."""
+    n = len(data["members"])
+    if recipe_of(code) == CORE:
+        return f"{n} mã thanh khoản cao cùng nhịp ngành, tỉ trọng đều, mốc 100 ngày {_date(CORE_BASE_TIME)}"
+    base = f"mốc 100 ngày {_date(CAP_BASE_TIME)}"
+    if not data["market_cap"]:
+        return f"{n} mã thanh khoản cao cùng nhịp ngành, tỉ trọng đều (chưa có vốn hóa), {base}"
+    listed = f"{n} mã niêm yết {', '.join(LISTED_EXCHANGES)}"
+    if n * WEIGHT_CEILING <= 1:
+        return f"{listed}, tỉ trọng đều (ít mã, trần {WEIGHT_CEILING:.0%} mỗi mã), {base}"
+    return f"{listed}, gia quyền vốn hóa (trần {WEIGHT_CEILING:.0%} mỗi mã), {base}"
+
+
 def _r2(v):
     return None if v is None else round(v, 2)
 
@@ -331,15 +422,16 @@ def _last(values):
     return _r2(values[-1] if values else None)
 
 
-def _group_caps(name):
-    """{symbol: vốn hóa (đồng) hoặc None} của các mã active thuộc nhóm `name`."""
-    return dict(
-        db.session.execute(
-            select(Symbol.symbol, Fundamental.market_cap)
+def _group_symbols(name):
+    """{symbol: (sàn, vốn hóa (đồng) hoặc None)} của các mã active thuộc nhóm `name`."""
+    return {
+        sym: (exchange, cap)
+        for sym, exchange, cap in db.session.execute(
+            select(Symbol.symbol, Symbol.exchange, Fundamental.market_cap)
             .outerjoin(Fundamental, Fundamental.ticker == Symbol.ticker)
             .where(Symbol.active.is_(True), Symbol.group_name == name)
-        ).all()
-    )
+        )
+    }
 
 
 def _latest(symbols):
@@ -385,8 +477,8 @@ class SectorIndexService:
             if row is not None and row.name == name:
                 data = self._read(row)
             else:
-                caps = _group_caps(name)
-                data = self._save(code, name, caps, _latest(caps))
+                group = _group_symbols(name)
+                data = self._save(code, name, group, _latest(group))
             self._cache[code] = (now + self._ttl, data)
             return data
 
@@ -398,8 +490,8 @@ class SectorIndexService:
             if name is None:
                 raise ValueError(f"Không có nhóm ngành {code!r}")
             with self._locks[code]:
-                caps = _group_caps(name)
-                data = self._save(code, name, caps, _latest(caps))
+                group = _group_symbols(name)
+                data = self._save(code, name, group, _latest(group))
                 self._cache[code] = (time.monotonic() + self._ttl, data)
             out.append((code, len(data["members"]), len(data["candles"])))
         return out
@@ -417,9 +509,9 @@ class SectorIndexService:
         ]
         return {"name": row.name, "members": row.members.split(), "market_cap": row.market_cap, "candles": candles}
 
-    def _save(self, code, name, caps, last):
+    def _save(self, code, name, group, last):
         """Tính rồi ghi đè bản lưu của nhóm (xóa nến cũ trước: công thức hoặc thành viên đổi thì phiên đầu cũng đổi)."""
-        data = self._build(name, caps, last)
+        data = self._build(code, name, group, last)
         db.session.execute(delete(SectorCandle).where(SectorCandle.code == code))
         store._bulk_upsert(
             SectorCandle.__table__,
@@ -433,27 +525,43 @@ class SectorIndexService:
         return data
 
     @staticmethod
-    def _build(name, caps, last):
-        members, bars = [], {}
+    def _build(code, name, group, last):
+        """Thành viên và nến chỉ số của một nhóm theo cách dựng của nhóm (recipe_of, docstring).
+
+        group: {symbol: (sàn, vốn hóa)} như _group_symbols; last: nến mới nhất của nhóm trong kho (None = chưa có nến)."""
+        caps = {sym: cap for sym, (_, cap) in group.items()}
+        recipe = recipe_of(code)
+        members, bars, shares = [], {}, {}
         if last is not None:
             # Hai bước: chọn mã theo khoảng một năm gần nhất, rồi mới đọc cả lịch sử của riêng các mã được chọn.
             recent = {}
             for sym, t, c, v in db.session.execute(
                 select(Candle.symbol, Candle.time, Candle.close, Candle.volume)
-                .where(Candle.symbol.in_(list(caps)), Candle.time >= last - LOOKBACK_DAYS * 86400)
+                .where(Candle.symbol.in_(list(group)), Candle.time >= last - LOOKBACK_DAYS * 86400)
             ):
                 recent.setdefault(sym, {})[t] = (c, v)
-            members = choose_members(recent)
+            listed = [s for s in recent if caps.get(s) and group[s][0] in LISTED_EXCHANGES]
+            if recipe == CAP and listed:
+                for sym in listed:
+                    close = recent[sym][max(recent[sym])][0]
+                    if close and close > 0:
+                        shares[sym] = caps[sym] / close  # vốn hóa / giá mới nhất: giá điều chỉnh × số này = vốn hóa lúc đó
+                members = sorted(shares, key=lambda s: -caps[s])  # nặng trước
+            else:
+                # Cách CORE; nhóm CAP mà chưa mã niêm yết nào có vốn hóa (kho mới, chưa nạp fundamentals) cũng lùi về
+                # đây, describe() ghi rõ.
+                members = choose_members(recent)
             for sym, t, o, h, l, c, v in db.session.execute(
                 select(Candle.symbol, Candle.time, Candle.open, Candle.high, Candle.low, Candle.close, Candle.volume)
                 .where(Candle.symbol.in_(members))
             ):
                 bars.setdefault(sym, {})[t] = (o, h, l, c, v)
+        anchor = CORE_BASE_TIME if recipe == CORE else CAP_BASE_TIME
         return {
             "name": name,
             "members": members,
             "market_cap": sum(caps[s] or 0 for s in members) or None,
-            "candles": composite_candles(bars) if members else [],
+            "candles": composite_candles(bars, shares=shares or None, anchor=anchor) if members else [],
         }
 
     def history(self, code, start=None, end=None):
@@ -484,8 +592,7 @@ class SectorIndexService:
             "exchange": EXCHANGE,
             "type": "index",
             "currency": None,
-            "description": f"Chỉ số nhóm ngành {data['name']} · {len(data['members'])} mã thanh khoản cao cùng nhịp ngành, "
-                           "tỉ trọng đều",
+            "description": f"Chỉ số nhóm ngành {data['name']} · {describe(code, data)}",
             "members": data["members"],
             "time": last.get("time"),
             "price": _r2(last.get("close")),

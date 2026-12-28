@@ -3,6 +3,8 @@
 Thiết kế người dùng chốt 26/12/2026: tab Từng khách (sửa trực tiếp từng mã), tab Tổng hợp (mỗi mã một dòng, ghi chú riêng),
 cột phải Việc cần xử lý. Cột Tín hiệu của mỗi mã chấm theo giá đóng cửa ngày trong kho nến (cùng nguồn với các chức năng khác):
 thủng giá cắt lỗ, thủng hỗ trợ, tín hiệu phụ, vượt đỉnh (services/portfolio.py tính). Người dùng bỏ bộ lọc tín hiệu 26/12/2026.
+28/12/2026 thêm theo ảnh mẫu bảng PMS/RMS: tiền hai tiểu khoản, NAV, Heat, khung hạn mức, sổ lệnh Mua/Bán, hàng về T+2.5, ảnh
+chụp NAV mỗi ngày, chế độ thị trường theo VNINDEX (services/portfolio_risk.py tính).
 
 Tham số chỉ báo lấy đúng như các nhóm chỉ báo người dùng đã cài (static/js/indicators/groups.js, người dùng yêu cầu
 25/12/2026): đổi tham số ở groups.js thì đổi cả ở đây. Giá là đồng, % là 0–100.
@@ -72,3 +74,59 @@ POSITION_NOTE_MAX = 500
 LOGIN_HOURS = 12  # phiên đăng nhập hết hạn sau 12 giờ
 LOGIN_MAX_FAILS = 5  # sai 5 lần trong 15 phút thì khóa 15 phút
 LOGIN_LOCK_MINUTES = 15
+
+# ---------- Tiền, NAV, rủi ro (services/portfolio_risk.py; người dùng chốt 28/12/2026 theo ảnh mẫu bảng PMS/RMS) ----------
+# Hai tiểu khoản cổ phiếu, chưa làm phái sinh. Tiền và dư nợ người dùng nhập tay; lệnh Mua/Bán tự trừ, cộng tiền tiểu khoản.
+ACCOUNT_NORMAL = "thuong"
+ACCOUNT_MARGIN = "margin"
+ACCOUNTS = ((ACCOUNT_NORMAL, "TK thường"), (ACCOUNT_MARGIN, "TK margin"))
+ACCOUNT_NAMES = dict(ACCOUNTS)
+# Sức mua TK margin = NAV tiểu khoản ÷ tỷ lệ ký quỹ ban đầu − giá trị cổ phiếu đang giữ. 50% là mức phổ biến (vay 1 đồng trên
+# 1 đồng vốn, ảnh mẫu: NAV 1,5 tỷ → sức mua 3 tỷ). Công ty chứng khoán cho vay theo từng mã nên sức mua thật có thể thấp hơn.
+MARGIN_INITIAL_PCT = 50
+LOT = 100  # lô chẵn HOSE, HNX, UPCoM: khối lượng gợi ý làm tròn xuống bội số 100
+
+# Hàng về T+2.5: mua ngày T thì bán được từ phiên chiều (13:00 giờ Việt Nam) của ngày giao dịch thứ 2 sau T. Đếm ngày thứ Hai
+# tới thứ Sáu, KHÔNG trừ ngày nghỉ lễ (kho chưa có lịch nghỉ): quanh Tết, 30/4, 2/9 hàng về muộn hơn số trang hiện.
+SETTLE_DAYS = 2
+SETTLE_HOUR = 13
+
+TRADE_SIDES = (("mua", "Mua"), ("ban", "Bán"))
+TRADE_NOTE_MAX = 200
+TRADES_SHOWN = 200  # lệnh gần nhất của mỗi khách gửi về trang (sổ lệnh); Winrate, Profit factor vẫn tính trên mọi lệnh
+
+# Khung hạn mức rủi ro: người dùng sửa ở tab Rủi ro & hiệu suất, lưu ở instance/portfolio_limits.json, dùng chung mọi khách.
+# Mặc định lấy đúng ảnh mẫu người dùng gửi 28/12/2026 (4% mỗi lệnh, Heat 10%, một mã 20%, một ngành 20%). Tài liệu
+# docs/quan-tri-danh-muc-knowledge-base.md gợi ý thấp hơn (1% mỗi lệnh, tổng rủi ro mở 6%): người dùng tự chỉnh.
+LIMIT_FIELDS = (  # (khóa, tên, mặc định, nhỏ nhất, lớn nhất), đơn vị % NAV
+    ("risk_pct", "% rủi ro mỗi lệnh", 4.0, 0.1, 20.0),
+    ("heat_pct", "Trần Heat", 10.0, 0.5, 100.0),
+    ("symbol_pct", "Trần một mã", 20.0, 1.0, 100.0),
+    ("sector_pct", "Trần một ngành", 20.0, 1.0, 100.0),
+)
+LIMIT_DEFAULTS = {key: default for key, _, default, _, _ in LIMIT_FIELDS}
+LIMITS_FILE = "portfolio_limits.json"
+
+# Chế độ thị trường theo tín hiệu VNINDEX, chấm bằng đúng luật của trang (services/portfolio.technical), người dùng chọn
+# 28/12/2026. (mã, tên, hệ số nhân % rủi ro mỗi lệnh): Phòng thủ khóa mua mới (hệ số 0).
+REGIME_DEFENSE, REGIME_CAUTION, REGIME_NORMAL = "phong_thu", "than_trong", "binh_thuong"
+REGIMES = ((REGIME_DEFENSE, "Phòng thủ", 0.0), (REGIME_CAUTION, "Thận trọng", 0.5), (REGIME_NORMAL, "Bình thường", 1.0))
+REGIME_OF_LEVEL = {LEVEL_BROKEN: REGIME_DEFENSE, LEVEL_WATCH: REGIME_CAUTION, LEVEL_BREAKOUT: REGIME_NORMAL,
+                   LEVEL_HOLD: REGIME_NORMAL}
+INDEX_SYMBOL = "VNINDEX"  # nến ngày VNDirect (services/history.py), điểm, không nhân 1000
+INDEX_TTL = 1800  # giây: giữ nến VNINDEX 30 phút (cùng INDEX_TTL của bộ lọc)
+
+# Hiệu suất từ ảnh chụp NAV mỗi ngày (client_nav_snapshots). Sửa tay tiền, dư nợ, khối lượng coi như nạp/rút (dòng tiền), không
+# tính là lãi lỗ; chỉ giá đổi và lệnh Mua/Bán tạo ra lãi lỗ.
+TRADING_DAYS_YEAR = 252
+MIN_RETURNS = 20  # dưới 20 phiên lợi nhuận thì chưa tính Sharpe, Sortino (quá ít số, kết quả nhảy lung tung)
+RISK_FREE_PCT = 0.0  # %/năm trừ khỏi lợi nhuận khi tính Sharpe, Sortino; 0 = không trừ (bản đơn giản)
+
+# ---------- Ô Trợ lý danh mục (services/portfolio_ai.py, người dùng yêu cầu 27/12/2026) ----------
+# Từ 28/12/2026 trần một mã, một ngành lấy từ khung hạn mức rủi ro (LIMIT_FIELDS, người dùng chỉnh được), tỷ trọng tính trên NAV
+# (tiền + cổ phiếu − dư nợ). Phần mềm so trần, AI chỉ giải thích.
+AI_MAX_CLIENTS = 40  # khách in vào ngữ cảnh khi hỏi toàn bộ danh mục (gấp trước); quá thì ghi số khách bị lược
+AI_MAX_SYMBOLS = 60  # mã in vào bảng toàn bộ danh mục (tỷ trọng lớn trước)
+AI_MAX_SECTORS = 8  # ngành in ra, lớn trước
+AI_RECENT_CHATS = 15  # lịch sử hỏi đáp hiện trong ô
+AI_SMALL_INT = 10  # dò số trong câu trả lời: số nguyên tới 10 không kèm % (thứ tự mục, "2 câu", T+2) không đánh dấu

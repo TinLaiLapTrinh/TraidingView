@@ -144,6 +144,11 @@ HISTORY_BARS = 10000  # đủ cho mọi mã đang dùng; phản hồi lớn nh�
 HISTORY_CACHE_TTL = 300  # giây: lịch sử ít đổi, mở lại trang hoặc thêm đường so sánh không phải gọi lại
 HISTORY_TIMEOUT = 20  # giây cho cả lần lấy (mở kết nối, chờ đủ nến)
 WS_MAX_SIZE = 8 * 2 ** 20  # byte: một khung có thể chứa cả 10.000 nến
+# Nến trong ngày (intraday_history, khung 15 phút, 1 giờ, 4 giờ của trang Lãi suất). Đo ngày 27/12/2026, 3.000 nến mỗi lần:
+# TVC:US10Y, TVC:DXY gần 24 giờ mỗi ngày (15 phút: ~70 nến/ngày, lùi được 6–7 tuần; 4 giờ: lùi ~2 năm); TVC:VN10Y,
+# TVC:VN02Y chỉ ~2 nến/ngày (ít giao dịch, chỉ có nến ở lúc có báo giá); ECONOMICS:* không có (series_error).
+INTRADAY_BARS = 3000
+INTRADAY_CACHE_TTL = 60  # giây: nến cuối do số realtime cập nhật ở trình duyệt, tải lại sau một phút là đủ mới
 DAY = 86400
 # Giờ của nến ngày TradingView là giờ MỞ phiên theo múi giờ của mã: TVC:VN10Y 21:00 hoặc 22:00 UTC hôm trước (17:00
 # New York), TVC:US10Y 23:00 hoặc 00:00 UTC, ECONOMICS 00:00 UTC. Cộng 12 giờ rồi lấy ngày UTC thì ra đúng ngày giao dịch.
@@ -181,6 +186,7 @@ class TradingViewClient:
         self._cache = TTLCache(cache_ttl)
         self._futures_cache = TTLCache(min(cache_ttl, FUTURES_CACHE_TTL) if cache_ttl > 0 else 0)
         self._history_cache = TTLCache(HISTORY_CACHE_TTL if cache_ttl > 0 else 0, max_entries=50)
+        self._intraday_cache = TTLCache(INTRADAY_CACHE_TTL if cache_ttl > 0 else 0, max_entries=50)
         self._ws_connect = ws_connect  # test thay bằng kết nối giả
         self._session = requests.Session()
         self._session.headers.update(
@@ -317,6 +323,20 @@ class TradingViewClient:
             return cached
         bars = _days(self._fetch_bars(ticker, "1D", HISTORY_BARS))
         self._history_cache.set(ticker, bars)
+        return bars
+
+    def intraday_history(self, ticker, resolution):
+        """Nến trong ngày qua websocket biểu đồ: resolution là số phút dạng chuỗi ('15', '60', '240').
+
+        Trả [{"time", "open", "high", "low", "close"}] tăng dần, time = unix giây UTC lúc mở nến (chưa cộng múi giờ: trình
+        duyệt cộng 7 giờ khi vẽ, như nến phút của cổ phiếu). Mã không có nến trong ngày (ECONOMICS) -> TradingViewError.
+        """
+        key = (ticker, resolution)
+        cached = self._intraday_cache.get(key)
+        if cached is not None:
+            return cached
+        bars = _bars(self._fetch_bars(ticker, resolution, INTRADAY_BARS))
+        self._intraday_cache.set(key, bars)
         return bars
 
     def _fetch_bars(self, ticker, resolution, count):
@@ -665,6 +685,17 @@ def ws_unpack(raw):
         out.append(raw[j + 3:j + 3 + size])
         i = j + 3 + size
     return out
+
+
+def _bars(raw_bars):
+    """[t, o, h, l, c, ...] -> nến giữ nguyên giờ mở nến (unix giây UTC), tăng dần; trùng giờ thì giữ nến sau."""
+    by_time = {}
+    for v in raw_bars:
+        if not isinstance(v, list) or len(v) < 5 or not all(isinstance(x, (int, float)) for x in v[:5]):
+            continue
+        t = int(v[0])
+        by_time[t] = {"time": t, "open": v[1], "high": v[2], "low": v[3], "close": v[4]}
+    return [by_time[t] for t in sorted(by_time)]
 
 
 def _days(raw_bars):

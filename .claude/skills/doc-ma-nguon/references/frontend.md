@@ -10,7 +10,7 @@
 | `/nhom-nganh` | `groups.html` | `groups.js` | `/api/groups` |
 | `/filter` | `filter.html` | `filter.js` | `/api/filter` |
 | `/rrg` | `rrg.html` | `rrg.js` | `/api/rrg/stream`, `/api/rrg` (dự phòng) |
-| `/tin-tuc` | `news.html` | `news-core.js`, `news.js` | `/api/news`, `APP.pageSize` tin mỗi trang (`news.PAGE_SIZE`), thanh số trang dựng bằng `NewsCore.pageList`; lọc nguồn (ô chọn), nhóm ngành (ô gõ có danh sách), chữ, trang trên URL (`?nguon`, `?nhom`, `?q`, `?trang`); trang 1 tự làm mới theo `APP.refreshInterval`; mục "Tin tức" ghim cuối thanh bên trái (`.tab-pin`) |
+| `/tin-tuc` | `news.html` | `news-core.js`, `news.js` | `/api/news`, `APP.pageSize` tin mỗi trang (`news.PAGE_SIZE`), thanh số trang dựng bằng `NewsCore.pageList`; lọc nguồn (ô chọn), nhóm ngành (ô gõ có danh sách), chữ, trang trên URL (`?nguon`, `?nhom`, `?q`, `?trang`); trang 1 tự làm mới theo `APP.refreshInterval`; mục "Tin tức" ở cuối danh mục thanh bên trái, dưới "Quản lý danh mục" (đáy thanh là `.side-nav-account`, chỗ trống dành cho tài khoản) |
 | `/symbol/<ticker>` | `symbol.html` | `symbol.js`, `history-chart.js`, `chart-cell.js`, `chart-layout.js`, `chart-tabs.js`, `chart-indicators.js`, `chart-drawings.js`, `indicators/*.js` | `/api/symbol`, `/api/history`, `/api/stream` |
 
 `base.html`: thanh trên, ô tìm mã, thanh tab, nạp `common.js` và `realtime.js` cho mọi trang.
@@ -28,6 +28,10 @@
 - `screener.js`: trạng thái bảng nằm trên URL; `shown` nhớ các dòng đang hiện để `applyQuote` đè giá realtime lên.
 - `symbol.js`: đầu trang và bảng thông số; `mountChart` nhúng widget TradingView cho sàn nước ngoài; nghe `symbolchange` để sang mã mới.
 - `filter.js`, `groups.js`: gọi API một lần rồi vẽ bảng; tự có `esc`/`fmt` riêng.
+- Trang chủ (`home.html`, `home.js`, `css/home.css`): `window.HomeBlocks` là số liệu các khối đã tải. Bố cục gọn (28/12/2026): dải số một dòng (VN-Index, VN30 kèm ô vuông Basis VN30F1M − VN30 xanh/đỏ, khớp lệnh, tăng/giảm), đồ thị trong ngày + bản đồ lớn (cỡ ô: vốn hóa, giá trị khớp, khối ngoại, tự doanh từ `board.flows`; số ròng HOSE ở đầu bản đồ; các nhóm ngành cách nhau 3 px), tâm lý + dòng tiền, sàn, mã ảnh hưởng + ngành, Nặng đến đâu (cột khối ngoại, tự doanh ròng 10 phiên: xanh lên, đỏ xuống, `netBars`), hàng 4 ô, thế giới cuối trang (3 ô bảng riêng + dải tiền tệ, hàng hóa). Bảng `.hm-table` kẻ dọc giữa các cột và tô xen kẽ hàng. Mỗi khối có chấm `.hm-dot[data-src=<khối>]`: xanh lá số mới (nhấp nháy trong phiên), vàng nguồn lỗi, đỏ mất kết nối (`setDot`, `window.HomeStatus`, `window.HomeDot`); Lịch sự kiện không có chấm. Trong phiên hỏi lại 10–15 giây (story, market 10; board, chart 15; depth 60). `block(..., {lazy})` chỉ tải khi cuộn gần (thế giới, hàng hóa); `window.HomeReveal` hiện dần lần đầu. Nút xuất ảnh nằm ở block `topbar_actions` của `base.html`. Nhận định và mốc phiên tới chỉ có trong ảnh.
+  - `home-mood.js`: `MoodCore` (hàm thuần: `heatBar` thanh nhiệt 0–100, `spanOf`, `zoneOf`) và phần trang: thanh nhiệt PSY, Ulcer của 4 chỉ số (bỏ đồng hồ, thành phần tham khảo 28/12/2026), biểu đồ dòng tiền (Lightweight Charts); `/api/home/mood`, `/api/home/flow`; khung lưu ở `stockboard.moodFrame`.
+  - `home-report.js`: nút "Xuất ảnh bản tin" → ảnh "BẢN TIN VNINDEX TRONG NGÀY dd/mm/yyyy" (chỉ thị trường cơ sở, Basis là mục phụ, số trong phiên). `collect` hỏi lại `/api/home/story|market|board|depth` cùng lúc, hỏi lại tối đa `SYNC_TRIES` lần khi giờ bảng theo sàn và giờ khối board lệch nhau; thêm mood, nến 5 phút VN-Index 1 và 5 ngày (`asof` của server), lịch, `/api/news`. `ReportCore.analyze` (hàm thuần) ra brief: `heading`, `title`, `kpis`, `day`, `map`, `impact` (bướm + thác `flow`), `sectors`, `flow` (`pace`: `paceFacts`, `share`: `shareFacts`), `foreign` (`flows` 10 phiên ghép ngày bằng `alignFlows`), `basis`, `mood`, `news`, `next`, `end`. Quy tắc nhất quán: một thời điểm cho cả ảnh (nến cắt theo giờ ô VN-Index, điểm cuối đồ thị là giá ô số), điểm tác động 2 số lẻ và số thứ hai suy từ số đã làm tròn, tỷ trọng ngành in như trang chủ còn "các ngành khác" = 100 − tổng số in, nhịp khối lượng chỉ cộng nến đã đóng như `volume_pace`; không suy ra tiền rút khỏi ngành từ tỷ trọng. `buildHtml` dựng 1080 px, mục 01–09 + Phụ, vẽ `dayChart`, `donut`, `paceChart`, `impactSvg`, `waterfall`, `mapSvg` (dùng `squarify` của `home.js`), `netBars`; ra PNG ngay trong trình duyệt (iframe → SVG foreignObject → canvas). Logo KIS góc phải, phông nhúng data URL; ảnh không ghi nguồn (`brief.source` vẫn giữ). Test: `tests/js/home-report.test.js` (dữ liệu `home-report.fixture.js`).
+- `finance-panel.js` (`css/finance.css`): tab Tài chính trong mục Thông tin của `stock-panel.js` (`/api/panel/financials`); nút "Báo cáo DN" ở đầu mục tải `/api/report/company/<ticker>`.
 
 ### `history-chart.js`
 
@@ -41,8 +45,8 @@ Nối các phần của trang biểu đồ: dải tab, màn hình chia ô, thanh
 6. Ô tìm mã (`.topbar .search`): chọn mã thuộc `APP.historyExchanges` thì `openSymbol`: sang tab của mã đó (`tabs.go`), hoặc chỉ đổi ô đang chọn khi mắt xích đang tách (`layout.linked`), kèm `pushState`; nút Lùi đi qua `popstate`, `history.state.tab` cho biết lúc đó ở đồ thị nào.
 7. Toàn màn hình: `setFull` thêm lớp `.hist-card.full` phủ kín phần trang web, mang ô tìm mã vào thanh công cụ, mang `#quote-head`, `#stats`, `#hist-note` vào bảng thông số; mặc định bật, người dùng tự bấm (`chooseFull`) thì nhớ ở `stockboard.chartFull`; cố ý không dùng toàn màn hình của trình duyệt để vẫn thấy các tab. Nút khung giây ẩn bằng CSS.
 8. Esc theo thứ tự: hộp thoại, danh sách tìm, nét đang vẽ → thu ô đang phóng to → thoát toàn màn hình.
-9. Khung thời gian: `.cell-tf` trên dòng tên của mỗi ô là bản chép nút của `#tf-group`; `syncFrames` tô nút đang chọn.
-10. Dự phóng: `#ahead-group` (10 / 26 / Tắt) gọi `indicators.turn` của ô đang chọn; `syncForecast` cập nhật nút và bảng thông số (`#info-panel`, `setInfo`, nhớ ở `stockboard.infoPanel`), lấy số từ `indicators.find`.
+9. Khung thời gian: `#tf-group` là danh sách trong nút thả xuống `#tf-drop` của thanh công cụ (chữ trên nút: `#tf-label`); `.cell-tf` trên dòng tên của mỗi ô là bản chép các nút đó; `syncFrames` tô nút đang chọn. Nút thả xuống (`.tb-drop`: khung thời gian, loại giá `#adj-drop`, nhóm chỉ báo `#group-drop`, dự phóng `#forecast-drop`) mở khi rê chuột, đóng mở bằng `setDrop`; `data-pick` = chọn xong thì đóng. Nút A `#scale-btn` (sáng = chế độ "auto", người dùng gọi là Cố định) đổi `setScaleMode` của ô đang chọn.
+10. Dự phóng: `#ahead-group` (5 / 10 / 15 / 20 / 26 / Tắt, trong danh sách của `#forecast-drop`) gọi `indicators.turn` của ô đang chọn; `#forecast-btn` sáng (lớp `on`) khi đang bật; `syncForecast` cập nhật nút và bảng thông số (`#info-panel`, `setInfo`, nhớ ở `stockboard.infoPanel`), lấy số từ `indicators.find`.
 11. Mở trang: `setInfo` → `setFull` → lần đầu thì `layout.choose(START)` (một khung Ngày, hai khung phụ Tuần và Tháng do `onFill` tạo) → `show` hoặc `tabs.go`. Rời trang: `ChartCell.saveViews` nhớ đoạn đang xem ở sessionStorage.
 
 ### `chart-cell.js`
@@ -108,7 +112,7 @@ Chia màn hình của tab đang mở thành ô: kiểu chia, đồ thị nào �
 
 ### `chart-groups.js`
 
-Hàng nút `#study-bar` và bảng ⚙ `#study-set` cho ô đang chọn: `sync` (gọi từ `syncForecast` mỗi khi chỉ báo đổi, kể cả mỗi lệnh khớp), `drawPanel` (chỉ dựng lại khi cài đặt đổi), `tableRows` (bảng tương quan), `close` (Esc).
+Danh sách nhóm `#study-groups` (trong nút thả xuống `#group-drop`, dấu ✓ = đang bật, không có nhóm Khối lượng), chữ trên nút `#group-label`, một nút ⚙ chung `#group-gear` mở bảng `#study-set` của nhóm bấm gần nhất (`target`, `recent`), cho ô đang chọn: `sync` (gọi từ `syncForecast` mỗi khi chỉ báo đổi, kể cả mỗi lệnh khớp), `drawPanel` (chỉ dựng lại khi cài đặt đổi), `tableRows` (bảng tương quan), `close` (Esc).
 
 ### `chart-drawings.js`
 
@@ -169,7 +173,8 @@ Cột "Vẽ ở" là chỗ mặc định; người dùng đổi được cho m�
 7. `swings`, `trendOf` (trendline); `levelsOf`, `zonesOf` (vùng đỡ/cản).
 8. Mũi tên giá: `turnsOf` (vùng thời gian), `pathsOf` (lên, xuống, đi ngang; ngoài kịch bản chính chỉ vẽ khi ≥ `SHOWN`), `tagOf` (`≈65%`). Trendline vẽ tay vào qua `ctx.drawn`, ra plot `drawnAhead`.
 9. Chữ ở ô chú thích: `sceneRows`, `sceneNote`, `namesOf`, `mainOf`, `cloudRow`, `passRow`, `framesRow`, `bandRow`, `oddsOf`, `signalsOf`.
-10. `compute` ghép tất cả thành các plot `priceRange`, `pricePath`, `drawnAhead`, `forecast`, `cloudAhead`, `thinClouds`, `gap`, `zones`, `trendlines`, `bandUpper`, `bandLower`; `info` giữ số liệu cho `legend` và test.
+10. `compute` ghép tất cả thành các plot `aiPath`, `aiBand`, `drawnAhead`, `forecast`, `cloudAhead`, `thinClouds`, `gap`, `zones`, `trendlines`, `bandUpper`, `bandLower`; `info` giữ số liệu cho `legend` và test. `pricePath`, `priceRange` (mũi tên giá, vùng vận động) vẫn tính nhưng không còn là plot từ 28/12/2026.
+11. Dự đoán AI: `aiShapes` đọc `ctx.ai()` (kết quả `/api/forecast/ai`, server tính bằng code trang backtest; `chart-indicators.js` tải nền như `ctx.source`, `chart-cell.js` cấp `aiSource`) → đường tím `aiPath` và dải tím `aiBand` (±`sigma_k`σ của server, hiện ±0,67σ; `AI_K` phải bằng `AI_SIGMA_K`), chỉ khung Ngày; `AI_MEASURED` là số đo của bản Python; `aiRow` là dòng chú thích; ô Tổng hợp (`tong-hop.js`) ghi theo `info.ai`. Mũi tên trắng uy tín: `trustShapes` đọc `out.info.outlook.ml` (học máy tin cao ở nến cuối, `TongHop.learned`) → plot `trustArrow` (±1 ATR sau 10 phiên, chỉ khi số đo nhóm tin cao từ `TRUST_MIN` = 60).
 
 Mây của khung đang xem làm nhẹ các đoạn phải xuyên mây; vùng nhiều mốc ưu tiên làm nặng các đoạn đi tới nó. Cả hai cùng đổi xác suất kịch bản lẫn Tenkan, Kijun. Đường khe mây (`cloudGap`), hình vùng đỡ/cản, trendline tự nối và dòng "Tín hiệu" chỉ để xem. Lý do và số đo: phụ lục của tài liệu công thức; giải thích kịch bản giá: `docs/ly-thuyet-duong-gia-du-phong.md`.
 

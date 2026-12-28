@@ -3,7 +3,7 @@
  *   chart-tabs.js    các tab, mỗi tab một hay nhiều đồ thị; đồ thị là một bộ ghi nhớ (mã, khung, chỉ báo, hình vẽ)
  *   chart-layout.js  đồ thị nào của tab nằm ở ô nào, kéo thả, vạch ngăn
  *   chart-cell.js    một ô: biểu đồ thật của một đồ thị
- *   chart-groups.js  hàng nút khối lượng, 6 nhóm chỉ báo và bảng ⚙, cho ô đang chọn
+ *   chart-groups.js  danh sách nhóm chỉ báo, nút ⚙ và bảng cài đặt của nhóm, cho ô đang chọn
  * arrange() là chỗ duy nhất đưa đồ thị vào ô. Thanh công cụ, thanh vẽ, đầu trang và địa chỉ trang theo ô đang chọn (active).
  * Nguồn nến của ô đang chọn đi sang thanh Thông tin bên phải (stock-panel.js) qua sự kiện "chartinfo" (sự kiện còn kèm số liệu
  * dự phóng, thanh đó thôi hiện từ 25/12/2026).
@@ -339,7 +339,45 @@
   /* ---------- Thanh công cụ: theo ô đang chọn ---------- */
 
   const adjButtons = [...document.querySelectorAll("#adj-group button")];
-  const scaleButtons = [...document.querySelectorAll("#scale-group [data-scale]")];
+  const scaleBtn = $("scale-btn");
+  const forecastBtn = $("forecast-btn");
+
+  /* ---------- Nút thả xuống của thanh công cụ ----------
+   * Khung thời gian, loại giá, nhóm chỉ báo, dự phóng (người dùng yêu cầu 28/12/2026): rê chuột vào thì mở, rời ra thì đóng sau
+   * LEAVE_MS (kịp đưa chuột từ nút xuống danh sách); cảm ứng, bàn phím thì bấm nút để mở / đóng. Danh sách chọn một (data-pick: khung
+   * thời gian, loại giá) đóng ngay khi chọn; danh sách nhóm và dự phóng để mở, bấm tiếp được. */
+  const LEAVE_MS = 250;
+  const drops = [...card.querySelectorAll(".chart-toolbar .tb-drop")];
+
+  function setDrop(drop, on) {
+    clearTimeout(drop.leaving);
+    if (on) for (const other of drops) if (other !== drop) setDrop(other, false);
+    drop.classList.toggle("open", on);
+    drop.querySelector(".tb-drop-btn").setAttribute("aria-expanded", String(on));
+  }
+
+  for (const drop of drops) {
+    const button = drop.querySelector(".tb-drop-btn");
+    drop.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") setDrop(drop, true); });
+    drop.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "mouse") drop.leaving = setTimeout(() => setDrop(drop, false), LEAVE_MS);
+    });
+    // Chuột: đã mở khi rê vào, bấm thì giữ mở. Cảm ứng, bàn phím (pointerType rỗng): bấm để mở / đóng.
+    button.addEventListener("click", (e) => setDrop(drop, e.pointerType === "mouse" || !drop.classList.contains("open")));
+    drop.querySelector(".tb-menu").addEventListener("click", (e) => {
+      if (drop.hasAttribute("data-pick") && e.target.closest("button:not(:disabled)")) setDrop(drop, false);
+    });
+    drop.addEventListener("focusout", (e) => { if (!drop.contains(e.relatedTarget)) setDrop(drop, false); });
+    drop.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !drop.classList.contains("open")) return;
+      e.stopPropagation(); // Esc này chỉ đóng danh sách, chưa thu nhỏ biểu đồ toàn màn hình
+      setDrop(drop, false);
+      button.focus();
+    });
+  }
+  document.addEventListener("pointerdown", (e) => {
+    for (const drop of drops) if (!drop.contains(e.target)) setDrop(drop, false);
+  });
 
   /* Nút khung thời gian của một ô: trên dòng tên của nó, hoặc trên thanh công cụ. */
   function syncFrames(cell, buttons = cell.el.querySelectorAll(".cell-tf button")) {
@@ -358,23 +396,27 @@
 
   function syncToolbar() {
     syncFrames(active, resButtons);
+    $("tf-label").textContent = resButton(active.res)?.textContent.trim() || active.res;
     for (const b of adjButtons) {
       b.classList.toggle("active", (b.dataset.adj === "1") === active.adjusted);
       b.disabled = !active.adjustable;
       b.title = active.adjustable ? "" : "Chỉ chọn được ở khung Ngày, Tuần, Tháng của cổ phiếu/ETF";
     }
-    for (const b of scaleButtons) {
-      const on = b.dataset.scale === active.scale;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-pressed", String(on));
-    }
+    $("adj-label").textContent = active.adjusted ? "Điều chỉnh" : "Gốc";
+    // Nút A sáng = "Cố định" (autoScale của thư viện, chế độ "auto"); tắt = "Tự động" (chế độ "fixed"), xem symbol.html.
+    const fixed = active.scale === "auto";
+    scaleBtn.setAttribute("aria-pressed", String(fixed));
+    scaleBtn.title = fixed
+      ? "Thang giá cố định: biểu đồ đứng yên theo chiều dọc, thang giá luôn vừa vùng đang xem. Bấm để chuyển sang tự động"
+      : "Thang giá tự động: kéo biểu đồ lên xuống, sang ngang tự do, thang giá giữ nguyên. Bấm để cố định";
+    scaleBtn.setAttribute("aria-label", scaleBtn.title);
     $("hist-note").textContent = active.note;
     syncForecast();
   }
 
   for (const b of resButtons) b.addEventListener("click", () => { if (b.dataset.res !== active.res) active.load(b.dataset.res); });
   for (const b of adjButtons) b.addEventListener("click", () => active.setRaw(b.dataset.adj === "0"));
-  for (const b of scaleButtons) b.addEventListener("click", () => active.setScaleMode(b.dataset.scale)); // "fixed" (nút Tự động) giữ đúng thang giá đang thấy
+  scaleBtn.addEventListener("click", () => active.setScaleMode(active.scale === "auto" ? "fixed" : "auto")); // "fixed" giữ đúng thang giá đang thấy
   $("view-reset").addEventListener("click", () => active.resetView());
   $("ind-picker-btn").addEventListener("click", () => active.indicators.openPicker());
 
@@ -389,10 +431,12 @@
   // mà gọi thẳng thì lỗi dừng cả phần khởi tạo phía sau (thanh nhóm chỉ báo, nút Giá, Ichimoku).
   $("forecast-gear")?.addEventListener("click", () => active.indicators.settings(FORECAST, { ahead: 10 }));
 
-  /* ---------- Khối lượng, các nhóm chỉ báo ---------- */
+  /* ---------- Các nhóm chỉ báo ---------- */
 
   const groups = ChartGroups.create({
     bar: $("study-groups"),
+    label: $("group-label"),
+    gear: $("group-gear"),
     chips: $("forecast-chips"),
     panel: $("study-set"),
     cell: () => active,
@@ -425,6 +469,9 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
     }
+    forecastBtn.classList.toggle("on", ahead > 0);
+    forecastBtn.title = ahead ? `Dự phóng ${ahead} phiên tới` : "Dự phóng: đang tắt";
+    forecastBtn.setAttribute("aria-label", forecastBtn.title);
     // Thanh Thông tin (stock-panel.js): mục Dự phóng và dòng nguồn nến. Giá realtime làm hàm này chạy liên tục (tới 4 lần
     // mỗi giây): chỉ báo tin khi chữ thật sự đổi, để thanh không vẽ lại vô ích và người đọc vẫn bôi đen, cuộn được.
     const detail = {

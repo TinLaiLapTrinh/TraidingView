@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
 const { makeTimeAxis } = require(JS + "chart-indicators.js");
-const { TOOLS, GROUPS, ICONS, positionOf, regression, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs } = require(JS + "chart-drawings.js");
+const { TOOLS, GROUPS, SOLO, ICONS, positionOf, regression, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs } = require(JS + "chart-drawings.js");
 
 // shapeOf ghi số bằng fmt của common.js (chỉ có trong trình duyệt).
 globalThis.fmt = { num: (v, d = 2) => String(Number(v.toFixed(d))), pct: (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)}%` };
@@ -46,17 +46,34 @@ test("Vẽ tới phiên tương lai và từ trước nến đầu tiên", () =>
   assert.equal(toIndex(days[0], makeTimeAxis([], "D"), "D"), null);
 });
 
-test("Giá làm tròn theo độ mịn đang nhìn; nam châm hút vào giá gần con trỏ nhất", () => {
+test("Giá làm tròn theo độ mịn đang nhìn", () => {
   assert.equal(roundPrice(19853.37, 32), 19850);
   assert.equal(roundPrice(1712.4567, 0.73), 1712.5);
   assert.equal(roundPrice(0.1 + 0.2, 0.01), 0.3);
   assert.equal(roundPrice(100.5, 0), 100.5);
-  const candle = { open: 100, high: 110, low: 95, close: 104 };
-  const yOf = (p) => 500 - p; // 1 điểm ảnh = 1 đồng
-  assert.equal(magnetPrice(candle, yOf(108), yOf), 110);
-  assert.equal(magnetPrice(candle, yOf(103), yOf), 104);
-  assert.equal(magnetPrice(candle, yOf(150), yOf), null); // xa quá: không hút
-  assert.equal(magnetPrice(undefined, 10, yOf), null); // phiên tương lai chưa có nến
+});
+
+const magnetCandle = { open: 100, high: 110, low: 95, close: 104 }; // giữa nến (từ chân tới đỉnh râu): 102,5
+const magnetY = (p) => 500 - p; // 1 điểm ảnh = 1 đồng, y tăng xuống dưới
+
+test("Nam châm hít nhẹ: nửa trên nến khớp đỉnh râu, nửa dưới khớp chân râu; ngoài nến gần thì hút, xa thì tự do", () => {
+  const at = (p, mode) => magnetPrice(magnetCandle, magnetY(p), magnetY, mode);
+  assert.equal(at(103), 110); // nửa trên, dù sát giá đóng 104
+  assert.equal(at(102), 95); // nửa dưới
+  assert.equal(at(125), 110); // trên đỉnh râu 15 px: vẫn hút
+  assert.equal(at(80), 95); // dưới chân râu 15 px
+  assert.equal(at(130), null); // trên đỉnh râu 20 px: tự do
+  assert.equal(at(150, "weak"), null);
+  assert.equal(magnetPrice(undefined, 10, magnetY), null); // phiên tương lai chưa có nến
+});
+
+test("Nam châm hít mạnh: luôn khớp giá mở/cao/thấp/đóng gần con trỏ nhất, xa nến bao nhiêu cũng vậy", () => {
+  const at = (p) => magnetPrice(magnetCandle, magnetY(p), magnetY, "strong");
+  assert.equal(at(103), 104);
+  assert.equal(at(99), 100);
+  assert.equal(at(400), 110); // cao hơn đỉnh râu 290 px
+  assert.equal(at(-200), 95);
+  assert.equal(magnetPrice(undefined, 10, magnetY, "strong"), null);
 });
 
 test("Thước đo: thay đổi, số nến, số ngày lịch, khối lượng; đo ngược vẫn đúng", () => {
@@ -129,14 +146,15 @@ test("Tia kéo tới mép khung theo đúng hướng", () => {
 });
 
 test("Thanh công cụ chia mục: mỗi công cụ có đúng một chỗ, đủ tên, gợi ý, biểu tượng; đủ các mục và công cụ người dùng muốn", () => {
-  const listed = GROUPS.flatMap((g) => g.tools);
+  const listed = [...GROUPS.flatMap((g) => g.tools), ...SOLO]; // SOLO: công cụ có nút riêng, ngoài các mục
+  assert.deepEqual(SOLO, ["ruler"]); // thước đo đứng riêng một nút (người dùng yêu cầu 28/12/2026)
   assert.equal(new Set(listed).size, listed.length);
   assert.deepEqual(new Set(listed), new Set(Object.keys(TOOLS))); // công cụ nào cũng có mục, không mục nào có công cụ lạ
   for (const key of listed) assert.ok(TOOLS[key].name && TOOLS[key].hint && ICONS[key], key);
   assert.deepEqual(GROUPS.map((g) => g.name), ["Đường kẻ", "Fibonacci và Gann", "Mẫu hình", "Dự báo và đo", "Hình và cọ", "Ghi chú"]);
   for (const key of ["long", "short", "pricerange", "daterange", "pricelabel", "regression", "fibfan", "gannfan", "pitchfork", "highlighter"]) assert.ok(listed.includes(key), key);
   assert.deepEqual(GROUPS.find((g) => g.name === "Mẫu hình").tools, ["wave", "abcd", "xabcd", "hs", "elliott", "elliottabc"]);
-  for (const key of ["cursor", "magnet", "lock", "unlock", "eye", "eyeOff", "trash", "chevron"]) assert.ok(ICONS[key], key);
+  for (const key of ["cursor", "magnet", "magnetStrong", "lock", "unlock", "eye", "eyeOff", "trash", "chevron"]) assert.ok(ICONS[key], key);
 });
 
 test("Fibonacci nhiều màu: mỗi mức một màu, tô nhạt giữa hai mức liền nhau, nhãn cùng màu với mức", () => {
@@ -383,6 +401,9 @@ test("Lựa chọn của thanh công cụ: màn hình hẹp thì đóng sẵn, n
   assert.equal(readPrefs(null, false).open, false);
   assert.equal(readPrefs({ open: true }, false).open, true);
   assert.deepEqual(readPrefs({ magnet: "x", color: "red", width: 9 }, true), readPrefs(null, true));
+  assert.equal(readPrefs(null, true).magnetMode, "weak"); // bản lưu cũ chưa có chế độ nam châm: hít nhẹ
+  assert.equal(readPrefs({ magnetMode: "strong" }, true).magnetMode, "strong");
+  assert.equal(readPrefs({ magnetMode: "x" }, true).magnetMode, "weak");
 });
 
 test("Mỗi mục nhớ công cụ dùng gần nhất; chưa chọn hoặc bản lưu sai thì là công cụ đầu mục", () => {

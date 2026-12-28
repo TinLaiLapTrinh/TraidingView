@@ -349,6 +349,45 @@ def test_new_chat_runs_in_background_and_saves_history(app):
     assert c.get("/api/assistant/chats?ticker=HOSE:VCB").get_json()["items"] == []
 
 
+def test_first_prompt_asks_full_analysis_only_for_the_analysis_request():
+    full = svc_mod.first_prompt("NGỮ", "Phân tích FPT khung Ngày")
+    assert "YÊU CẦU: Phân tích FPT khung Ngày." in full and svc_mod.FIRST_REQUEST in full
+    assert svc_mod.FIRST_REQUEST in svc_mod.first_prompt("NGỮ", "Phân tích Bất động sản khung Tuần")
+    free = svc_mod.first_prompt("NGỮ", "Vùng 95.000 có phải hỗ trợ mạnh không?")
+    assert "CÂU HỎI: Vùng 95.000 có phải hỗ trợ mạnh không?" in free
+    assert svc_mod.FREE_REQUEST in free and svc_mod.FIRST_REQUEST not in free
+    assert free.startswith("NGỮ CẢNH") and "NGỮ" in free
+    assert svc_mod.FIRST_REQUEST not in svc_mod.first_prompt("NGỮ", "Phân tích khối lượng giúp tôi")
+
+
+def test_typed_question_opens_a_free_chat_with_the_chart_context(app):
+    llm = FakeLlm()
+    use(app, nvidia=llm)
+    c = app.test_client()
+    question = "Khối lượng hôm nay có bất thường không?"
+    r = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW, "content": f"  {question}  "})
+    assert r.status_code == 201
+    chat = r.get_json()
+    user, reply = chat["messages"]
+    assert user["content"] == question and chat["title"] == "FPT · Ngày" and "CTCP FPT" in chat["context"]
+    wait_done(c, reply["id"])
+    first = llm.calls[0]["messages"][0]["content"]
+    assert first.startswith("NGỮ CẢNH") and "98.500 đồng" in first  # vẫn gửi kèm số liệu biểu đồ
+    assert f"CÂU HỎI: {question}" in first and svc_mod.FIRST_REQUEST not in first
+
+    # Hỏi tiếp: tin đầu dựng lại từ câu đã lưu, vẫn là câu hỏi tự do.
+    second = c.post(f"/api/assistant/chats/{chat['id']}/messages", json={"content": "Còn RSI?"}).get_json()["messages"][1]
+    wait_done(c, second["id"])
+    again = llm.calls[1]["messages"]
+    assert f"CÂU HỎI: {question}" in again[0]["content"] and again[2]["content"] == "Còn RSI?"
+
+    assert c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW, "content": "   "}).status_code == 400
+    assert c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW, "content": 5}).status_code == 400
+    long = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW, "content": "x" * 2001})
+    assert long.status_code == 400 and "2000" in long.get_json()["error"]
+    assert len(llm.calls) == 2  # câu hỏi sai không gọi mô hình
+
+
 def test_stream_sends_snapshot_deltas_and_end(app):
     import threading
 

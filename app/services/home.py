@@ -56,8 +56,14 @@ WORLD_COMMODITIES = (("Dầu Brent", "ICEEUR:BRN1!", 2), ("Dầu WTI", "NYMEX:CL
 INDEXES = {"VNINDEX": "VN-Index", "VN30": "VN30", "UPCOM": "UPCoM-Index"}  # đồ thị trong ngày
 INDEX_TICKERS = {"VNINDEX": "HOSE:VNINDEX", "VN30": "HOSE:VN30", "UPCOM": "UPCOM:UPCOMINDEX", "HNX": "HNX:HNXINDEX"}
 
+FLOW_BARS = 10  # phiên trên biểu đồ cột khối ngoại, tự doanh ròng (khối "Nặng đến đâu")
 MAP_SIZE = 130  # mã trên bản đồ thị trường: nhiều hơn thì ô nhỏ không đọc được chữ
+FLOW_MAP_SIZE = 100  # mã trên bản đồ khối ngoại / tự doanh (cỡ ô theo giá trị ròng): mã ròng lớn nhất
 TOP = 10  # mã kéo, mã đè
+# Phần lệch giữa tổng điểm ước tính và mức đổi thật của VN-Index được chia cho các mã theo độ lớn điểm của từng mã (người dùng
+# yêu cầu 28/12/2026 số mã tác động khớp chỉ số). Lệch quá nửa tổng độ lớn thì không chia (mã nhỏ có thể đổi chiều), giữ số ước
+# tính và báo lệch.
+IMPACT_FIT_MAX = 0.5
 LIST_SIZE = 8
 LIST_MIN_VALUE = 1e9  # đồng: mã khớp ít hơn không vào danh sách tăng, giảm mạnh
 SURGE_MIN_VALUE = 5e9
@@ -72,7 +78,16 @@ STALE_GRACE = 600
 # Khối làm mới từ chừng này giây trở xuống là số trong phiên (bản đồ 5 s, thống kê sàn, đồ thị trong ngày 20 s, giá từng mã 30 s):
 # luôn chờ số mới như trước, không trả bản cũ. Chỉ khối chậm, nặng (Nặng đến đâu, thế giới, định giá...) mới làm mới ngầm.
 LIVE_TTL_MAX = 30
+# Giây giữa hai lần hỏi nguồn trong giờ giao dịch (người dùng yêu cầu 28/12/2026 lấy số mới nhất có thể): chỉ số các sàn, giá
+# từng mã (~1.540 dòng), Basis. Trang hỏi lại cùng nhịp (home.js).
+MARKET_TTL, STOCKS_TTL, BASIS_TTL = 10, 15, 30
 YEAR_SESSIONS = 250
+# Giá phiên này nối bằng % thay đổi (_closes) nên mã đóng cửa đúng bằng đáy cũ ra lệch 1e-12 (HUB 25/12/2026: 9.640,000000000002
+# so với đáy 9.640) và bị bỏ sót. Lệch tương đối dưới mức này coi là bằng nhau.
+SAME_PRICE = 1e-9
+# Phái sinh cho ảnh bản tin: 45 ngày lịch đủ một kỳ đáo hạn (hằng tháng) để cộng khối ngoại từ sau đáo hạn; hiện 20 phiên.
+FUTURES_DAYS, FUTURES_SHOWN = 45, 20
+VN30_FUTURES, FRONT_MONTH = "VN30F", "VN30F1M"  # mã chung (deriCode) của VNDirect: VN30F1M, VN30F2M, VN30F1Q, VN30F2Q
 
 
 # ---------- Định dạng số trong câu chữ (kiểu Việt Nam) ----------
@@ -182,14 +197,19 @@ def stock_rows(prices, info):
             "price": close * 1000, "pct": (close / ref - 1) * 100,
             "tone": tone_of(close, ref, _f(r.get("ceilingPrice")), _f(r.get("floorPrice"))),
             "volume": _f(r.get("nmVolume")) or 0.0, "match": _f(r.get("nmValue")) or 0.0, "deal": _f(r.get("ptValue")) or 0.0,
+            # Mở, cao, thấp (đồng) cho dòng tiền phiên đang chạy của tâm lý thị trường (market_mood.py); chưa khớp thì None.
+            **{k: (_f(r.get(k)) or 0) * 1000 or None for k in ("open", "high", "low")},
         })
     return out
 
 
 def impact(stocks, index_close, index_change, top=TOP):
-    """Điểm đóng góp ước tính vào VN-Index: điểm phiên trước × vốn hóa đầu phiên × % đổi / tổng vốn hóa đầu phiên của HOSE.
+    """Điểm đóng góp vào VN-Index: điểm phiên trước × vốn hóa đầu phiên × % đổi / tổng vốn hóa đầu phiên của HOSE, rồi chia phần lệch
+    so với mức đổi thật cho từng mã theo độ lớn điểm (IMPACT_FIT_MAX) để tổng các mã bằng đúng mức đổi của chỉ số.
 
-    Trả {up, down, estimate, actual, gap_ok, total_up, total_down, vin, ex_vin, points}: up / down là các mã kéo, đè nhiều nhất."""
+    Vốn hóa của kho là vốn hóa đầy đủ theo TradingView; HOSE tính chỉ số theo danh sách và số cổ phiếu riêng nên cộng thẳng lệch
+    (28/12/2026 10h36: ra +5,06 điểm khi chỉ số +2,42). Trả {up, down, estimate (tổng trước khi chia), actual, gap, gap_ok, fitted,
+    total_up, total_down, vin, ex_vin}: up / down là các mã kéo, đè nhiều nhất."""
     prev = index_close - index_change
     hose = [s for s in stocks if s["exchange"] == "HOSE" and s["cap"]]
     total = sum(s["cap"] for s in hose)
@@ -197,6 +217,13 @@ def impact(stocks, index_close, index_change, top=TOP):
         return None
     points = {s["symbol"]: prev * s["cap"] * s["pct"] / 100 / total for s in hose}
     by = {s["symbol"]: s for s in hose}
+    estimate = sum(points.values())
+    gap = abs(estimate - index_change)
+    size = sum(abs(v) for v in points.values())
+    fitted = bool(size) and gap <= IMPACT_FIT_MAX * size
+    if fitted:
+        rest = index_change - estimate
+        points = {k: v + rest * abs(v) / size for k, v in points.items()}
 
     def pack(items):
         return [{"symbol": k, "ticker": by[k]["ticker"], "name": by[k]["name"], "points": round(v, 3), "pct": round(by[k]["pct"], 2),
@@ -204,14 +231,12 @@ def impact(stocks, index_close, index_change, top=TOP):
 
     ranked = sorted(points.items(), key=lambda kv: kv[1])
     ups, downs = [kv for kv in reversed(ranked) if kv[1] > 0], [kv for kv in ranked if kv[1] < 0]
-    estimate = sum(points.values())
-    gap = abs(estimate - index_change)
     vin = sum(v for k, v in points.items() if by[k]["group"] == VIN_GROUP)
     return {
         "up": pack(ups[:top]), "down": pack(downs[:top]),
         "total_up": round(sum(v for _, v in ups), 2), "total_down": round(sum(v for _, v in downs), 2),
-        "estimate": round(estimate, 2), "actual": round(index_change, 2),
-        "gap": round(gap, 2), "gap_ok": gap <= max(1.0, abs(index_change) * 0.1),
+        "estimate": round(estimate, 2), "actual": round(index_change, 2), "fitted": fitted,
+        "gap": round(gap, 2), "gap_ok": fitted or gap <= max(1.0, abs(index_change) * 0.1),
         "vin": round(vin, 2), "ex_vin": round(index_change - vin, 2),
     }
 
@@ -226,6 +251,19 @@ def market_map(stocks, size=MAP_SIZE):
             "price": s["price"], "pct": round(s["pct"], 2), "tone": s["tone"],
         })
     return [{"group": g, "ticker": sector_index.ticker_of(g), "items": v} for g, v in sorted(groups.items(), key=lambda kv: -sum(i["cap"] for i in kv[1]))]
+
+
+def flow_map(stocks, nets, size=FLOW_MAP_SIZE):
+    """Bản đồ khối ngoại hoặc tự doanh: `size` mã ròng lớn nhất (theo trị tuyệt đối) gom theo nhóm ngành, cỡ ô theo giá trị ròng.
+    nets: {mã: mua ròng (đồng)}. Giá, % của phiên đang hiện (tự doanh là số phiên đã công bố, giá vẫn của phiên này)."""
+    by = {s["symbol"]: s for s in stocks}
+    pool = sorted(((by[k], v) for k, v in (nets or {}).items() if k in by and v), key=lambda x: -abs(x[1]))[:size]
+    groups = {}
+    for s, v in pool:
+        groups.setdefault(s["group"], []).append({
+            "symbol": s["symbol"], "ticker": s["ticker"], "name": s["name"], "net": v, "price": s["price"], "pct": round(s["pct"], 2), "tone": s["tone"],
+        })
+    return [{"group": g, "ticker": sector_index.ticker_of(g), "items": v} for g, v in sorted(groups.items(), key=lambda kv: -sum(abs(i["net"]) for i in kv[1]))]
 
 
 def sector_table(stocks, foreign=None, base=None):
@@ -316,8 +354,8 @@ def breadth(closes):
         ok = [xs for xs in closes.values() if len(xs) >= n]
         out[f"ma{n}"] = round(sum(1 for xs in ok if xs[-1] > sum(xs[-n:]) / n) / len(ok) * 100, 1) if ok else None
     year = [xs[-YEAR_SESSIONS:] for xs in closes.values() if len(xs) >= 200]
-    out["high"] = sum(1 for xs in year if xs[-1] >= max(xs) and xs[-1] > min(xs))
-    out["low"] = sum(1 for xs in year if xs[-1] <= min(xs) and xs[-1] < max(xs))
+    out["high"] = sum(1 for xs in year if xs[-1] >= max(xs[:-1]) * (1 - SAME_PRICE) and xs[-1] > min(xs))
+    out["low"] = sum(1 for xs in year if xs[-1] <= min(xs[:-1]) * (1 + SAME_PRICE) and xs[-1] < max(xs))
     out["count"] = len(closes)
     return out
 
@@ -339,6 +377,23 @@ def levels(history):
         c, c_from = high["high"], f"đỉnh 20 phiên, ngày {day_vn(high['date'])}"
     return {"a": round(low["low"], 2), "a_from": f"đáy 20 phiên, ngày {day_vn(low['date'])}", "c": round(c, 2), "c_from": c_from,
             "price": price, "ma20": round(ma20, 2)}
+
+
+CANDLE = 300  # giây: nến 5 phút của VNDirect, mốc thời gian là đầu nến
+
+
+def volume_pace(today, before, now):
+    """KL khớp từ đầu phiên tới hết nến 5 phút cuối đã đóng, so với phiên trước tới cùng giờ (%, một số lẻ); None khi chưa so được.
+
+    today, before: nến 5 phút của phiên này và phiên liền trước; now: unix giây. Nến đang chạy (đầu nến + 5 phút > now) bị bỏ: nó mới
+    có vài giây khớp lệnh mà nến cùng giờ của phiên trước đã đủ 5 phút (28/12/2026 13h35: nến 13h35 vừa mở kéo nhịp từ −20,3% xuống
+    −20,9%, trang chủ và ảnh bản tin hỏi cách nhau vài giây ra hai số). Ảnh bản tin (home-report.js, paceFacts) tính đúng như vậy."""
+    done = [c for c in today if c["time"] + CANDLE <= now]
+    if not done:
+        return None
+    clock = max(c["time"] for c in done) % 86400
+    same = sum(c["volume"] or 0 for c in before if c["time"] % 86400 <= clock)
+    return round((sum(c["volume"] or 0 for c in done) / same - 1) * 100, 1) if same else None
 
 
 def streak(values):
@@ -478,6 +533,56 @@ def outlook(history, foreign_nets):
     ], "signals": signals}
 
 
+# ---------- Phái sinh (ảnh bản tin) ----------
+def derivatives(prices, foreign, shown=FUTURES_SHOWN):
+    """Hợp đồng tương lai VN30 và khối ngoại trên các hợp đồng đó theo phiên. prices: HistoryClient.futures_prices, foreign:
+    futures_foreign (cả hai từng hợp đồng, mới -> cũ). Không có hợp đồng VN30 nào thì trả {}.
+
+    front: VN30F1M phiên cuối. change của nguồn so với chính mã KRX đó phiên trước (18/12/2026, ngày đầu 41I1H1000 là F1M:
+    1.740 so với 1.740 khi còn là F2M, ghi 0 là đúng). days (cũ -> mới): giá F1M; oi = tổng OI mọi hợp đồng VN30, khỏi nhảy
+    khi đổi F1M; oi_change để trống ở ngày đáo hạn và ngày liền sau (hợp đồng đáo hạn ghi OI 0 ngay hôm đó: 17/12/2026 tổng OI
+    tụt từ 32.245 còn 19.958).
+    foreign: khối ngoại mua ròng (hợp đồng, đồng) cộng mọi hợp đồng VN30 (mã KRX lấy từ prices); since_expiry: cộng từ phiên
+    sau đáo hạn gần nhất, gần với phần vị thế khối ngoại mở thêm trong hợp đồng đang giao dịch (không phải tổng vị thế, nguồn
+    không có số này)."""
+    rows = [r for r in prices if r["deri_code"].startswith(VN30_FUTURES) and r["close"] is not None]
+    # Trước giờ mở cửa nguồn đã có dòng của phiên mới: mọi hợp đồng khớp 0, OI 0, giá bằng tham chiếu (đo 08:30 28/12/2026).
+    # Bỏ ngày chưa có lệnh khớp nào, kẻo phiên mới hiện OI 0 (−100%).
+    traded = {r["date"] for r in rows if (r["volume"] or 0) > 0}
+    rows = [r for r in rows if r["date"] in traded]
+    front = {r["date"]: r for r in rows if r["deri_code"] == FRONT_MONTH}
+    if not front:
+        return {}
+    oi = {}
+    for r in rows:
+        oi[r["date"]] = oi.get(r["date"], 0) + (r["open_interest"] or 0)
+    days = sorted(front)
+    # Ngày đáo hạn: F1M còn khớp lệnh mà OI về 0, hoặc mã KRX của F1M đổi sang phiên sau. Chỉ xét F1M: hợp đồng quý ít người
+    # giao dịch có thể mở rồi đóng trong ngày, OI cũng về 0.
+    expiries = {d for d, r in front.items() if r["open_interest"] == 0 and (r["volume"] or 0) > 0}
+    expiries |= {a for a, b in zip(days, days[1:]) if front[a]["code"] != front[b]["code"]}
+    codes = {r["code"] for r in rows}
+    flows = {}
+    for r in foreign:
+        if r["code"] in codes and r["net_volume"] is not None:
+            f = flows.setdefault(r["date"], {"net_volume": 0, "net_value": 0.0})
+            f["net_volume"] += r["net_volume"]
+            f["net_value"] += r["net_value"] or 0.0
+    out = []
+    for i, d in enumerate(days):
+        r, f = front[d], flows.get(d) or {}
+        skip = i == 0 or d in expiries or days[i - 1] in expiries
+        out.append({"date": d, "code": r["code"], "close": r["close"], "change": r["change"], "volume": r["volume"], "oi": oi[d],
+                    "front_oi": r["open_interest"], "oi_change": None if skip else oi[d] - oi[days[i - 1]],
+                    "foreign": f.get("net_volume"), "foreign_value": f.get("net_value")})
+    last_expiry = max((d for d in expiries if d < days[-1]), default=None)
+    after = [x for x in out if last_expiry and x["date"] > last_expiry and x["foreign"] is not None]
+    since = {"from": after[0]["date"], "sessions": len(after), "net_volume": sum(x["foreign"] for x in after),
+             "net_value": sum(x["foreign_value"] or 0 for x in after)} if after else None
+    return {"session": days[-1], "front": out[-1], "days": out[-shown:], "expiry": last_expiry, "since_expiry": since,
+            "source": "VNDirect (giá, OI, khối ngoại từng hợp đồng tương lai VN30)"}
+
+
 # ---------- Lịch sự kiện (người dùng tự sửa, lưu ở instance/home_events.json) ----------
 DEFAULT_EVENTS = [{"date": HNX_MOVED, "text": "299 cổ phiếu HNX bắt đầu giao dịch ở HOSE; HNX-Index ngừng tính"}]
 MAX_EVENTS, MAX_EVENT_TEXT = 100, 200
@@ -602,7 +707,7 @@ class HomeService:
                 raise HistoryError("VNDirect chưa có số liệu VN-Index")
             return table
 
-        return self._keep("market", self._ttl(20), build)
+        return self._keep("market", self._ttl(MARKET_TTL), build)
 
     def _flows(self):
         """Khối ngoại, tự doanh toàn HOSE theo ngày (cũ -> mới). Tự doanh công bố sau phiên nên hỏi thưa."""
@@ -611,6 +716,17 @@ class HomeService:
             return {"prop": prop}
 
         return {"foreign": self._raw_market()["foreign"], **self._keep("flows", 300, build)}
+
+    def _prop_day(self):
+        """(ngày, {mã: tự doanh mua ròng}) của phiên tự doanh mới nhất đã công bố (theo chuỗi tự doanh toàn HOSE). Lỗi thì rỗng."""
+        days = [x["date"] for x in self._flows()["prop"]]
+        if not days:
+            return None, {}
+        day = days[-1]
+        try:
+            return day, self._keep(("prop_day", day), 3600, lambda: self.history.proprietary_day(day))
+        except HistoryError:
+            return day, {}
 
     def _valuation(self):
         def build():
@@ -631,7 +747,7 @@ class HomeService:
         if code not in INDEXES:
             raise ValueError("Chỉ số không hỗ trợ")
         days = 5 if days >= 5 else 1
-        return self._keep(("chart", code, days), self._ttl(20), lambda: self._chart(code, days))
+        return self._keep(("chart", code, days), self._ttl(STOCKS_TTL), lambda: self._chart(code, days))
 
     def _chart(self, code, days):
         now = int(self._now().timestamp())
@@ -650,15 +766,14 @@ class HomeService:
             if row and row["change"] is not None:
                 ref = round(row["close"] - row["change"], 2)
         out = {"code": code, "name": INDEXES[code], "ticker": INDEX_TICKERS[code], "days": days, "ref": ref,
-               "candles": [c for k in keys for c in by_day[k]], "source": "VNDirect"}
+               "candles": [c for k in keys for c in by_day[k]], "source": "VNDirect",
+               "asof": now}  # unix giây lúc dựng: nến chưa đóng tới giờ này không tính vào pace (ảnh bản tin tính lại y như vậy)
         # KL từ đầu phiên tới giờ so với cùng giờ phiên trước: so được cả khi phiên đang chạy.
-        last = by_day[keys[-1]]
         prior = [k for k in sorted(by_day) if k < keys[-1]]
         if prior:
-            clock = last[-1]["time"] % 86400
-            same = sum(c["volume"] or 0 for c in by_day[prior[-1]] if c["time"] % 86400 <= clock)
-            if same:
-                out["pace"] = round((sum(c["volume"] or 0 for c in last) / same - 1) * 100, 1)
+            pace = volume_pace(by_day[keys[-1]], by_day[prior[-1]], now)
+            if pace is not None:
+                out["pace"] = pace
         return out
 
     # ----- Mọi mã -----
@@ -690,7 +805,13 @@ class HomeService:
             self._sync_floors(stocks)
             return {"session": session, "stocks": stocks, "foreign": foreign}
 
-        return self._keep(("stocks", session), self._ttl(30), build)
+        return self._keep(("stocks", session), self._ttl(STOCKS_TTL), build)
+
+    def session_stocks(self):
+        """(phiên ISO, danh sách cổ phiếu của phiên đang hiện, như stock_rows) cho tâm lý thị trường và dòng tiền (market_mood.py).
+        Dùng chung bản giữ 30 giây của bảng cổ phiếu: không gọi VNDirect thêm. Nguồn lỗi mà chưa có bản nào thì ném HistoryError."""
+        data = self._stocks()
+        return data["session"], data["stocks"]
 
     def _sync_floors(self, stocks):
         """Mã đã khớp lệnh ở sàn khác với kho (HNX -> HOSE): chuyển trong kho ngay, không đợi lần tự cập nhật 15:30."""
@@ -770,12 +891,20 @@ class HomeService:
         avg = {k: v[1] / past["days"] for k, v in past["sums"].items() if v[1]}
         now = live_state(data["session"], self._now())
         quotes = {s["symbol"]: [s["exchange"], s["price"], round(s["pct"], 2), s["tone"]] for s in stocks}
+        flows = self._flows()
+        prop_date, prop = self._prop_day()
+        hose = [x for x in flows["foreign"] if x["date"] <= data["session"]]
+        today = hose[-1]["net"] if hose and hose[-1]["date"] == data["session"] else None
+        prop_net = next((x["net"] for x in flows["prop"] if x["date"] == prop_date), None)
         return {
             "session": data["session"], "time": cur["time"], **now, "stale": data.get("stale", False),
             "compared": past["days"] > 0, "map": market_map(stocks), "impact": impact(stocks, cur["close"], cur["change"]),
             "sectors": sector_table(stocks, foreign, base),
             # KL đột biến chỉ so khi đã đóng cửa, hoặc trong phiên mà KL đã vượt cả ngày bình thường.
             "lists": quick_lists(stocks, foreign, avg),
+            # Bản đồ theo khối ngoại (trong phiên) và tự doanh (phiên đã công bố); số ròng HOSE cùng nguồn với bảng theo sàn.
+            "flows": {"foreign": flow_map(stocks, foreign), "foreign_net": today, "foreign_run": streak([x["net"] for x in reversed(hose)]) if today is not None else 0,
+                      "prop": flow_map(stocks, prop), "prop_date": prop_date, "prop_net": prop_net},
             "source": "VNDirect; vốn hóa, ngành: kho StockBoard",
         }, quotes
 
@@ -819,9 +948,17 @@ class HomeService:
             return {"future": series[0][t], "index": series[1][t], "basis": round(series[0][t] - series[1][t], 2), "time": t * 1000}
 
         try:
-            return self._keep("basis", self._ttl(60), build)
+            return self._keep("basis", self._ttl(BASIS_TTL), build)
         except HistoryError:
             return {}
+
+    def derivatives(self):
+        """Phái sinh cho ảnh bản tin (xem derivatives()). Nguồn có số sau phiên khoảng 15h12, nên giữ 5 phút."""
+        def build():
+            since = (self._now().date() - timedelta(days=FUTURES_DAYS)).isoformat()
+            return derivatives(self.history.futures_prices(since), self.history.futures_foreign(since))
+
+        return self._keep("derivatives", 300, build)
 
     def depth(self):
         return self._keep("depth", self._ttl(60), self._depth)
@@ -840,7 +977,7 @@ class HomeService:
         return {
             "session": data["session"], **live_state(data["session"], self._now()),
             "drawdown": drawdowns(closes, liquid), "breadth": breadth(closes), "valuation": value, "basis": self._basis(),
-            "foreign": flows["foreign"][-5:], "prop": flows["prop"][-5:], "source": "VNDirect; kho nến StockBoard",
+            "foreign": flows["foreign"][-FLOW_BARS:], "prop": flows["prop"][-FLOW_BARS:], "source": "VNDirect; kho nến StockBoard",
         }
 
     # ----- Nhận định -----
@@ -869,17 +1006,14 @@ class HomeService:
             match_note = f"KL khớp {vn(pace, 0, True)}% so với cùng giờ phiên trước" if pace is not None else "tạm tính, phiên chưa xong"
         else:
             match_note = f"{vn((cur['match'] / prev['match'] - 1) * 100, 0, True)}% so với {bn(prev['match'])} phiên trước" if prev and prev["match"] else ""
-        run = streak([x["net"] for x in reversed(flows["foreign"]) if x["date"] <= cur["date"]])
         kpis = [
             {"label": "VN-Index", "value": vn(cur["close"], 2), "tone": _tone(cur["change"]),
              "note": f"{vn(cur['change'], 2, True)} điểm ({vn(cur['pct'], 2, True)}%)"},
+            *self._vn30_kpi(table),
             {"label": "Khớp lệnh HOSE", "value": bn(cur["match"]), "tone": "", "note": match_note},
             {"label": "Mã tăng / giảm", "value": f"{cur['up']} / {cur['down']}", "tone": _tone(cur["up"] - cur["down"]),
              "note": f"{cur['ceil']} trần, {cur['floor']} sàn, {cur['flat']} đứng giá"},
         ]
-        if foreign_today:
-            kpis.append({"label": "Khối ngoại ròng", "value": bn(foreign_today["net"], True), "tone": _tone(foreign_today["net"]),
-                         "note": f"{'mua' if run > 0 else 'bán'} ròng {abs(run)} phiên liền" if abs(run) > 1 else "đổi chiều so với phiên trước"})
         # Kịch bản tính trên phiên đã đóng cửa: phiên đang chạy thì đáy, đỉnh, MA còn đổi.
         done = history[1:] if live else history
         nets = [x["net"] for x in reversed(flows["foreign"]) if done and x["date"] <= done[0]["date"]]
@@ -890,6 +1024,15 @@ class HomeService:
             "counter": counterpoint(cur, imp, foreign_today, prop, wide), "outlook": look, "outlook_from": done[0]["date"] if done else None,
             "price": cur["close"],
         }
+
+    def _vn30_kpi(self, table):
+        """Ô VN30 kèm Basis = VN30F1M − VN30 (người dùng yêu cầu 28/12/2026 thay ô khối ngoại; khối ngoại lên bản đồ thị trường)."""
+        row = next((r for r in table["rows"] if r["code"] == "VN30"), None)
+        if row is None or row["close"] is None:
+            return []
+        basis = self._basis() or None
+        return [{"label": "VN30", "value": vn(row["close"], 2), "tone": _tone(row["change"]),
+                 "note": f"{vn(row['change'], 2, True)} điểm ({vn(row['pct'], 2, True)}%)", "basis": basis}]
 
     # ----- Lịch sự kiện -----
     def _events_path(self):

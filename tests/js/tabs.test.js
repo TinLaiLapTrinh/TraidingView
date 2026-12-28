@@ -155,11 +155,11 @@ test("Tab đầu tiên dùng đúng khóa cũ: chỉ báo, hình vẽ có từ t
   assert.deepEqual(drawings.keys("t1"), ["stockboard.drawings.v1@t1.HOSE:VIC"]);
 });
 
-test("Tab trống: không hình vẽ, chỉ báo duy nhất là Khối lượng và đang tắt", () => {
+test("Tab trống: không hình vẽ, chỉ báo duy nhất là Khối lượng và đang hiện (giá và khối lượng luôn có sẵn)", () => {
   const storage = use(fakeStorage({ "stockboard.drawings.v1.HOSE:VIC": "[1]" }));
   indicators.blank("t1");
   drawings.blank("t1");
-  assert.deepEqual(JSON.parse(storage.getItem("stockboard.indicators.v3@t1")).list, [{ type: "volume", hidden: true }]);
+  assert.deepEqual(JSON.parse(storage.getItem("stockboard.indicators.v3@t1")).list, [{ type: "volume" }]);
   assert.deepEqual(drawings.keys("t1"), []);
 });
 

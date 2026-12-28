@@ -68,14 +68,40 @@ def test_stock_rows_keep_match_and_deal_apart_and_mark_limits():
     assert (b["tone"], b["group"], b["match"]) == ("floor", "Khác", 0)
 
 
+def test_flow_map_keeps_the_biggest_nets_by_sector():
+    stocks = [stock("VIC", 1, 3e12, group="Họ Vin"), stock("VHM", -1, 2e12, group="Họ Vin"), stock("BID", 2, 1e12), stock("FPT", 0, 1e12, group="Công nghệ")]
+    out = home.flow_map(stocks, {"VIC": 5e9, "VHM": -2e10, "BID": 1e9, "FPT": 0, "XXX": 9e10}, size=2)
+    assert [g["group"] for g in out] == ["Họ Vin"] and [(i["symbol"], i["net"]) for i in out[0]["items"]] == [("VHM", -2e10), ("VIC", 5e9)]
+    assert home.flow_map(stocks, {}) == []
+
+
 def test_impact_adds_up_to_the_index_change():
     # 2 mã HOSE vốn hóa 3:1, chỉ số 1000: VIC −4% => −30 điểm, BID +2% => +5 điểm. Mã UPCOM không tính.
     stocks = [stock("VIC", -4, 3e12, group="Họ Vin"), stock("BID", 2, 1e12), stock("ACV", 9, 9e12, exchange="UPCOM")]
     m = home.impact(stocks, 975.0, -25.0)
     assert [(x["symbol"], x["points"]) for x in m["down"] + m["up"]] == [("VIC", -30.0), ("BID", 5.0)]
-    assert m["gap_ok"] and m["estimate"] == -25.0 and m["vin"] == -30.0 and m["ex_vin"] == 5.0
-    assert not home.impact(stocks, 990.0, -10.0)["gap_ok"]
+    assert m["gap_ok"] and m["fitted"] and m["estimate"] == -25.0 and m["vin"] == -30.0 and m["ex_vin"] == 5.0
+    # Chỉ số thật −10: phần lệch +15 chia theo độ lớn điểm (30 : 5), tổng các mã bằng đúng −10.
+    fit = home.impact(stocks, 990.0, -10.0)
+    assert fit["fitted"] and fit["estimate"] == -25.0 and fit["gap"] == 15.0
+    assert [(x["symbol"], round(x["points"], 2)) for x in fit["down"] + fit["up"]] == [("VIC", -17.14), ("BID", 7.14)]
+    assert fit["total_up"] + fit["total_down"] == -10.0 and fit["vin"] == -17.14 and fit["ex_vin"] == 7.14
+    # Lệch quá nửa tổng độ lớn (chỉ số +10, ước tính −25): không chia, giữ số ước tính và báo lệch.
+    off = home.impact(stocks, 1010.0, 10.0)
+    assert not off["fitted"] and not off["gap_ok"] and off["down"][0]["points"] == -30.0
     assert home.impact([stock("X", 1, cap=None)], 100, 1) is None
+
+
+def test_volume_pace_skips_the_open_candle():
+    t0 = int(datetime(2026, 12, 25, 6, 25, tzinfo=timezone.utc).timestamp())  # 13h25 giờ VN
+    before = [{"time": t0 - 86400 + i * 300, "volume": v} for i, v in enumerate([100, 100, 100])]
+    today = [{"time": t0 + i * 300, "volume": v} for i, v in enumerate([90, 90, 3])]  # nến 13h35 mới khớp vài giây
+    # 13h36: nến 13h35 chưa đóng nên chỉ so 13h25–13h35 (180 / 200), không phải 183 / 300.
+    assert home.volume_pace(today, before, t0 + 660) == -10.0
+    # Nến đã đóng hết (sau phiên): so đủ cả ba nến.
+    assert home.volume_pace(today, before, t0 + 900) == round((183 / 300 - 1) * 100, 1)
+    assert home.volume_pace(today[:1], before, t0 + 60) is None
+    assert home.volume_pace(today, [], t0 + 900) is None
 
 
 def test_sector_share_change_compares_with_past_sessions():
@@ -101,6 +127,16 @@ def test_drawdown_thresholds_and_breadth():
     assert d["call"] == [2, 1] and d["force"] == [1, 0]  # B −28% phiên trước chưa tới 28,6%
     b = home.breadth({"UP": [float(i) for i in range(1, 251)], "DOWN": [float(i) for i in range(250, 0, -1)]})
     assert b["ma20"] == 50 and b["high"] == 1 and b["low"] == 1
+
+
+def test_breadth_counts_close_equal_to_old_low_despite_float_noise():
+    # HUB 25/12/2026: đáy cũ 9.640, đóng cửa 9.640 nhưng nối bằng % thay đổi ra 9.640,000000000002
+    past = [12000.0] * 120 + [9640.0] + [11000.0] * 128
+    hub = past + [9640.000000000002]
+    assert hub[-1] > 9640.0
+    top = [9.0] * 100 + [10.0] + [9.5] * 148 + [10.0 - 1e-12]
+    b = home.breadth({"HUB": hub, "TOP": top, "FLAT": [10.0] * 250})
+    assert b["low"] == 1 and b["high"] == 1  # FLAT đứng giá cả năm: không là đỉnh, không là đáy
 
 
 def days(n, close=lambda i: 1600.0, **kw):
@@ -167,6 +203,53 @@ def test_versioned_static_files_are_cached_and_warm_never_fails(app):
     svc.warm()
 
 
+def fut(code, deri, day, close, change, oi, volume=1000):
+    return {"code": code, "deri_code": deri, "date": day, "close": close, "change": change, "open_interest": oi,
+            "volume": volume, "value": None}
+
+
+# Số thật VNDirect quanh kỳ đáo hạn 17/12/2026 (rút gọn, mới -> cũ như nguồn): hôm đáo hạn hợp đồng cũ ghi OI 0.
+FUTURES = [
+    fut("41I1H1000", "VN30F1M", "2026-12-25", 1672.0, 6.0, 36888), fut("41I1H2000", "VN30F2M", "2026-12-25", 1672.0, 0, 512),
+    fut("41I2H1000", "V100F1M", "2026-12-25", 1594.9, 0, 41), fut("41BAH3000", "GB10F2Q", "2026-12-25", 104.0, 0, 0, 0),
+    fut("41I1H1000", "VN30F1M", "2026-12-24", 1666.0, -33.6, 36256), fut("41I1H2000", "VN30F2M", "2026-12-24", 1670.0, 0, 500),
+    fut("41I1H1000", "VN30F1M", "2026-12-18", 1740.0, 0.0, 28878), fut("41I1H2000", "VN30F2M", "2026-12-18", 1740.0, 0, 710),
+    fut("41I1GC000", "VN30F1M", "2026-12-17", 1747.7, -6.3, 0, 148902), fut("41I1H1000", "VN30F2M", "2026-12-17", 1740.0, -12, 19350),
+    fut("41I1H2000", "VN30F1Q", "2026-12-17", 1740.0, 0, 0, 3),  # hợp đồng quý mở rồi đóng trong ngày: không phải đáo hạn
+    fut("41I1GC000", "VN30F1M", "2026-12-16", 1754.0, -16.0, 22154), fut("41I1H1000", "VN30F2M", "2026-12-16", 1752.0, -18.7, 9495),
+]
+# Khối ngoại từng hợp đồng: mã KRX của F1M từng phiên, thêm một hợp đồng VN100 (41I2...) không được cộng vào.
+_F1 = {"2026-12-25": "41I1H1000", "2026-12-24": "41I1H1000", "2026-12-18": "41I1H1000", "2026-12-17": "41I1GC000", "2026-12-16": "41I1GC000"}
+FUTURES_FOREIGN = [{"code": _F1[d], "date": d, "net_volume": v, "net_value": v * 1.7e8} for d, v in
+                   (("2026-12-25", 1178), ("2026-12-24", -3712), ("2026-12-18", 356), ("2026-12-17", 178), ("2026-12-16", 329))]
+FUTURES_FOREIGN += [{"code": "41I1H2000", "date": "2026-12-25", "net_volume": -2, "net_value": -2 * 1.7e8},
+                    {"code": "41I2H1000", "date": "2026-12-25", "net_volume": -2, "net_value": -3e8}]
+
+
+def test_derivatives_sum_vn30_open_interest_and_count_foreign_since_expiry():
+    d = home.derivatives(FUTURES, FUTURES_FOREIGN)
+    assert d["session"] == "2026-12-25" and d["expiry"] == "2026-12-17"
+    f = d["front"]
+    assert (f["code"], f["close"], f["change"], f["front_oi"]) == ("41I1H1000", 1672.0, 6.0, 36888)
+    assert f["oi"] == 36888 + 512, "OI cộng mọi hợp đồng VN30, không cộng VN100 hay trái phiếu"
+    assert f["oi_change"] == (36888 + 512) - (36256 + 500)
+    assert f["foreign"] == 1178 - 2, "cộng mọi hợp đồng VN30 (F1M, F2M), bỏ VN100"
+    by = {x["date"]: x for x in d["days"]}
+    assert [x["date"] for x in d["days"]] == ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-24", "2026-12-25"]
+    assert by["2026-12-17"]["oi_change"] is None and by["2026-12-18"]["oi_change"] is None, "đáo hạn làm OI tụt rồi nhảy lại"
+    assert d["since_expiry"] == {"from": "2026-12-18", "sessions": 3, "net_volume": 356 - 3712 + 1176,
+                                 "net_value": pytest.approx((356 - 3712 + 1176) * 1.7e8)}
+    assert home.derivatives([fut("41BAH3000", "GB10F2Q", "2026-12-25", 104.0, 0, 0)], FUTURES_FOREIGN) == {}
+
+
+def test_derivatives_skip_session_not_yet_traded():
+    # 08:30 28/12/2026: nguồn đã có dòng phiên 28/12, mọi hợp đồng khớp 0, OI 0, giá bằng tham chiếu
+    early = [fut("41I1H1000", "VN30F1M", "2026-12-28", 1672.0, 0.0, 0, 0), fut("41I1H2000", "VN30F2M", "2026-12-28", 1672.0, 0.0, 0, 0)]
+    d = home.derivatives(early + FUTURES, FUTURES_FOREIGN)
+    assert d["session"] == "2026-12-25" and d["front"]["oi"] == 36888 + 512
+    assert d["days"][-1]["date"] == "2026-12-25" and d["since_expiry"]["sessions"] == 3
+
+
 def test_events_are_checked():
     assert home.clean_events([{"date": "2027-01-02", "text": " b "}, {"date": "2026-12-28", "text": "a"}])[0]["text"] == "a"
     for bad in ("x", [{"date": "28/12", "text": "a"}], [{"date": "2026-12-28", "text": ""}], [1]):
@@ -206,8 +289,17 @@ class FakeHistory:
     def proprietary_flow(self, code, days):
         return [{"date": "2026-12-23", "net_value": 6e11}]
 
+    def proprietary_day(self, day):
+        return {"VIC": 4e9, "SHS": -1e9} if day == "2026-12-23" else {}
+
     def ratios_latest(self, code, codes):
         return {"PRICE_TO_EARNINGS": 9.89, "PRICE_TO_BOOK": 1.68}
+
+    def futures_prices(self, since):
+        return FUTURES
+
+    def futures_foreign(self, since):
+        return FUTURES_FOREIGN
 
     def candles(self, code, resolution, start=None, end=None, is_index=False):
         t0 = int(datetime(2026, 12, 23, 2, 15, tzinfo=timezone.utc).timestamp())
@@ -258,13 +350,21 @@ def test_every_block_answers(app):
     board = c.get("/api/home/board?watch=vic,XXX").get_json()
     assert board["compared"] and board["quotes"].keys() == {"VIC"} and board["quotes"]["VIC"][:2] == ["HOSE", 9700]
     assert board["sectors"][0]["ticker"].startswith("NGANH:")
-    # Một nguồn cho khối ngoại: ô số chính, bảng từng sàn và bảng 5 phiên phải bằng nhau.
-    assert story["kpis"][3]["value"] == "+167 tỷ" and market["rows"][0]["foreign"] == depth["foreign"][-1]["net"] == 1.667e11
+    # Ô VN30 kèm Basis (VN30F1M − VN30 cùng nến 5 phút) thay cho ô khối ngoại.
+    vn30 = story["kpis"][1]
+    assert vn30["label"] == "VN30" and vn30["value"] == "1.661,39" and vn30["basis"]["basis"] == 0
+    # Một nguồn cho khối ngoại: số ròng trên bản đồ, bảng từng sàn và biểu đồ cột phải bằng nhau.
+    flows = board["flows"]
+    assert flows["foreign_net"] == market["rows"][0]["foreign"] == depth["foreign"][-1]["net"] == 1.667e11 and flows["foreign_run"] == 1
+    assert [i["symbol"] for g in flows["foreign"] for i in g["items"]] == ["VIC", "SHS"]
+    assert flows["prop_date"] == "2026-12-23" and flows["prop_net"] == 6e11 and flows["prop"][0]["items"][0]["net"] == 4e9
     world = c.get("/api/home/world").get_json()["regions"]
     assert world[0]["items"][0]["name"] == "Dow Jones" and [i["name"] for i in world[1]["items"]] == ["Mỹ 10 năm", "Dầu Brent"]
     chart = c.get("/api/home/chart/vnindex?days=1").get_json()
     assert len(chart["candles"]) == 3 and chart["ref"] == 1605.59 and chart["pace"] == 50.0
     assert c.get("/api/home/chart/ABC").status_code == 400 and c.get("/api/home/nope").status_code == 404
+    deri = c.get("/api/home/derivatives").get_json()
+    assert deri["front"]["close"] == 1672.0 and deri["since_expiry"]["sessions"] == 3
 
 
 def test_source_down_keeps_the_last_numbers(app):

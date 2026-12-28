@@ -1,10 +1,13 @@
 """Test 5 chiến lược Ichimoku Trịnh Phát (services/ichimoku_tp.py), cổng Chikou thoáng, luật thoát và tiêu chí ichimoku_tp của
-bộ lọc. Khung dựng từ nến đứng giá (mọi đường = 100, ATR đặt lại 1) rồi sửa từng mảng cho đúng tình huống, để mỗi test chỉ xét
-một điều kiện. Không gọi mạng, không đụng database."""
+bộ lọc; từ 28/12/2026 thêm chiều bán, Khách sạn, định thời gian, 5 bước, khung tuần và ngưỡng tùy chỉnh của bộ lọc. Khung dựng
+từ nến đứng giá (mọi đường = 100, ATR đặt lại 1) rồi sửa từng mảng cho đúng tình huống, để mỗi test chỉ xét một điều kiện.
+Không gọi mạng, không đụng database."""
+
+from datetime import datetime, timezone
 
 import pytest
 
-from app.services import filters, ichimoku_tp as itp
+from app.services import filter_criteria as fc, filters, ichimoku_tp as itp
 from app.services.filter_criteria import CRITERIA, Series
 
 P = dict(itp.DEFAULTS)
@@ -231,7 +234,7 @@ def test_evaluate_and_snapshot_shape():
 def check(cs, monkeypatch=None, snap=None, **params):
     cond = filters.normalize_condition({"id": "ichimoku_tp", "params": params})
     if snap is not None:
-        monkeypatch.setattr(itp, "snapshot", lambda candles, params=None: snap)
+        monkeypatch.setattr(itp, "snapshot_of", lambda frame, params=None: snap)  # bộ lọc dùng khung chung (itp_frame)
     s = Series("AAA", *[list(col) for col in zip(*cs)])
     return CRITERIA["ichimoku_tp"]["test"](s, None, cond["params"], {})
 
@@ -259,3 +262,159 @@ def test_filter_criterion_not_enough_bars():
     assert CRITERIA["ichimoku_tp"]["bars"](cond["params"]) == itp.MIN_BARS + 25
     s = Series("AAA", *[list(col) for col in zip(*short)])
     assert CRITERIA["ichimoku_tp"]["test"](s, None, cond["params"], {})[0] is None
+
+
+# ---------- Chiều bán, Khách sạn, định thời gian, 5 bước, khung tuần (thêm 28/12/2026) ----------
+Q = itp.params_of()  # DEFAULTS + EXTRA
+
+
+def test_dagger_sell_touches_flat_dagger_from_below():
+    f = frame()
+    f.c[I - 1] = f.c[I] = 99.5  # đi từ dưới lên
+    f.h[I] = 99.9  # giá cao cách dao găm 100 là 0,1 ATR ≤ touch
+    hit = itp.dagger_sell(f, I, Q)
+    assert hit["resistance"] == 100.0 and hit["resistance_src"] == "dao găm 65 phẳng" and hit["rise"] == pytest.approx(1.0)
+    assert itp.dagger_sell(f, I, {**Q, "rise": 2}) is None  # đáy 20 phiên trước chỉ thấp hơn dao găm 1 ATR
+    f.c[I] = 100.0  # đóng cửa bằng dao găm: không còn "đóng cửa dưới"
+    assert itp.dagger_sell(f, I, Q) is None
+
+
+def trough_frame():
+    f = frame()
+    f._last_low = [None] * N
+    f._last_low[I] = {"i": I - 9, "price": 99.0, "kind": "L"}  # đáy gần nhất 9 phiên trước
+    f.c[I] = 98.5  # đóng cửa thủng đáy lần đầu
+    f.tk[I] = 99.5  # Tenkan hướng xuống, Kijun đứng
+    return f
+
+
+def test_swords_sell_and_breakdown():
+    f = trough_frame()
+    hit = itp.swords_sell(f, I, Q)
+    assert hit == {"id": "swords", "trough": 99.0, "trough_ago": 9, "base_high": 101.0}
+    down = itp.breakdown_sell(f, I, Q, hit)
+    assert down["id"] == "breakdown" and down["strong"] is True  # dao găm 65 trùng Kijun, không đi lên
+    f.sb[POS] = 98.0  # đáy mây ở vị trí Chikou thấp hơn giá: Chikou chưa xuống dưới mây
+    assert itp.breakdown_sell(f, I, Q, hit) is None
+    assert set(itp.evaluate_sell(trough_frame())) >= {"swords", "breakdown"}
+    f = trough_frame()
+    f.kj[I] = 100.2  # Kijun đi lên: không phải song kiếm giảm
+    assert itp.swords_sell(f, I, Q) is None
+    f = trough_frame()
+    f.c[I - 3] = 98.8  # đã đóng cửa dưới đáy trước đó: không phải lần thủng đầu
+    assert itp.swords_sell(f, I, Q) is None
+
+
+def test_cloud_sell_chikou_drops_below():
+    f = frame()
+    f.c[I] = 99.0  # Chikou vừa xuống dưới mây và ao sen (đều 100)
+    assert itp.cloud_sell(f, I, Q) == {"id": "cloud", "ago": 0, "level": 100.0}
+    for j in range(I - 5, I + 1):
+        f.c[j] = 99.0  # đã ở dưới mây từ lâu
+    assert itp.cloud_sell(f, I, Q) is None
+
+
+def test_weak_sell_needs_wide_swords_and_touch():
+    f = frame()
+    f.tk[I] = 102.5  # Tenkan cách Kijun 2,5 ATR phía tăng
+    for j in range(I - 10, I + 1):
+        f.dg[65][j] = 103.0  # dao găm 65 phẳng 11 phiên phía trên
+    f.c[I - 1], f.h[I], f.c[I] = 101.0, 102.9, 102.5
+    hit = itp.weak_sell(f, I, Q)
+    assert (hit["resistance"], hit["resistance_src"]) == (103.0, "dao găm 65 phẳng") and hit["swords_gap"] == pytest.approx(2.5)
+    f.tk[I] = 101.5  # 2 kiếm cách 1,5 ATR < far
+    assert itp.weak_sell(f, I, Q) is None
+
+
+def test_hotel_phases_up_and_down():
+    f = frame()
+    f.tk[I] = 102.0  # TH1: Tenkan trên Kijun 100
+    assert itp.hotel(f, I, Q)["phase"] is None  # giá chưa từng xa Kijun
+    f.c[I] = 104.0  # cách Kijun 4 ATR ≥ 3
+    h = itp.hotel(f, I, Q)
+    assert (h["case"], h["phase"], h["gap"], h["peak"]) == ("up", "stretch", 4.0, 4.0)
+    f.c[I - 3], f.c[I], f.l[I] = 104.0, 101.0, 100.5  # đã xa Kijun 3 phiên trước, nay rơi qua Tenkan, chưa chạm Kijun
+    assert itp.hotel(f, I, Q)["phase"] == "return"
+    f.c[I], f.l[I] = 100.1, 99.9  # chạm Kijun, đóng cửa không thủng
+    assert itp.hotel(f, I, Q)["phase"] == "kijun"
+    f.kj[I] = 99.9  # Kijun đi xuống trong TH1: không xét
+    assert itp.hotel(f, I, Q) is None
+    f = frame()
+    f.tk[I], f.c[I] = 98.0, 96.0  # TH2: Tenkan dưới Kijun, giá xa Kijun 4 ATR phía dưới
+    h = itp.hotel(f, I, Q)
+    assert (h["case"], h["phase"], h["gap"], h["peak"]) == ("down", "stretch", -4.0, -4.0)
+    assert itp.hotel(frame(), I, Q) is None  # 2 kiếm trùng nhau: không có xu hướng để quay về
+
+
+def timing_candles(n=150):
+    """Nến 100 ± 1; đỉnh 110 ở 4 phiên trước nến cuối, đáy 90 ở 11 phiên trước: tính tay được lúc đỉnh / đáy rơi khỏi cửa sổ."""
+    cs = [(1_700_000_000 + k * 86400, 100.0, 101.0, 99.0, 100.0, 1000) for k in range(n)]
+    cs[n - 5] = cs[n - 5][:2] + (110.0,) + cs[n - 5][3:]
+    cs[n - 12] = cs[n - 12][:3] + (90.0,) + cs[n - 12][4:]
+    return cs
+
+
+def test_future_mid_and_timing_by_hand():
+    f = itp.Frame(timing_candles())
+    assert itp.future_mid(f, 9, 0) == 104.5  # Tenkan hôm nay: (110 + 99) / 2
+    assert itp.future_mid(f, 9, 4) == 104.5 and itp.future_mid(f, 9, 5) == 100.0  # đỉnh 110 rơi khỏi cửa sổ 9 phiên ở phiên thứ 5
+    assert itp.future_mid(f, 9, 9) == 100.0  # cả cửa sổ là giá đóng cửa hiện tại
+    assert itp.future_mid(f, 200, 0) is None  # không đủ nến
+    tm = itp.timing(f, 8)
+    assert (tm["tenkan"]["turn"], tm["tenkan"]["dir"]) == (5, -1)
+    assert (tm["kijun"]["now"], tm["kijun"]["turn"], tm["kijun"]["dir"]) == (100.0, 6, 1)  # đáy 90 rơi khỏi cửa sổ 17 phiên
+    assert tm["dg65"]["turn"] is None and tm["dg65"]["dir"] == 0
+
+
+def crit(cid, cs, **params):
+    cond = filters.normalize_condition({"id": cid, "params": params})
+    s = Series("AAA", *[list(col) for col in zip(*cs)])
+    return CRITERIA[cid]["test"](s, None, cond["params"], {})
+
+
+def test_timing_criterion_states():
+    cs = timing_candles()
+    ok, k, text = crit("itp_timing", cs, state="tenkan_down", horizon=5)
+    assert (ok, k) == (True, 5) and text.startswith("Tenkan") and text.endswith("sau 5 phiên")
+    assert crit("itp_timing", cs, state="kijun_up", horizon=5)[0] is False  # Kijun đổi ở phiên thứ 6
+    assert crit("itp_timing", cs, state="kijun_up", horizon=6)[:2] == (True, 6)
+    assert crit("itp_timing", cs, state="swords_merge", horizon=8)[:2] == (True, 5)  # Tenkan rơi về 100 = Kijun
+    assert crit("itp_timing", cs, state="tk_cross_down", horizon=8)[:2] == (True, 6)  # Kijun lên 104,5 trên Tenkan 100
+    assert crit("itp_timing", cs, state="dagger_flat", horizon=8)[0] is True
+
+
+def test_levels_and_steps():
+    f = frame()
+    names = {x[1].split(" phẳng")[0]: x[2] for x in itp.levels(f, I, Q)}
+    assert names == {"dao găm 65": True, "dao găm 129": True, "Kijun": True, "đỉnh mây": False, "đáy mây": False}
+    f.c[I], f.tk[I], f.kj[I] = 105.0, 103.0, 101.0
+    f.sa[I] = f.sb[I] = 99.0  # ao sen 101 – 103 trên mây 99: cách 2 ATR
+    st = itp.steps(f, I, Q)
+    assert (st["trend"], st["strong"], st["state"], st["power"]) == ("tăng", True, "tăng", "yếu")
+    assert (st["chikou"], st["clear"]) == ("trên", True)
+    assert st["bull"] == [True] * 4 and st["bear"] == [False] * 4
+    assert st["support"][:2] == (101.0, "Kijun") and st["resistance"] is None and st["daggers_above"] == 0
+    assert itp.steps(frame(n=100), 99, Q) is None  # chưa đủ nến
+
+
+def test_weekly_groups_iso_weeks_across_new_year():
+    day = lambda y, m, d: int(datetime(y, m, d, tzinfo=timezone.utc).timestamp())  # noqa: E731
+    days = [day(2026, 12, d) for d in (21, 22, 23, 24, 25, 28, 29)] + [day(2027, 1, 1)]  # 28/12/2026 – 1/1/2027 cùng tuần ISO 53
+    cs = [(t, 100.0 + k, 120.0 + k, 90.0 - k, 101.0 + k, 100) for k, t in enumerate(days)]
+    assert itp.weekly(cs) == [(days[0], 100.0, 124.0, 86.0, 105.0, 500), (days[5], 105.0, 127.0, 83.0, 108.0, 300)]
+
+
+def test_weekly_criterion_needs_a_year():
+    ok, _, text = crit("itp_weekly", js_candles(300))  # nến mỗi ngày lịch: 300 ngày ≈ 43 tuần
+    assert ok is None and text.startswith("Chưa đủ nến tuần")
+    assert crit("itp_weekly", js_candles(400))[0] in (True, False)
+
+
+def test_tune_thresholds_reach_snapshot():
+    assert fc.tune_of({"strategy": "any", "near": 0.0, "roof": "yes", "hotel": 3.0}) is None  # toàn mặc định
+    assert fc.tune_of({"near": 0.5, "roof": "no", "gate": "yes"}) == {"near": 0.5, "roof": False}
+    s = Series("AAA", *[list(col) for col in zip(*js_candles())])
+    base, tuned = fc.ichi_snapshot(s), fc.ichi_snapshot(s, {"near": 0.5})
+    assert base is not tuned and fc.ichi_snapshot(s) is base and fc.ichi_snapshot(s, {"near": 0.5}) is tuned  # mỗi bộ ngưỡng một bản
+    text = filters.condition_text(filters.normalize_condition({"id": "ichimoku_tp", "params": {"near": 0.5}}))
+    assert "2 kiếm chập: cách nhau tối đa (atr) 0,5" in text and "dao găm / kijun phẳng" not in text  # ngưỡng mặc định không ghi

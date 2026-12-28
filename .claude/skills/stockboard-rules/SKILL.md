@@ -48,13 +48,24 @@ app/services/
                          (websocket biểu đồ TradingView, nến ngày 00:00 UTC); thay đổi tính bằng bp, không gọi mạng.
                          Realtime: tradingview.QuoteStream (app.extensions["rate_quotes"], MỘT websocket báo giá cho cả
                          app, mở khi có người xem) -> SSE /api/rates/stream (sự kiện status, rate, line) -> rates.js.
-                         7 mục (GROUPS); mỗi dòng ITEMS là mã TradingView HOẶC (bảng, mã chuỗi) Dữ Liệu Kinh Tế; OMO
-                         (/api/rates/omo), tiết kiệm (/api/rates/deposits), BCTC (/api/rates/banks); số realtime (mã
-                         TradingView) có chấm xanh lá trên giao diện, số khác làm mới mỗi SLOW_REFRESH_SECONDS
+                         7 mục (GROUPS); mỗi dòng ITEMS là mã TradingView HOẶC (bảng, mã chuỗi) Dữ Liệu Kinh Tế; đơn vị
+                         theo unit của KINDS: lãi suất "%" (thay đổi bp), DXY "điểm" (các trường *_bp mang số điểm, rates.delta;
+                         rates.js vẽ đường khác đơn vị ở khung dưới, không tính chênh lệch); OMO
+                         (/api/rates/omo), tiết kiệm (/api/rates/deposits), BCTC (/api/rates/banks), đường cong theo kỳ
+                         hạn (/api/rates/curve/<kind>, CURVES: TPCP, liên ngân hàng; mốc CURVE_SNAPSHOTS); số realtime (mã
+                         TradingView) có chấm xanh lá trên giao diện, số khác làm mới mỗi SLOW_REFRESH_SECONDS. Đầu trang:
+                         mục lục bám trên, ô Tổng quan (mức then chốt, chênh lệch bp) dựng trong rates.js từ /api/rates.
+                         Đồ thị chính: khung 15p/1h/4h (tradingview.intraday_history, chỉ mục có market=True trong KINDS:
+                         TPCP, DXY; rates.check_resolution chặn mục khác), 1D, 1W/1M (gộp nến ngày bằng TA.group ở
+                         rates.js); kiểu đường, vùng, nến, thanh, Heikin Ashi (TA.heikinAshi) chỉ cho đường chính, đường
+                         bậc thang luôn vẽ bậc thang; thanh vẽ bên trái là chart-drawings.js (tab "laisuat", khóa
+                         stockboard.drawings.v1@laisuat.<key>); URL nhớ khung (khung) và kiểu (kieu)
+                         Giao diện gọn (người dùng chọn 28/12/2026): không đoạn giải thích trên trang, câu giải thích để ở
+                         title; số nhỏ, ít khoảng trống; lớp dùng chung chỉ thu gọn trong .ls-page
   dulieukinhte.py        nơi duy nhất gọi dulieukinhte.com (số NHNN, HNX, Vietcombank: liên ngân hàng, điều hành, OMO, trúng
-                         thầu TPCP, cho vay bình quân); CC BY 4.0: giao diện PHẢI ghi nguồn kèm liên kết; giữ 30 phút, lưu
+                         thầu TPCP, cho vay bình quân); CC BY 4.0: giao diện PHẢI ghi nguồn kèm liên kết; giữ 5 phút, lưu
                          dần lịch sử vào instance/lai-suat-dulieukinhte.json (trang công khai chỉ có ~31 kỳ)
-  stockbiz.py            nơi duy nhất gọi stockbiz.vn (lãi suất tiết kiệm từng ngân hàng, kèm ngày áp dụng); giữ 1 giờ,
+  stockbiz.py            nơi duy nhất gọi stockbiz.vn (lãi suất tiết kiệm từng ngân hàng, kèm ngày áp dụng); giữ 15 phút,
                          lỗi thì nhớ lỗi 5 phút
   news.py                tin tức: RSS các báo (FEEDS, cả CafeF) và tin doanh nghiệp CafeF đọc ở đây; tin VNDirect qua
                          HistoryClient.news; bỏ trùng, gắn mã (NOT_TICKERS) và nhóm (GROUP_KEYWORDS); giữ 3 phút, hết hạn thì
@@ -71,18 +82,29 @@ app/services/
   signals.py             trang Tín hiệu (/tin-hieu): luôn tự động (không cấu hình, không quét tay), quét định kỳ điểm mua Ichimoku,
                          gia tăng, cắt lỗ giá vào − 4% (stop_of), xem giá DNSE mỗi phút (watch_live); bảng signal_entries (khóa id,
                          một mã nhiều mục), lịch sử thay đổi signal_events; ô báo trong trang do signal-watch.js
+  ai_forecast.py         đường Dự đoán AI (đường tím) của Ichimoku dự phóng trên web: chạy đúng code trang backtest
+                         (mo_phong_backtest.ai_of, cung_cau.py) trên nến của /api/history, /api/forecast/ai trả về; web chỉ vẽ
   ichimoku_tp.py         Ichimoku Trịnh Phát theo tài liệu ITP: 5 chiến lược mua, cổng Chikou thoáng, luật thoát, mục tiêu
-                         (target_of: cản cứng > đỉnh gần nhất > nhịp đo) (hàm thuần)
+                         (target_of: cản cứng > đỉnh gần nhất > nhịp đo) (hàm thuần); cuối file (28/12/2026, chỉ bộ lọc dùng):
+                         5 chiến lược bán, Khách sạn, định thời gian, 5 bước, khung tuần (tiêu chí itp_*)
   trade_levels.py        mốc giá thuần: trendline, hỗ trợ cứng, dao găm, VPVR, mây/Kijun, mục tiêu mục gia tăng
   os_notify.py           nơi duy nhất hiện thông báo Windows từ server (PowerShell + WinRT toast); chỉ signals.start (run.py) gắn
   llm.py                 nơi duy nhất gọi NVIDIA, Gemini (mô hình của trợ lý AI)
   assistant.py           trợ lý AI: danh sách model, ngữ cảnh gửi mô hình, chạy nền, lịch sử chat
   wyckoff.py             số liệu Wyckoff tính sẵn cho trợ lý (sóng, nến KL lớn, so với VNINDEX); phương pháp ở docs/wyckoff-knowledge-base.md
   price_action.py        số liệu Price Action tính sẵn cho trợ lý (đỉnh đáy xoay, cấu trúc, vùng thanh khoản, quét/lấy rồi đi tiếp, B1–B5); phương pháp ở docs/price-action-knowledge-base.md
-  portfolio_rules.py     trang Quản lý danh mục: MỌI con số quy tắc (tham số mốc hỗ trợ, tín hiệu phụ, mức tín hiệu); file khác chỉ đọc từ đây
+  portfolio_rules.py     trang Quản lý danh mục: MỌI con số quy tắc (tham số mốc hỗ trợ, tín hiệu phụ, mức tín hiệu; tiểu khoản,
+                         ký quỹ 50%, T+2.5, khung hạn mức mặc định, chế độ thị trường, Sharpe); file khác chỉ đọc từ đây
   portfolio.py           quản lý danh mục: phép tính THUẦN (tín hiệu từng mã từ nến ngày, mức tín hiệu theo cắt lỗ của khách, gộp tổng hợp)
-  clients.py             quản lý danh mục: database (clients, client_positions, portfolio_symbol_notes, portfolio_tasks), gom bảng tổng
-app/routes/portfolio.py  trang /quan-ly-danh-muc (trang quản trị), đăng nhập /api/portfolio/*, /api/portfolio/board, /api/clients..., /api/portfolio/tasks
+  portfolio_risk.py      quản lý danh mục, phép tính THUẦN thêm 28/12/2026 (ảnh mẫu bảng PMS/RMS): NAV, sức mua, Heat, tỷ trọng NAV,
+                         ngành, cảnh báo, chế độ theo VNINDEX, gợi ý KL, T+2.5, giá vốn khi mua bán, hiệu suất từ ảnh chụp NAV
+  clients.py             quản lý danh mục: database (clients có tiền 2 tiểu khoản, client_positions theo tiểu khoản, client_trades sổ
+                         lệnh, client_nav_snapshots ảnh chụp NAV mỗi phiên, portfolio_symbol_notes, portfolio_tasks), gom bảng tổng;
+                         khung hạn mức ở instance/portfolio_limits.json (PortfolioLimits, app.extensions["portfolio_limits"]);
+                         VNINDEX qua history (giữ INDEX_TTL); autoupdate chụp NAV sau bước nến ngày
+app/routes/portfolio.py  trang /quan-ly-danh-muc (trang quản trị), đăng nhập /api/portfolio/*, /api/portfolio/board, /api/clients...,
+                         /api/clients/<id>/trades, /api/clients/<id>/sizing, /api/client-trades/<id>, /api/portfolio/tasks,
+                         /api/portfolio/limits, /api/portfolio/performance, /api/portfolio/nav/snapshot
 app/static/js/           common.js, realtime.js dùng chung; mỗi trang một file; indicators/ mỗi chỉ báo một file
 ichimoku_forecast/       script backtest chạy riêng, không đụng database
 ```
@@ -114,8 +136,9 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Sửa | Xem thêm |
 |---|---|
 | Công thức trong `static/js/indicators/` | `docs/cong-thuc-chi-bao-ky-thuat.md`, `services/indicators.py`, `tests/js/indicators.test.js` |
-| `indicators/ichimoku-forecast.js` | `ichimoku_forecast/mo_phong_backtest.py` (cùng công thức); cuối `compute` gọi `TongHop.outlook` (tong-hop.js) khi có `ctx.closes`; mũi tên giá (`destinations`, `CALIB`, `MEASURED`) chỉ có ở bản web, là số đo: đổi cách tính thì đo lại; `def.sections` (bảng ⚙) phải chứa mọi tham số và plot (test kiểm) |
-| `indicators/tong-hop.js` (phần Tổng hợp của Ichimoku dự phóng: phiếu, ngưỡng, ô nhỏ `def.card`) | `tests/js/tong-hop.test.js`; nhóm chỉ báo trong `groupRows` theo `GROUPS` của `groups.js`; số đo ghi ở đầu file và `README.md` phải đo lại nếu đổi luật; plot `pricePath`, `priceRange`, `outlook` phải có trong `priceOnly` và nút Giá của `chart-groups.js`; dòng gửi trợ lý: `card.rows` → `ChartPage.outlookRows` → `clean_view` (`outlook`) |
+| `indicators/ichimoku-forecast.js` | `ichimoku_forecast/mo_phong_backtest.py` (cùng công thức); cuối `compute` gọi `TongHop.outlook` (tong-hop.js) khi có `ctx.closes`; mũi tên giá (`destinations`, `CALIB`, `MEASURED`) chỉ có ở bản web, là số đo: đổi cách tính thì đo lại; từ 28/12/2026 biểu đồ vẽ đường Dự đoán AI (`aiPath`, `aiBand`, từ `ctx.ai()`) thay mũi tên giá và vùng vận động (vẫn tính, không vẽ), và mũi tên trắng uy tín `trustArrow` (học máy tin cao, `TRUST_MIN` phải bằng script); `def.sections` (bảng ⚙) phải chứa mọi tham số và plot (test kiểm) |
+| `ichimoku_forecast/cung_cau.py`, `ai_of` của `mo_phong_backtest.py` (đường Dự đoán AI) | Web dùng chung qua `services/ai_forecast.py` (`/api/forecast/ai`): đổi đường thì đường tím trên web đổi theo; số đo `AI_MEASURED` trong `ichimoku-forecast.js`, `MEASURED` của skill `du-doan-gia`, phụ lục tài liệu công thức phải đo lại; đổi khóa trả về của `ai_of` thì sửa `ai_forecast.py`, `aiShapes`, `tests/test_ai_forecast.py`; đổi `project` (và `verdict`, `side_bars`, `travel`) thì sửa `ichimoku_forecast/cung_cau.js` theo (trang backtest dựng lại đường khi có hình vẽ tay, `tests/test_cung_cau_js.py` so hai bản); đổi thứ tự khóa `ai` của `pack` thì sửa `aiAt`, `rebuild` trong `TEMPLATE` |
+| `indicators/tong-hop.js` (phần Tổng hợp của Ichimoku dự phóng: phiếu, ngưỡng, ô nhỏ `def.card`) | `tests/js/tong-hop.test.js`; nhóm chỉ báo trong `groupRows` theo `GROUPS` của `groups.js`; số đo ghi ở đầu file và `README.md` phải đo lại nếu đổi luật; plot `aiPath`, `aiBand`, `trustArrow`, `outlook` phải có trong `priceOnly` và nút Giá của `chart-groups.js`; dòng gửi trợ lý: `card.rows` → `ChartPage.outlookRows` → `clean_view` (`outlook`) |
 | `indicators/hoc-may.js` (học máy dự phóng: bảng đặc trưng, đọc mô hình) | Trình duyệt và `hoc_may/dac_trung.js` dùng chung file này: đổi đặc trưng (cột, công thức, làm tròn) thì phải chạy lại `hoc_may/dac_trung.js` rồi `huan_luyen.js`, mô hình cũ khác cột sẽ không đoán; `hoc-may-model.js` là file sinh ra, không sửa tay; dùng hàm của `tong-hop.js` (`prepare`, `wyckoffRows`, `paRows`, `groupRows`, `flowRows`): sửa chúng là đổi đặc trưng; cây gọn phải đọc giống `hoc_may/lib.js`; bộ lọc khung lớn `blocked`, `frames` (VNINDEX, mây Tuần) phải giống cột `market`, `weekCloud` của bảng và cách đo trong `huan_luyen.js`, `kiem_tra.js`; `tests/js/hoc-may.test.js` |
 | `ITEMS`, `GROUPS` trong `indicators/groups.js` | cùng tên trong `mo_phong_backtest.py`, bảng nhóm trong `README.md` (`js/groups.js` là trang Nhóm ngành, không liên quan) |
 | `rrg_series`, `quadrant` trong `rrg.py` | `mo_phong_backtest.py` import hai hàm này |
@@ -129,7 +152,8 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | `trade_levels.py`, tiêu chí `entry_*`, `BUY_SPEC`/`ADDON_SPEC` của `signals.py` | `docs/cong-thuc-chi-bao-ky-thuat.md` (phụ lục điểm mua), `docs/bo-loc-va-tin-hieu.md` mục 5, `tests/test_trade_levels.py`, `tests/test_signals.py`; `volume_profile` khớp `vpvr.js` |
 | `ichimoku_tp.py` (`DEFAULTS`, chiến lược, `exit_check`, `target_of`), tiêu chí `ichimoku_tp` | `_exit`, `_fill_ichi`, `exit_rule`, `rules()` của `signals.py` (cùng luật thoát; cắt lỗ trang Tín hiệu là `stop_of`, không theo tài liệu); `tests/test_ichimoku_tp.py`, `tests/test_signals.py`; bảng số đo ở `docs/bo-loc-va-tin-hieu.md` mục 5 là của ngưỡng hiện tại: đổi ngưỡng thì đo lại; ngưỡng do người dùng chốt, không tự chỉnh |
 | Chữ thông báo `SignalCore.message` (signal-core.js) | `os_messages` trong `signals.py` (thông báo Windows viết cùng kiểu), `tests/test_signals.py` |
-| `portfolio.py`, `clients.py`, `portfolio_rules.py` (trang Quản lý danh mục, thiết kế người dùng chốt 26/12/2026) | `tests/test_portfolio.py`, `tests/test_clients.py`; tham số chỉ báo phải trùng `ITEMS` của `indicators/groups.js`; thủng cắt lỗ chỉ báo, KHÔNG tự xóa mã khỏi danh mục; đặt `PORTFOLIO_PASSWORD` thì cần đăng nhập, chưa đặt thì không hỏi; `js/portfolio.js` nhận danh sách mức tín hiệu, trạng thái việc từ `/api/portfolio/session`; không dùng bộ lọc tín hiệu (người dùng bỏ 26/12/2026; ô `pf-saved-filter` là bộ lọc đã lưu của trang Bộ lọc, người dùng yêu cầu cùng ngày, chỉ đánh dấu ✓/✗ cạnh mã), đầu trang là ô tra cứu chạy ở trình duyệt trên dữ liệu đã tải; tab Từng khách chọn khách bằng ô gõ có danh sách thả xuống, dòng 5 khách gần đây, ghim sao và 5 màu ưu tiên (xanh lam → đỏ → vàng → xanh lá → tím, tăng dần) lưu ở localStorage (`stockboard.portfolio.marks`, `stockboard.portfolio.recent`), chưa có cột database |
+| `portfolio.py`, `clients.py`, `portfolio_rules.py`, `portfolio_risk.py` (trang Quản lý danh mục, thiết kế người dùng chốt 26/12/2026, thêm tiền, sổ lệnh, tab Rủi ro & hiệu suất 28/12/2026) | `tests/test_portfolio.py`, `tests/test_clients.py`, `tests/test_portfolio_risk.py`; sửa tay tiền, dư nợ, KL là nạp/rút (flow), lệnh Mua/Bán thì không: đổi luật này thì lợi nhuận theo thời gian sai; ngày ảnh chụp NAV là phiên mới nhất của cả kho (`store.latest_times`); câu cảnh báo (`portfolio_risk.warnings`) chỉ chứa %, ô AI gửi nguyên văn nên không được thêm tiền vào; khung hạn mức thay trần cố định cũ (bỏ `CAP_*`), AI đọc khung này; tham số chỉ báo phải trùng `ITEMS` của `indicators/groups.js`; thủng cắt lỗ chỉ báo, KHÔNG tự xóa mã khỏi danh mục; đặt `PORTFOLIO_PASSWORD` thì cần đăng nhập, chưa đặt thì không hỏi; `js/portfolio.js` nhận danh sách mức tín hiệu, trạng thái việc từ `/api/portfolio/session`; không dùng bộ lọc tín hiệu (người dùng bỏ 26/12/2026; ô `pf-saved-filter` là bộ lọc đã lưu của trang Bộ lọc, người dùng yêu cầu cùng ngày, chỉ đánh dấu ✓/✗ cạnh mã), đầu trang là ô tra cứu chạy ở trình duyệt trên dữ liệu đã tải; tab Từng khách chọn khách bằng ô gõ có danh sách thả xuống, dòng 5 khách gần đây, ghim sao và 5 màu ưu tiên (xanh lam → đỏ → vàng → xanh lá → tím, tăng dần) lưu ở localStorage (`stockboard.portfolio.marks`, `stockboard.portfolio.recent`), chưa có cột database |
+| `portfolio_ai.py` (ô Trợ lý danh mục, người dùng chốt 27/12/2026: một ô AI ở cột phải trang Quản lý danh mục) | `PORTFOLIO_PROMPT` là bản rút gọn của `docs/quan-tri-danh-muc-knowledge-base.md`; dùng chung `AssistantService` qua `register_kind` (ticker `DANHMUC:...`, không đụng `SYSTEM_PROMPT`); hàm lọc chỉ gửi mã khách, mã CP, ngành, số %, chữ tín hiệu do phần mềm sinh, KHÔNG gửi khối lượng, giá vốn, tiền, ghi chú; `tests/test_portfolio_ai.py`; API `/api/portfolio/ai/...` qua `admin_api`, API `/api/assistant/...` không trả chat loại này |
 | `MODELS`, `SYSTEM_PROMPT`, `build_context` trong `assistant.py` | `tests/test_assistant.py`; model mới phải đo thử với ngữ cảnh thật (Nemotron cần tắt suy nghĩ, xem `llm.py`) |
 | Phần Price Action của `SYSTEM_PROMPT`, `price_action.py` (đỉnh xoay N = 3, quét, dịch chuyển, chuỗi B1–B5) | `docs/price-action-knowledge-base.md` (bản gốc, prompt là bản rút gọn), `tests/test_price_action.py`; cùng định nghĩa với `indicators/tong-hop.js` (ô Tổng hợp trên biểu đồ) |
 | Phần Wyckoff của `SYSTEM_PROMPT`, `wyckoff.py` (ngưỡng, sóng, so với VNINDEX) | `docs/wyckoff-knowledge-base.md` (bản gốc, prompt là bản rút gọn), `tests/test_wyckoff.py`; VNINDEX lấy ở `_assistant_market` trong `api.py`, chỉ khung Ngày |
@@ -140,7 +164,7 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | `setOpen`, `window.SidePanel`, sự kiện `sidepanel` của `stock-panel.js`; nút `data-side` trong `symbol.html` | `assistant.js` (mục Trợ lý AI của thanh bên phải), `tests/test_assistant.py` (thứ tự nút) |
 | `FEEDS`, `NOT_TICKERS`, `GROUP_KEYWORDS`, trường trả về của `/api/news*` (`services/news.py`) | `tests/test_news.py`; `news-core.js` (`itemHtml` đọc `title`, `link`, `summary`, `image`, `published`, `source`, `topic`, `kind`, `files`, `also`, `symbols`), `news.js`, `news-panel.js` (`FILINGS` theo chữ của `VND_KINDS`), `tests/js/news.test.js`; feed mới phải đo lại giờ đăng (`parse_time`) và tốc độ tải; tên nhóm trong `GROUP_KEYWORDS` phải trùng `groups.py` |
 | Nút `data-side` trong `symbol.html` (Tin tức ngay dưới Trợ lý AI) | `tests/test_assistant.py` (thứ tự nút), `news-panel.js`, danh sách mục mở lại được trong `state.open` của `stock-panel.js` |
-| `ITEMS`, `OMO_SERIES` trong `rates.py`; trường trả về của `/api/rates*` (gồm `deposit_board`: summary, source, fallback) | `rates.js`, `tests/test_rates.py`, `tests/test_rate_sources.py`; `stockbiz.py` và `cafef.py` phải trả cùng dạng; mã chuỗi (sid) phải đo lại trên trang Dữ Liệu Kinh Tế (sai mã thì dòng trống, lịch sử 502) |
+| `ITEMS`, `OMO_SERIES`, `CURVES` trong `rates.py` (khóa của `CURVES` phải có trong `ITEMS`); trường trả về của `/api/rates*` (gồm `deposit_board`: summary, source, fallback) | `rates.js`, `tests/test_rates.py`, `tests/test_rate_sources.py`; `stockbiz.py` và `cafef.py` phải trả cùng dạng; mã chuỗi (sid) phải đo lại trên trang Dữ Liệu Kinh Tế (sai mã thì dòng trống, lịch sử 502) |
 | Danh sách chỉ số trong `market_index.py` | `tests/test_market_index.py`; đo lại tên mã ở DNSE, VNDirect, TradingView trước khi thêm (mã sai trả rỗng, không báo lỗi) |
 | Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
 

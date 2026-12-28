@@ -25,7 +25,7 @@ with app.app_context():
 
 3. **Không cần khóa DNSE.** Test phải chạy được trên máy không có `.env`.
 
-Fixture `client` trong `test_api.py` dùng `create_app()` trần. Các test ở đó hiện không chạm database, nhưng `/api/symbol` với mã tìm thấy, `/api/screener` có dòng kết quả, `/api/groups` và `/api/filter` đều truy vấn. Test các route này thì phải dùng cấu hình SQLite tạm ở trên.
+Fixture `client` trong `test_api.py` dùng cấu hình SQLite tạm ở trên (từ 28/12/2026: trước đó dùng `create_app()` trần, nên khi DB thật chuyển mã HNX sang HOSE thì `/symbol/HNX:SHS` chuyển hướng và test hỏng). Route nào đọc kho (`/symbol/HNX:...` qua `store.moved_tickers`, `/api/symbol` với mã tìm thấy, `/api/screener` có dòng kết quả, `/api/groups`, `/api/filter`) thì test tự thêm dòng vào SQLite tạm đó.
 
 Muốn chắc không test nào chạm database thật, trỏ vào một địa chỉ không tồn tại rồi chạy lại, mọi test vẫn phải đạt:
 

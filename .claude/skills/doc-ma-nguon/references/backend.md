@@ -45,6 +45,13 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 | `/rrg` | `rrg` | `RrgService.compute` |
 | `/rrg/stream` | `rrg_stream` | SSE: sự kiện `rrg`, `rrg-error` |
 | `/news` | `news_board` | `NewsService.board`: RSS các báo, lọc `group`, `source`, `q`, phân trang `offset`/`limit` |
+| `/home/mood` | `home_mood` | `MarketMoodService.mood`: 4 đồng hồ tâm lý × 2 khung; chưa tính xong: 503 (`MoodError`) |
+| `/home/derivatives` | `home_block` | `HomeService.derivatives` → `home.derivatives`: VN30F1M, tổng OI hợp đồng VN30, khối ngoại phái sinh theo phiên (VNDirect `derivative_prices`, `foreigns` mã `FU_HNX`), cộng từ sau đáo hạn; dùng cho ảnh bản tin |
+| `/home/story`, `/home/board`, `/home/depth` | `home_block` | `HomeService` (`services/home.py`): story có `kpis` VN-Index, VN30 (kèm `basis` = `_basis`), khớp lệnh, tăng/giảm; board có `impact` (tổng các mã đã chia phần lệch để bằng mức đổi thật của VN-Index, `fitted`, `IMPACT_FIT_MAX`), `flows` {foreign, prop: `flow_map` theo giá trị ròng từng mã; foreign_net, foreign_run, prop_date, prop_net}; depth có khối ngoại, tự doanh `FLOW_BARS` phiên. Tự doanh từng mã: `HistoryClient.proprietary_day` (phiên đã công bố). Nhịp hỏi nguồn trong phiên: `MARKET_TTL`, `STOCKS_TTL`, `BASIS_TTL`. `/home/chart` trả `pace` (`volume_pace`: khối lượng cộng dồn các nến 5 phút đã đóng so với cùng giờ phiên trước, bỏ nến đang chạy) và `asof` (unix giây lúc dựng) |
+| `/home/flow` | `home_flow` | `MarketMoodService.flow`: dòng tiền cộng dồn VN30, BLUECHIP, MIDCAP, SMALLCAP (`range` hoặc `from`/`to`) |
+| `/panel/financials/<ticker>` | `panel_financials` | `financials.py`: tab Tài chính (5 quý, chỉ số, điểm, lưới lọc) |
+| `/report/company/<ticker>` | `company_report` | `company_report.py` → `pdf_render.py`: tải PDF báo cáo doanh nghiệp |
+| `/forecast/ai/<ticker>` | `forecast_ai` | đường Dự đoán AI (đường tím của Ichimoku dự phóng), khung Ngày: gọi thẳng hàm `history` (cùng bộ nến biểu đồ, cùng `adjust`) rồi `ai_forecast.py`; thiếu nến 503 |
 | `/news/symbol/<ticker>` | `news_symbol` | `scope` company: `NewsService.company` (CafeF, VNDirect, bài báo nhắc mã); group (`NGANH:...`): `board(group=...)`; market (chỉ số): `board()` |
 
 ## Services
@@ -58,6 +65,11 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 | `vps.py` | `VpsFeed`: `ensure_running`, `prices`, `index`, `version`, `status` | Một luồng nền `_thread_main` → `snapshot` (REST) → `_session` (WebSocket) |
 | `rrg.py` | `RrgService.compute`, `rrg_series`, `composite_index` | Chi tiết bên dưới |
 | `news.py` | `NewsService`: `latest`, `board`, `company`; hàm thuần `parse_feed`, `parse_time`, `parse_cafef_company`, `parse_vndirect`, `tag`, `dedupe` | Nơi đọc tin tức: RSS (`FEEDS`), tin doanh nghiệp CafeF; tin VNDirect qua `HistoryClient.news`. Hết `CACHE_TTL` thì trả bản cũ và đọc lại ở luồng nền. Gắn mã: `NOT_TICKERS`; nhóm: `symbols.group_name` + `GROUP_KEYWORDS` |
+| `market_mood.py` | `MarketMoodService`: `mood`, `flow`, `warm`; hàm thuần `day_row`, `members_of`, `build_days`, `live_cell`, `frame_series`, `psy_series`, `ulcer_series`, `score_of`, `cumulative` | Tâm lý thị trường và dòng tiền trang chủ; điểm đồng hồ = PSY + Ulcer Index (người dùng chọn 27/12/2026). Công thức, nhóm, backtest: `docs/tam-ly-va-dong-tien.md`. Số từng phiên giữ ở `instance/market_mood.json`, phiên mới từ `FilterData.tails`, phiên đang chạy từ `HomeService.session_stocks` |
+| `financials.py` | BCTC quý VNDirect (`KEYS` mã chỉ tiêu), tỷ lệ, `ttm`, điểm, lưới lọc | Tab Tài chính của thanh bên phải; số tự tính từ BCTC |
+| `company_report.py` | gom dữ liệu (`financials`, kho, VNDirect) và `render` HTML slide 1280×720 theo skill ptcb | Báo cáo PDF tải về; dòng nguồn dưới mỗi khối; số của chính mã luôn là số tự tính |
+| `pdf_render.py` | in HTML ra PDF bằng Chrome/Edge không giao diện (`BROWSER_PATH`) | Không thêm thư viện; test thay bằng bản giả |
+| `ai_forecast.py` | `AiForecast.forecast`, `backtest`, `leg_text`, `closed_candles` | Đường Dự đoán AI cho web bằng đúng code trang backtest (`mo_phong_backtest`: `Series`, `forecast_at`, `ai_of`; nạp ở lần đầu cần tới); bỏ phiên đang giao dịch trước 15:00; giá ở phiên 1…26, dải ±kσ (`AI_SIGMA_K`, ±0,67σ), câu từng nhịp; giữ theo bộ nến (`TTLCache`). Không có nhịp học máy |
 | `groups.py` | `GROUPS`, `assign`, `fetch_icb`, `refresh_groups`, `order_key` | Thứ tự gán: ETF → danh sách tay → tên công ty → ICB → ngành TradingView → "Khác" |
 | `filters.py` | `price_cross_sma`, `_load_tails`, `_meta` | Bộ lọc duy nhất hiện có; `SMA_PERIODS` giới hạn chu kỳ |
 | `indicators.py` | `sma`, `crossed_up`, `crossed_down` | Bản Python cho bộ lọc, khớp bản JS |
@@ -113,7 +125,8 @@ Script độc lập, không thuộc app web, không dùng DB: lấy nến ngày 
 5. `all_frames`: gộp khung. `calendar_frame` (tuần, tháng), `intraday_frame` (trong phiên), `unbroken` (bỏ phiên lẻ cũ). Chỉ giữ nến đã đóng.
 6. `thin_cloud`, `zone_rows`: Kijun và mây mỏng của 5 khung (`ZONE_FRAMES`), tính trước rồi truyền vào từng khung (`Series.frames_at`), khớp theo giờ đóng nến `closed_at` để không nhìn trước tương lai; `pack_zones` đóng gói cho trang. `cloud_gap`, `trend`: khe mây, trendline, chỉ vẽ và chấm điểm.
 7. `run_frame`: backtest một khung, chạy trong tiến trình riêng. `add_scores`, `summarize`, `score_gaps`: chấm điểm; `first_touch`, `score_scene` đối chiếu xác suất kịch bản với vùng bị chạm trước thật; `score_cross`, `score_pass` đối chiếu khả năng xuyên mây, vượt dao găm báo ra với kết quả thật.
-8. `pack` và `TEMPLATE`: trang HTML. Mỗi khung là một khối gzip, chỉ giải nén khi mở. Nút "Thử đoán 10 phiên" (`TRY`; JS: `state.trial`, `setOpen`, `drawTrial`) che phần sau mốc rồi mở dần: chỗ nào vẽ hay đọc kết quả thật phải dừng ở `seen()`, không dùng `last()`; thẻ có giá mới nhất thì gắn class `spoil`.
+8. `cung_cau.js`: bản JavaScript của `cung_cau.project` (cùng số, `tests/test_cung_cau_js.py` so hai bản), nhúng vào trang (`PAGE_JS`, hằng số qua meta `cc`); trang dùng để dựng lại đường Dự đoán AI khi có hình vẽ tay (`aiRedo`, `drawnAt`, `rebuild` trong `TEMPLATE`; khóa `ai` của `pack` có thêm phần đầu vào: tốc độ, quãng nhịp, đích quay đầu, `stay` của vùng).
+9. `pack` và `TEMPLATE`: trang HTML. Mỗi khung là một khối gzip, chỉ giải nén khi mở. Nút "Thử đoán 10 phiên" (`TRY`; JS: `state.trial`, `setOpen`, `drawTrial`) che phần sau mốc rồi mở dần: chỗ nào vẽ hay đọc kết quả thật phải dừng ở `seen()`, không dùng `last()`; thẻ có giá mới nhất thì gắn class `spoil`.
 
 ## Test
 
@@ -124,9 +137,14 @@ Script độc lập, không thuộc app web, không dùng DB: lấy nến ngày 
 | `tests/test_dnse.py` | chữ ký, đơn vị, đăng ký, nến giây, server giả, SSE |
 | `tests/test_vps.py` | đơn vị, kết nối lại, bị chặn, server giả |
 | `tests/test_rrg.py` | công thức, service với SQLite tạm, API và SSE |
+| `tests/test_ai_forecast.py` | Dự đoán AI trên web: trùng đường `ai_of`, bỏ phiên đang giao dịch, cache, câu nhịp, API |
+| `tests/test_cung_cau_js.py` | `ichimoku_forecast/cung_cau.js` dựng cùng đường với `cung_cau.project` (1.500 bộ đầu vào ngẫu nhiên, cần Node) |
 | `tests/test_mo_phong_backtest.py` | dự phóng Ichimoku: gộp khung, nến chưa đóng, không nhìn trước tương lai, kịch bản giá và các mốc, dải Bollinger, mây mỏng đa khung, khe mây, trendline |
 | `tests/test_db_config.py` | chọn DB, lệnh `db-info` |
 | `tests/test_news.py` | đọc RSS và giờ đăng các báo, gắn mã và nhóm, bỏ trùng, tin theo mã, giữ bài cũ khi feed lỗi, API, trang `/tin-tuc` |
+| `tests/test_market_mood.py` | tâm lý và dòng tiền: số từng phiên, nhóm, thành phần, vùng, phiên đang chạy, API (SQLite tạm, nguồn giả) |
+| `tests/test_financials.py`, `tests/test_company_report.py` | BCTC, tỷ lệ, điểm; báo cáo PDF (dữ liệu mẫu `tests/fixtures/company_report_pnj.json`, PDF giả) |
+| `tests/js/home-mood.test.js`, `tests/js/home-report.test.js`, `tests/js/finance.test.js` | thanh nhiệt tâm lý, ảnh bản tin (`ReportCore`, số thật phiên 25/12 trong `home-report.fixture.js`), tab Tài chính |
 | `tests/js/indicators.test.js` | công thức mọi chỉ báo, dự phóng Ichimoku, trục thời gian, gộp tuần/tháng, vị trí, độ đậm, xếp nhãn, đọc bản lưu cũ |
 
 Thư viện: `requirements.txt` (chạy), `requirements-dev.txt` (thêm pytest). Mẫu cấu hình: `.env.example`.

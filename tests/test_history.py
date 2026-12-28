@@ -186,3 +186,27 @@ def test_results_are_cached_per_price_mode():
     raw = client.candles("SAM", "D", adjusted=False)
     assert adj1 is adj2 and len(client.finfo_calls) == 2  # giá gốc và điều chỉnh không dùng chung cache
     assert raw["candles"][0]["close"] != adj1["candles"][0]["close"]
+
+
+# ---------- Phái sinh (ảnh bản tin trang chủ) ----------
+def test_futures_keep_index_points_and_contract_counts():
+    """Bản ghi thật VNDirect phiên 25/12/2026: giá hợp đồng tương lai là điểm chỉ số, không nhân 1000; OI, KL theo hợp đồng."""
+    asked = []
+
+    def fake_get(url, params):
+        asked.append((url.rsplit("/", 1)[1], params["q"]))
+        if url.endswith("derivative_prices"):
+            return {"data": [{"code": "41I1H1000", "deriCode": "VN30F1M", "date": "2026-12-25", "close": 1672.0, "change": 6.0,
+                              "openInterest": 36888.0, "nmVolume": 231653.0, "nmValue": 38646819880000.0}], "totalPages": 1}
+        return {"data": [{"code": "41I1H1000", "type": "FU", "tradingDate": "2026-12-25", "buyVol": 4241.0, "sellVol": 3063.0,
+                          "netVol": 1178.0, "netVal": 1.972e11}], "totalPages": 1}
+
+    client = HistoryClient()
+    client._get_json = fake_get
+    [row] = client.futures_prices("2026-11-10")
+    assert row == {"code": "41I1H1000", "deri_code": "VN30F1M", "date": "2026-12-25", "close": 1672.0, "change": 6.0,
+                   "open_interest": 36888, "volume": 231653, "value": 38646819880000.0}
+    [flow] = client.futures_foreign("2026-11-10")
+    assert flow == {"code": "41I1H1000", "date": "2026-12-25", "buy_volume": 4241, "sell_volume": 3063, "net_volume": 1178,
+                    "net_value": 1.972e11}
+    assert asked == [("derivative_prices", "type:FU~date:gte:2026-11-10"), ("foreigns", "type:FU~tradingDate:gte:2026-11-10")]

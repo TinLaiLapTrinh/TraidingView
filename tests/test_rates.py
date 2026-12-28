@@ -147,6 +147,21 @@ def test_daily_history_reads_bars_answers_heartbeat_and_caches():
     assert len(calls) == 1  # lần hai lấy từ cache
 
 
+def test_intraday_history_keeps_open_time_asks_resolution_and_caches_per_resolution():
+    # Hai nến 1 giờ cùng một ngày: không gộp theo ngày như daily_history; trùng giờ thì giữ nến sau
+    bars = {"s1": {"s": [{"i": 0, "v": [1798149600.0, 4.50, 4.51, 4.49, 4.50, 0]},
+                         {"i": 1, "v": [1798153200.0, 4.50, 4.52, 4.50, 4.51, 0]},
+                         {"i": 1, "v": [1798153200.0, 4.50, 4.53, 4.50, 4.52, 0]}]}}
+    frames = [frame(msg("timescale_update", ["cs", bars])), frame(msg("series_completed", ["cs", "s1", "streaming"]))]
+    calls = []
+    tv = fake_client(frames, calls)
+    out = tv.intraday_history("TVC:DXY", "60")
+    assert out == [{"time": 1798149600, "open": 4.50, "high": 4.51, "low": 4.49, "close": 4.50},
+                   {"time": 1798153200, "open": 4.50, "high": 4.53, "low": 4.50, "close": 4.52}]
+    sent = [json.loads(ws_unpack(s)[0]) for s in calls[0][2].sent if '"m"' in s]
+    assert sent[3]["p"][4:6] == ["60", tvmod.INTRADAY_BARS]
+    assert tv.intraday_history("TVC:DXY", "60") == out and len(calls) == 1  # lần hai lấy từ cache
+
 def test_daily_history_symbol_error_and_timeout_raise():
     tv = fake_client([frame(msg("symbol_error", ["cs", "sym_1", "invalid symbol"]))], [])
     with pytest.raises(TradingViewError, match="symbol_error"):
@@ -319,6 +334,33 @@ def test_to_bp():
     assert rt.to_bp(None) is None
 
 
+
+def test_delta_follows_unit_of_item():
+    # Lãi suất: bp. Chỉ số DXY (unit "điểm"): giữ điểm, không nhân 100 (−0,229 điểm không phải −22,9 bp)
+    assert rt.delta(rt.get("vn-10y"), -0.0049) == -0.5
+    assert rt.delta(rt.get("dxy"), -0.2289999999999992) == -0.229
+    assert str(rt.delta(rt.get("dxy"), -0.0001)) == "0.0" and rt.delta(rt.get("dxy"), None) is None
+    assert rt.KINDS["index"]["unit"] == "điểm" and all(k["unit"] == "%" for n, k in rt.KINDS.items() if n != "index")
+
+
+def test_dxy_rows_and_stats_use_points():
+    dxy = rt.get("dxy")
+    assert (dxy.ticker, dxy.group) == ("TVC:DXY", "my") and dxy.ticker in rt.TICKERS
+    board = rt.board([{"ticker": "TVC:DXY", "price": 106.123, "change": -0.229}], {})
+    row = next(it for g in board["groups"] for it in g["items"] if it.get("key") == "dxy")
+    assert (row["value"], row["change_bp"], row["unit"], row["digits"], row["live"]) == (106.123, -0.229, "điểm", 3, True)
+    vn = next(it for g in board["groups"] for it in g["items"] if it.get("key") == "vn-10y")
+    assert vn["unit"] == "%"
+    live = rt.live_row(dxy, {"price": 106.2, "change": -0.152, "time": 5, "session": "market"})
+    assert live["change_bp"] == -0.152
+
+    bars = [bar(0, 100.0), bar(370, 104.5), bar(399, 106.0, 105.8, 106.4), bar(400, 106.123, 105.974, 106.356)]
+    h = rt.history(dxy, bars)
+    assert (h["unit"], h["prev_label"], h["step"]) == ("điểm", "Phiên trước", False)
+    st = h["stats"]
+    assert (st["change_bp"], st["m1_bp"], st["y1_bp"]) == (0.123, 1.623, 6.123)
+    assert (st["day_low"], st["day_high"]) == (105.974, 106.356)
+
 D24, D23 = D_2026_12_25 - DAY, D_2026_12_25 - 2 * DAY
 
 
@@ -487,11 +529,34 @@ def test_live_row_and_line_use_realtime_quote():
     assert rt.live_row(rt.get("vn-10y"), VN10Y_LIVE) == {
         "key": "vn-10y", "value": 4.52, "change_bp": 1.5, "time": 1798173001, "session": "market"}
     out = rt.line(rt.get("vn-10y"), [bar(0, 4.5), bar(1, 4.505)], VN10Y_LIVE)
-    assert out["key"] == "vn-10y" and out["point"] == {"time": DAY, "value": 4.52}
+    # Giá thị trường: điểm cuối có đủ mở/cao/thấp để trình duyệt cập nhật nến đang chạy
+    assert out["key"] == "vn-10y" and out["point"] == {"time": DAY, "value": 4.52, "open": 4.52, "high": 4.53, "low": 4.49}
     s = out["stats"]
     assert (s["value"], s["prev"], s["change_bp"], s["day_low"], s["day_high"]) == (4.52, 4.5, 2.0, 4.49, 4.53)
     assert (s["as_of"], s["updated_at"]) == (DAY, 1798173001)
 
+
+
+def test_check_resolution_allows_intraday_only_for_market_prices():
+    assert rt.check_resolution(rt.get("fed"), "D") == "D"
+    assert rt.check_resolution(rt.get("vn-10y"), "60") == "60" and rt.check_resolution(rt.get("dxy"), "15") == "15"
+    with pytest.raises(ValueError, match="chỉ có số theo ngày"):
+        rt.check_resolution(rt.get("fed"), "60")  # ECONOMICS: TradingView không có nến trong ngày
+    with pytest.raises(ValueError, match="chỉ có số theo ngày"):
+        rt.check_resolution(rt.get("lnh-qua-dem"), "240")
+    with pytest.raises(ValueError, match="Khung phải là D"):
+        rt.check_resolution(rt.get("vn-10y"), "W")  # tuần, tháng gộp ở trình duyệt
+
+
+def test_history_intraday_points_keep_utc_open_time_and_daily_stats():
+    intraday = [{"time": DAY + 3600, "open": 4.50, "high": 4.53, "low": 4.49, "close": 4.52},
+                {"time": DAY + 7200, "open": 4.52, "high": 4.52, "low": 4.51, "close": None}]  # thiếu đóng: bỏ
+    h = rt.history(rt.get("vn-10y"), [bar(0, 4.5), bar(1, 4.505)], resolution="60", intraday=intraday)
+    assert (h["resolution"], h["market"]) == ("60", True)
+    assert h["points"] == [{"time": DAY + 3600, "value": 4.52, "open": 4.50, "high": 4.53, "low": 4.49}]
+    assert (h["stats"]["value"], h["stats"]["as_of"]) == (4.505, DAY)  # thông tin cơ bản vẫn theo nến ngày
+    daily = rt.history(rt.get("lnh-qua-dem"), [bar(0, 4.0), bar(1, 4.27)])
+    assert daily["points"][-1] == {"time": DAY, "value": 4.27} and daily["market"] is False  # số NHNN: chỉ một số mỗi ngày
 
 # ---------- API, trang ----------
 class FakeTV:
@@ -509,6 +574,12 @@ class FakeTV:
         if self.fail:
             raise TradingViewError("tradingview down")
         return [bar(0, 5.0), bar(10, 4.25)]
+
+    def intraday_history(self, ticker, resolution):
+        self.asked.append((ticker, resolution))
+        if self.fail:
+            raise TradingViewError("tradingview down")
+        return [{"time": 10 * DAY + 3600, "open": 4.2, "high": 4.3, "low": 4.1, "close": 4.25}]
 
 
 class FakeDlkt:
@@ -890,6 +961,18 @@ def test_api_rate_stream_rejects_bad_keys(app):
     assert client.get(f"/api/rates/stream?keys={too_many}").status_code == 400
     assert feed.watchers == []  # tham số sai: không mở luồng
 
+
+def test_api_rate_history_intraday_resolution(app):
+    fake = FakeTV()
+    app.extensions["tradingview"] = fake
+    client = app.test_client()
+    body = client.get("/api/rates/history/vn-10y?resolution=60").get_json()
+    assert ("TVC:VN10Y", "60") in fake.asked and body["resolution"] == "60"
+    assert body["points"] == [{"time": 10 * DAY + 3600, "value": 4.25, "open": 4.2, "high": 4.3, "low": 4.1}]
+    resp = client.get("/api/rates/history/fed?resolution=15")
+    assert resp.status_code == 400 and "chỉ có số theo ngày" in resp.get_json()["error"]
+    resp = client.get("/api/rates/history/vn-10y?resolution=5")
+    assert resp.status_code == 400 and "Khung phải là D" in resp.get_json()["error"]
 
 def test_api_rate_history_unknown_key_is_400(app):
     app.extensions["tradingview"] = FakeTV()

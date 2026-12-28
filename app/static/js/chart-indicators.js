@@ -864,11 +864,36 @@
     return out;
   }
 
-  /* ---------- Cột tô theo độ cao (MACD của nhóm chỉ báo) ---------- */
+  /* ---------- Cột tô theo độ cao (MACD của nhóm chỉ báo) ----------
+   * Từ 28/12/2026 (người dùng chọn): mỗi sóng (dãy cột liền nhau cùng dấu) đậm nhất ở cột cao nhất của chính sóng đó, nhạt dần ra hai bên;
+   * mặc định đổi gam sang màu nhạt cùng sắc, cột đặc, vì cột trong suốt khó nhìn. Trước đó: so với cột cao nhất đang xem, trong suốt dần. */
 
   const STEEP = 1.7; // > 1: cột thấp ở hai rìa mỗi nhịp nhạt đi nhanh hơn hẳn so với đi đều theo độ cao
+  // Bản lưu kiểu tô có số này từ 28/12/2026. Bản cũ chưa có thì bỏ, lấy mặc định mới: mọi biểu đồ đã lưu đều ghi sẵn kiểu cũ
+  // (trong suốt, gam vàng cam), giữ lại thì người dùng không thấy gì đổi.
+  const TONE_V = 2;
 
-  /* Màu của cột cao bằng `part` (0–1) lần cột cao nhất đang xem: nhạt dần sang trong suốt, hoặc sang gam `pale`. */
+  /* Đỉnh của sóng chứa từng cột: |giá trị| lớn nhất trong dãy cột liền nhau cùng dấu (≥ 0 là dương, như màu cột). Ô không phải số thì
+   * null và cắt sóng. Mảng trả về dài bằng mảng vào. */
+  function wavePeaks(values) {
+    const out = values.map(() => null);
+    let i = 0;
+    while (i < values.length) {
+      if (!finite(values[i])) {
+        i++;
+        continue;
+      }
+      const up = values[i] >= 0;
+      let j = i;
+      let peak = 0;
+      while (j < values.length && finite(values[j]) && (values[j] >= 0) === up) peak = Math.max(peak, Math.abs(values[j++]));
+      out.fill(peak, i, j);
+      i = j;
+    }
+    return out;
+  }
+
+  /* Màu của cột cao bằng `part` (0–1) lần cột cao nhất của sóng: nhạt dần sang trong suốt, hoặc sang gam `pale`. */
   function toneColor(color, pale, part, { kind, faint }, alpha = 1) {
     const k = Math.min(1, part) ** STEEP;
     if (kind === Groups.TONES[0]) return withAlpha(color, alpha * (1 - ((1 - k) * faint) / 100));
@@ -877,11 +902,11 @@
     return withAlpha("#" + mixed.map((v) => v.toString(16).padStart(2, "0")).join(""), alpha);
   }
 
-  /* Cách tô đã lưu, chỗ nào thiếu hoặc hỏng thì lấy mặc định. */
+  /* Cách tô đã lưu, chỗ nào thiếu hoặc hỏng thì lấy mặc định; bản lưu trước TONE_V thì lấy mặc định cả. */
   function readTone(base, saved) {
     if (!base) return null;
-    const out = { ...base };
-    if (!saved || typeof saved !== "object") return out;
+    const out = { ...base, v: TONE_V };
+    if (!saved || typeof saved !== "object" || saved.v !== TONE_V) return out;
     if (Groups.TONES.includes(saved.kind)) out.kind = saved.kind;
     if (finite(saved.faint) && saved.faint >= 0 && saved.faint <= 100) out.faint = saved.faint;
     for (const key of ["pale", "pale2"]) if (HEX.test(saved[key])) out[key] = saved[key].toLowerCase();
@@ -971,7 +996,6 @@
       this.params = Indicators.defaults(this.def, { ...this.base, ...spec.params });
       this.styles = mergeStyles(this.def, this.colors, spec.styles, this.weight);
       this.tone = readTone(this.look && this.look.tone, spec.tone); // cột tô theo độ cao; null = tô đều
-      this.toned = null; // cột đang tô theo độ cao: { key, values, data, peak }
       this.past = new Map(); // các dự phóng cũ đã tính, Ichimoku dự phóng tự ghi vào
       this.hidden = !!spec.hidden;
       // Bật bằng nút Dự phóng: không nhóm nào đang bật có Ichimoku thì chạy nền (quiet), chỉ vẽ def.priceOnly. quiet do syncQuiet đặt.
@@ -1292,7 +1316,6 @@
       const { candles, axis } = this.host.data;
       this.values.clear();
       this.downs.clear();
-      this.toned = null;
       this.statics = [];
       this.cardInfo = null;
       this.status = "";
@@ -1356,10 +1379,7 @@
               : placeLine(out[plot.key], offset, axis, plot.gaps);
           const second = secondOf(plot, this.params, out, offset, axis);
           const above = second ? splitColors(data, second, st, WEIGHTS[st.weight].alpha) : null;
-          if (type === "histogram" && this.tone) {
-            this.toned = { key: plot.key, values: out[plot.key] || [], data, peak: null };
-            this.paintTone();
-          } else handle.setData(data);
+          handle.setData(type === "histogram" && this.tone ? this.toneData(plot.key, data) : data);
           if (type === "histogram") this.downs.set(plot.key, new Set(data.filter((d) => d.color === down).map((d) => d.time)));
           if (above) this.downs.set(plot.key, above); // số trên chú thích cùng màu với đoạn đường (UI trên ngưỡng, cặp ngoài Bạch tuộc đi xuống)
           this.values.set(plot.key, new Map(data.filter((d) => d.value !== undefined).map((d) => [d.time, d.value])));
@@ -1367,24 +1387,17 @@
       }
     }
 
-    /* Tô cột theo độ cao so với cột cao nhất đang xem (chung cho cột dương và âm). Kéo, thu phóng mà cột cao nhất không đổi thì thôi. */
-    paintTone() {
-      if (!this.toned) return;
-      const { key, values, data } = this.toned;
-      const range = this.host.chart.timeScale().getVisibleLogicalRange() || { from: 0, to: values.length };
-      let peak = 0;
-      for (let i = Math.max(0, Math.ceil(range.from)); i <= Math.min(values.length - 1, range.to); i++) {
-        if (finite(values[i])) peak = Math.max(peak, Math.abs(values[i]));
-      }
-      if (peak === this.toned.peak) return;
-      this.toned.peak = peak;
+    /* Các cột của đường `key` tô theo độ cao so với cột cao nhất của sóng chứa nó: không phụ thuộc đoạn đang xem, kéo hay thu phóng
+     * không phải tô lại. Chồng lên nến thì vẫn nhạt bớt (alpha) để nến còn rõ. */
+    toneData(key, data) {
+      const peaks = wavePeaks(data.map((d) => d.value));
       const st = this.styles[key];
       const { tone } = this;
       const alpha = this.banded ? 0.6 : 1;
-      this.handles.get(key).setData(data.map((d) => {
+      return data.map((d, i) => {
         const [color, pale] = d.value < 0 ? [st.color2, tone.pale2] : [st.color, tone.pale];
-        return { ...d, color: toneColor(color, pale, peak ? Math.abs(d.value) / peak : 1, tone, alpha) };
-      }));
+        return { ...d, color: toneColor(color, pale, peaks[i] ? Math.abs(d.value) / peaks[i] : 1, tone, alpha) };
+      });
     }
 
     /* Dựng lại dòng chú thích (tên, nút, chỗ chứa giá trị). Giá trị theo thời gian điền ở updateValues. */
@@ -1608,9 +1621,9 @@
 
   /* Danh sách chỉ báo của từng tab, cho chart-tabs.js. Trình duyệt hết chỗ lưu thì ném lỗi. */
   const store = {
-    /* Tab trống: chỉ còn nến. Khối lượng (builtin) không xóa được nên tắt đi, bấm vào tên là bật lại. */
+    /* Tab trống: chỉ còn nến và khối lượng (chỉ báo builtin): người dùng yêu cầu 28/12/2026 giá và khối lượng luôn có sẵn. */
     blank(tab) {
-      const list = Indicators.list().filter((d) => d.builtin).map((d) => ({ type: d.id, hidden: true }));
+      const list = Indicators.list().filter((d) => d.builtin).map((d) => ({ type: d.id }));
       localStorage.setItem(tabKey(STORAGE_KEY, tab), JSON.stringify({ version: VERSION, list }));
     },
     copy(from, to) {
@@ -1659,7 +1672,7 @@
   };
 
   /**
-   * create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, trendlines, onChange }) – chưa có chỉ báo nào, open(tab) mới nạp.
+   * create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, aiSource, trendlines, onChange }) – chưa có chỉ báo nào, open(tab) mới nạp.
    *   priceSeries:  series nến (gắn primitive VPVR, Fibonacci)
    *   wrap:         khung chứa biểu đồ (đặt chú thích của các pane riêng)
    *   legendBox:    chỗ đặt chú thích chỉ báo vẽ trên giá (dưới dòng OHLC)
@@ -1674,7 +1687,7 @@
    * Trả về { setData(candles, times, res), updateData(candles, times), updateLegend(time), futureBars(), setFull(on), open(tab), openPicker(),
    *          find(type), turn(type, params), show(type, plot, on), redraw(), groups }. groups: khối lượng và các nhóm chỉ báo, xem chart-groups.js.
    */
-  function create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, trendlines = () => [], onChange, priceDigits = () => 2 }) {
+  function create({ chart, LW, priceSeries, wrap, legendBox, defaults, loadSymbol, ownSource, aiSource = () => null, trendlines = () => [], onChange, priceDigits = () => 2 }) {
     const host = { chart, LW, priceSeries, data: { candles: [], axis: makeTimeAxis([], "D"), res: "D" }, full: false, priceDigits };
     let digits = priceDigits(); // số lẻ lúc các series được định dạng lần cuối
     const instances = [];
@@ -1743,9 +1756,45 @@
       return entry.candles;
     }
 
+    // Đường Dự đoán AI của mã đang xem (/api/forecast/ai, server tính bằng code trang backtest): tải nền như sourceOf; cũ quá thì
+    // tải lại, nhờ vậy qua 15:00 đường tự tính lại trên phiên vừa đóng cửa mà vẫn vẽ bản đang có trong lúc chờ.
+    const forecasts = new Map(); // key của aiSource → { at, busy, data, error }
+    const AI_AGE = 10 * 60 * 1000;
+
+    function aiOf(inst) {
+      const own = aiSource();
+      if (!own) return null;
+      let entry = forecasts.get(own.key);
+      if (!entry) {
+        if (forecasts.size >= MAX_SOURCES) forecasts.delete(forecasts.keys().next().value);
+        forecasts.set(own.key, (entry = { at: 0, busy: false, data: null, error: "" }));
+      }
+      if (!entry.busy && Date.now() - entry.at > AI_AGE) {
+        entry.busy = true;
+        own.load()
+          .then(
+            (data) => {
+              entry.data = data;
+              entry.error = "";
+            },
+            (err) => {
+              entry.error = (err && err.message) || "không tải được";
+            }
+          )
+          .finally(() => {
+            entry.at = Date.now();
+            entry.busy = false;
+            if (aiSource()?.key === own.key) redraw(); // đã sang mã khác trong lúc tải thì thôi
+          });
+      }
+      if (!entry.data) inst.status = entry.error ? `Dự đoán AI: ${entry.error}` : "đang tính Dự đoán AI…";
+      return entry.data;
+    }
+
     host.context = (inst) => ({
       res: host.data.res,
       source: sourceOf,
+      ai: () => aiOf(inst), // chỉ Ichimoku dự phóng hỏi tới, và chỉ ở khung Ngày
       timing: true, // như trang backtest: mũi tên giá dừng ở vùng thời gian Ichimoku
       get drawn() { return trendlines(); }, // chỉ Ichimoku dự phóng hỏi tới
       past: inst.styles && inst.styles.past && inst.styles.past.visible ? inst.past : null, // tính lại từng mốc cũ khá nặng: chỉ khi đang hiện
@@ -2830,15 +2879,14 @@
       refresh();
     }
 
-    // VPVR chỉ tính trên đoạn đang xem, MACD của nhóm tô màu theo cột cao nhất đang xem: làm lại khi kéo / thu phóng (gộp theo khung hình).
+    // VPVR chỉ tính trên đoạn đang xem: làm lại khi kéo / thu phóng (gộp theo khung hình).
     let rangeQueued = false;
     chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
-      if (rangeQueued || !instances.some((i) => i.def.scope === "visible" || i.toned)) return;
+      if (rangeQueued || !instances.some((i) => i.def.scope === "visible")) return;
       rangeQueued = true;
       requestAnimationFrame(() => {
         rangeQueued = false;
         for (const i of instances) {
-          i.paintTone();
           if (i.def.scope !== "visible") continue;
           i.recompute();
           i.renderRow();
@@ -2943,6 +2991,6 @@
     };
   }
 
-  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, readTone, readGroups, pickerState, ink, cardHtml, WEIGHTS };
+  root.ChartIndicators = { create, store, makeTimeAxis, placeLine, placeCloud, placeHistogram, splitColors, fold, readPlaces, homesOf, readList, weightOf, mergeStyles, overlayBands, layoutLabels, priceAt, distanceToLine, straighten, stepLine, unitOf, inUnit, barLabel, withAlpha, toneColor, wavePeaks, readTone, readGroups, pickerState, ink, cardHtml, WEIGHTS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.ChartIndicators;
 })(globalThis);

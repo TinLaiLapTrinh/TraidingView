@@ -211,6 +211,19 @@ def candle_tails(days, *columns):
     return maxt, rows
 
 
+def candle_rows(symbols, since, *columns):
+    """Nến từ `since` (unix giây) của các mã đưa vào -> các dòng (symbol, *columns), sắp theo symbol rồi time.
+
+    Người gọi chia mã thành lô (tâm lý thị trường đọc 6 năm cả sàn, ~2,3 triệu dòng): một câu cho cả sàn giữ hết kết quả trong
+    bộ nhớ cùng lúc. Luôn lọc theo mã để MySQL dùng khóa chính (symbol, time), xem candle_tails."""
+    if not symbols:
+        return []
+    return db.session.execute(
+        select(Candle.symbol, *columns).where(Candle.symbol.in_(list(symbols)), Candle.time >= since)
+        .order_by(Candle.symbol, Candle.time)
+    ).all()
+
+
 def last_closes(symbols):
     """{symbol: giá đóng cửa (đồng) của nến mới nhất trong kho} cho các mã đưa vào (trang Tín hiệu: giá hiện tại của mục đã đóng
     khi không có giá realtime)."""

@@ -10,7 +10,7 @@
  *   ITEMS   { tên mục: { def, params, colors, weight, slot, tone, same } }
  *           def: id chỉ báo; params: tham số khác mặc định của chỉ báo; colors: màu khác mặc định (tên đường, thêm "2" là màu thứ hai);
  *           weight: độ đậm các đường (1–4); slot: các mục cùng tên thì chung một khung riêng;
- *           tone: cột tô theo độ cao, cột thấp thì nhạt (xem toneColor trong chart-indicators.js);
+ *           tone: cột tô theo độ cao, cột cao nhất của mỗi sóng đậm nhất, càng thấp càng nhạt (xem toneColor, wavePeaks trong chart-indicators.js);
  *           same: tham số phải trùng thì mới coi chỉ báo người dùng tự thêm là chính mục này (MA 50 không phải MA 200)
  *   GROUPS  items: các mục của nhóm; một mục có ở nhiều nhóm thì chỉ vẽ một lần, chung một cài đặt
  *   PARTS   các phần của Ichimoku dự phóng, ẩn hiện từng phần ở ⚙ của nhóm; keys: tên plot
@@ -31,7 +31,9 @@
     mfi: { def: "mfi", slot: "rsi-mfi", colors: { mfi: GREEN }, weight: 3 },
     macd: {
       def: "macd", weight: 3, colors: { hist: "#00c853", hist2: "#ff1744" }, // cột càng thấp càng nhạt, nên hai màu gốc phải rực
-      tone: { kind: TONES[0], faint: 96, pale: "#fff59d", pale2: "#ffcc80" }, // faint: độ trong suốt (%) của cột thấp nhất; pale: gam nhạt của kiểu đổi gam màu
+      // Mặc định đổi gam sang xanh, hồng nhạt: cột đặc, cùng sắc (người dùng chọn 28/12/2026, trong suốt khó nhìn). faint: độ trong suốt (%)
+      // của cột thấp nhất, chỉ dùng khi chọn kiểu trong suốt dần ở ⚙; pale, pale2: gam nhạt của cột dương, âm.
+      tone: { kind: TONES[1], faint: 96, pale: "#b9f6ca", pale2: "#ffcdd2" },
     },
     bb: { def: "bollinger", same: ["period"] },
     vpvr: { def: "vpvr", params: { rows: 50, side: "Trái" } }, // bám mép trái, để không che đường dự phóng ở mép phải; đổi được ở ⚙

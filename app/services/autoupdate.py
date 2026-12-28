@@ -1,4 +1,4 @@
-"""Tự cập nhật dữ liệu mỗi ngày: danh sách mã, dữ liệu cơ bản + vốn hóa, nhóm ngành, nến ngày.
+"""Tự cập nhật dữ liệu mỗi ngày: danh sách mã, dữ liệu cơ bản + vốn hóa, nhóm ngành, nến ngày, ảnh chụp NAV khách.
 
 Giống chạy tay lần lượt `flask refresh-universe`, `refresh-fundamentals`, `refresh-groups`, `refresh-candles`,
 `refresh-sectors`, nhưng server tự chạy:
@@ -94,6 +94,15 @@ def _candles():
     return f"{res['ok']} mã, lỗi {res['fail']}, nạp lại vì giá điều chỉnh đổi {res['reloaded']}"
 
 
+def _nav():
+    """Sau bước nến ngày: chụp NAV mọi khách của trang Quản lý danh mục theo giá đóng cửa vừa nạp (người dùng chốt 28/12/2026:
+    chụp NAV mỗi ngày). Không gọi mạng."""
+    from . import clients
+
+    res = clients.snapshot_all()
+    return f"{res['clients']} khách, phiên {res['day']}"
+
+
 def _sectors():
     """Sau bước nến: tính sẵn chỉ số nhóm ngành để mở biểu đồ NGANH:... không phải tính lại."""
     done = current_app.extensions["sector_index"].refresh()
@@ -115,6 +124,7 @@ STEPS = (
     ("cơ bản + vốn hóa", _fundamentals),
     ("nhóm ngành", _groups),
     ("nến ngày", _candles),
+    ("chụp NAV khách", _nav),
     ("chỉ số ngành", _sectors),
     ("khối ngoại", _foreign),
 )

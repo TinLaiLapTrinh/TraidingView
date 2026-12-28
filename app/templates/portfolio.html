@@ -3,8 +3,12 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/portfolio.css') }}">{% endblock %}
 
 {% block content %}
-{# Trang quản trị (thiết kế người dùng chốt 26/12/2026): bên trái 2 tab Từng khách, Tổng hợp; cột phải Việc cần xử lý.
-   Dữ liệu: /api/portfolio/..., /api/clients..., /api/client-positions/... (routes/portfolio.py); vẽ bằng js/portfolio.js. #}
+{# Trang quản trị (thiết kế người dùng chốt 26/12/2026): bên trái tab Từng khách, Tổng hợp; cột phải Việc cần xử lý.
+   28/12/2026 thêm theo ảnh mẫu bảng PMS/RMS: tiền hai tiểu khoản, NAV, Heat, sổ lệnh Mua/Bán (trong tab Từng khách), thẻ tổng
+   mọi khách (tab Tổng hợp) và tab Rủi ro & hiệu suất (đồng hồ Heat, khung hạn mức, chỉ số, đường NAV so VNINDEX, bảng tháng,
+   tỷ trọng ngành, bảng rủi ro từng mã).
+   Dữ liệu: /api/portfolio/..., /api/clients..., /api/client-positions/..., /api/client-trades/... (routes/portfolio.py);
+   vẽ bằng js/portfolio.js. #}
 <div class="pf" id="pf-app">
   <header class="pf-top">
     <h1>Quản lý danh mục</h1>
@@ -31,6 +35,7 @@
     </div>
   </header>
   <div id="error" class="alert" role="alert" hidden></div>
+  <div id="pf-flash" class="pf-flash" role="status" hidden></div>
 
   <section class="pf-card pf-login" id="pf-login" hidden aria-labelledby="pf-login-h">
     <h2 id="pf-login-h">Đăng nhập</h2>
@@ -46,6 +51,7 @@
       <nav class="pf-tabs" role="tablist" aria-label="Danh mục">
         <button type="button" role="tab" id="pf-tab-clients-btn" data-tab="clients" aria-controls="pf-tab-clients" aria-selected="true" class="active">Từng khách</button>
         <button type="button" role="tab" id="pf-tab-summary-btn" data-tab="summary" aria-controls="pf-tab-summary" aria-selected="false">Tổng hợp</button>
+        <button type="button" role="tab" id="pf-tab-risk-btn" data-tab="risk" aria-controls="pf-tab-risk" aria-selected="false">Rủi ro &amp; hiệu suất</button>
         <span class="pf-legend" id="pf-legend" aria-label="Chú thích tín hiệu"></span>
       </nav>
 
@@ -74,11 +80,74 @@
       </section>
 
       <section id="pf-tab-summary" role="tabpanel" aria-labelledby="pf-tab-summary-btn" hidden>
-        <p class="muted pf-hint">Mỗi mã một dòng dù nhiều khách cùng giữ. Bấm tiêu đề cột để sắp xếp, bấm ô tín hiệu để xem chi tiết.
-          Ghi chú riêng tự lưu khi rời ô.</p>
+        <div id="pf-summary-cards"></div>
+        <p class="muted pf-hint">Mỗi mã một dòng dù nhiều khách cùng giữ. Tỷ trọng tính trên NAV mọi khách. Bấm tiêu đề cột để sắp
+          xếp, bấm ô tín hiệu để xem chi tiết. Ghi chú riêng tự lưu khi rời ô.</p>
         <div id="pf-summary-body"></div>
       </section>
+
+      {# Tab Rủi ro & hiệu suất (người dùng chốt 28/12/2026 theo ảnh mẫu bảng PMS/RMS). Số do máy chủ tính
+         (services/portfolio_risk.py); hiệu suất từ ảnh chụp NAV mỗi phiên, /api/portfolio/performance. #}
+      <section id="pf-tab-risk" role="tabpanel" aria-labelledby="pf-tab-risk-btn" hidden>
+        <div class="pf-risk-bar">
+          <label class="pf-risk-scope">Phạm vi <select id="pf-risk-scope" aria-label="Phạm vi: mọi khách hoặc một khách"></select></label>
+          <span class="muted" id="pf-risk-day" aria-live="polite"></span>
+          <button type="button" id="pf-nav-snap" class="btn-primary"
+            title="Chụp NAV mọi khách theo giá đóng cửa mới nhất trong kho. Server cũng tự chụp sau phiên (bước tự cập nhật)">Cập nhật NAV &amp; Risk</button>
+        </div>
+        <div id="pf-risk-cards"></div>
+        <div class="pf-risk-grid">
+          <section class="pf-panel" aria-labelledby="pf-heat-h">
+            <h3 id="pf-heat-h">Đồng hồ rủi ro danh mục (Heat)</h3>
+            <div id="pf-heat"></div>
+            <h4 class="pf-sub-h">Khung hạn mức rủi ro (dùng chung mọi khách)</h4>
+            <form id="pf-limits-form" class="pf-limits" autocomplete="off"></form>
+          </section>
+          <section class="pf-panel" aria-labelledby="pf-perf-h">
+            <h3 id="pf-perf-h" class="pf-visually-hidden">Hiệu suất</h3>
+            <div id="pf-kpis" class="pf-kpis"></div>
+            <div class="pf-chart-head"><span id="pf-chart-legend" class="pf-chart-legend"></span><span class="muted" id="pf-chart-range"></span></div>
+            <div id="pf-nav-chart" class="pf-nav-chart" role="img" aria-label="Đường NAV so với VNINDEX, gốc 100"></div>
+            <ul id="pf-perf-notes" class="pf-list muted"></ul>
+          </section>
+        </div>
+        <div class="pf-risk-grid">
+          <section class="pf-panel" aria-labelledby="pf-month-h">
+            <h3 id="pf-month-h">Lợi nhuận theo tháng / năm (%)</h3>
+            <div id="pf-monthly"></div>
+          </section>
+          <section class="pf-panel" aria-labelledby="pf-sector-h">
+            <h3 id="pf-sector-h">Tỷ trọng tập trung theo ngành</h3>
+            <div id="pf-sectors"></div>
+          </section>
+        </div>
+        <section class="pf-panel" aria-labelledby="pf-risk-table-h">
+          <h3 id="pf-risk-table-h">Kiểm soát rủi ro từng mã đang giữ, hàng về T+2.5</h3>
+          <div id="pf-risk-table"></div>
+        </section>
+      </section>
     </main>
+
+    <div class="pf-side">
+    {# Ô Trợ lý danh mục (người dùng chốt 27/12/2026): một ô AI duy nhất, trên Việc cần xử lý. Dùng chung model và khóa với trợ lý
+       biểu đồ; lời dặn riêng ở services/portfolio_ai.py; API /api/portfolio/ai/... (routes/portfolio.py); vẽ bằng js/portfolio.js.
+       Bố cục gọn (người dùng yêu cầu 27/12/2026): bỏ Cuộc mới, Lịch sử, nút hỏi nhanh, dòng nhắc; khung chat lớn, ô gõ kèm phạm vi. #}
+    <section class="pf-card pf-ai" id="pf-ai" aria-labelledby="pf-ai-h">
+      <header class="pf-head">
+        <h2 id="pf-ai-h">Trợ lý danh mục <span class="pf-ai-tag">AI</span></h2>
+        <select id="pf-ai-model" aria-label="Model AI, dùng chung với trợ lý biểu đồ" title="Model dùng chung với trợ lý biểu đồ: đổi ở đây thì bên kia đổi theo"></select>
+      </header>
+      <p class="pf-ai-off" id="pf-ai-off" hidden></p>
+      <div class="pf-ai-log" id="pf-ai-log" aria-live="polite"></div>
+      <form id="pf-ai-form" class="pf-ai-form" autocomplete="off">
+        <textarea id="pf-ai-input" rows="2" maxlength="2000" aria-label="Câu hỏi cho trợ lý"
+          placeholder="Hỏi về rủi ro, phân bổ vốn, chiến lược, cách tư vấn khách…"></textarea>
+        <div class="pf-ai-bar">
+          <select id="pf-ai-scope" aria-label="Hỏi về" title="AI nhận số liệu của phạm vi này"></select>
+          <button type="submit" class="btn-primary" id="pf-ai-send" title="Gửi (Enter). Shift+Enter để xuống dòng">Gửi</button>
+        </div>
+      </form>
+    </section>
 
     <aside class="pf-card pf-tasks" aria-labelledby="pf-tasks-h">
       <header class="pf-head">
@@ -90,8 +159,15 @@
       <p class="muted pf-hint">Kéo thẻ (hoặc bấm ▲▼) để xếp thứ tự ưu tiên.</p>
       <div id="pf-task-list" class="pf-task-list"><p class="muted">Đang tải…</p></div>
     </aside>
+    </div>
   </div>
 </div>
 {% endblock %}
 
-{% block scripts %}<script src="{{ url_for('static', filename='js/portfolio.js') }}"></script>{% endblock %}
+{% block scripts %}
+{# assistant-core.js: AssistantCore.markdown (chữ Markdown của mô hình -> HTML an toàn), không đụng DOM #}
+<script src="{{ url_for('static', filename='js/assistant-core.js') }}"></script>
+{# lightweight-charts: đường NAV so VNINDEX ở tab Rủi ro & hiệu suất #}
+<script src="{{ url_for('static', filename='vendor/lightweight-charts.standalone.production.js') }}"></script>
+<script src="{{ url_for('static', filename='js/portfolio.js') }}"></script>
+{% endblock %}

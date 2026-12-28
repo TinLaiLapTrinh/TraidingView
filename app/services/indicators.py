@@ -469,6 +469,39 @@ def bachtuoc(opens, highs, lows, closes, inner=15, outer=10, trend=27):
     return {"outer": bridge, "rising": rising, "inner": inner_line, "column": column, "dot": dot}
 
 
+# ---------- Fibonacci như static/js/indicators/fibonacci.js ----------
+FIB_RETRACE = (0, 0.236, 0.382, 0.5, 0.618, 0.786, 1)
+FIB_EXTEND = (0.618, 1, 1.272, 1.618, 2.618)
+
+
+def fibonacci(highs, lows, lookback=120):
+    """Sóng gần nhất trong `lookback` phiên và các mức Fibonacci như fibonacci.js: đáy thấp nhất (lần đầu đạt) có trước đỉnh cao
+    nhất (lần đầu đạt) là sóng tăng: A = đáy, B = đỉnh, C = đáy thấp nhất sau B; ngược lại là sóng giảm. Thoái lui: B − tỷ lệ ×
+    (B − A); mở rộng: C + tỷ lệ × (B − A), chỉ có khi đã có nến sau B. Trả {up, a, b, c: (chỉ số nến, giá) hoặc None với c,
+    retracement: [(tỷ lệ, giá)], extension: [(tỷ lệ, giá)] hoặc []}; None khi đỉnh và đáy cùng một nến."""
+    n = len(highs)
+    start = max(0, n - lookback)
+    hi = lo = start
+    for i in range(start + 1, n):
+        if highs[i] > highs[hi]:
+            hi = i
+        if lows[i] < lows[lo]:
+            lo = i
+    if hi == lo:
+        return None
+    up = lo < hi
+    a = (lo, lows[lo]) if up else (hi, highs[hi])
+    b = (hi, highs[hi]) if up else (lo, lows[lo])
+    c = None
+    for i in range(b[0] + 1, n):
+        price = lows[i] if up else highs[i]
+        if c is None or (price < c[1] if up else price > c[1]):
+            c = (i, price)
+    rng = b[1] - a[1]
+    return {"up": up, "a": a, "b": b, "c": c, "retracement": [(r, b[1] - r * rng) for r in FIB_RETRACE],
+            "extension": [(r, c[1] + r * rng) for r in FIB_EXTEND] if c else []}
+
+
 def _ok(a, b, k=0):
     return len(a) >= 2 + k and len(b) >= 2 + k and None not in (a[-2 - k], a[-1 - k], b[-2 - k], b[-1 - k])
 

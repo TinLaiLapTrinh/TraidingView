@@ -130,6 +130,44 @@ def test_equal_parts_are_reset_on_the_first_session_of_each_month():
         assert c["low"] <= min(c["open"], c["close"]) and c["high"] >= max(c["open"], c["close"])
 
 
+def test_capped_weights_clip_big_caps_and_share_the_rest_by_cap():
+    # 7 mã, trần 15%: A (50%) kẹp ở 15%; chia lại phần dư thì B (20/50 × 85% = 34%) cũng vượt nên kẹp nốt;
+    # 5 mã còn lại chia 70% theo vốn hóa, mỗi mã 14%.
+    caps = {"A": 50, "B": 20, "C": 6, "D": 6, "E": 6, "F": 6, "G": 6}
+    w = si.capped_weights(caps, 0.15)
+    assert w["A"] == pytest.approx(0.15) and w["B"] == pytest.approx(0.15)
+    assert all(w[s] == pytest.approx(0.14) for s in "CDEFG") and sum(w.values()) == pytest.approx(1)
+    assert si.capped_weights({"A": 60, "B": 40}, 1) == {"A": 0.6, "B": 0.4}  # trần 100%: vốn hóa thuần
+
+
+def test_capped_weights_split_equally_when_the_ceiling_has_no_room():
+    # 5 mã × 15% = 75% < 100%: không chia được mà vẫn giữ trần, nên chia đều (nhóm 4-6 mã chạy theo cách này).
+    w = si.capped_weights({"A": 90, "B": 4, "C": 3, "D": 2, "E": 1}, 0.15)
+    assert w == {s: pytest.approx(0.2) for s in "ABCDE"}
+    assert si.capped_weights({"A": 10, "B": None, "C": 0}, 0.15) == {"A": 1}  # thiếu vốn hóa: không có phần
+    assert si.capped_weights({}, 0.15) == {}
+
+
+def test_cap_weights_follow_market_cap_at_each_monthly_reset():
+    t = [_day("2024-01-30"), _day("2024-01-31"), _day("2024-02-01")]
+    bars = {"AAA": {t[0]: _bar(10), t[1]: _bar(20), t[2]: _bar(20)}, "BBB": {t[0]: _bar(10), t[1]: _bar(10), t[2]: _bar(20)}}
+    # Vốn hóa 10 × 1 và 10 × 3: AAA 25%, BBB 75%. AAA gấp đôi: 25 -> 50, chỉ số 125.
+    # Sang tháng 2 chia lại theo vốn hóa lúc đó (20 và 30), không về đều: BBB gấp đôi kéo 125 thành 200.
+    out = si.composite_candles(bars, base=100, anchor=t[0], shares={"AAA": 1, "BBB": 3}, ceiling=1)
+    assert [c["close"] for c in out] == [100, 125, 200]
+
+
+def test_cap_weights_are_clipped_at_the_ceiling():
+    t = [_day("2024-01-30"), _day("2024-01-31")]
+    bars = {"BIG": {t[0]: _bar(10), t[1]: _bar(20)}, "SMALL": {t[0]: _bar(10), t[1]: _bar(10)}}
+    # BIG chiếm 90% vốn hóa nhưng trần 60%: 60 × 2 + 40 = 160 (vốn hóa thuần sẽ là 190).
+    out = si.composite_candles(bars, base=100, anchor=t[0], shares={"BIG": 9, "SMALL": 1}, ceiling=0.6)
+    assert [c["close"] for c in out] == [100, 160]
+    # Mã không có số cổ phiếu không vào chỉ số, khối lượng cũng không cộng.
+    alone = si.composite_candles(bars, base=100, anchor=t[0], shares={"BIG": 9})
+    assert [c["close"] for c in alone] == [100, 200] and alone[0]["volume"] == 100
+
+
 def test_custom_weights_split_each_month():
     t = [_day("2024-01-02"), _day("2024-01-03")]
     bars = {"AAA": {t[0]: _bar(10), t[1]: _bar(20)}, "BBB": {t[0]: _bar(10), t[1]: _bar(10)}}
@@ -137,8 +175,8 @@ def test_custom_weights_split_each_month():
     assert si.composite_candles(bars, {"AAA": 3, "BBB": 1}, base=100)[1]["close"] == 175
 
 
-def test_big_and_small_caps_count_the_same():
-    # Tỉ trọng đều (khớp ảnh ^BDS_TM): mã nào tăng gấp đôi cũng kéo chỉ số như nhau, không theo vốn hóa.
+def test_without_shares_every_stock_counts_the_same():
+    # Không có số cổ phiếu (nhóm chưa có vốn hóa): chia đều, mã nào tăng gấp đôi cũng kéo chỉ số như nhau.
     t = [_day("2024-01-30"), _day("2024-01-31")]
     bars = {"BIG": {t[0]: _bar(10), t[1]: _bar(20)}, "SMALL": {t[0]: _bar(10), t[1]: _bar(10)}}
     assert [c["close"] for c in si.composite_candles(bars, base=100, anchor=t[0])] == [100, 150]
@@ -147,17 +185,22 @@ def test_big_and_small_caps_count_the_same():
 def test_index_is_based_on_the_first_session_from_the_anchor():
     t = [_day("2023-12-28"), _day("2023-12-29"), _day("2024-01-02"), _day("2024-01-03")]
     bars = {"AAA": {t[0]: _bar(10), t[1]: _bar(20), t[2]: _bar(25, o=24, h=26, l=23), t[3]: _bar(30)}}
-    # Mốc mặc định 2/1/2024 (phiên đầu năm 2024) là BASE_VALUE, các phiên khác theo tỉ lệ giá.
-    out = si.composite_candles(bars)
+    # Mốc 2/1/2024 của cách CORE (phiên đầu năm 2024) là BASE_VALUE, các phiên khác theo tỉ lệ giá.
+    out = si.composite_candles(bars, anchor=si.CORE_BASE_TIME)
     assert [c["close"] for c in out] == [40, 80, 100, 120]
     assert (out[2]["open"], out[2]["high"], out[2]["low"]) == (96, 104, 92)
     # Mốc rơi vào ngày nghỉ: lấy phiên đầu tiên sau đó.
     assert [c["close"] for c in si.composite_candles(bars, base=50, anchor=_day("2023-12-30"))] == [20, 40, 50, 60]
     # Dữ liệu kết thúc trước mốc: phiên đầu tiên là mốc.
-    assert si.composite_candles({"AAA": {t[0]: _bar(10), t[1]: _bar(15)}})[0]["close"] == si.BASE_VALUE
-    # Mức nhỏ vẫn giữ đủ số lẻ, không thành bậc thang.
-    tiny = si.composite_candles({"AAA": {t[0]: _bar(1), t[1]: _bar(1.01), t[2]: _bar(3000)}})
-    assert (tiny[0]["close"], tiny[1]["close"]) == (0.0333, 0.0337)  # 2 số lẻ thì cả hai thành 0,03
+    assert si.composite_candles({"AAA": {t[0]: _bar(10), t[1]: _bar(15)}}, anchor=si.CORE_BASE_TIME)[0]["close"] == si.BASE_VALUE
+    # Mốc mặc định là của cách CAP: phiên đầu năm 2020.
+    early = {"AAA": {_day("2019-12-31"): _bar(8), _day("2020-01-02"): _bar(10), _day("2020-01-03"): _bar(11)}}
+    assert [c["close"] for c in si.composite_candles(early)] == [80, 100, 110]
+    # Giá luôn làm tròn 2 số lẻ (người dùng yêu cầu 27/12/2026): mức rất nhỏ thành bậc thang, mức thấp nhất của
+    # các nhóm thật từ 2013 là 3,73 điểm nên bước 0,01 vẫn dưới 0,3%.
+    tiny = si.composite_candles({"AAA": {t[0]: _bar(1), t[1]: _bar(1.01), t[2]: _bar(3000)}}, anchor=si.CORE_BASE_TIME)
+    assert (tiny[0]["close"], tiny[1]["close"]) == (0.03, 0.03)
+    assert si.composite_candles({"AAA": {t[2]: _bar(3), t[3]: _bar(3.0001)}}, anchor=t[2])[1]["close"] == 100
 
 
 def test_bad_close_is_treated_as_missing():
@@ -193,7 +236,7 @@ def client(tmp_path):
         db.create_all()
         # Cả bốn dưới ngưỡng thanh khoản nên nhóm lấy cả, xếp theo giá trị khớp. DXG, API, PDR cùng một nhịp dao động
         # quanh xu hướng tăng; NVL đi ngược nên quy tắc cùng nhịp phải bỏ NVL.
-        members = [("HOSE", "NVL", 30e12, 1000, -1), ("HOSE", "DXG", 10e12, 3000, 1), ("UPCOM", "API", None, 2000, 1),
+        members = [("HOSE", "NVL", 30e12, 1000, -1), ("HOSE", "DXG", 10e12, 3000, 1), ("UPCOM", "API", 2e12, 2000, 1),
                    ("HOSE", "PDR", 5e12, 1500, 1)]
         for k, (ex, sym, cap, vol, side) in enumerate(members):
             db.session.add(Symbol(ticker=f"{ex}:{sym}", symbol=sym, exchange=ex, type="stock", name=sym, group_name="BĐS_TM"))
@@ -236,9 +279,11 @@ def test_sector_history_rejects_intraday_and_unknown_groups(client):
 def test_symbol_info_of_a_sector(client):
     info = client.get("/api/symbol/NGANH:BDS_TM").get_json()
     assert info["ticker"] == "NGANH:BDS_TM" and info["type"] == "index"
-    assert info["description"] == "Chỉ số nhóm ngành BĐS_TM · 3 mã thanh khoản cao cùng nhịp ngành, tỉ trọng đều"
+    # BĐS_TM dựng như ảnh mẫu ^BDS_TM: mã thanh khoản cao cùng nhịp ngành, chia đều, mốc 2/1/2024.
+    assert info["description"] == ("Chỉ số nhóm ngành BĐS_TM · 3 mã thanh khoản cao cùng nhịp ngành, tỉ trọng đều, "
+                                   "mốc 100 ngày 2/1/2024")
     assert info["members"] == ["DXG", "API", "PDR"]  # thanh khoản giảm dần, không có NVL
-    assert info["market_cap"] == 15e12
+    assert info["market_cap"] == 17e12
     assert info["price"] > info["sma20"] > info["sma50"]  # giá tăng đều
     assert info["change_pct"] > 0
 
@@ -277,7 +322,7 @@ def test_sector_index_is_saved_then_read_back_without_computing(client, monkeypa
     first = client.get("/api/history/NGANH:BDS_TM").get_json()
     with app.app_context():
         row = db.session.get(Sector, "BDS_TM")
-        assert row.name == "BĐS_TM" and row.members == "DXG API PDR" and row.market_cap == 15_000_000_000_000
+        assert row.name == "BĐS_TM" and row.members == "DXG API PDR" and row.market_cap == 17_000_000_000_000
         assert row.last_time == T0 + 59 * DAY
         assert SectorCandle.query.filter_by(code="BDS_TM").count() == 60
 
@@ -287,7 +332,7 @@ def test_sector_index_is_saved_then_read_back_without_computing(client, monkeypa
         monkeypatch.setattr(si.SectorIndexService, "_build", staticmethod(no_build))
         fresh = si.SectorIndexService()  # RAM trống, như vừa khởi động lại server
         data = fresh.data("BDS_TM")
-    assert data["members"] == ["DXG", "API", "PDR"] and data["market_cap"] == 15e12
+    assert data["members"] == ["DXG", "API", "PDR"] and data["market_cap"] == 17e12
     assert data["candles"] == first["candles"]
 
 
@@ -318,3 +363,73 @@ def test_refresh_sectors_command_saves_the_chosen_groups(client):
         assert db.session.get(Sector, "THEP") is None
     bad = runner.invoke(args=["refresh-sectors", "--codes", "KHONG_CO"])
     assert bad.exit_code == 2 and "KHONG_CO" in bad.output
+
+
+
+def _add_group(group, rows, days):
+    """Thêm mã của một nhóm: rows = [(sàn, mã, vốn hóa hoặc None, hệ số giá)], nến ngày `days` giá 10.000 × hệ số^i."""
+    for ex, sym, cap, step in rows:
+        db.session.add(Symbol(ticker=f"{ex}:{sym}", symbol=sym, exchange=ex, type="stock", name=sym, group_name=group))
+        db.session.add(Fundamental(ticker=f"{ex}:{sym}", market_cap=int(cap) if cap else None))
+        for i, t in enumerate(days):
+            p = 10_000.0 * step ** i
+            db.session.add(Candle(symbol=sym, time=t, open=p, high=p, low=p, close=p, volume=100))
+    db.session.commit()
+
+
+BROKERS = [("HOSE", "SSI", 50e12, 1.01), ("HOSE", "VND", 20e12, 1.0), ("HNX", "SHS", 10e12, 1.0),
+           ("HOSE", "VCI", 9e12, 1.0), ("HOSE", "HCM", 8e12, 1.0), ("HNX", "MBS", 7e12, 1.0),
+           ("HOSE", "VIX", 6e12, 1.0), ("UPCOM", "TCX", 90e12, 1.5),  # UPCOM: không vào dù vốn hóa lớn
+           ("HOSE", "NOC", None, 2.0)]  # chưa có vốn hóa: không vào
+
+
+def test_cap_recipe_weights_listed_stocks_by_capped_market_cap(client, monkeypatch):
+    seen = {}
+    real = si.composite_candles
+
+    def spy(bars, **kwargs):
+        seen.update(kwargs)
+        return real(bars, **kwargs)
+
+    monkeypatch.setattr(si, "composite_candles", spy)
+    days = [_day("2019-12-30"), _day("2019-12-31"), _day("2020-01-02"), _day("2020-01-03")]
+    with client.application.app_context():
+        _add_group("Chứng khoán", BROKERS, days)
+        si.SectorIndexService().refresh(["CHUNG_KHOAN"])
+    info = client.get("/api/symbol/NGANH:CHUNG_KHOAN").get_json()
+    # Như ảnh 8300: mọi mã niêm yết HOSE, HNX có vốn hóa, xếp theo vốn hóa giảm dần; không UPCOM.
+    assert info["members"] == ["SSI", "VND", "SHS", "VCI", "HCM", "MBS", "VIX"]
+    assert info["description"] == ("Chỉ số nhóm ngành Chứng khoán · 7 mã niêm yết HOSE, HNX, gia quyền vốn hóa "
+                                   "(trần 15% mỗi mã), mốc 100 ngày 2/1/2020")
+    assert seen["anchor"] == si.CAP_BASE_TIME
+    last = 10_000.0 * 1.01 ** 3  # số cổ phiếu = vốn hóa / giá mới nhất
+    assert seen["shares"]["SSI"] == pytest.approx(50e12 / last) and seen["shares"]["VND"] == pytest.approx(2e9)
+    candles = client.get("/api/history/NGANH:CHUNG_KHOAN").get_json()["candles"]
+    assert [c["time"] for c in candles] == days and candles[2]["close"] == 100  # phiên mốc 2/1/2020
+    # Chỉ SSI tăng 1%/phiên và bị kẹp ở 15% (vốn hóa thuần sẽ là 45%): chỉ số tăng 0,15%/phiên.
+    assert candles[3]["close"] == pytest.approx(100.15, abs=0.01)
+
+
+def test_cap_recipe_with_few_listed_stocks_says_the_ceiling_splits_equally(client):
+    days = [_day("2020-01-02"), _day("2020-01-03")]
+    with client.application.app_context():
+        _add_group("Cao su", [("HOSE", "GVR", 80e12, 1.0), ("HOSE", "PHR", 8e12, 1.0), ("HNX", "DPR", 3e12, 1.0)], days)
+        si.SectorIndexService().refresh(["CAO_SU"])
+    info = client.get("/api/symbol/NGANH:CAO_SU").get_json()
+    assert info["description"] == ("Chỉ số nhóm ngành Cao su · 3 mã niêm yết HOSE, HNX, tỉ trọng đều "
+                                   "(ít mã, trần 15% mỗi mã), mốc 100 ngày 2/1/2020")
+
+
+def test_cap_recipe_without_any_market_cap_falls_back_to_equal_parts_and_says_so(client):
+    days = [_day("2020-01-02"), _day("2020-01-03")]
+    with client.application.app_context():
+        _add_group("Chứng khoán", [(ex, sym, None, step) for ex, sym, _, step in BROKERS[:3]], days)
+        si.SectorIndexService().refresh(["CHUNG_KHOAN"])
+    info = client.get("/api/symbol/NGANH:CHUNG_KHOAN").get_json()
+    assert info["market_cap"] is None and sorted(info["members"]) == ["SHS", "SSI", "VND"]
+    assert info["description"].endswith("tỉ trọng đều (chưa có vốn hóa), mốc 100 ngày 2/1/2020")
+
+
+def test_only_bds_tm_follows_the_equal_weight_sample():
+    assert si.recipe_of("BDS_TM") == si.CORE
+    assert all(si.recipe_of(code) == si.CAP for code in si.SECTORS if code != "BDS_TM")

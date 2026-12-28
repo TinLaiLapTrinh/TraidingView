@@ -2,7 +2,9 @@
 
 import pytest
 
-from app import create_app
+from app import create_app, db
+from app.config import Config
+from app.models import Symbol
 from app.services.dnse import DnseError
 from app.services.history import HistoryError
 from app.services.tradingview import TradingViewClient, TradingViewError
@@ -33,8 +35,18 @@ class FakeTV:
 
 
 @pytest.fixture
-def client():
-    app = create_app()
+def client(tmp_path):
+    # Luôn SQLite tạm, bất kể .env chọn DB nào: route /symbol/HNX:... đọc bảng symbols để chuyển mã đã sang HOSE,
+    # nên dùng DB thật thì kết quả test đổi theo dữ liệu (28/12/2026 DB thật chuyển HNX:SHS sang HOSE, test hỏng).
+    cfg = type("TestConfig", (Config,), {
+        "DB_BACKEND": "sqlite",
+        "SQLITE_PATH": str(tmp_path / "api.db"),
+        "VPS_ENABLED": False,
+        "DNSE_API_KEY": "",
+    })
+    app = create_app(cfg)
+    with app.app_context():
+        db.create_all()
     app.config["TESTING"] = True
     fake = FakeTV()
     app.extensions["tradingview"] = fake
@@ -107,6 +119,25 @@ def test_symbol_page_history_mode_for_vietnam_exchanges(client):
         assert 'chartMode: "history"' in html
         assert "lightweight-charts" in html
         assert 'id="tv-chart"' not in html
+
+
+def test_symbol_page_redirects_hnx_ticker_moved_to_hose(client):
+    """Mã HNX đã sang HOSE (dòng HNX tắt, dòng HOSE bật): link cũ chuyển sang mã mới; mã HNX còn niêm yết vẫn mở trang."""
+    with client.app.app_context():
+        db.session.add_all([
+            Symbol(ticker="HNX:SHS", symbol="SHS", exchange="HNX", type="stock", name="Chứng khoán SHS", active=False),
+            Symbol(ticker="HOSE:SHS", symbol="SHS", exchange="HOSE", type="stock", name="Chứng khoán SHS", active=True),
+            Symbol(ticker="HNX:PVS", symbol="PVS", exchange="HNX", type="stock", name="Dịch vụ PVS", active=True),
+        ])
+        db.session.commit()
+
+    resp = client.get("/symbol/HNX:SHS")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/symbol/HOSE:SHS")
+    assert client.get("/symbol/hnx:shs").headers["Location"].endswith("/symbol/HOSE:SHS")  # gõ chữ thường cũng chuyển
+
+    resp = client.get("/symbol/HNX:PVS")
+    assert resp.status_code == 200 and 'id="hist-grid"' in resp.get_data(as_text=True)
 
 
 def test_static_urls_carry_the_file_version(client):
@@ -244,6 +275,14 @@ def test_history_daily_defaults_to_adjusted_prices(client):
     assert first["time"] == 1357084800  # 02/01/2013 00:00 UTC
     assert (first["close"], second["close"]) == (2959.0, 2843.0)
     assert client.fetches == []  # khung Ngày của cổ phiếu không đi qua dchart
+
+
+def test_history_type_stock_skips_tradingview_lookup(client):
+    # HOSE:BOOM làm FakeTV báo lỗi: có type=stock thì không hỏi TradingView, vẫn ra giá điều chỉnh
+    data = client.get("/api/history/HOSE:BOOM?resolution=D&type=stock").get_json()
+    assert data["adjusted"] is True and data["adjustable"] is True and data["candles"][0]["close"] == 2959.0
+    assert client.get("/api/history/HOSE:BOOM?resolution=D").status_code == 502
+    assert client.get("/api/history/HOSE:SAM?resolution=D&type=index").status_code == 400
 
 
 def test_history_daily_raw_prices_with_adjust_0(client):
