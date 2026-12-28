@@ -139,3 +139,24 @@ def test_fill_market_caps_only_writes_the_empty_market_cap(app):
     vgi = db.session.get(Fundamental, "UPCOM:VGI")
     assert (vgi.market_cap, vgi.pe, vgi.sector) == (120_000_000_000_000, 12.5, "Communications")  # trường khác giữ nguyên
     assert store.tickers_without_market_cap() == []
+
+
+def test_fundamentals_follow_the_listing_floor_not_tradingview(app):
+    """28/12/2026: SHS đã sang HOSE nhưng TradingView vẫn ghi HNX:SHS. Số phải vào dòng HOSE:SHS (bảng giá, bộ lọc đọc dòng
+    này); mã có cả dòng đúng sàn thì dòng đúng sàn thắng, dù đứng trước hay sau."""
+    db.session.add_all([
+        Symbol(ticker="HOSE:SHS", symbol="SHS", exchange="HOSE", type="stock", active=True),
+        Symbol(ticker="HNX:SHS", symbol="SHS", exchange="HNX", type="stock", active=False),
+        Symbol(ticker="HOSE:VIC", symbol="VIC", exchange="HOSE", type="stock", active=True),
+        Symbol(ticker="HOSE:FPT", symbol="FPT", exchange="HOSE", type="stock", active=True),
+    ])
+    db.session.commit()
+
+    class TV:
+        def scan(self, market, columns, page=1, limit=100):
+            rows = [("HNX:SHS", 8.0), ("HNX:VIC", 1.0), ("HOSE:VIC", 20.0), ("HOSE:FPT", 15.0), ("HNX:FPT", 2.0), ("UPCOM:NEW", 5.0)]
+            return len(rows), [{"ticker": t, "price_earnings_ttm": pe} for t, pe in rows]
+
+    assert collector.refresh_fundamentals(TV(), throttle=0) == 4
+    pe = dict(db.session.query(Fundamental.ticker, Fundamental.pe))
+    assert pe == {"HOSE:SHS": 8.0, "HOSE:VIC": 20.0, "HOSE:FPT": 15.0, "UPCOM:NEW": 5.0}  # mã kho chưa có: giữ như TradingView

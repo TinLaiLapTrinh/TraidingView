@@ -172,8 +172,12 @@ def markets():
 
 @bp.get("/screener")
 def screener():
-    """GET /api/screener?market=vietnam&sort=market_cap&order=desc&page=1&limit=50&q=VN"""
-    data = tv().screener(
+    """GET /api/screener?market=vietnam&sort=market_cap&order=desc&page=1&limit=50&q=VN
+
+    Thị trường Việt Nam lấy từ VNDirect (services/home.py, price_board): đủ ~1.515 cổ phiếu cả ba sàn, đúng sàn sau đợt
+    chuyển HNX -> HOSE; bộ quét TradingView chỉ liệt kê 1.221 mã (28/12/2026). `source` ghi nguồn thực sự dùng. VNDirect lỗi mà chưa có bản nào thì
+    lùi về TradingView, `fallback` nói rõ. Thị trường khác: TradingView."""
+    args = dict(
         market=request.args.get("market", current_app.config["DEFAULT_MARKET"]),
         sort=request.args.get("sort", "market_cap"),
         order=request.args.get("order", "desc"),
@@ -181,6 +185,15 @@ def screener():
         limit=_int_arg("limit", 50, 1, MAX_LIMIT),
         query=(request.args.get("q") or "").strip() or None,
     )
+    if args["market"] == "vietnam":
+        try:
+            return jsonify(home_service().price_board(**{k: v for k, v in args.items() if k != "market"}))
+        except HistoryError as exc:
+            log.warning("Bảng giá: VNDirect lỗi, lùi về TradingView (%s)", exc)
+            fallback = f"VNDirect đang lỗi ({exc}): tạm dùng TradingView, thiếu gần 300 mã (UPCOM nhỏ, mã vừa chuyển sàn)"
+        data = {**tv().screener(**args), "source": "TradingView", "fallback": fallback}
+    else:
+        data = {**tv().screener(**args), "source": "TradingView"}
     _attach_groups(data.get("items") or [])
     return jsonify(data)
 
@@ -413,6 +426,8 @@ def _symbol_info(ticker):
         result = _index_history(ix, "D", None, None)
         return market_index.info(ix, result["candles"], result["source"])
     data = tv().symbol(ticker)
+    if data is None and ticker.split(":", 1)[0] in current_app.config["HISTORY_EXCHANGES"]:
+        return home_service().stock_info(ticker)  # TradingView không có mã: kho + VNDirect, `fallback` ghi rõ
     if isinstance(data, dict):
         data.setdefault("ticker", ticker.upper())
         if ix is not None:  # chỉ số không có nhóm ngành trong bảng symbols; TradingView ghi tên tiếng Anh ("VNMidcap Index")
@@ -517,8 +532,11 @@ def history(ticker):
         return jsonify(ticker=ticker, resolution=resolution, adjusted=False, adjustable=False, source=result["source"],
                        count=len(result["candles"]), candles=result["candles"])
 
-    # Cần loại mã: chỉ số có đơn vị giá khác và không có cổ tức/chia tách để điều chỉnh.
-    info = tv().symbol(ticker)
+    # Cần loại mã: chỉ số có đơn vị giá khác và không có cổ tức/chia tách để điều chỉnh. TradingView tra không ra (mã mới niêm
+    # yết TradingView chưa thêm) thì lấy loại mã trong kho: nến vẫn từ DNSE / VNDirect như mọi mã.
+    from ..services import store
+
+    info = tv().symbol(ticker) or store.listing(ticker)
     if info is None:
         return jsonify(error=f"Không tìm thấy mã {ticker}"), 404
 

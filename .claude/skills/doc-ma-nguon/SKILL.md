@@ -40,7 +40,7 @@ File có trong danh sách mà bản đồ không nhắc là file mới: đọc n
 
 | Việc | Đọc |
 |---|---|
-| Bảng giá, tìm mã | `services/tradingview.py`, `routes/api.py` (`screener`, `search`), `js/screener.js`, `js/common.js` |
+| Bảng giá, tìm mã | `services/home.py` (`price_board`, `board_page`: Việt Nam), `services/tradingview.py` (thị trường khác, `_vn_moved`), `routes/api.py` (`screener`, `search`), `js/screener.js`, `js/common.js` |
 | Biểu đồ nến, lịch sử giá | `services/history.py`, `routes/api.py` (`history`), `js/chart-cell.js` |
 | Khung 4 giờ, Tuần, Tháng | `js/chart-cell.js` (`GROUPED`, `setCandles`, `mergeBars`), `TA.group` và `TA.periodStart` trong `js/indicators/core.js` |
 | Thanh công cụ vẽ | `js/chart-drawings.js`, `#draw-bar` trong `symbol.html`, `.draw-*` trong `style.css`, `tests/js/drawings.test.js` |

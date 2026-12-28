@@ -33,7 +33,7 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 | Endpoint | Hàm | Dữ liệu từ |
 |---|---|---|
 | `/markets` | `markets` | hằng `MARKETS` |
-| `/screener` | `screener` | TradingView + nhóm ngành từ DB |
+| `/screener` | `screener` | Việt Nam: VNDirect qua `home.price_board` (cả ba sàn, ~1.515 mã; VNDirect lỗi thì TradingView, có `fallback`); thị trường khác: TradingView + nhóm ngành từ DB |
 | `/quotes` | `quotes` | TradingView |
 | `/symbol/<ticker>` | `symbol` | TradingView + nhóm ngành từ DB |
 | `/search` | `search` | TradingView |
@@ -62,7 +62,8 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 | `filters.py` | `price_cross_sma`, `_load_tails`, `_meta` | Bộ lọc duy nhất hiện có; `SMA_PERIODS` giới hạn chu kỳ |
 | `indicators.py` | `sma`, `crossed_up`, `crossed_down` | Bản Python cho bộ lọc, khớp bản JS |
 | `collector.py` | `refresh_universe_vn`, `refresh_universe`, `refresh_fundamentals`, `refresh_fundamentals_vnd`, `backfill_candles` | Chỉ CLI gọi |
-| `store.py` | `_bulk_upsert`, `upsert_symbols`, `upsert_candles`, `upsert_fundamentals`, `active_symbols` | Upsert riêng cho MySQL và SQLite |
+| `store.py` | `_bulk_upsert`, `upsert_symbols`, `upsert_candles`, `upsert_fundamentals`, `active_symbols`, `move_listings`, `moved_tickers`, `listed_tickers`, `listing` | Upsert riêng cho MySQL và SQLite; `listing` là thông tin mã khi TradingView tra không ra |
+| `home.py` | `HomeService` (các khối trang chủ, `price_board` cho Bảng giá Việt Nam, `stock_info` cho đầu trang mã TradingView không có), `stock_rows`, `board_page` | Giá phiên mọi mã từ VNDirect `session_prices`, giữ 30 giây trong phiên (`_stocks`) |
 
 `app/routes/__init__.py`, `app/services/__init__.py`, `tests/__init__.py` để trống.
 

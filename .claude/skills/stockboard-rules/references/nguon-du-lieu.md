@@ -4,8 +4,8 @@
 
 | Nguồn | File | Dùng cho | Đặc điểm |
 |---|---|---|---|
-| TradingView scanner | `tradingview.py` | Bảng giá, chi tiết mã, tìm kiếm, cơ bản; giá hàng hóa (thị trường `futures`, trang Hàng hóa) | Không chính thức, chậm khoảng 15 phút, có quốc tế; hợp đồng tương lai trễ 10–20 phút tùy sàn (`update_mode`) |
-| VNDirect finfo | `history.py` | Nến ngày cổ phiếu/ETF, danh sách mã, chỉ số cơ bản; khối ngoại, tự doanh, giá trị giao dịch (`stock_prices`: `nmValue`, `ptValue` là đồng), cổ tức, sở hữu cho thanh thông tin | Không chính thức; có cả giá gốc và giá điều chỉnh; không có chỉ số |
+| TradingView scanner | `tradingview.py` | Bảng giá quốc tế (Việt Nam chỉ khi VNDirect lỗi: bộ quét thiếu gần 300 mã), chi tiết mã (mã vừa đổi sàn tra qua sàn cũ, `_vn_moved`), tìm kiếm, cơ bản; giá hàng hóa (thị trường `futures`, trang Hàng hóa) | Không chính thức, chậm khoảng 15 phút, có quốc tế; hợp đồng tương lai trễ 10–20 phút tùy sàn (`update_mode`) |
+| VNDirect finfo | `history.py` | Bảng giá Việt Nam (`stock_prices` cả ba sàn, qua `home.price_board`), nến ngày cổ phiếu/ETF, danh sách mã, chỉ số cơ bản; khối ngoại, tự doanh, giá trị giao dịch (`stock_prices`: `nmValue`, `ptValue` là đồng), cổ tức, sở hữu cho thanh thông tin | Không chính thức; có cả giá gốc và giá điều chỉnh; không có chỉ số |
 | VNDirect dchart | `history.py` | Nến phút; nến giờ và nến ngày của chỉ số khi DNSE lỗi | Không chính thức; chỉ có giá điều chỉnh; đôi lúc chậm 10–25 giây; giá thấp của chỉ số khác DNSE |
 | DNSE | `dnse.py` | Giá khớp lệnh, nến đang chạy, nến giây, lệnh khớp có chiều (sổ lệnh, mức giá) | Chính thức, cần khóa; tối đa 100 đăng ký mỗi kết nối |
 | DNSE chart-api | `dnse.py` (`DnseChartClient`) | Nến 1 giờ; nến ngày của chỉ số (giá cao, thấp giống AmiBroker của người dùng, chọn ngày 24/12/2026) | Công khai, không cần khóa, không chính thức; VN30 khung ngày chỉ có từ 05/2020 |

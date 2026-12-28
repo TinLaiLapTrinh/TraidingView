@@ -105,6 +105,23 @@ def moved_tickers():
     )
 
 
+def listed_tickers():
+    """{'SHS': 'HOSE:SHS'}: mã trần -> ticker đang bật (sàn đang niêm yết, theo VNDirect)."""
+    return dict(db.session.execute(select(Symbol.symbol, Symbol.ticker).where(Symbol.active.is_(True))).all())
+
+
+def listing(ticker):
+    """Mã đang bật trong kho kèm vài số cơ bản: {ticker, symbol, exchange, type, name, group_name, market_cap, pe, eps, sector,
+    industry}, None nếu không có. Dùng khi TradingView tra không ra mã (mã mới niêm yết TradingView chưa thêm)."""
+    row = db.session.execute(
+        select(Symbol.ticker, Symbol.symbol, Symbol.exchange, Symbol.type, Symbol.name, Symbol.group_name,
+               Fundamental.market_cap, Fundamental.pe, Fundamental.eps, Fundamental.sector, Fundamental.industry)
+        .outerjoin(Fundamental, Fundamental.ticker == Symbol.ticker)
+        .where(Symbol.ticker == ticker.upper(), Symbol.active.is_(True))
+    ).first()
+    return dict(row._mapping) if row else None
+
+
 def upsert_candles(symbol, candles):
     """candles: list {time, open, high, low, close, volume} (như services/history.py)."""
     rows = [

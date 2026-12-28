@@ -33,7 +33,10 @@
 
     document.title = `${d.symbol} ${fmt.price(d.price, cur)} · StockBoard`;
     $("sym-title").textContent = `${d.symbol} · ${d.exchange}`;
-    $("sym-desc").textContent = [d.description, d.group, d.sector, d.industry].filter(Boolean).join(" · ");
+    // Mã TradingView chưa có (mới niêm yết): server lấy số từ kho và VNDirect, `fallback` nói rõ (rê chuột để xem).
+    const descEl = $("sym-desc");
+    descEl.textContent = [d.description, d.group, d.sector, d.industry, d.fallback ? `nguồn ${d.source}` : null].filter(Boolean).join(" · ");
+    descEl.title = d.fallback || "";
     const priceEl = $("sym-price");
     priceEl.textContent = `${fmt.price(d.price, cur)} ${cur || ""}`;
     priceEl.className = `big ${live ? cls : ""}`;

@@ -35,7 +35,7 @@
     });
   }
 
-  // Mã đang có trên bảng: ticker -> dòng TradingView (để biết đơn vị tiền khi giá realtime về).
+  // Mã đang có trên bảng: ticker -> dòng của bảng (để biết đơn vị tiền khi giá realtime về).
   const shown = new Map();
 
   function renderRows(items) {
@@ -48,7 +48,7 @@
     }
     rowsEl.innerHTML = items
       .map((row) => {
-        // Bảng tự làm mới bằng dữ liệu TradingView (chậm): giữ giá realtime đã nhận.
+        // Bảng tự làm mới bằng số VNDirect / TradingView (chậm hơn lệnh khớp): giữ giá realtime đã nhận.
         const r = Realtime.overlay(row);
         const live = !!Realtime.get(r.ticker);
         const cls = live ? Realtime.colorClass(r) : changeClass(r.change_pct);
@@ -98,6 +98,16 @@
     $("next").disabled = state.page >= pages;
   }
 
+  /* Dòng trạng thái ghi nguồn: thị trường Việt Nam lấy VNDirect (đủ mã cả ba sàn, kèm phiên), VNDirect lỗi thì server lùi về
+     TradingView và ghi lý do ở `fallback`; `stale` là VNDirect lỗi giữa chừng, bảng đang giữ giá lần lấy trước. */
+  function statusText(data) {
+    const parts = ["Cập nhật lúc " + new Date().toLocaleTimeString("vi-VN")];
+    if (data.source) parts.push(data.session ? `${data.source}, phiên ${data.session.split("-").reverse().join("/")}` : data.source);
+    if (data.stale) parts.push(`${data.source} đang lỗi, giá lần lấy trước`);
+    if (data.fallback) parts.push(data.fallback);
+    return parts.join(" · ");
+  }
+
   async function load() {
     const mine = ++seq;
     try {
@@ -115,7 +125,7 @@
       renderRows(data.items);
       renderPager();
       showError("");
-      statusEl.textContent = "Cập nhật lúc " + new Date().toLocaleTimeString("vi-VN");
+      statusEl.textContent = statusText(data);
     } catch (e) {
       if (mine !== seq) return;
       showError(e.message);
