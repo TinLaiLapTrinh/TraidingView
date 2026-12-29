@@ -46,14 +46,20 @@ def warm_up():
                 db.session.remove()  # mỗi bước một giao dịch, không giữ kết nối DB mở suốt luồng
 
 
+def start_background(page_url=None):
+    """Bật mọi việc chạy nền: tự cập nhật hằng ngày, quét tín hiệu, nạp trước. run.py và wsgi.py (máy chủ) đều gọi hàm này: thêm
+    việc nền thì thêm ở đây. Mỗi máy chỉ gọi một lần, trong đúng tiến trình phục vụ web (các việc này dùng chung bộ nhớ với trang)."""
+    autoupdate.start(app)
+    signals.start(app, page_url=page_url)
+    threading.Thread(target=warm_up, name="warm-up", daemon=True).start()
+
+
 if __name__ == "__main__":
     check_database()
     debug = os.getenv("FLASK_DEBUG", "0") == "1"
     host, port = os.getenv("HOST", "127.0.0.1"), int(os.getenv("PORT", "5000"))
     # Chế độ debug có tiến trình theo dõi file và tiến trình chạy app: chỉ tiến trình chạy app tự cập nhật.
     if not debug or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
-        autoupdate.start(app)
         local = "127.0.0.1" if host in ("", "0.0.0.0") else host  # bấm thông báo Windows mở trang Tín hiệu trên chính máy này
-        signals.start(app, page_url=f"http://{local}:{port}/tin-hieu")
-        threading.Thread(target=warm_up, name="warm-up", daemon=True).start()
+        start_background(page_url=f"http://{local}:{port}/tin-hieu")
     app.run(host=host, port=port, debug=debug)
