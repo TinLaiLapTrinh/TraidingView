@@ -572,6 +572,47 @@ def test_google_links_an_existing_password_account_with_the_same_verified_email(
     assert c.get(f"/auth/google/callback?code=x&state={state}").status_code == 403
 
 
+def google_login(app, sub, email):
+    c, _, state = google_round(app, {"sub": sub, "email": email, "email_verified": True})
+    return c, c.get(f"/auth/google/callback?code=x&state={state}")
+
+
+def try_password(app, email, password=PASSWORD):
+    r = app.test_client().post("/api/auth/login", json={"email": email, "password": password}, headers=ORIGIN)
+    return r.status_code, r.get_json().get("code")
+
+
+def test_google_admin_does_not_inherit_a_password_registered_by_someone_else(app):
+    """Kẻ lạ đăng ký trước bằng email admin: chủ thật vào bằng Google thành admin thì mật khẩu của kẻ lạ phải hết dùng được."""
+    r = app.test_client().post("/api/auth/register", json={"email": "sep@gmail.com", "password": PASSWORD}, headers=ORIGIN)
+    assert r.status_code in (200, 201)
+    app.config["ADMIN_EMAILS"] = {"sep@gmail.com"}
+    c, r = google_login(app, "g-9", "sep@gmail.com")
+    assert r.status_code == 302 and c.get("/api/auth/me").get_json()["user"]["role"] == "admin"
+    assert try_password(app, "sep@gmail.com") == (401, "google")
+
+
+def test_first_google_link_drops_a_self_registered_password_and_its_sessions(app):
+    make_user(app, "a@gmail.com", perms=["page.home"], approved_by=1)  # admin duyệt nhầm tài khoản kẻ lạ đăng ký hộ
+    stranger = login(app, "a@gmail.com")
+    assert stranger.get("/api/auth/me").status_code == 200
+    owner, r = google_login(app, "g-2", "a@gmail.com")
+    assert r.status_code == 302 and owner.get("/api/auth/me").status_code == 200
+    assert stranger.get("/api/auth/me").status_code == 401
+    assert try_password(app, "a@gmail.com") == (401, "google")
+    again, r = google_login(app, "g-2", "a@gmail.com")  # lần sau không phải gắn mới: phiên đang mở của chủ thật giữ nguyên
+    assert r.status_code == 302 and owner.get("/api/auth/me").status_code == 200
+
+
+def test_google_link_keeps_the_password_set_by_the_create_admin_command(app):
+    result = app.test_cli_runner().invoke(args=["create-admin", "sep@gmail.com", "--password", PASSWORD])
+    assert result.exit_code == 0, result.output
+    before = login(app, "sep@gmail.com")
+    _, r = google_login(app, "g-5", "sep@gmail.com")
+    assert r.status_code == 302 and before.get("/api/auth/me").status_code == 200
+    assert try_password(app, "sep@gmail.com")[0] == 200
+
+
 # ---------- CLI ----------
 
 def test_create_admin_command_claims_chats_from_before_accounts(app):
@@ -588,3 +629,19 @@ def test_create_admin_command_claims_chats_from_before_accounts(app):
     assert login(app, "sep@vidu.vn").get("/api/admin/users").status_code == 200
     bad = app.test_cli_runner().invoke(args=["create-admin", "khong-phai-email", "--password", PASSWORD])
     assert bad.exit_code != 0 and "Email không hợp lệ" in bad.output
+
+
+def test_create_admin_does_not_promote_a_stranger_who_registered_first(app):
+    make_user(app, "sep@gmail.com", perms=["page.home"], approved_by=1)
+    stranger = login(app, "sep@gmail.com")
+    run = app.test_cli_runner().invoke
+    assert run(args=["create-admin", "sep@gmail.com", "--google-only"]).exit_code == 0
+    assert stranger.get("/api/auth/me").status_code == 401
+    assert try_password(app, "sep@gmail.com") == (401, "google")
+    # đặt mật khẩu bằng lệnh rồi mới gắn Google: mật khẩu do người giữ máy chủ đặt thì giữ
+    assert run(args=["create-admin", "sep@gmail.com", "--password", "MatKhauMoi-456"]).exit_code == 0
+    assert google_login(app, "g-7", "sep@gmail.com")[1].status_code == 302
+    assert try_password(app, "sep@gmail.com", "MatKhauMoi-456")[0] == 200
+    # đã là admin thì --google-only chỉ mở khóa, không xóa mật khẩu đang dùng
+    assert run(args=["create-admin", "sep@gmail.com", "--google-only"]).exit_code == 0
+    assert try_password(app, "sep@gmail.com", "MatKhauMoi-456")[0] == 200
