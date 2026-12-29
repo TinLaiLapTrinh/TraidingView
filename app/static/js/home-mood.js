@@ -1,13 +1,14 @@
 /* Trang chủ: tâm lý thị trường (4 chỉ số, Ngắn hạn / Trung hạn) dạng đồng hồ kim, và biểu đồ dòng tiền cộng dồn
  * theo nhóm vốn hóa. Số liệu từ /api/home/mood và /api/home/flow (services/market_mood.py, công thức ở docs/tam-ly-va-dong-tien.md).
- * Phần đầu là hàm thuần, Node chạy test được; js/home-report.js dùng lại COLORS, TREND cho ảnh bản tin.
+ * Phần đầu là hàm thuần, Node chạy test được; js/home-report.js dùng lại dial, moved, COLORS, TREND cho đồng hồ của ảnh bản tin.
  * 28/12/2026 người dùng bỏ các thành phần tham khảo (độ rộng, dòng tiền nhóm...): số không kiểm được, chỉ giữ PSY và Ulcer; cùng ngày
  * đổi thanh nhiệt sang đồng hồ: một kim mỗi chỉ số, chỉ vào điểm = trung bình PSY và Ulcer (số từng phần ở chú thích khi rê chuột). */
 
 const MoodCore = (() => {
   // Đỏ là tiêu cực, xanh là tích cực (người dùng chốt 28/12/2026, đảo màu của ảnh mẫu): trái Sợ hãi đỏ, giữa cam, phải Hưng phấn xanh.
-  const COLORS = { fear: "#ef5350", neutral: "#f0a030", greed: "#26a69a" };
-  const SHOW_WAS = 0.5; // điểm: phiên trước lệch ít hơn thế thì không vẽ vạch cũ (trùng kim)
+  // Màu tươi, đặc, không trong suốt (người dùng yêu cầu 28/12/2026: bản cung mờ khó nhìn). Trang lấy từ --dial-* của home.css, cùng số.
+  const COLORS = { fear: "#ff4545", neutral: "#ffb21a", greed: "#0fc98a" };
+  const SHOW_WAS = 0.5; // điểm: phiên trước lệch ít hơn thế thì không vẽ vạch cũ (trùng kim), không ghi mũi tên
   const f1 = (x) => Math.round(x * 10) / 10;
   const ok = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -24,29 +25,38 @@ const MoodCore = (() => {
     return m ? +m[1] : null;
   }
 
-  /* Đồng hồ nửa vòng 0–100: trái là 0, đỉnh là 50, phải là 100. Ba cung Sợ hãi / Trung tính / Hưng phấn chia đúng ở ngưỡng vùng, cung có
-   * kim thì đậm (lớp on); vạch mờ cắt ngang cung là điểm phiên trước; kim chỉ điểm nay. Không có điểm thì chỉ vẽ mặt đồng hồ. */
+  /* Điểm đổi so với phiên trước; thiếu số hoặc đổi quá ít thì null. */
+  const moved = (score, prev) => (ok(score) && ok(prev) && Math.abs(score - prev) >= SHOW_WAS ? score - prev : null);
+
+  /* Đồng hồ nửa vòng 0–100: trái là 0, đỉnh là 50, phải là 100. Ba cung Sợ hãi / Trung tính / Hưng phấn chia đúng ở ngưỡng vùng, luôn đủ
+   * màu; vạch dày cắt ngang và nhô ra hai bên cung là điểm phiên trước (màu riêng: thường chỉ cách kim 1–3 điểm); kim chỉ điểm nay. Không có điểm thì chỉ vẽ mặt đồng hồ xám.
+   * Hình dạng đặt hết ở đây, nơi dùng (home.css, CSS của ảnh bản tin) chỉ tô màu: .z-*, .was, .needle, .hub, .pin; viền cùng màu nền ô
+   * tách vạch và kim khỏi cung. */
   const HUB = 100, R = 82, BAND = 18, GAP = 0.8; // đơn vị của viewBox; GAP tính bằng điểm: khe giữa hai cung
+  const WAS = 6, WAS_OUT = 6;                    // vạch phiên trước: bề dày, phần nhô ra mỗi bên cung
+  const TIP = 77, HALF = 9, CAP = 13;            // kim: dài (chạm vào cung), nửa bề ngang ở gốc; bán kính trục
   const clamp = (v) => Math.max(0, Math.min(100, v));
   const degOf = (v) => f1(clamp(v) * 1.8); // góc kim quay từ vị trí 0 (nằm ngang bên trái)
   const spot = (v, r) => { const a = (Math.PI * v) / 100; return `${f1(HUB - r * Math.cos(a))} ${f1(HUB - r * Math.sin(a))}`; };
 
   function dial(value, prev, zones) {
     const zone = ok(value) ? zoneOf(value, zones) : null;
-    const arc = (name, from, to) => `<path class="z-${name}${zone === name ? " on" : ""}" d="M${spot(from, R)}A${R} ${R} 0 0 1 ${spot(to, R)}"/>`;
+    const arc = (name, from, to) => `<path class="z-${name}" fill="none" stroke-width="${BAND}" d="M${spot(from, R)}A${R} ${R} 0 0 1 ${spot(to, R)}"/>`;
+    const rim = `stroke-width="4" stroke-linejoin="round" paint-order="stroke"`;
     const face = arc("fear", 0, zones[0] - GAP) + arc("neutral", zones[0] + GAP, zones[1] - GAP) + arc("greed", zones[1] + GAP, 100);
-    const was = zone && ok(prev) && Math.abs(prev - value) >= SHOW_WAS
-      ? `<path class="was" d="M${spot(clamp(prev), R - BAND / 2 - 3)}L${spot(clamp(prev), R + BAND / 2 + 3)}"/>` : "";
-    const needle = zone ? `<path class="needle" style="transform:rotate(${degOf(value)}deg)" d="M${HUB} ${HUB - 4}L30 ${HUB}L${HUB} ${HUB + 4}Z"/>` : "";
+    const was = moved(value, prev) === null ? ""
+      : `<rect class="was" ${rim} x="${HUB - R - BAND / 2 - WAS_OUT}" y="${HUB - WAS / 2}" width="${BAND + 2 * WAS_OUT}" height="${WAS}" rx="1.5" transform="rotate(${degOf(prev)} ${HUB} ${HUB})"/>`;
+    const needle = zone ? `<path class="needle" ${rim} style="transform:rotate(${degOf(value)}deg)" d="M${HUB} ${HUB - HALF}L${HUB - TIP} ${HUB}L${HUB} ${HUB + HALF}Z"/>` : "";
     const say = (v) => String(f1(v)).replace(".", ",");
     const label = zone ? `điểm ${say(value)}${ok(prev) ? `, phiên trước ${say(prev)}` : ""}` : "chưa có điểm";
-    return `<svg class="hm-dial${zone ? "" : " none"}" viewBox="0 0 200 110" role="img" aria-label="${label}">${face}${was}${needle}<circle class="hub" cx="${HUB}" cy="${HUB}" r="7"/></svg>`;
+    return `<svg class="hm-dial${zone ? "" : " none"}" viewBox="0 0 200 116" role="img" aria-label="${label}">${face}${was}${needle}`
+      + `<circle class="hub" ${rim} cx="${HUB}" cy="${HUB}" r="${CAP}"/><circle class="pin" cx="${HUB}" cy="${HUB}" r="4.5"/></svg>`;
   }
 
   /* "2026-06-22" -> "22-06-2026" (cách ghi ngày trong ảnh mẫu). */
   const dmy = (iso) => (iso ? iso.split("-").reverse().join("-") : "");
 
-  return { COLORS, TREND, zoneOf, spanOf, dial, dmy };
+  return { COLORS, TREND, zoneOf, spanOf, moved, dial, dmy };
 })();
 if (typeof module !== "undefined") module.exports = MoodCore;
 
@@ -97,7 +107,6 @@ if (typeof document !== "undefined" && document.getElementById("hm-mood")) (func
   }
 
   /* ---------- Tâm lý: đồng hồ kim ---------- */
-  const STEP = 0.5; // điểm: đổi ít hơn thì không ghi mũi tên
   let frame = "short";
   try { if (localStorage.getItem(FRAME_KEY) === "mid") frame = "mid"; } catch (_) { /* không đọc được thì dùng mặc định */ }
   for (const x of $("hm-mood-frame").children) x.classList.toggle("active", x.dataset.frame === frame);
@@ -115,8 +124,8 @@ if (typeof document !== "undefined" && document.getElementById("hm-mood")) (func
 
   function gaugeCell(g, zones, names) {
     const zone = isNum(g.score) ? MoodCore.zoneOf(g.score, zones) : null;
-    const delta = zone && isNum(g.prev) ? g.score - g.prev : null;
-    const move = delta === null || Math.abs(delta) < STEP ? "" : `<small class="${delta > 0 ? "up" : "down"}">${MoodCore.TREND[delta > 0 ? "up" : "down"]}${n(Math.abs(delta), 0)}</small>`;
+    const delta = MoodCore.moved(g.score, g.prev);
+    const move = delta === null ? "" : `<small class="${delta > 0 ? "up" : "down"}">${MoodCore.TREND[delta > 0 ? "up" : "down"]}${n(Math.abs(delta), 0)}</small>`;
     return `<div class="hm-gauge" data-gauge="${esc(g.label)}" title="${esc(tipOf(g))}">${MoodCore.dial(g.score, g.prev, zones)}
       <div class="tx"><strong>${esc(g.label)}</strong><span class="s"><b class="z-${zone || "none"}">${n(g.score, 0)}</b>${move}</span>
       <span class="z-${zone || "none"}">${zone ? esc(names[zone]) : "Chưa đủ số"}</span></div></div>`;

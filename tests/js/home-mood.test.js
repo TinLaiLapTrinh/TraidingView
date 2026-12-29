@@ -2,6 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const MoodCore = require("../../app/static/js/home-mood.js");
 const ReportCore = require("../../app/static/js/home-report.js");
@@ -22,22 +24,24 @@ test("số phiên đọc từ ghi chú của server", () => {
   assert.equal(MoodCore.spanOf(undefined), null);
 });
 
-test("đồng hồ: kim quay đúng góc của điểm, chỉ cung của vùng hiện tại đậm", () => {
+test("đồng hồ: kim quay đúng góc của điểm; cung, kim, vạch không trong suốt", () => {
   const zones = [25, 75];
-  const at = (v) => /class="needle" style="transform:rotate\(([\d.]+)deg\)"/.exec(MoodCore.dial(v, null, zones))[1];
+  const at = (v) => /class="needle"[^>]* style="transform:rotate\(([\d.]+)deg\)"/.exec(MoodCore.dial(v, null, zones))[1];
   assert.equal(at(0), "0"); // nằm ngang bên trái
   assert.equal(at(50), "90"); // chỉ thẳng lên
   assert.equal(at(100), "180"); // nằm ngang bên phải
   assert.equal(at(36.4), "65.5"); // VN30 ngắn hạn phiên 25/12/2026: 36,4 × 1,8
-  const on = (v) => [...MoodCore.dial(v, null, zones).matchAll(/class="z-(\w+) on"/g)].map((m) => m[1]);
-  assert.deepEqual(on(25), ["fear"]);
-  assert.deepEqual(on(36.4), ["neutral"]);
-  assert.deepEqual(on(75), ["greed"]);
+  // Người dùng 28/12/2026: cung mờ khó nhìn. Cả ba cung luôn đủ màu, cả trong hình lẫn CSS của trang.
+  assert.ok(!/opacity|rgba/.test(MoodCore.dial(36.4, 40.6, zones)));
+  const css = fs.readFileSync(path.join(__dirname, "../../app/static/css/home.css"), "utf8");
+  const rules = css.match(/^\.hm-dial.*$/gm);
+  assert.ok(rules.length >= 8 && !rules.some((r) => /opacity|rgba|transparent/.test(r)));
+  for (const [zone, color] of Object.entries(MoodCore.COLORS)) assert.ok(css.includes(`--dial-${zone}: ${color};`), `màu ${zone} của trang và của ảnh bản tin là một`);
 });
 
 test("đồng hồ: ba cung chia đúng ở ngưỡng vùng", () => {
   // Cung bán kính 82 quanh tâm (100, 100): điểm 25 ở góc 45 độ là (42, 42), điểm 75 đối xứng là (158, 42); khe 0,8 điểm mỗi bên
-  const ends = [...MoodCore.dial(50, null, [25, 75]).matchAll(/class="z-\w+(?: on)?" d="M([\d.]+) ([\d.]+)A82 82 0 0 1 ([\d.]+) ([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
+  const ends = [...MoodCore.dial(50, null, [25, 75]).matchAll(/class="z-\w+"[^>]* d="M([\d.]+) ([\d.]+)A82 82 0 0 1 ([\d.]+) ([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
   assert.equal(ends.length, 3);
   assert.deepEqual(ends[0].slice(0, 2), [18, 100]);
   assert.deepEqual(ends[2].slice(2), [182, 100]);
@@ -47,15 +51,25 @@ test("đồng hồ: ba cung chia đúng ở ngưỡng vùng", () => {
 
 test("đồng hồ: phiên trước gần trùng thì không vẽ vạch; ngoài 0–100 thì kẹp lại; thiếu điểm thì không có kim", () => {
   const zones = [25, 75];
-  assert.ok(MoodCore.dial(41.7, 33.3, zones).includes('class="was"'));
+  const was = (v, prev) => { const m = /class="was"[^>]* transform="rotate\(([\d.]+) 100 100\)"/.exec(MoodCore.dial(v, prev, zones)); return m && m[1]; };
+  assert.equal(was(41.7, 33.3), "59.9"); // 33,3 × 1,8
   assert.ok(MoodCore.dial(41.7, 33.3, zones).includes('aria-label="điểm 41,7, phiên trước 33,3"'));
-  assert.ok(!MoodCore.dial(45.8, 45.5, zones).includes('class="was"'));
+  assert.equal(was(45.8, 45.5), null);
   assert.ok(MoodCore.dial(130, -4, zones).includes("rotate(180deg)"));
+  assert.equal(was(130, -4), "0");
   for (const missing of [null, undefined, NaN]) {
     const none = MoodCore.dial(missing, 40, zones);
     assert.ok(none.includes("hm-dial none") && none.includes("chưa có điểm"));
-    assert.ok(!none.includes("needle") && !none.includes('class="was"') && !none.includes(" on"));
+    assert.ok(!none.includes("needle") && !none.includes('class="was"'));
   }
+});
+
+test("đổi so với phiên trước: từ 0,5 điểm mới ghi, thiếu số thì null", () => {
+  assert.ok(Math.abs(MoodCore.moved(36.4, 40.6) + 4.2) < 1e-9);
+  assert.equal(MoodCore.moved(45.5, 45), 0.5);
+  assert.equal(MoodCore.moved(45.8, 45.5), null);
+  assert.equal(MoodCore.moved(null, 40), null);
+  assert.equal(MoodCore.moved(40, undefined), null);
 });
 
 test("ngày kiểu ảnh mẫu dd-mm-yyyy", () => {

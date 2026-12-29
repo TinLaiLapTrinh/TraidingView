@@ -1,5 +1,6 @@
 /* Trang chủ: nút "Xuất ảnh bản tin" -> ảnh PNG 1 trang "BẢN TIN VNINDEX TRONG NGÀY dd/mm/yyyy" (bản tin loại C của skill baifanpage).
  *
+ * Người dùng bỏ bản đồ nhiệt theo mã 28/12/2026; mục Nhóm ngành rộng hết khổ thay chỗ đó, tâm lý vẽ bằng đồng hồ của trang chủ.
  * Người dùng chốt 28/12/2026: chỉ thị trường cơ sở (bỏ vị thế phái sinh, giữ Basis VN30F1M − VN30 làm mục phụ), số liệu tập trung
  * trong phiên, chia bảng có kẻ phân cách, tiêu đề rõ; bản sau đó: gọn, sang hơn (xanh than, vàng đồng, nền ngà), thêm biểu đồ cột,
  * đường, tròn; số phải khớp nhau tuyệt đối giữa các mục.
@@ -20,7 +21,6 @@
 
 const ReportCore = (() => {
   const Core = typeof MoodCore !== "undefined" ? MoodCore : require("./home-mood.js");
-  const split = typeof squarify !== "undefined" ? squarify : require("./home.js").squarify; // chia ô bản đồ, dùng chung với trang chủ
   const WIDTH = 1080;
   // Bảng màu: xanh than NAVY (dải số, kết luận), vàng đồng GOLD (số mục, nét nhấn), nền ngà PAPER, đường kẻ ấm LINE. Chữ vàng trên
   // nền trắng dùng GOLD_T (tương phản 5,0:1), trên nền xanh than dùng GOLD_L (8,5:1); MUTE trên nền trắng 5,1:1.
@@ -30,9 +30,8 @@ const ReportCore = (() => {
   // Màu ngành của biểu đồ tròn: thứ tự cố định, đã qua kiểm tra mù màu (skill dataviz, validate_palette nền trắng: hai phần kề nhau
   // lệch ΔE ≥ 9,9 kể cả người mù màu đỏ-lục); không dùng xanh lá, đỏ vì đó là màu tăng, giảm. Phần "các ngành khác" màu xám.
   const SERIES = ["#2c4a9e", "#d4952b", "#7a5bc7", "#3d9ad1", "#c76b98"], REST = "#cfd3da";
-  const MOOD = { fear: "#ef5350", neutral: "#f0a030", greed: "#26a69a" }; // như MoodCore.COLORS của trang chủ: đỏ tiêu cực, xanh tích cực
+  const DIAL = Core.COLORS, WAS = "#1657e0"; // đồng hồ tâm lý: cung cùng màu trang chủ (đỏ tiêu cực, xanh tích cực), vạch phiên trước như nền sáng của trang
   const IMPACT_ROWS = 6;  // mã mỗi bên trên biểu đồ tác động
-  const SECTOR_ROWS = 4;  // ngành tăng mạnh nhất và giảm mạnh nhất, mỗi bên
   const SECTOR_SHARE = 1; // %: ngành chiếm dưới 1% giá trị khớp thì % giá không nói lên gì
   const SHARE_ROWS = 5;   // ngành trên biểu đồ tròn tỷ trọng khớp; còn lại gộp "các ngành khác"
   const FOREIGN_ROWS = 6; // mã khối ngoại mua / bán ròng nhiều nhất
@@ -40,8 +39,8 @@ const ReportCore = (() => {
   const VIN_LEAD = 0.5;   // nhóm Vin góp từ nửa mức đổi của VN-Index trở lên (cùng chiều) thì ghi chỉ số đổi "nhờ / do nhóm Vin"
   const MIN_BARS = 6;     // nến 5 phút tối thiểu để vẽ đồ thị trong phiên (30 phút)
   // Khung hình (px): nội dung rộng 1080 − 2×36 lề = 1008. Hàng đầu chia 1,6 : 1 nên đồ thị trong phiên rộng 580; mục nửa khổ còn 466
-  // sau viền và đệm; mục cả khổ chia hai ô 470. Bản đồ rộng hết khung.
-  const DAY_W = 580, DAY_H = 226, HALF = 466, PANEL = 470, MAP_W = 976, MAP_H = 280;
+  // sau viền và đệm; mục cả khổ chia hai ô 470.
+  const DAY_W = 580, DAY_H = 226, HALF = 466, PANEL = 470;
   const DAY = 86400;
   const OPEN = 9 * 3600, CLOSE = 15 * 3600; // giây trong ngày, giờ VN: nến của phiên
   const LUNCH = 90, SESSION_MIN = 270;      // phút: nghỉ trưa 11h30–13h; phiên khớp lệnh 9h–15h trừ nghỉ trưa
@@ -247,17 +246,13 @@ const ReportCore = (() => {
       expiry: exp, days: Math.round((Date.parse(exp) - Date.parse(session)) / (DAY * 1000)) };
   }
 
-  /* Tâm lý ngắn hạn: PSY và Ulcer của VN-Index, VN30, mỗi phần một thanh (trang chủ dùng đồng hồ kim chỉ điểm trung bình hai phần). */
+  /* Tâm lý ngắn hạn: điểm của bốn chỉ số, vẽ bằng đúng đồng hồ của trang chủ (28/12/2026 thay hai thanh PSY, Ulcer của VN-Index, VN30).
+   * Chỉ số thiếu số thì đồng hồ xám; không chỉ số nào có điểm thì bỏ mục. */
   function moodFacts(mood) {
     const f = mood && mood.frames && mood.frames.short;
-    if (!f || !Array.isArray(f.gauges)) return null;
-    const part = (g, key) => {
-      const p = (g.parts || []).find((x) => x.key === key);
-      return p && isN(p.value) ? { value: p.value, prev: isN(p.prev) ? p.prev : null, span: Core.spanOf(p.note) } : null;
-    };
-    const rows = ["VNINDEX", "VN30"].map((label) => f.gauges.find((g) => g.label === label)).filter(Boolean)
-      .map((g) => ({ label: g.label === "VNINDEX" ? "VN-Index" : g.label, psy: part(g, "psy"), ulcer: part(g, "ulcer") })).filter((r) => r.psy || r.ulcer);
-    return rows.length ? { zones: f.zones, names: mood.zone_names || {}, session: mood.session || "", rows } : null;
+    if (!f || !Array.isArray(f.gauges) || !f.gauges.some((g) => isN(g.score))) return null;
+    const gauges = f.gauges.map((g) => ({ label: g.label === "VNINDEX" ? "VN-Index" : g.label, score: isN(g.score) ? g.score : null, prev: isN(g.prev) ? g.prev : null }));
+    return { zones: f.zones, names: mood.zone_names || {}, session: mood.session || "", gauges };
   }
 
   /* Khối ngoại và tự doanh ròng HOSE theo phiên, cùng NET_BARS phiên (ngày có ở một trong hai chuỗi, tới phiên đang xem) để hai biểu
@@ -306,7 +301,7 @@ const ReportCore = (() => {
       flows: alignFlows(depth && depth.foreign, depth && depth.prop, row.date, foreign),
       bars, day: intraday(bars, row.close), lv: levels(row.close, row, sessionsOf(data.days5), story.outlook), imp,
       impAt: imp && board.time && row.time && board.time !== row.time ? board.time : "",
-      sectors: (board && board.sectors) || [], lists: (board && board.lists) || [], map: (board && board.map) || [],
+      sectors: (board && board.sectors) || [], lists: (board && board.lists) || [],
       basis: depth && depth.basis, next: nextDay(row.date), events: data.events || [],
     };
   }
@@ -392,19 +387,15 @@ const ReportCore = (() => {
       note: m.gap_ok === false && isN(m.estimate) && isN(m.actual) ? `Cộng các mã ra ${sv(m.estimate, 2)} điểm, chỉ số đổi thật ${sv(m.actual, 2)}: chỉ nên xem tương đối.` : "" };
   }
 
-  /* Ngành đủ lớn (chiếm từ SECTOR_SHARE % giá trị khớp): SECTOR_ROWS ngành tăng mạnh nhất và giảm mạnh nhất trong phiên. Chỉ số đổi
-   * nhờ nhóm Vin thì bảng luôn có dòng Họ Vin, để bảng ngành và câu dẫn nói cùng một chuyện. */
+  /* Mọi ngành đủ lớn (chiếm từ SECTOR_SHARE % giá trị khớp), tăng mạnh nhất trước. In đủ, không ẩn ngành ở giữa
+   * bảng (người dùng muốn rõ hơn, 28/12/2026): phiên đi ngang thì ngành khớp lớn nhất hay nằm đúng ở giữa. */
   function sectorFacts(f) {
     const xs = f.sectors.filter((s) => isN(s.pct) && isN(s.share) && s.share >= SECTOR_SHARE).sort((a, b) => b.pct - a.pct);
     if (!xs.length) return null;
-    const top = xs.slice(0, SECTOR_ROWS), low = xs.slice(Math.max(SECTOR_ROWS, xs.length - SECTOR_ROWS));
-    const vin = vinLead(f) && xs.find((s) => /^Họ Vin/.test(s.group));
-    if (vin && !top.includes(vin) && !low.includes(vin)) (vin.pct >= 0 ? top : low).push(vin);
-    const order = (a, b) => b.pct - a.pct;
+    const num = (v) => (isN(v) ? v : null);
     // Tỷ trọng: ngành có trên biểu đồ tròn dùng đúng số in ở đó (f.shown), để một ngành không mang hai con số.
-    const one = (s) => ({ group: s.group, pct: s.pct, share: f.shown && f.shown.has(s.group) ? f.shown.get(s.group) : s.share, foreign: isN(s.foreign) ? s.foreign : null });
-    const shown = top.concat(low);
-    return { top: top.sort(order).map(one), low: low.sort(order).map(one), hidden: xs.length - shown.length, max: Math.max(...shown.map((s) => Math.abs(s.pct)), 0.5) };
+    const rows = xs.map((s) => ({ group: s.group, pct: s.pct, share: f.shown && f.shown.has(s.group) ? f.shown.get(s.group) : s.share, foreign: num(s.foreign), up: num(s.up), down: num(s.down) }));
+    return { rows, rise: xs.filter((s) => s.pct > 0).length, fall: xs.filter((s) => s.pct < 0).length, max: Math.max(...xs.map((s) => Math.abs(s.pct)), 0.5) };
   }
 
   /* Tỷ trọng giá trị khớp theo ngành (server: so với giá trị khớp cổ phiếu toàn thị trường): SHARE_ROWS ngành lớn nhất, còn lại gộp.
@@ -429,13 +420,6 @@ const ReportCore = (() => {
     return { net: isN(f.foreign) ? f.foreign : null, prop: !f.live && isN(f.prop) ? f.prop : null, propLast: f.propLast, buys, sells, flows: f.flows,
       live: f.live ? f.row.date : "", session: f.row.date };
   }
-
-  /* Bản đồ: giữ đủ để vẽ (tên nhóm, mã, sàn, vốn hóa, % giá), không mang cả bảng giá vào brief. */
-  const mapFacts = (groups) => {
-    const xs = (groups || []).map((g) => ({ group: g.group, items: (g.items || []).filter((it) => it.cap > 0)
-      .map((it) => ({ symbol: it.symbol, exch: exchOf(it.ticker), cap: it.cap, pct: isN(it.pct) ? it.pct : 0, tone: it.tone || "" })) })).filter((g) => g.items.length);
-    return xs.length ? xs : null;
-  };
 
   /* Mốc cần theo dõi: kháng cự, giá hiện tại, hỗ trợ, khoảng cách %, căn cứ; kèm lịch sự kiện và ngày đáo hạn trong 7 ngày. */
   function levelFacts(f) {
@@ -499,14 +483,14 @@ const ReportCore = (() => {
     const { story } = data;
     const base = { session: story.session, live: !!story.live, time: story.time, heading: `BẢN TIN VNINDEX TRONG NGÀY ${dmy(story.session)}` };
     const f = facts(data);
-    const empty = { day: null, map: null, impact: null, sectors: null, flow: null, foreign: null, basis: null, mood: moodFacts(data.mood), news: null, next: null, end: null };
+    const empty = { day: null, impact: null, sectors: null, flow: null, foreign: null, basis: null, mood: moodFacts(data.mood), news: null, next: null, end: null };
     if (!f) return { ...base, ...empty, title: { hot: "", text: story.headline }, kpis: (story.kpis || []).map((k) => ({ label: k.label, value: k.value, note: k.note, tone: k.tone })), source: sourceLine([]) };
     const hot = f.imp ? [...(f.imp.up || []), ...(f.imp.down || [])].slice(0, 10).map((x) => x.symbol) : [];
     const news = pickNews(data.news, { ...newsWindow(f.row.date), hot });
     const share = shareFacts(f);
     f.shown = new Map(share ? share.top.map((x) => [x.group, x.shown]) : []); // tỷ trọng in trên biểu đồ tròn, dùng lại ở bảng ngành, kết luận
     return {
-      ...base, time: f.row.time || story.time, title: lead(f), kpis: kpis(f), day: dayFacts(f), map: mapFacts(f.map), impact: impactFacts(f), sectors: sectorFacts(f),
+      ...base, time: f.row.time || story.time, title: lead(f), kpis: kpis(f), day: dayFacts(f), impact: impactFacts(f), sectors: sectorFacts(f),
       flow: f.liq || share ? { pace: f.liq, share, live: f.live } : null, foreign: foreignFacts(f),
       basis: basisFacts(f.basis, f.row.date), mood: empty.mood, news: news.length ? { items: news } : null, next: levelFacts(f), end: conclusion(f), source: sourceLine(news),
     };
@@ -696,48 +680,6 @@ const ReportCore = (() => {
     return svgOf(width, height, out);
   }
 
-  /* Màu ô bản đồ (nền sáng của ảnh): xanh / đỏ đậm dần tới ±4%, như bản đồ trên trang; trần tím, sàn xanh lơ, đứng giá vàng. */
-  const mix = (a, b, t) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0")).join("");
-  function tileColor(it) {
-    if (it.tone === "ceil") return [CEIL, "#fff"];
-    if (it.tone === "floor") return [FLOOR, "#fff"];
-    if (it.tone === "flat" || !isN(it.pct) || it.pct === 0) return ["#ecd27e", INK];
-    const t = 0.2 + Math.min(Math.abs(it.pct) / 4, 1) * 0.8;
-    return [it.pct > 0 ? mix("#d9efe3", "#0b7a4b", t) : mix("#fadcd8", "#b42318", t), t >= 0.5 ? "#fff" : INK];
-  }
-
-  /* Bản đồ thị trường: nhóm ngành rồi từng mã, cỡ ô theo vốn hóa (squarify của home.js), màu theo % giá. */
-  function mapSvg(groups, { width = MAP_W, height = MAP_H } = {}) {
-    const gs = (groups || []).map((g) => ({ ...g, items: (g.items || []).filter((it) => it.cap > 0).map((it) => ({ ...it, size: it.cap })).sort((a, b) => b.size - a.size) }))
-      .map((g) => ({ ...g, size: g.items.reduce((a, it) => a + it.size, 0) })).filter((g) => g.size > 0).sort((a, b) => b.size - a.size);
-    if (!gs.length) return "";
-    let tiles = "", heads = "";
-    split(gs, 0, 0, width, height).forEach((r, i) => {
-      const g = gs[i], head = r.h > 44 && r.w > 56 ? 15 : 0;
-      if (head) {
-        const room = Math.floor((r.w - 8) / 6.2), name = g.group.length > room ? g.group.slice(0, Math.max(room - 1, 1)) + "…" : g.group;
-        heads += `<rect x="${f1(r.x)}" y="${f1(r.y)}" width="${f1(r.w)}" height="${head}" fill="${SOFT}"/>` + txt(r.x + 4, r.y + 11, e(name), ` font-size="10.5" font-weight="700" fill="${MUTE}"`);
-      }
-      split(g.items, r.x, r.y + head, r.w, r.h - head).forEach((q, j) => {
-        const it = g.items[j], [bg, fg] = tileColor(it), size = Math.max(9, Math.min(q.w / 3.4, q.h / 2.3, 22));
-        tiles += `<rect x="${f1(q.x)}" y="${f1(q.y)}" width="${f1(q.w)}" height="${f1(q.h)}" fill="${bg}" stroke="#fff" stroke-width="1"/>`;
-        if (q.w < 26 || q.h < 14) return;
-        const two = q.h >= size * 2.5 && q.w >= 38, cx = q.x + q.w / 2, cy = q.y + q.h / 2;
-        tiles += txt(cx, two ? cy - size * 0.12 : cy + size * 0.36, e(it.symbol), ` font-size="${f1(size)}" font-weight="800" text-anchor="middle" fill="${fg}"`);
-        if (two) tiles += txt(cx, cy + size * 0.82, `${sv(it.pct, 2)}%`, ` font-size="${f1(Math.max(9, size * 0.62))}" font-weight="600" text-anchor="middle" fill="${fg}"`);
-      });
-      heads += `<rect x="${f1(r.x)}" y="${f1(r.y)}" width="${f1(r.w)}" height="${f1(r.h)}" fill="none" stroke="#fff" stroke-width="2"/>`;
-    });
-    return svgOf(width, height, tiles + heads);
-  }
-  const mapLegend = () => `<div class="lgd">${[[{ pct: -4 }, "≤ −4%"], [{ pct: -2 }, "−2%"], [{ tone: "flat" }, "0%"], [{ pct: 2 }, "+2%"], [{ pct: 4 }, "≥ +4%"], [{ tone: "ceil" }, "trần"], [{ tone: "floor" }, "sàn"]]
-    .map(([it, text]) => `<i style="background:${tileColor(it)[0]}"></i><span>${text}</span>`).join("")}</div>`;
-  /* Chú thích dưới tiêu đề bản đồ: bao nhiêu mã, sàn nào (bản đồ lấy các mã vốn hóa lớn nhất có giao dịch ở mọi sàn). */
-  function mapSub(groups) {
-    const items = (groups || []).flatMap((g) => g.items), ex = [...new Set(items.map((it) => it.exch).filter((x) => EXCH[x]))].sort().map((x) => EXCH[x]);
-    return `${items.length} mã vốn hóa lớn nhất${ex.length ? ` ${ex.join(", ")}` : ""} · cỡ ô theo vốn hóa, màu theo % giá`;
-  }
-
   const CSS = `
 #bt{width:${WIDTH}px;font:14.5px/1.45 "Inter Brief",Arial,"Liberation Sans",sans-serif;color:${TEXT};background:${PAPER};font-feature-settings:"tnum" 1}
 #bt *{box-sizing:border-box}#bt h1,#bt h2,#bt h3,#bt p,#bt ol{margin:0}#bt strong{color:${INK};font-weight:700}
@@ -773,7 +715,6 @@ const ReportCore = (() => {
 #bt .tb td{padding:6px;border-bottom:1px solid ${HAIR};color:${INK};white-space:nowrap}
 #bt .tb tr:last-child td{border-bottom:0}#bt .tb .n{text-align:right}#bt .tb td.nm{font-weight:700}#bt .tb td.wr{white-space:normal;color:${TEXT};font-size:12px;line-height:1.3}
 #bt .tb th:first-child,#bt .tb td:first-child{padding-left:0}#bt .tb th:last-child,#bt .tb td:last-child{padding-right:0}
-#bt .tb tr.sep td{padding:3px 0;font-size:11px;color:${MUTE};text-align:center;background:${SOFT}}
 #bt .tb tr.now td{background:#f6efdf;font-weight:800}#bt .tb tr.now td:first-child{padding-left:6px}
 #bt .tb .dn{color:${BAD}}#bt .tb .up{color:${OK}}
 #bt .st{display:grid;grid-template-columns:repeat(4,1fr);margin-top:10px;border-top:1px solid ${LINE}}
@@ -785,13 +726,14 @@ const ReportCore = (() => {
 #bt .lg i,#bt i.sw{display:inline-block;width:10px;height:10px;border-radius:3px}#bt .lg b{font-size:16px;font-weight:800;color:${INK};text-align:right}
 #bt .lg small{grid-column:2/4;font-size:11.5px;color:${MUTE}}#bt .lg small i{width:8px;height:8px;margin-right:5px;vertical-align:0}
 #bt .bz+table{margin-top:12px}
-#bt .lgd{display:flex;align-items:center;gap:5px;margin-top:8px;font-size:11px;color:${MUTE}}#bt .lgd i{display:inline-block;width:22px;height:9px;border-radius:2px}#bt .lgd span{margin-right:8px}
 #bt .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 #bt .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}#bt .chips span{background:${SOFT};border:1px solid ${HAIR};border-radius:6px;padding:2px 8px;font-size:12px;color:${MUTE}}#bt .chips b{margin-left:5px;color:${INK}}
 #bt .wf{margin-top:12px;padding-top:11px;border-top:1px solid ${LINE}}
 #bt .note{font-size:11.5px;line-height:1.4;color:${MUTE};margin-top:8px}
-#bt .sb{position:relative;display:inline-block;vertical-align:-1px;width:72px;height:9px;margin-right:7px;background:${SOFT};border-radius:2px}
-#bt .sb::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;border-left:1px solid #9aa1ad}#bt .sb i{position:absolute;top:0;bottom:0;border-radius:2px}
+#bt .tb.sc td{padding:4px 10px;font-size:14px}#bt .tb.sc th{padding:0 10px 7px}#bt .tb.sc th.ce{text-align:center}#bt .tb.sc tr:nth-child(even) td{background:${SOFT}}
+#bt .tb.sc td.br{width:36%;padding:0}#bt .tb.sc td.pc{font-size:15px;font-weight:800}
+#bt .db{position:relative;display:block;height:16px}#bt .db i{position:absolute;top:0;bottom:0;border-radius:2px}
+#bt .db::after{content:"";position:absolute;left:50%;top:-8px;bottom:-8px;border-left:1.5px solid ${INK}}
 #bt .pn2{display:flex}#bt .pn{flex:1;min-width:0}#bt .pn+.pn{margin-left:16px;padding-left:16px;border-left:1px solid ${LINE}}
 #bt .pl{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:11.5px;color:${MUTE}}#bt .pl b{color:${INK}}
 #bt .pl i{display:inline-block;width:14px;height:2px;margin-right:5px;vertical-align:3px}#bt .pl i.pt{width:8px;height:8px;border:1.8px solid #8b93a1;border-radius:50%;vertical-align:0}
@@ -801,14 +743,15 @@ const ReportCore = (() => {
 #bt .fb .t{position:relative;height:10px;background:${SOFT};border-radius:2px}#bt .fb .t i{position:absolute;left:0;top:0;bottom:0;border-radius:2px}
 #bt i.gu{background:${OK}}#bt i.gd{background:${BAD}}
 #bt .nbs{display:grid;gap:6px}
-#bt .mg{display:grid;grid-template-columns:64px 1fr 1fr;gap:9px 16px;align-items:center;font-size:12.5px}
-#bt .mg .h{font-size:10.5px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:${MUTE}}
-#bt .mg .v{display:grid;grid-template-columns:1fr 24px;gap:8px;align-items:center}#bt .mg .v b{text-align:right;font-size:14px}
-#bt .hb{position:relative;height:8px;border-radius:4px;opacity:.92}
-#bt .hb u{position:absolute;top:-3px;bottom:-3px;border-left:1px solid ${INK};opacity:.35;text-decoration:none}
-#bt .hb s{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:${INK};opacity:.4;text-decoration:none}
-#bt .hb i{position:absolute;top:50%;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;background:${INK};border:3px solid #fff;box-shadow:0 0 0 1px #c9d1dc}
-#bt .z-fear{color:#12776d}#bt .z-neutral{color:#a56600}#bt .z-greed{color:#c5332f}
+#bt .st.bs{grid-template-columns:auto auto auto 1fr;margin-top:0;border-top:0;align-items:center}#bt .st.bs>div{padding:0 26px}#bt .st.bs>div:first-child{padding-left:0}#bt .st.bs .note{margin:0;padding-left:26px;border-left:1px solid ${HAIR};font-size:12.5px}
+#bt .ms{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 12px}#bt .r2 .ms{grid-template-columns:1fr 1fr}
+#bt .mg{text-align:center}#bt .mg svg{width:176px;height:auto;margin:0 auto 2px}#bt .mg strong{font-size:14px}
+#bt .mg p{display:flex;justify-content:center;align-items:baseline;gap:6px;font-size:13px;font-weight:700}#bt .mg p b{font-size:23px;line-height:1.2;font-weight:800}#bt .mg p small{font-size:12px}
+#bt .z-fear{color:${BAD}}#bt .z-neutral{color:#a56600}#bt .z-greed{color:${OK}}
+#bt .hm-dial .z-fear{stroke:${DIAL.fear}}#bt .hm-dial .z-neutral{stroke:${DIAL.neutral}}#bt .hm-dial .z-greed{stroke:${DIAL.greed}}#bt .hm-dial.none path{stroke:#d5d9e0}
+#bt .hm-dial .needle,#bt .hm-dial .hub{fill:${INK};stroke:#fff}#bt .hm-dial .needle{transform-origin:100px 100px}#bt .hm-dial .was{fill:${WAS};stroke:#fff}#bt .hm-dial .pin{fill:#fff}#bt .hm-dial.none .hub{fill:${MUTE}}
+#bt .ml{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;margin-top:12px;padding-top:9px;border-top:1px solid ${HAIR};font-size:12px;color:${TEXT}}
+#bt .ml i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:50%;vertical-align:-1px}#bt .ml i.w{width:5px;height:14px;border-radius:1.5px;background:${WAS};vertical-align:-3px}
 #bt .nw td:first-child{width:84px;color:${GOLD_T};font-size:12px;font-weight:700;vertical-align:top}#bt .nw td:last-child{white-space:normal;line-height:1.35;font-weight:600}
 #bt .ev{margin-top:8px;font-size:12px;line-height:1.4}
 #bt .end{background:${NAVY};color:#dfe5f2;border-radius:12px;padding:15px 20px 16px;font-size:14px}
@@ -846,11 +789,14 @@ const ReportCore = (() => {
       + (m.note ? `<p class="note">${e(m.note)}</p>` : "");
   }
 
+  /* Nhóm ngành, cả khổ ảnh: cột % giá lệch hai bên vạch 0 (cùng thang), số mã tăng / giảm trong ngành, tỷ trọng khớp, khối ngoại. */
   function sectorHtml(s) {
-    const bar = (p) => { const w = Math.min(50, (Math.abs(p) / s.max) * 50); return `<span class="sb"><i style="left:${f1(p >= 0 ? 50 : 50 - w)}%;width:${f1(w)}%;background:${p >= 0 ? OK : BAD}"></i></span>`; };
-    const tr = (x) => `<tr><td class="nm">${e(x.group)}</td><td class="n">${bar(x.pct)}<span class="${tone(toneOf(x.pct))}">${sv(x.pct, 2)}%</span></td><td class="n">${vn(x.share, 1)}%</td><td class="n ${tone(toneOf(x.foreign))}">${tyN(x.foreign)}</td></tr>`;
-    return `<table class="tb"><thead><tr><th>Ngành</th><th class="n">% giá</th><th class="n">Tỷ trọng</th><th class="n">Ngoại, tỷ</th></tr></thead><tbody>${s.top.map(tr).join("")}`
-      + `${s.low.length ? `<tr class="sep"><td colspan="4">${s.hidden > 0 ? `${s.hidden} ngành ở giữa` : "·"}</td></tr>` : ""}${s.low.map(tr).join("")}</tbody></table>`;
+    const bar = (p) => { const w = Math.min(50, (Math.abs(p) / s.max) * 50); return `<span class="db"><i class="${p >= 0 ? "gu" : "gd"}" style="left:${f1(p >= 0 ? 50 : 50 - w)}%;width:${f1(w)}%"></i></span>`; };
+    const wide = (x) => (isN(x.up) && isN(x.down) ? `<span class="up">${x.up}</span> / <span class="dn">${x.down}</span>` : "–");
+    const tr = (x) => `<tr><td class="nm">${e(x.group)}</td><td class="br">${bar(x.pct)}</td><td class="n pc ${tone(toneOf(x.pct))}">${sv(x.pct, 2)}%</td><td class="n">${wide(x)}</td>`
+      + `<td class="n">${vn(x.share, 1)}%</td><td class="n ${tone(toneOf(x.foreign))}">${tyN(x.foreign)}</td></tr>`;
+    return `<table class="tb sc"><thead><tr><th>Ngành</th><th class="ce">Giảm · Tăng</th><th class="n">% giá</th><th class="n">Mã tăng / giảm</th><th class="n">Tỷ trọng khớp</th><th class="n">Khối ngoại ròng, tỷ</th></tr></thead>`
+      + `<tbody>${s.rows.map(tr).join("")}</tbody></table>`;
   }
 
   /* Thanh khoản và dòng tiền: đồ thị khối lượng lũy kế (đường) và tỷ trọng giá trị khớp theo ngành (tròn), hai ô cạnh nhau. */
@@ -865,7 +811,7 @@ const ReportCore = (() => {
     if (s) {
       const parts = s.top.map((x) => ({ value: x.share, color: x.color })).concat(s.rest > 0 ? [{ value: s.rest, color: REST }] : []);
       const tr = (color, name, shown, pct) => `<tr><td><i class="sw" style="background:${color}"></i>${e(name)}</td><td class="n">${vn(shown, 1)}%</td><td class="n ${tone(toneOf(pct))}">${isN(pct) ? `${sv(pct, 2)}%` : ""}</td></tr>`;
-      out.push(`<div class="pn"><h3>Tỷ trọng giá trị khớp theo ngành</h3><div class="bz">${donut(parts, { size: 136, thick: 20, top: `${vn(s.used, 1)}%`, sub: `${s.top.length} ngành lớn nhất` })}`
+      out.push(`<div class="pn"><h3>Tỷ trọng giá trị khớp theo ngành</h3><div class="bz">${donut(parts, { size: 136, thick: 20, top: `${vn(s.used, 1)}%`, sub: `${s.top.length} ngành lớn` })}`
         + `<table class="tb sh"><thead><tr><th>Ngành</th><th class="n">Tỷ trọng</th><th class="n">% giá</th></tr></thead><tbody>${s.top.map((x) => tr(x.color, x.group, x.shown, x.pct)).join("")}`
         + `${s.rest > 0 ? tr(REST, `${s.others} ngành khác`, s.restShown, null) : ""}</tbody></table></div></div>`);
     }
@@ -887,22 +833,25 @@ const ReportCore = (() => {
     return `<div class="pn2">${left}${charts.length ? `<div class="pn nbs">${charts.join("")}</div>` : ""}</div>`;
   }
 
+  /* Basis: một dải mỏng cuối ảnh (mục phụ). */
   function basisHtml(x) {
     const state = x.basis > 0 ? "F1M cao hơn VN30" : x.basis < 0 ? "F1M thấp hơn VN30" : "F1M bằng VN30";
-    return `<table class="tb"><tbody><tr><td>VN30</td><td class="n">${vn(x.index, 2)}</td></tr><tr><td>VN30F1M</td><td class="n">${vn(x.future, 1)}</td></tr>`
-      + `<tr class="now"><td>Basis</td><td class="n ${tone(toneOf(x.basis))}">${sv(x.basis, 2)} điểm · ${sv(x.pct, 2)}%</td></tr></tbody></table>`
-      + `<p class="note">${state}${x.at ? ` lúc ${x.at}${x.same ? "" : ` ngày ${dm(x.date)}`}` : ""}. Đáo hạn ${dmy(x.expiry)}${x.days >= 0 ? `, còn ${x.days} ngày` : ""}.</p>`;
+    const cell = (label, value, cls = "") => `<div><small>${label}</small><b class="${cls}">${value}</b></div>`;
+    return `<div class="st bs">${cell("VN30", vn(x.index, 2))}${cell("VN30F1M", vn(x.future, 1))}${cell("Basis", `${sv(x.basis, 2)} điểm · ${sv(x.pct, 2)}%`, tone(toneOf(x.basis)))}`
+      + `<p class="note">${state}${x.at ? ` lúc ${x.at}${x.same ? "" : ` ngày ${dm(x.date)}`}` : ""}. Đáo hạn ${dmy(x.expiry)}${x.days >= 0 ? `, còn ${x.days} ngày` : ""}.</p></div>`;
   }
 
-  function moodHtml(m, session) {
-    const [z0, z1] = m.zones, at = (v) => f1(Math.max(0, Math.min(100, v)));
-    const bg = `background:linear-gradient(90deg,${MOOD.fear} 0,${MOOD.fear} ${z0 - 9}%,${MOOD.neutral} ${z0 + 9}%,${MOOD.neutral} ${z1 - 9}%,${MOOD.greed} ${z1 + 9}%,${MOOD.greed} 100%)`;
-    const bar = (p) => (p ? `<div class="v"><span class="hb" style="${bg}"><u style="left:${z0}%"></u><u style="left:${z1}%"></u>${isN(p.prev) && Math.abs(p.prev - p.value) >= 0.5 ? `<s style="left:${at(p.prev)}%"></s>` : ""}<i style="left:${at(p.value)}%"></i></span>`
-      + `<b class="z-${Core.zoneOf(p.value, m.zones)}">${vn(p.value)}</b></div>` : `<div class="v mu">–</div>`);
-    const span = (key) => { const r = m.rows.find((x) => x[key] && x[key].span); return r ? ` ${r[key].span} phiên` : ""; };
-    const names = m.names;
-    return `<div class="mg"><span></span><span class="h">PSY${span("psy")}</span><span class="h">Ulcer${span("ulcer")}</span>${m.rows.map((r) => `<strong>${e(r.label)}</strong>${bar(r.psy)}${bar(r.ulcer)}`).join("")}</div>`
-      + `<p class="note">0–100: ≤${vn(z0)} ${e(names.fear || "Sợ hãi")}, ≥${vn(z1)} ${e(names.greed || "Hưng phấn")}; gạch mờ là phiên trước${m.session && m.session !== session ? ` · số phiên ${dm(m.session)}` : ""}.</p>`;
+  /* Bốn đồng hồ như trang chủ: kim là điểm nay, vạch xanh dương là phiên trước; số nguyên và mũi tên đổi cũng in như trang. */
+  function moodHtml(m) {
+    const [z0, z1] = m.zones, name = { fear: "Sợ hãi", neutral: "Trung tính", greed: "Hưng phấn", ...m.names };
+    const cell = (g) => {
+      const zone = Core.zoneOf(g.score, m.zones), d = Core.moved(g.score, g.prev);
+      const move = d === null ? "" : `<small class="${d > 0 ? "up" : "dn"}">${Core.TREND[d > 0 ? "up" : "down"]}${vn(Math.abs(d))}</small>`;
+      return `<div class="mg">${Core.dial(g.score, g.prev, m.zones)}<strong>${e(g.label)}</strong><p class="${zone ? `z-${zone}` : "mu"}"><b>${vn(g.score)}</b>${move}<span>${zone ? e(name[zone]) : "Chưa đủ số"}</span></p></div>`;
+    };
+    const dot = (color, text) => `<span><i style="background:${color}"></i>${e(text)}</span>`;
+    return `<div class="ms">${m.gauges.map(cell).join("")}</div><div class="ml">${dot(DIAL.fear, `${name.fear} ≤${vn(z0)}`)}${dot(DIAL.neutral, name.neutral)}${dot(DIAL.greed, `${name.greed} ≥${vn(z1)}`)}`
+      + `<span><i class="w"></i>phiên trước</span></div>`;
   }
 
   const newsHtml = (n) => `<table class="tb nw"><tbody>${n.items.map((x) => `<tr><td>${e(x.time)}</td><td>${e(x.title)}</td></tr>`).join("")}</tbody></table>`;
@@ -921,25 +870,24 @@ const ReportCore = (() => {
 
   /* brief -> trang HTML đủ (CSS nằm trong #bt để chuyển thành ảnh). fontCss: @font-face nhúng sẵn, thiếu thì dùng Arial. logo: data URL
    * của logo KIS (góc trên bên phải), trống thì bỏ. Ảnh không ghi nguồn (người dùng bỏ 28/12/2026); brief.source vẫn giữ để đối chiếu.
-   * Mục chính đánh số theo thứ tự đọc (trái sang phải, trên xuống dưới); mục phụ (Basis, tâm lý) ghi "Phụ". Thiếu số thì bỏ mục. */
+   * Mục chính đánh số theo thứ tự đọc (trái sang phải, trên xuống dưới); mục phụ (Basis) ghi "Phụ". Thiếu số thì bỏ mục. */
   function buildHtml(brief, { made = new Date(), fontCss = "", logo = "" } = {}) {
     const b = brief, stamp = made.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric", hour12: false });
     let no = 0;
     const sec = (title, sub, body, kind = "") => (body ? `<section class="sec ${kind}"><div class="hd"><i>${kind === "sub" ? "Phụ" : String(++no).padStart(2, "0")}</i><h2>${e(title)}</h2>`
       + `${sub ? `<small>${rich(sub)}</small>` : ""}</div><div class="bd">${body}</div></section>` : "");
     const row = (cls, ...parts) => { const xs = parts.filter(Boolean); return xs.length ? `<div class="row ${xs.length > 1 ? cls : ""}">${xs.join("")}</div>` : ""; };
-    const d = b.day, fx = b.foreign, fl = b.flow, m = b.impact, p = fl && fl.pace;
+    const d = b.day, fx = b.foreign, fl = b.flow, m = b.impact, s = b.sectors, md = b.mood, p = fl && fl.pace;
     const signed = (x) => (x > 0 ? `[+${ty(x)}+]` : x < 0 ? `[-${ty(x)}-]` : ty(x));
     const body = row("ra", sec("Diễn biến trong phiên", "VN-Index, nến 5 phút", d ? (d.chart ? dayChart(d.chart) : "") + statsHtml(d.stats) : ""),
       sec("Độ rộng và các chỉ số", "", d ? breadthHtml(d) + indicesHtml(d) : ""))
-      + row("", sec("Bản đồ thị trường", b.map ? mapSub(b.map) : "", b.map ? mapSvg(b.map) + mapLegend() : ""))
+      + row("", sec("Nhóm ngành trong phiên", s ? `[+${s.rise} ngành tăng+], [-${s.fall} ngành giảm-] · ngành chiếm từ ${SECTOR_SHARE}% giá trị khớp` : "", s ? sectorHtml(s) : ""))
       + row("r2", sec("Tác động tới VN-Index", m && m.fitted ? "điểm, tổng bằng mức đổi của chỉ số" : "điểm, ước tính theo vốn hóa", m ? impactHtml(m) : ""),
-        sec("Nhóm ngành trong phiên", `ngành chiếm từ ${SECTOR_SHARE}% giá trị khớp`, b.sectors ? sectorHtml(b.sectors) : ""))
+        sec("Tâm lý thị trường", `ngắn hạn, thang 0–100${md && md.session && md.session !== b.session ? ` · số phiên ${dm(md.session)}` : ""}`, md ? moodHtml(md) : ""))
       + row("", sec("Thanh khoản và dòng tiền", p ? `KL ${sv(p.pct)}% so với ${p.full ? "phiên" : "cùng giờ phiên"} ${dm(p.prev)}` : "", fl ? flowHtml(fl) : ""))
       + row("", sec("Khối ngoại và tự doanh", fx && isN(fx.net) ? `khối ngoại ròng HOSE ${signed(fx.net)}` : "", fx ? foreignHtml(fx) : ""))
       + row("r2", sec("Tin đáng chú ý", "tiêu đề gốc", b.news && b.news.items.length ? newsHtml(b.news) : ""), sec(b.next ? b.next.title : "", "", b.next ? levelsHtml(b.next) : ""))
-      + row("r2", sec("Basis VN30F1M − VN30", b.basis && b.basis.at ? `nến 5 phút ${b.basis.at}` : "", b.basis ? basisHtml(b.basis) : "", "sub"),
-        sec("Tâm lý thị trường", "ngắn hạn", b.mood ? moodHtml(b.mood, b.session) : "", "sub"))
+      + row("", sec("Basis VN30F1M − VN30", b.basis && b.basis.at ? `nến 5 phút ${b.basis.at}` : "", b.basis ? basisHtml(b.basis) : "", "sub"))
       + (b.end && b.end.points.length ? `<div class="end"><h3>${e(b.end.title)}</h3><ol>${b.end.points.map((t, i) => `<li><i>${i + 1}</i><span>${rich(t)}</span></li>`).join("")}</ol></div>` : "");
     const heading = e(b.heading || `BẢN TIN VNINDEX TRONG NGÀY ${dmy(b.session)}`).replace(/(\d{2}\/\d{2}\/\d{4})$/, "<span>$1</span>");
     const lead = b.title && b.title.text ? `<p class="lead">${rich(b.title.text).replace("{hot}", `<em>${e(b.title.hot)}</em>`)}</p>` : "";
@@ -952,7 +900,7 @@ const ReportCore = (() => {
   }
 
   return { WIDTH, vn, sv, ty, rich, fileName, niceStep, nextDay, expiry, intraday, sessionsOf, sessionBars, paceFacts, alignFlows, levels, newsWindow, pickNews,
-    basisFacts, moodFacts, dayChart, paceChart, netBars, donut, impactSvg, waterfall, mapSvg, analyze, buildHtml };
+    basisFacts, moodFacts, dayChart, paceChart, netBars, donut, impactSvg, waterfall, analyze, buildHtml };
 })();
 if (typeof module !== "undefined") module.exports = ReportCore;
 

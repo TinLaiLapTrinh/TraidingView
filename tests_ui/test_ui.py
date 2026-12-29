@@ -144,6 +144,8 @@ def test_mood_dials_point_at_the_score_and_follow_the_timeframe(page):
     expect(vn30).to_contain_text("36")
     expect(vn30).to_contain_text("Trung tính")
     expect(vn30.locator(".needle")).to_have_attribute("style", re.compile(r"rotate\(65\.5deg\)"))
+    faint = vn30.locator("svg *").evaluate_all("xs => xs.filter(x => getComputedStyle(x).opacity !== '1' || /rgba/.test(getComputedStyle(x).stroke)).length")
+    assert faint == 0  # người dùng 28/12/2026: cung, kim và vạch phiên trước không dùng màu trong suốt
     expect(vn30).to_have_attribute("title", re.compile("PSY 12 phiên: 33,3 và Ulcer 14 phiên: 39,4"))
     expect(vn30).not_to_have_attribute("title", re.compile("Xu hướng giá"))  # phần tham khảo không vào điểm thì không kể
 
