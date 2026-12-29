@@ -243,7 +243,8 @@ def db_info_cmd():
 @click.argument("email")
 @click.option("--name", default="", help="Tên hiển thị")
 @click.option("--password", default=None, help="Bỏ trống để gõ ẩn (không lưu vào lịch sử lệnh)")
-@click.option("--google-only", is_flag=True, help="Không đặt mật khẩu: chỉ đăng nhập bằng Google với email này")
+@click.option("--google-only", is_flag=True,
+              help="Không đặt mật khẩu: chỉ đăng nhập bằng Google với email này (bỏ mật khẩu cũ nếu tài khoản chưa là admin)")
 @click.option("--claim/--no-claim", default=None,
               help="Gán chat trợ lý AI từ trước khi có tài khoản cho admin này (mặc định: có, nếu là admin đầu tiên)")
 @with_appcontext

@@ -37,7 +37,7 @@ Xem `/api/stream` và `/api/rrg/stream` làm mẫu:
 - Hủy đăng ký trong `finally` **và** trong `resp.call_on_close`. Trình duyệt đóng sớm thì `finally` không chạy.
 - Gọi `db.session.remove()` sau mỗi lần tính, để luồng dài không giữ giao dịch database mở.
 
-Mỗi người xem SSE giữ một luồng của server. Khi triển khai, WSGI server cần đủ luồng và chỉ **một tiến trình**: mỗi tiến trình mở riêng một kết nối VPS và DNSE.
+Mỗi người xem SSE giữ một luồng của server. Khi triển khai, chạy `wsgi.py` bằng gunicorn (lệnh ở đầu file) với đủ luồng và chỉ **một tiến trình**: mỗi tiến trình mở riêng một kết nối VPS và DNSE. Việc nền mới thêm vào `start_background` của `run.py`, `wsgi.py` gọi chung hàm đó.
 
 ## Đăng nhập và phân quyền
 

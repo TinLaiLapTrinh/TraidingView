@@ -44,10 +44,10 @@ test("tiêu đề BẢN TIN VNINDEX TRONG NGÀY dd/mm/yyyy; chỉ thị trườn
   assert.ok(html.includes("BẢN TIN VNINDEX TRONG NGÀY <span>25/12/2026</span>"));
   assert.equal(R.fileName(b), "Ban_tin_VNINDEX_25122026.png");
   for (const gone of ["hợp đồng", "OI ", "vị thế", "Phái sinh VN30", "đáo hạn hợp đồng"]) assert.ok(!html.includes(gone), "còn: " + gone);
-  // Mục chính đánh số theo thứ tự đọc, mục phụ (Basis, tâm lý) ghi "Phụ"
+  // Mục chính đánh số theo thứ tự đọc, mục phụ (Basis) ghi "Phụ"
   const order = [...html.matchAll(/<i>(\d{2}|Phụ)<\/i><h2>([^<]+)<\/h2>/g)].map((m) => `${m[1]} ${m[2]}`);
-  assert.deepEqual(order, ["01 Diễn biến trong phiên", "02 Độ rộng và các chỉ số", "03 Bản đồ thị trường", "04 Tác động tới VN-Index", "05 Nhóm ngành trong phiên",
-    "06 Thanh khoản và dòng tiền", "07 Khối ngoại và tự doanh", "08 Tin đáng chú ý", "09 Mốc cần theo dõi phiên 28/12", "Phụ Basis VN30F1M − VN30", "Phụ Tâm lý thị trường"]);
+  assert.deepEqual(order, ["01 Diễn biến trong phiên", "02 Độ rộng và các chỉ số", "03 Nhóm ngành trong phiên", "04 Tác động tới VN-Index", "05 Tâm lý thị trường",
+    "06 Thanh khoản và dòng tiền", "07 Khối ngoại và tự doanh", "08 Tin đáng chú ý", "09 Mốc cần theo dõi phiên 28/12", "Phụ Basis VN30F1M − VN30"]);
 });
 
 test("Basis là mục phụ: VN30F1M − VN30, % so với VN30, giờ của nến và ngày đáo hạn", () => {
@@ -69,7 +69,7 @@ test("chỉ số tăng nhờ nhóm Vin: câu dẫn, bảng ngành, kết luận 
   assert.equal(b.title.hot, "tăng 2,03 điểm (+0,13%)");
   // Hai số lẻ, số thứ hai suy từ số đã làm tròn: 1,60 + 0,43 = 2,03 đúng mức đổi in ở ô số.
   assert.equal(b.title.text, "VN-Index {hot} nhờ nhóm Vin (+1,60 điểm), không kể Vin +0,43 điểm. HOSE có 180 mã tăng, 146 mã giảm.");
-  assert.ok(b.sectors.top.some((s) => s.group === "Họ Vin"), "bảng ngành luôn có dòng Họ Vin");
+  assert.ok(b.sectors.rows.some((s) => s.group === "Họ Vin"), "bảng ngành có dòng Họ Vin");
   assert.match(b.end.points[0], /^\*\*Nhóm Vin đỡ chỉ số:\*\* \+1,60 điểm; không kể Vin, VN-Index \+0,43 điểm\./);
   const all = JSON.stringify(b);
   assert.ok(!/rút khỏi|rút ra|tiền ra khỏi|share_change/i.test(all), "không dùng tỷ trọng so với 20 phiên để nói tiền rút");
@@ -80,16 +80,44 @@ test("nhóm Vin không dẫn dắt: câu dẫn nêu hai mã góp nhiều nhất"
   const b = R.analyze(copy());
   // VIC +1,27, CTG +0,98 (như biểu đồ) = 2,25; phần còn lại −0,22 để cộng đúng +2,03.
   assert.equal(b.title.text, "VN-Index {hot}, VIC và CTG góp 2,25 điểm, các mã còn lại −0,22 điểm. HOSE có 180 mã tăng, 146 mã giảm.");
-  assert.ok(!b.sectors.top.concat(b.sectors.low).some((s) => s.group === "Họ Vin"), "Họ Vin ở giữa bảng, không ép vào");
   assert.match(b.end.points[0], /^\*\*VIC, CTG kéo nhiều nhất:\*\* \+2,25 điểm; các mã còn lại −0,22, VN-Index \+2,03\. 180 mã tăng, 146 mã giảm: bên mua nhỉnh hơn trên diện rộng\./);
 });
 
-test("bảng ngành: bỏ ngành khớp dưới 1%, 4 ngành tăng mạnh nhất và 4 giảm mạnh nhất", () => {
-  const s = R.analyze(copy()).sectors;
-  assert.deepEqual(s.top.map((x) => x.group), ["Công nghệ & Viễn thông", "Thép", "Dầu khí", "Bán lẻ"]);
-  assert.deepEqual(s.low.map((x) => x.group), ["Chứng khoán", "Xây dựng", "Thực phẩm & Đồ uống", "BĐS_TM"]);
-  assert.equal(s.hidden, 2);
-  assert.equal(s.top[0].foreign, -118e9);
+test("bảng ngành: in đủ ngành từ 1% giá trị khớp, tăng mạnh nhất trước, kèm số mã tăng / giảm", () => {
+  const d = copy();
+  Object.assign(d.board.sectors[0], { up: 9, down: 2 });
+  const b = R.analyze(d), s = b.sectors, html = R.buildHtml(b);
+  assert.deepEqual(s.rows.map((x) => x.group), ["Công nghệ & Viễn thông", "Thép", "Dầu khí", "Bán lẻ", "Họ Vin", "Ngân hàng", "Chứng khoán", "Xây dựng", "Thực phẩm & Đồ uống", "BĐS_TM"]);
+  assert.equal(s.rise, 6); assert.equal(s.fall, 4); assert.equal(s.max, 3.5);
+  assert.equal(s.rows[0].foreign, -118e9);
+  assert.ok(html.includes('<b class="up">6 ngành tăng</b>, <b class="dn">4 ngành giảm</b>'));
+  // Cột lệch hai bên vạch 0, cùng thang: +3,50% đầy nửa phải; −1,30% dài 1,3 / 3,5 của nửa trái
+  assert.ok(html.includes('<i class="gu" style="left:50.0%;width:50.0%"></i>') && html.includes('<i class="gd" style="left:31.4%;width:18.6%"></i>'));
+  assert.ok(html.includes('<span class="up">9</span> / <span class="dn">2</span>'));
+  assert.equal((html.match(/<td class="n">–<\/td>/g) || []).length, 9, "thiếu số mã tăng / giảm thì để –");
+});
+
+test("ảnh không còn bản đồ nhiệt theo mã (người dùng bỏ 28/12/2026)", () => {
+  const b = R.analyze(copy()), html = R.buildHtml(b);
+  assert.ok(copy().board.map.length, "server vẫn trả bản đồ cho trang chủ");
+  assert.ok(!("map" in b) && !html.includes("Bản đồ") && !html.includes(">SAB<"));
+});
+
+test("tâm lý: bốn đồng hồ ngắn hạn như trang chủ, màu chữ đỏ là sợ hãi, xanh là hưng phấn", () => {
+  const b = R.analyze(copy()), html = R.buildHtml(b);
+  assert.deepEqual(b.mood.gauges.map((g) => [g.label, g.score, g.prev]), [["VN30", 36.4, 40.6], ["VN-Index", 40.4, 42.4], ["MidCap", 41.4, 42.2], ["SmallCap", 34.7, 37.9]]);
+  assert.equal((html.match(/class="hm-dial"/g) || []).length, 4);
+  assert.ok(html.includes("rotate(65.5deg)") && html.includes('aria-label="điểm 36,4, phiên trước 40,6"'));
+  assert.ok(html.includes('<p class="z-neutral"><b>36</b><small class="dn">▼4</small><span>Trung tính</span></p>'), "số in giống trang chủ");
+  for (const gone of ["PSY", "Ulcer"]) assert.ok(!html.includes(gone), "còn: " + gone);
+  assert.ok(html.includes("#bt .z-fear{color:#b42318}") && html.includes("#bt .z-greed{color:#027a48}"));
+  const d = copy(), g = d.mood.frames.short.gauges;
+  d.mood.session = "2026-12-24"; g[3].score = null;
+  const old = R.buildHtml(R.analyze(d));
+  assert.ok(old.includes("số phiên 24/12"), "tâm lý lệch phiên với bản tin thì ghi ra");
+  assert.ok(old.includes('class="hm-dial none"') && old.includes("Chưa đủ số"));
+  g.forEach((x) => { x.score = null; });
+  assert.equal(R.analyze(d).mood, null, "không chỉ số nào có điểm thì bỏ mục");
 });
 
 test("tác động: bướm mã kéo / đè, thác cộng dồn ra đúng mức đổi của chỉ số; lệch lớn thì ghi chú", () => {
@@ -121,18 +149,6 @@ test("nhóm Vin đi ngược phần còn lại: câu dẫn, kết luận ghi rõ
   assert.equal(b.end.points[0], "**Nhóm Vin giữ chỉ số:** +9,63 điểm; không kể Vin, VN-Index −13,27 điểm. 132 mã tăng, 338 mã giảm: bên bán áp đảo trên diện rộng.");
   Object.assign(d.market.rows[0], { up: 200, down: 150 }); Object.assign(d.board.impact, { vin: 0.5 });
   assert.match(R.analyze(d).end.points[0], /Số mã tăng \(200\) nhiều hơn mã giảm \(150\)/);
-});
-
-test("bản đồ: mỗi mã một ô, cỡ theo vốn hóa, chữ % giá; trần tô màu riêng", () => {
-  const b = R.analyze(copy()), svg = R.mapSvg(b.map);
-  const tiles = [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="(#[0-9a-f]{6})" stroke="#fff" stroke-width="1"\/>/g)];
-  assert.equal(tiles.length, 10);
-  const area = tiles.map((m) => m[3] * m[4]), total = area.reduce((a, x) => a + x, 0);
-  assert.ok(total <= 976 * 280 && total > 976 * 280 * 0.92, "phủ kín khung trừ dải tên nhóm"); // 3 dải tên nhóm cao 15 px
-  assert.equal(Math.max(...area), area[0], "VIC vốn hóa lớn nhất, ô lớn nhất");
-  assert.ok(svg.includes(">VIC</text>") && svg.includes(">+0,34%</text>"));
-  assert.ok(tiles.some((m) => m[5] === "#8e44ad"), "SAB trần");
-  assert.equal(R.mapSvg([]), "");
 });
 
 test("đồ thị trong phiên: nến 9h–15h có khớp, vạch tham chiếu, đỉnh và đáy có giờ", () => {
@@ -291,19 +307,17 @@ test("tỷ trọng ngành: số in giống trang chủ, phần còn lại để 
   assert.deepEqual(s.top.map((x) => [x.group, x.shown]), [["Bán lẻ", 31.7], ["Ngân hàng", 27.1], ["Bất động sản", 16.1], ["Chứng khoán", 10.1], ["Thép", 7.7]]);
   assert.equal(s.used, 92.7); assert.equal(s.restShown, 7.3);
   assert.equal(Math.round((s.used + s.restShown) * 10) / 10, 100);
-  const bank = b.sectors.top.concat(b.sectors.low).find((x) => x.group === "Ngân hàng");
+  const bank = b.sectors.rows.find((x) => x.group === "Ngân hàng");
   assert.equal(bank.share, 27.1, "bảng ngành in đúng số của biểu đồ tròn");
   const svg = R.donut([{ value: 70, color: "#2c4a9e" }, { value: 30, color: "#cfd3da" }], { top: "92,7%", sub: "5 ngành" });
   assert.equal((svg.match(/<path/g) || []).length, 2); assert.ok(svg.includes(">92,7%</text>"));
 });
 
-test("mã ngoài HOSE trong danh sách khối ngoại và bản đồ có ghi sàn", () => {
+test("mã ngoài HOSE trong danh sách khối ngoại có ghi sàn", () => {
   const d = copy();
   d.board.lists[0].items[0].ticker = "UPCOM:ACV"; d.board.lists[0].items[0].symbol = "ACV";
-  d.board.map[0].items[0].ticker = "UPCOM:ACV";
   const b = R.analyze(d), html = R.buildHtml(b);
   assert.equal(b.foreign.buys[0].exch, "UPCOM");
   assert.match(b.end.points[2], /mua nhiều nhất ACV \(UPCoM\) \(\+37 tỷ\)/);
   assert.ok(html.includes("ACV<small>UPCoM</small>"));
-  assert.ok(html.includes("mã vốn hóa lớn nhất UPCoM"));
 });

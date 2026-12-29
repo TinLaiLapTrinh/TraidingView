@@ -7,6 +7,9 @@ routes/guard.py; quyền từng mục ở services/permissions.py.
   thái pending tới khi admin duyệt (active) hoặc từ chối (denied). Admin đầu tiên tạo bằng `flask create-admin`.
 - Mật khẩu băm bằng werkzeug.security (scrypt), không lưu bản gốc. Sai quá LOGIN_MAX_FAILS lần trong LOGIN_WINDOW với một email
   (hoặc IP_MAX_FAILS lần từ một IP) thì tạm khóa, chống dò mật khẩu. Đếm trong bộ nhớ tiến trình: khởi động lại là xóa.
+- Đăng ký bằng mật khẩu không xác minh email: ai cũng đăng ký trước được bằng email của người khác. Vì vậy khi chủ thật của email
+  xuất hiện (gắn Google lần đầu, hoặc `flask create-admin`) thì mật khẩu và phiên cũ bị bỏ (_drop_password); chỉ giữ mật khẩu do
+  người giữ máy chủ đặt bằng lệnh create-admin.
 - Access token: JWT HS256 (PyJWT), sống ACCESS_TOKEN_TTL (15 phút); claim sub (id tài khoản), role, ver (token_version), typ.
   Mỗi yêu cầu vẫn đọc lại tài khoản trong database: khóa tài khoản, đổi vai trò có tác dụng ngay, không chờ token hết hạn.
 - Refresh token: chuỗi ngẫu nhiên 256 bit, database chỉ giữ SHA-256; sống REFRESH_TOKEN_TTL (7 ngày), thu hồi được từng phiên.
@@ -180,31 +183,47 @@ def authenticate(email, password, ip=None):
     return user
 
 
+def _password_from_cli(user):
+    """Mật khẩu do lệnh create-admin đặt (đã duyệt mà không có admin nào đứng tên duyệt). Tự đăng ký thì phải có admin duyệt."""
+    return user.approved_at is not None and user.approved_by is None
+
+
+def _drop_password(user):
+    """Bỏ mật khẩu chưa chắc của chủ email và đăng xuất mọi nơi: người đặt mật khẩu đó có thể đang mở sẵn phiên."""
+    if user.password_hash:
+        user.password_hash = None
+        revoke_all(user, commit=False)
+
+
 def google_user(info, admin_emails=()):
     """Tài khoản của người vừa đăng nhập Google (info: sub, email, email_verified, name từ Google).
 
-    Tìm theo google_sub, rồi theo email đã xác minh (gắn Google vào tài khoản mật khẩu có sẵn). Chưa có thì tạo client chờ duyệt;
-    email nằm trong ADMIN_EMAILS thì thành admin dùng được ngay. Tài khoản chưa dùng được thì AuthError, nhưng đăng ký vẫn được lưu."""
+    Tìm theo google_sub, rồi theo email đã xác minh (gắn Google vào tài khoản mật khẩu có sẵn, bỏ mật khẩu tự đăng ký: xem đầu
+    file). Chưa có thì tạo client chờ duyệt; email nằm trong ADMIN_EMAILS thì thành admin dùng được ngay. Tài khoản chưa dùng được
+    thì AuthError, nhưng đăng ký vẫn được lưu."""
     sub = str(info.get("sub") or "").strip()
     email = str(info.get("email") or "").strip().lower()
     verified = info.get("email_verified") in (True, "true", "True")
     if not sub:
         raise AuthError("Google không trả mã tài khoản", 502, "google")
     user = db.session.scalar(select(User).where(User.google_sub == sub))
+    linked = False
     if user is None and email and verified:
         user = user_by_email(email)
         if user is not None:
             if user.google_sub and user.google_sub != sub:
                 raise AuthError("Email này đã gắn với một tài khoản Google khác", 409, "google")
-            user.google_sub = sub
-    promote = verified and email in admin_emails
+            user.google_sub, linked = sub, True
     if user is None:
         if not email or not verified:
             raise AuthError("Tài khoản Google chưa xác minh email: không tạo tài khoản được", 403, "unverified")
         user = User(email=clean_email(email), name=clean_name(info.get("name")) or None, google_sub=sub, role="client",
                     status="pending")
         db.session.add(user)
-    if promote and user.status == "pending":  # email admin đã được Google xác minh: không cần ai duyệt
+    promote = verified and email in admin_emails and user.status == "pending"
+    if (linked or promote) and not _password_from_cli(user):
+        _drop_password(user)
+    if promote:  # email admin đã được Google xác minh: không cần ai duyệt
         user.role, user.status, user.approved_at = "admin", "active", _now()
     db.session.commit()
     if user.status != "active":
@@ -215,7 +234,8 @@ def google_user(info, admin_emails=()):
 
 
 def create_admin(email, password=None, name=None):
-    """Tạo admin (hoặc nâng tài khoản có sẵn lên admin, mở khóa). password None: giữ mật khẩu cũ / chỉ đăng nhập Google."""
+    """Tạo admin (hoặc nâng tài khoản có sẵn lên admin, mở khóa). password None: chỉ đăng nhập Google; tài khoản đã là admin thì
+    giữ mật khẩu đang dùng, tài khoản tự đăng ký thì bỏ mật khẩu cũ (không biết ai đặt). Nâng tài khoản thì đăng xuất mọi nơi."""
     email = clean_email(email)
     if password is not None:
         check_password_rules(password)
@@ -224,12 +244,15 @@ def create_admin(email, password=None, name=None):
         user = User(email=email, role="admin", status="active")
         db.session.add(user)
     else:
+        if user.role != "admin":
+            _drop_password(user)
         user.role, user.status = "admin", "active"
-        user.token_version = (user.token_version or 0) + 1
+        revoke_all(user, commit=False)
     if name:
         user.name = clean_name(name) or user.name
     if password is not None:
         user.password_hash = generate_password_hash(password)
+        user.approved_by = None  # mật khẩu do lệnh này đặt: gắn Google sau này không bỏ (_password_from_cli)
     user.approved_at = user.approved_at or _now()
     db.session.commit()
     return user
