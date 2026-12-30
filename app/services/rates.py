@@ -1,18 +1,21 @@
-"""Lãi suất (trang /lai-suat, kiểu investing): danh sách theo mục, đồ thị đường lịch sử, thông tin cơ bản, thanh khoản OMO,
-bảng lãi suất tiết kiệm các ngân hàng.
+"""Lãi suất và tỷ giá (trang /lai-suat, kiểu investing): danh sách theo mục, đồ thị đường lịch sử, thông tin cơ bản, thanh
+khoản OMO, bảng lãi suất tiết kiệm các ngân hàng, tỷ giá với đồng Việt Nam và chỉ số DXY.
 
 File này không gọi mạng. Nguồn (mỗi nguồn một file service):
 - TradingView (``tradingview.py``): lợi suất TPCP VN, Mỹ, thế giới và lãi suất điều hành FED, ECB, BOJ, PBOC, NHNN (tái
-  cấp vốn, số của Trading Economics). Số realtime qua ``QuoteStream`` (/api/rates/stream), lịch sử qua ``daily_history``.
+  cấp vốn, số của Trading Economics), tỷ giá với VND, DXY. Số realtime qua ``QuoteStream`` (/api/rates/stream), lịch sử
+  qua ``daily_history``.
 - Dữ Liệu Kinh Tế (``dulieukinhte.py``, số gốc của NHNN, HNX, ngân hàng): lãi suất điều hành còn lại, OMO, liên ngân
   hàng 7 kỳ hạn, trúng thầu TPCP, cho vay bình quân. Cập nhật mỗi ngày (NHNN công bố liên ngân hàng của phiên trước).
 - Stockbiz (``stockbiz.py``): lãi suất tiết kiệm từng ngân hàng, kèm ngày áp dụng.
 
 Mục xếp theo đường đi của lãi suất: NHNN điều hành -> thị trường mở -> liên ngân hàng -> trái phiếu Chính phủ -> ngân
-hàng thương mại -> Mỹ, thế giới.
+hàng thương mại -> Mỹ, thế giới. Tỷ giá là phần thứ hai của trang, tách khỏi các mục lãi suất (người dùng yêu cầu
+29/12/2026).
 
 Đơn vị: mức lãi suất là %/năm; mọi thay đổi và chênh lệch là điểm cơ bản (bp, 1 bp = 0,01 điểm %); khối lượng OMO là tỷ
-đồng. Ngoại lệ: chỉ số DXY (kiểu "index") tính bằng điểm, thay đổi cũng bằng điểm (xem ``unit`` trong KINDS, ``delta``). Thời gian là unix giây, 00:00 UTC của ngày (như nến ngày của app).
+đồng. Ngoại lệ: chỉ số DXY (kiểu "index") tính bằng điểm, tỷ giá (kiểu "fx") bằng đồng cho 1 đơn vị ngoại tệ, thay đổi cùng
+đơn vị đó (xem ``unit`` trong KINDS, ``delta``). Thời gian là unix giây, 00:00 UTC của ngày (như nến ngày của app).
 """
 
 import math
@@ -23,6 +26,7 @@ from collections import namedtuple
 from .dulieukinhte import BASE_URL as DLKT_URL
 from .dulieukinhte import TABLES as DLKT_TABLES
 
+FX_GROUP = "ty-gia"  # mục có phần riêng trên trang (#ty-gia), không nằm trong "Các loại lãi suất" (rates.js, FX_GROUP)
 # (khóa, tên mục, mô tả ngắn: lãi suất này là gì, vì sao nhà đầu tư cần xem)
 GROUPS = (
     ("dieu-hanh", "Lãi suất điều hành NHNN",
@@ -35,13 +39,15 @@ GROUPS = (
      "Lợi suất thứ cấp (cập nhật trong phiên) và lãi suất trúng thầu sơ cấp (HNX): mặt bằng lãi suất dài hạn, phi rủi ro."),
     ("ngan-hang", "Ngân hàng thương mại",
      "Lãi suất cho vay bình quân ngân hàng tự công bố hằng tháng; lãi suất tiết kiệm từng ngân hàng ở bảng bên dưới."),
-    ("my", "Mỹ", "Lãi suất FED, lợi suất trái phiếu Mỹ và chỉ số đô la DXY: ảnh hưởng tỷ giá USD/VND và dòng vốn ngoại."),
+    ("my", "Mỹ", "Lãi suất FED, lợi suất trái phiếu Mỹ: ảnh hưởng tỷ giá USD/VND và dòng vốn ngoại."),
     ("the-gioi", "Thế giới", "Lãi suất điều hành và lợi suất 10 năm của các nền kinh tế lớn, khu vực."),
+    (FX_GROUP, "Tỷ giá", "Tỷ giá với đồng Việt Nam trên thị trường quốc tế và chỉ số đô la DXY; khác giá mua, bán niêm yết ở ngân hàng."),
 )
 
 # Kiểu số liệu: step = vẽ bậc thang (mức giữ tới lần đổi sau); prev = so với gì (None: so với mức trước lần đổi gần
 # nhất); digits = số lẻ khi hiện; live = có số realtime (QuoteStream); unit = đơn vị của mức: "%" (thay đổi tính bằng
-# bp) hoặc "điểm" (chỉ số; thay đổi tính bằng điểm, không đổi ra bp). Giao diện vẽ đường khác đơn vị ở khung riêng.
+# bp), "điểm" (chỉ số), "đồng" (tỷ giá); hai loại sau thay đổi tính bằng chính đơn vị đó. Giao diện vẽ mỗi tỷ giá, chỉ số ở
+# khung riêng (USD/VND 26.000 và JPY/VND 160 chung một trục thì cả hai thành đường phẳng).
 # market = giá thị trường TradingView: nến có mở/cao/thấp/đóng thật và có nến trong ngày (khung INTRADAY); loại khác chỉ có
 # một số mỗi ngày (hoặc mỗi lần công bố) nên chỉ có khung ngày, tuần, tháng.
 KINDS = {
@@ -52,19 +58,20 @@ KINDS = {
     "auction": {"step": False, "prev": "Phiên đấu thầu trước", "digits": 2, "live": False, "unit": "%", "market": False},
     "monthly": {"step": False, "prev": "Tháng trước", "digits": 2, "live": False, "unit": "%", "market": False},
     "index": {"step": False, "prev": "Phiên trước", "digits": 3, "live": True, "unit": "điểm", "market": True},  # DXY
+    "fx": {"step": False, "prev": "Phiên trước", "digits": 0, "live": True, "unit": "đồng", "market": True},  # tỷ giá với VND
 }
 # Khung nến trong ngày (số phút, như tham số resolution của TradingView) -> tên hiện. Khung tuần, tháng gộp ở trình duyệt từ
 # nến ngày (TA.group của indicators/core.js, như biểu đồ cổ phiếu) nên API lịch sử chỉ nhận "D" và các khung này.
 INTRADAY = {"15": "15 phút", "60": "1 giờ", "240": "4 giờ"}
 
 # ticker: mã TradingView; table, sid: bảng (dulieukinhte.TABLES) và mã chuỗi của Dữ Liệu Kinh Tế; origin: ai công bố số gốc;
-# band: độ rộng biên độ mục tiêu (điểm %) khi số công bố là cận trên.
-Item = namedtuple("Item", "key name group kind note band ticker table sid origin",
-                  defaults=("", None, None, None, None, None))
+# band: độ rộng biên độ mục tiêu (điểm %) khi số công bố là cận trên; digits: số lẻ riêng của dòng (None: theo KINDS).
+Item = namedtuple("Item", "key name group kind note band ticker table sid origin digits",
+                  defaults=("", None, None, None, None, None, None))
 
 
-def _tv(key, name, group, ticker, kind, note="", band=None):
-    return Item(key, name, group, kind, note, band, ticker=ticker)
+def _tv(key, name, group, ticker, kind, note="", band=None, digits=None):
+    return Item(key, name, group, kind, note, band, ticker=ticker, digits=digits)
 
 
 def _dk(key, name, group, table, sid, kind, origin, note=""):
@@ -127,10 +134,6 @@ ITEMS = (
         "Bình quân toàn danh mục cho vay của Vietcombank, không phải lãi suất một khoản vay cụ thể"),
     # Mỹ. Trading Economics ghi lãi suất FED bằng cận trên của biên độ mục tiêu (biên độ rộng 0,25 điểm %).
     _tv("fed", "Lãi suất FED", "my", "ECONOMICS:USINTR", "macro", "Cận trên biên độ mục tiêu của FED", 0.25),
-    # Không phải lãi suất nhưng đi cùng lãi suất Mỹ và tỷ giá (người dùng yêu cầu 27/12/2026). TVC:DXY đối chiếu 27/12/2026:
-    # 106,123 điểm, cập nhật streaming, lịch sử nến ngày từ 15/7/1987.
-    _tv("dxy", "Chỉ số DXY", "my", "TVC:DXY", "index",
-        "Sức mạnh đồng đô la Mỹ so với rổ 6 đồng tiền lớn (EUR, JPY, GBP, CAD, SEK, CHF), tính bằng điểm"),
     _tv("us-3m", "TPCP Mỹ 3 tháng", "my", "TVC:US03MY", "bond"),
     _tv("us-2y", "TPCP Mỹ 2 năm", "my", "TVC:US02Y", "bond"),
     _tv("us-10y", "TPCP Mỹ 10 năm", "my", "TVC:US10Y", "bond"),
@@ -143,6 +146,17 @@ ITEMS = (
     _tv("jp-10y", "TPCP Nhật 10 năm", "the-gioi", "TVC:JP10Y", "bond"),
     _tv("th-10y", "TPCP Thái Lan 10 năm", "the-gioi", "TVC:TH10Y", "bond"),
     _tv("id-10y", "TPCP Indonesia 10 năm", "the-gioi", "TVC:ID10Y", "bond"),
+    # Tỷ giá (người dùng yêu cầu 29/12/2026): FX_IDC là nguồn ICE của TradingView, bốn cặp đều "streaming", có nến ngày và nến
+    # trong ngày. Đo 11h10 29/12/2026: USD/VND 25.970 (từ 1997), EUR/VND 27.697 (từ 2002), JPY/VND 159,26 (từ 1997), CNY/VND
+    # 3.889,8 (từ 2015). USD/VND mỗi ngày chỉ vài lần đổi số (bước 10 đồng). Đây là giá trên thị trường quốc tế, không phải giá
+    # mua, bán của ngân hàng hay tỷ giá trung tâm NHNN.
+    _tv("usd-vnd", "USD/VND", FX_GROUP, "FX_IDC:USDVND", "fx", "Đô la Mỹ: số đồng cho 1 USD, giá thị trường quốc tế (ICE)"),
+    _tv("eur-vnd", "EUR/VND", FX_GROUP, "FX_IDC:EURVND", "fx", "Euro: số đồng cho 1 EUR, giá thị trường quốc tế (ICE)"),
+    _tv("jpy-vnd", "JPY/VND", FX_GROUP, "FX_IDC:JPYVND", "fx", "Yên Nhật: số đồng cho 1 JPY, giá thị trường quốc tế (ICE)", digits=2),
+    _tv("cny-vnd", "CNY/VND", FX_GROUP, "FX_IDC:CNYVND", "fx", "Nhân dân tệ: số đồng cho 1 CNY, giá thị trường quốc tế (ICE)", digits=1),
+    # TVC:DXY đối chiếu 27/12/2026: 106,123 điểm, cập nhật streaming, lịch sử nến ngày từ 15/7/1987.
+    _tv("dxy", "Chỉ số DXY", FX_GROUP, "TVC:DXY", "index",
+        "Sức mạnh đồng đô la Mỹ so với rổ 6 đồng tiền lớn (EUR, JPY, GBP, CAD, SEK, CHF), tính bằng điểm"),
 )
 
 BY_KEY = {it.key: it for it in ITEMS}
@@ -226,10 +240,15 @@ def to_bp(diff):
     return None if diff is None else round(diff * 100, 1) + 0.0
 
 
-def delta(item, diff):
-    """Thay đổi theo đơn vị của item: lãi suất (unit "%") -> bp như ``to_bp``; chỉ số (unit "điểm") -> điểm, 3 số lẻ.
+def digits_of(item):
+    return KINDS[item.kind]["digits"] if item.digits is None else item.digits
 
-    Các trường change_bp, m1_bp, y1_bp mang giá trị này: với chỉ số là điểm, giao diện đọc ``unit`` để ghi đơn vị."""
+
+def delta(item, diff):
+    """Thay đổi theo đơn vị của item: lãi suất (unit "%") -> bp như ``to_bp``; chỉ số (điểm), tỷ giá (đồng) -> giữ nguyên, 3
+    số lẻ.
+
+    Các trường change_bp, m1_bp, y1_bp mang giá trị này; giao diện đọc ``unit`` để ghi đơn vị."""
     if KINDS[item.kind]["unit"] == "%":
         return to_bp(diff)
     diff = _num(diff)
@@ -281,10 +300,10 @@ def _row(item, value, change_bp, as_of=None):
         "step": kind["step"],
         "live": kind["live"],
         "value": _num(value),
-        "digits": kind["digits"],
+        "digits": digits_of(item),
         "unit": kind["unit"],
         "market": kind["market"],  # có nến trong ngày, nến mở/cao/thấp/đóng thật
-        "change_bp": change_bp,  # so với phiên/kỳ trước (số công bố: so với kỳ công bố trước); chỉ số: điểm (delta)
+        "change_bp": change_bp,  # so với phiên/kỳ trước (số công bố: so với kỳ công bố trước); chỉ số: điểm, tỷ giá: đồng
         "as_of": as_of,  # ngày của số (số realtime: None, giờ đi theo luồng)
     }
 
@@ -363,9 +382,9 @@ def stats(item, points, updated_at=None):
 
     Chung: value, as_of (ngày của điểm cuối), first (ngày của điểm đầu: dữ liệu có từ đâu), updated_at (unix giây của số
     cuối khi điểm cuối là số realtime, không thì None), high_52w, low_52w, m1_bp, y1_bp (so với mức đang có 30, 365 ngày
-    trước điểm cuối; không đủ dữ liệu thì None). Không bậc thang: prev (điểm trước), change_bp; lợi suất và chỉ số
-    TradingView thêm day_low, day_high. Các trường *_bp là bp với lãi suất, điểm với chỉ số (``delta``). Bậc thang: prev (mức trước lần đổi gần nhất), change_bp, changed_at (ngày đổi; không đổi trong
-    dữ liệu đang có thì None). band_low: cận dưới biên độ (lãi suất FED).
+    trước điểm cuối; không đủ dữ liệu thì None). Không bậc thang: prev (điểm trước), change_bp; giá thị trường TradingView
+    thêm day_low, day_high. Các trường *_bp là bp với lãi suất, điểm với chỉ số, đồng với tỷ giá (``delta``). Bậc thang: prev
+    (mức trước lần đổi gần nhất), change_bp, changed_at (ngày đổi; không đổi trong dữ liệu đang có thì None). band_low: cận dưới biên độ (lãi suất FED).
     """
     if not points:
         return None
@@ -393,7 +412,7 @@ def stats(item, points, updated_at=None):
     if not step:
         prev = points[-2]["close"] if len(points) > 1 else None
         out.update(prev=prev, change_bp=delta(item, value - prev) if prev is not None else None)
-        if item.kind in ("bond", "index"):  # nến TradingView có thấp, cao trong phiên
+        if KINDS[item.kind]["market"]:  # nến TradingView có thấp, cao trong phiên
             out.update(day_low=last["low"], day_high=last["high"])
     else:
         lc = last_change(points)
@@ -441,7 +460,7 @@ def history(item, bars, quote=None, resolution="D", intraday=None):
         "kind": item.kind,
         "note": item.note,
         "source": source_of(item),
-        "digits": kind["digits"],
+        "digits": digits_of(item),
         "unit": kind["unit"],
         "market": kind["market"],
         "resolution": resolution,

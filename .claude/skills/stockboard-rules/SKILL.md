@@ -49,14 +49,15 @@ app/services/
                          có trên TradingView không, tìm kiếm, sửa nến lỗi; /api/history lấy nến qua _index_history
   commodities.py         trang Hàng hóa (/hang-hoa): 25 hợp đồng tương lai, nhóm, đơn vị, cổ phiếu liên quan; giá từ
                          TradingView (tradingview.futures), trễ 10–20 phút tùy sàn, không gọi mạng
-  rates.py               trang Lãi suất (/lai-suat, kiểu investing): đồ thị đường lịch sử + tối đa 3 đường so sánh (nút ⊕),
+  rates.py               trang Lãi suất và tỷ giá (/lai-suat, kiểu investing): đồ thị đường lịch sử + tối đa 3 đường so sánh (nút ⊕),
                          thông tin cơ bản, danh sách; số mới từ tradingview.rates, lịch sử từ tradingview.daily_history
                          (websocket biểu đồ TradingView, nến ngày 00:00 UTC); thay đổi tính bằng bp, không gọi mạng.
                          Realtime: tradingview.QuoteStream (app.extensions["rate_quotes"], MỘT websocket báo giá cho cả
                          app, mở khi có người xem) -> SSE /api/rates/stream (sự kiện status, rate, line) -> rates.js.
-                         7 mục (GROUPS); mỗi dòng ITEMS là mã TradingView HOẶC (bảng, mã chuỗi) Dữ Liệu Kinh Tế; đơn vị
-                         theo unit của KINDS: lãi suất "%" (thay đổi bp), DXY "điểm" (các trường *_bp mang số điểm, rates.delta;
-                         rates.js vẽ đường khác đơn vị ở khung dưới, không tính chênh lệch); OMO
+                         8 mục (GROUPS), mục FX_GROUP (USD, EUR, JPY, CNY / VND và DXY; giá quốc tế ICE qua TradingView, KHÔNG
+                         phải giá niêm yết ngân hàng; tách thành phần thứ hai của trang, người dùng yêu cầu 29/12/2026); mỗi dòng ITEMS là mã TradingView HOẶC (bảng, mã chuỗi) Dữ Liệu Kinh Tế; đơn vị
+                         theo unit của KINDS: lãi suất "%" (thay đổi bp), DXY "điểm", tỷ giá "đồng" (các trường *_bp mang số điểm, số đồng, rates.delta;
+                         rates.js vẽ đường khác đơn vị ở khung dưới, mỗi tỷ giá một khung, không tính chênh lệch); OMO
                          (/api/rates/omo), tiết kiệm (/api/rates/deposits), BCTC (/api/rates/banks), đường cong theo kỳ
                          hạn (/api/rates/curve/<kind>, CURVES: TPCP, liên ngân hàng; mốc CURVE_SNAPSHOTS); số realtime (mã
                          TradingView) có chấm xanh lá trên giao diện, số khác làm mới mỗi SLOW_REFRESH_SECONDS. Đầu trang:
@@ -180,7 +181,8 @@ ichimoku_forecast/       script backtest chạy riêng, không đụng database
 | Danh sách chỉ số trong `market_index.py` | `tests/test_market_index.py`; đo lại tên mã ở DNSE, VNDirect, TradingView trước khi thêm (mã sai trả rỗng, không báo lỗi) |
 | Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
 | `MoodCore` trong `home-mood.js` (`dial`, `moved`, `COLORS`: đồng hồ tâm lý trang chủ) | Ảnh bản tin dùng chung: `moodHtml` và CSS `.hm-dial` trong `#bt` của `home-report.js`; màu cung ở `--dial-*` của `home.css` phải trùng `COLORS` (test kiểm); người dùng chốt 28/12/2026: màu đặc, không trong suốt, kim to, vạch phiên trước đậm và khác màu kim; `tests/js/home-mood.test.js`, `tests_ui/test_ui.py` |
-| Brief, bố cục ảnh bản tin (`analyze`, `buildHtml` trong `home-report.js`) | `tests/js/home-report.test.js`, `doc-ma-nguon/references/frontend.md`; người dùng chốt 28/12/2026: không bản đồ nhiệt, Nhóm ngành in đủ ngành từ 1% giá trị khớp, tâm lý là 4 đồng hồ như trang, không ghi nguồn; dựng thử PNG bằng `StockBrief.renderPng(StockBrief.analyze(số mẫu))` rồi xem ảnh |
+| Brief, bố cục ảnh bản tin (`analyze`, `buildHtml` trong `home-report.js`) | `tests/js/home-report.test.js`, `doc-ma-nguon/references/frontend.md`; người dùng chốt 29/12/2026: thứ tự 9 mục + Phụ (Basis, chỉ con số) + Kết luận 3 phần (nhận định, điểm nhấn, quan điểm và hành động), số toàn thị trường, bỏ chú thích thừa, bỏ biểu đồ tròn tỷ trọng ngành; chốt 28/12/2026 vẫn giữ: không bản đồ nhiệt, Nhóm ngành in đủ ngành từ 1% giá trị khớp, tâm lý là 4 đồng hồ như trang (một hàng), không ghi nguồn; mốc và hành động là luật cố định (`levels`, `actions`), không phải dự báo; dựng thử PNG bằng `StockBrief.renderPng(StockBrief.analyze(số mẫu))` rồi xem ảnh |
+| `whole_market`, `liquidity`, `surges`, `technicals` trong `services/home.py` (toàn thị trường = HOSE + UPCoM, cộng HNX tới khi HNX ngừng 28/12/2026) | Trang chủ (`home.js`: ô Toàn thị trường, đồ thị Thanh khoản) và ảnh điểm tin (`home-report.js`: `facts`, `paceChart`, `highlights`, `levels`) cùng đọc: đổi trường thì sửa cả hai, `tests/test_home.py`, `tests/js/home-report.fixture.js`; so thanh khoản luôn bằng KHỐI LƯỢNG vì nguồn không có giá trị khớp theo từng 5 phút; "tiền lớn vào / ra" là suy từ khung 30 phút khối lượng vượt thường lệ (`SURGE_RATIO`) kèm chỉ số đổi (`SURGE_MOVE`), không phải số đo dòng tiền thật |
 | Thêm, đổi tên route (endpoint) | `CATALOG` trong `services/permissions.py`: route không thuộc mục nào thì client bị 403 (admin vẫn dùng được nên thử bằng admin không thấy); `test_every_endpoint_has_a_permission_place`; xem `references/backend.md` mục Đăng nhập |
 | Id nhóm trong `GROUPS` của `indicators/groups.js` | mục `ind.<id>` trong `CATALOG` của `permissions.py` (`test_catalog_is_consistent_with_indicator_groups_of_the_chart`) |
 | `SKIP` trong `services/user_settings.py` (khóa localStorage không đồng bộ theo tài khoản) | `SKIP` trong `js/settings-sync.js` (cùng danh sách) |

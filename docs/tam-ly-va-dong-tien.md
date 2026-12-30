@@ -154,6 +154,6 @@ Lợi suất chỉ số trung bình sau đó theo vùng 25 / 75 (gộp 4 đồng
 - `app/static/js/home-mood.js`: `MoodCore` (hàm thuần: `dial` vẽ đồng hồ, `zoneOf`; test ở `tests/js/home-mood.test.js`), phần
   trang (4 đồng hồ kim chỉ `score`, số PSY và Ulcer ở chú thích khi rê chuột, biểu đồ dòng tiền). Lựa chọn khung lưu ở localStorage
   `stockboard.moodFrame`.
-- Ảnh bản tin trang chủ (`home-report.js`): mục Tâm lý thị trường vẽ 4 đồng hồ khung ngắn hạn bằng đúng `MoodCore.dial`, số in như
+- Ảnh bản tin trang chủ (`home-report.js`): mục Tâm lý thị trường vẽ 4 đồng hồ khung ngắn hạn trên một hàng bằng đúng `MoodCore.dial`, số in như
   trang; số lệch phiên với bản tin thì ghi "số phiên dd/mm" ở đầu mục.
 - Test: `tests/test_market_mood.py` (SQLite tạm, nguồn giả, không gọi mạng).

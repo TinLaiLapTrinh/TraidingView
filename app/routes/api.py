@@ -128,22 +128,20 @@ def home_service():
 
 @bp.get("/home/<block>")
 def home_block(block):
-    """GET /api/home/world | market | board | depth | story | derivatives | events — từng khối của trang chủ, khối nào lỗi nguồn
+    """GET /api/home/world | market | liquidity | board | depth | story | derivatives | events — từng khối của trang chủ, khối nào lỗi nguồn
     chỉ khối đó báo lỗi.
 
-    world: chỉ số thế giới; market: thống kê từng sàn; board: bản đồ, mã kéo đè, ngành, danh sách nhanh; depth: mức giảm từ đỉnh,
+    world: chỉ số thế giới; market: thống kê từng sàn và toàn thị trường; liquidity: khối lượng khớp cộng dồn trong ngày; board: bản đồ, mã kéo đè, ngành, danh sách nhanh; depth: mức giảm từ đỉnh,
     độ rộng, khối ngoại, định giá; story: tiêu đề, ô số chính, nhận định theo quy tắc; derivatives: VN30F1M, OI, khối ngoại trên
     phái sinh theo phiên (ảnh bản tin); events: lịch sự kiện.
     """
     svc = home_service()
     blocks = {"world": svc.world, "market": svc.market, "board": svc.board, "depth": svc.depth, "story": svc.story,
-              "derivatives": svc.derivatives}
+              "liquidity": svc.liquidity, "derivatives": svc.derivatives}
     if block == "events":
         return jsonify(items=svc.events())
     if block not in blocks:
         return jsonify(error="Không có khối này"), 404
-    if block == "board":  # ?watch=VIC,HPG: chỉ gửi giá các mã đang theo dõi, không gửi cả ~1.540 mã
-        return jsonify(svc.board([s for s in request.args.get("watch", "").upper().split(",") if s][:200]))
     return jsonify(blocks[block]())
 
 
@@ -258,11 +256,11 @@ def commodities():
 
 @bp.get("/rates")
 def rates():
-    """GET /api/rates — danh sách lãi suất theo mục (trang /lai-suat): điều hành NHNN, OMO, liên ngân hàng, TPCP, ngân
-    hàng thương mại, Mỹ, thế giới.
+    """GET /api/rates — danh sách lãi suất, tỷ giá theo mục (trang /lai-suat): điều hành NHNN, OMO, liên ngân hàng, TPCP, ngân
+    hàng thương mại, Mỹ, thế giới, tỷ giá.
 
     Mỗi mục: key, name, desc, items. Mỗi dòng: key, name, ticker (mã TradingView hoặc null), kind, step, live (có số
-    realtime), value (%/năm), digits, change_bp (bp, so với phiên/kỳ trước), as_of (ngày của số; số realtime là null).
+    realtime), value (theo unit: %/năm, điểm, đồng), digits, change_bp (so với phiên/kỳ trước: bp, điểm, đồng), as_of (ngày của số; số realtime là null).
     `missing`: khóa không có số. `errors`: nguồn lỗi (TradingView, Dữ Liệu Kinh Tế), các nguồn còn lại vẫn trả; mọi nguồn
     đều lỗi -> 502. `default`: đường chính và đường so sánh khi mở trang lần đầu; `max_compare`: số đường so sánh tối đa.
     """
@@ -297,7 +295,7 @@ def _rate_bars(item):
 def rate_history(key):
     """GET /api/rates/history/vn-10y?resolution=60 — lịch sử một loại lãi suất và thông tin cơ bản.
 
-    points: [{time (unix giây, 00:00 UTC của ngày), value (%/năm; DXY: điểm)}] tăng dần, giá thị trường (market) thêm
+    points: [{time (unix giây, 00:00 UTC của ngày), value (%/năm; DXY: điểm; tỷ giá: đồng)}] tăng dần, giá thị trường (market) thêm
     open, high, low; step: true thì vẽ bậc thang (chỉ đổi ở ngày công bố); live: có số realtime; source: {name, url};
     prev_label: "so với" gì. stats: xem rates.stats (luôn theo nến ngày). resolution: "D" (mặc định) hoặc 15, 60, 240
     (rates.INTRADAY; chỉ giá thị trường, time là giờ mở nến UTC). Khóa, khung lạ -> 400; nguồn lỗi -> 502.

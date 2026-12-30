@@ -14,21 +14,19 @@ test("giờ tạo đáy, đỉnh bỏ nến tạm tính trước 9h15 và nến 
   assert.equal(d.high, 1583.95); assert.equal(d.highAt, "13h55");
 });
 
-test("đỉnh phiên không lấy giá đóng cửa hôm trước ở nến mở cửa có khoảng trống", () => {
-  const time = Date.parse("2026-12-24") / 1000 + 2.25 * 3600, c = (i, open, high, low, close) => ({ time: time + i * 300, open, high, low, close, volume: 1 });
-  const [s] = R.sessionsOf([c(0, 1605.59, 1605.59, 1590, 1594), c(1, 1594, 1597.47, 1593, 1595), c(2, 1595, 1595, 1566.08, 1571)]);
-  assert.equal(s.high, 1597.47); assert.equal(s.low, 1566.08);
-});
-
-test("mốc phiên tới có xuất xứ, không chồng nhau, không lấy đáy đã thủng", () => {
-  const lv = R.levels(1573.14, real.market.rows[0], R.sessionsOf(real.days5), real.story.outlook);
-  assert.equal(lv.a.v, 1556.44); assert.equal(lv.c.v, 1583.95); assert.equal(lv.c2.v, 1597.47);
-  assert.ok(lv.a2.v < lv.a.v && lv.a.v < 1573.14 && 1573.14 < lv.c.v && lv.c.v < lv.c2.v);
-  assert.ok(lv.a2.round);
+test("mốc phiên tới: mốc gần là đỉnh, đáy vừa có; mốc sau là MA, đỉnh đáy lớn; không lấy đáy đã thủng", () => {
+  const row = real.market.rows[0], lv = R.levels(1573.14, row, real.story.technical);
+  assert.deepEqual(lv.res.map((x) => [x.v, x.from]), [[1583.95, "đỉnh phiên 25/12"], [1643.57, "MA20"], [1690.37, "MA50, đỉnh 20 phiên (02/12)"]]);
+  assert.deepEqual(lv.sup.map((x) => [x.v, x.from]), [[1556.44, "đáy 52 tuần (25/12)"], [1550, "mốc tròn"]]);
+  assert.ok(lv.sup[1].round, "chỉ số đang ở đáy 52 tuần: dưới đó không còn mốc cũ, chỉ có mốc tròn");
   for (const price of [900, 1573.14, 2100]) {
-    const x = R.levels(price, { date: "2026-12-25", low: price, high: price }, [], null);
-    assert.ok(x.a2.v < x.a.v && x.a.v < price && price < x.c.v && x.c.v < x.c2.v, `thứ tự mốc ở ${price}`);
+    const x = R.levels(price, { date: "2026-12-25", low: price, high: price }, null);
+    assert.ok(x.sup[1].v < x.sup[0].v && x.sup[0].v < price && price < x.res[0].v && x.res[0].v < x.res[1].v, `thứ tự mốc ở ${price}`);
   }
+  // MA dưới giá thành hỗ trợ; đáy phiên trước đã bị thủng trong phiên thì không còn là hỗ trợ.
+  const t = { ma20: 1500, ma50: 1480, ma200: 1400, days: [{ date: "2026-12-24", high: 1600, low: 1550 }] };
+  const up = R.levels(1555, { date: "2026-12-25", low: 1540, high: 1570 }, t);
+  assert.deepEqual(up.sup.map((x) => x.from), ["đáy phiên 25/12", "MA20", "MA50"]);
 });
 
 test("phiên kế tiếp bỏ cuối tuần; đáo hạn phái sinh là thứ Năm lần thứ ba", () => {
@@ -44,22 +42,26 @@ test("tiêu đề BẢN TIN VNINDEX TRONG NGÀY dd/mm/yyyy; chỉ thị trườn
   assert.ok(html.includes("BẢN TIN VNINDEX TRONG NGÀY <span>25/12/2026</span>"));
   assert.equal(R.fileName(b), "Ban_tin_VNINDEX_25122026.png");
   for (const gone of ["hợp đồng", "OI ", "vị thế", "Phái sinh VN30", "đáo hạn hợp đồng"]) assert.ok(!html.includes(gone), "còn: " + gone);
-  // Mục chính đánh số theo thứ tự đọc, mục phụ (Basis) ghi "Phụ"
+  // Thứ tự người dùng chốt 29/12/2026; mục phụ (Basis) ghi "Phụ", sau cùng là kết luận ba phần
   const order = [...html.matchAll(/<i>(\d{2}|Phụ)<\/i><h2>([^<]+)<\/h2>/g)].map((m) => `${m[1]} ${m[2]}`);
-  assert.deepEqual(order, ["01 Diễn biến trong phiên", "02 Độ rộng và các chỉ số", "03 Nhóm ngành trong phiên", "04 Tác động tới VN-Index", "05 Tâm lý thị trường",
-    "06 Thanh khoản và dòng tiền", "07 Khối ngoại và tự doanh", "08 Tin đáng chú ý", "09 Mốc cần theo dõi phiên 28/12", "Phụ Basis VN30F1M − VN30"]);
+  assert.deepEqual(order, ["01 Diễn biến trong phiên", "02 Thanh khoản và dòng tiền", "03 Độ rộng và các chỉ số", "04 Tác động tới VN-Index", "05 Nhóm ngành trong phiên",
+    "06 Khối ngoại và tự doanh", "07 Tâm lý thị trường", "08 Tin đáng chú ý", "09 Mốc cần theo dõi phiên 28/12", "Phụ Basis (VN30F1M − VN30)"]);
+  assert.deepEqual([...html.matchAll(/<h4><i>(\d)<\/i>([^<]+)<\/h4>/g)].map((m) => `${m[1]} ${m[2]}`), ["1 Nhận định", "2 Điểm nhấn", "3 Quan điểm và hành động"]);
+  assert.ok(html.indexOf("Phụ</i>") < html.indexOf('class="end"'));
 });
 
-test("Basis là mục phụ: VN30F1M − VN30, % so với VN30, giờ của nến và ngày đáo hạn", () => {
+test("Basis là mục phụ, chỉ con số: dương xanh, âm đỏ; số lệch phiên hoặc lệch phút thì ghi ra", () => {
   const b = R.analyze(copy()), x = b.basis, html = R.buildHtml(b);
-  assert.equal(x.basis, 4.03); near(x.pct, (4.03 / 1667.97) * 100, 1e-6);
-  assert.equal(x.at, "14h45"); assert.ok(x.same);
-  assert.equal(x.expiry, "2027-01-21"); assert.equal(x.days, 27);
-  for (const part of ["+4,03 điểm · +0,24%", "F1M cao hơn VN30 lúc 14h45", "Đáo hạn 21/01/2027, còn 27 ngày"]) assert.ok(html.includes(part), "thiếu: " + part);
-  assert.equal(R.basisFacts({ ...real.depth.basis, time: null }, "2026-12-17").expiry, "2026-12-17", "đúng ngày đáo hạn thì F1M vẫn là hợp đồng đáo hạn hôm đó");
+  assert.equal(x.basis, 4.03); assert.equal(x.old, ""); assert.equal(x.at, "");
+  assert.ok(html.includes('<h2>Basis (VN30F1M − VN30)</h2><span>1.672,0 − 1.667,97 =</span><b class="up">+4,03</b></div>'));
+  for (const gone of ["cao hơn VN30", "Đáo hạn 21/01/2027"]) assert.ok(!html.includes(gone), "còn: " + gone);
+  const d = copy(); Object.assign(d.depth.basis, { basis: -2.97, future: 1665 });
+  assert.ok(R.buildHtml(R.analyze(d)).includes('<b class="dn">−2,97</b>'));
   assert.equal(R.basisFacts({ basis: null }, "2026-12-25"), null);
-  const old = R.basisFacts({ ...real.depth.basis, time: Date.parse("2026-12-24T14:45:00+07:00") }, "2026-12-25");
-  assert.ok(!old.same && old.date === "2026-12-24");
+  const old = copy(); old.depth.basis.time = Date.parse("2026-12-24T14:45:00+07:00");
+  assert.ok(R.buildHtml(R.analyze(old)).includes("<span>24/12 · 1.672,0 −"));
+  // Đang giao dịch, bảng chỉ số đã có giá VN30 mới hơn nến của Basis: ghi giờ nến
+  assert.equal(R.basisFacts({ ...real.depth.basis, time: Date.parse("2026-12-25T10:25:00+07:00") }, "2026-12-25", 1668.4).at, "10h30");
 });
 
 test("chỉ số tăng nhờ nhóm Vin: câu dẫn, bảng ngành, kết luận nói cùng một chuyện; không suy ra tiền rút khỏi ngành", () => {
@@ -68,19 +70,20 @@ test("chỉ số tăng nhờ nhóm Vin: câu dẫn, bảng ngành, kết luận 
   const b = R.analyze(d);
   assert.equal(b.title.hot, "tăng 2,03 điểm (+0,13%)");
   // Hai số lẻ, số thứ hai suy từ số đã làm tròn: 1,60 + 0,43 = 2,03 đúng mức đổi in ở ô số.
-  assert.equal(b.title.text, "VN-Index {hot} nhờ nhóm Vin (+1,60 điểm), không kể Vin +0,43 điểm. HOSE có 180 mã tăng, 146 mã giảm.");
+  assert.equal(b.title.text, "VN-Index {hot} nhờ nhóm Vin (+1,60 điểm), không kể Vin +0,43 điểm. Toàn thị trường 306 mã giảm, 300 tăng.");
   assert.ok(b.sectors.rows.some((s) => s.group === "Họ Vin"), "bảng ngành có dòng Họ Vin");
-  assert.match(b.end.points[0], /^\*\*Nhóm Vin đỡ chỉ số:\*\* \+1,60 điểm; không kể Vin, VN-Index \+0,43 điểm\./);
+  assert.equal(b.end.verdict, "**Thị trường tăng nhẹ, bên bán nhỉnh hơn** (300 mã tăng, 306 mã giảm). Nhóm Vin đỡ chỉ số +1,60 điểm; không kể Vin, VN-Index +0,43 điểm.");
   const all = JSON.stringify(b);
   assert.ok(!/rút khỏi|rút ra|tiền ra khỏi|share_change/i.test(all), "không dùng tỷ trọng so với 20 phiên để nói tiền rút");
-  assert.match(b.end.points[2], /Tiền khớp tập trung ở \*\*Ngân hàng\*\* \(31,3% giá trị khớp toàn thị trường, giá \+0,15%\)/);
 });
 
 test("nhóm Vin không dẫn dắt: câu dẫn nêu hai mã góp nhiều nhất", () => {
   const b = R.analyze(copy());
   // VIC +1,27, CTG +0,98 (như biểu đồ) = 2,25; phần còn lại −0,22 để cộng đúng +2,03.
-  assert.equal(b.title.text, "VN-Index {hot}, VIC và CTG góp 2,25 điểm, các mã còn lại −0,22 điểm. HOSE có 180 mã tăng, 146 mã giảm.");
-  assert.match(b.end.points[0], /^\*\*VIC, CTG kéo nhiều nhất:\*\* \+2,25 điểm; các mã còn lại −0,22, VN-Index \+2,03\. 180 mã tăng, 146 mã giảm: bên mua nhỉnh hơn trên diện rộng\./);
+  assert.equal(b.title.text, "VN-Index {hot}, VIC và CTG góp 2,25 điểm, các mã còn lại −0,22 điểm. Toàn thị trường 306 mã giảm, 300 tăng.");
+  assert.match(b.end.verdict, /Chỉ số tăng nhờ vài mã lớn, đà tăng chưa lan rộng\.$/, "chỉ số tăng mà số mã giảm nhiều hơn");
+  const wide = copy(); Object.assign(wide.market.total, { up: 420, down: 190 });
+  assert.match(R.analyze(wide).end.verdict, /^\*\*Thị trường tăng nhẹ, bên mua áp đảo\*\* \(420 mã tăng, 190 mã giảm\)\. VIC, CTG kéo chỉ số nhiều nhất, \+2,25 điểm\.$/);
 });
 
 test("bảng ngành: in đủ ngành từ 1% giá trị khớp, tăng mạnh nhất trước, kèm số mã tăng / giảm", () => {
@@ -143,12 +146,13 @@ test("tác động: bướm mã kéo / đè, thác cộng dồn ra đúng mức 
 test("nhóm Vin đi ngược phần còn lại: câu dẫn, kết luận ghi rõ; độ rộng nói đúng mức chênh", () => {
   const d = copy();
   Object.assign(d.market.rows[0], { close: 1569.5, change: -3.64, pct: -0.23, up: 132, down: 338 });
+  Object.assign(d.market.total, { up: 252, down: 498 });
   Object.assign(d.board.impact, { vin: 9.63, actual: -3.64 });
   const b = R.analyze(d);
-  assert.equal(b.title.text, "VN-Index {hot}; nhóm Vin +9,63 điểm, không kể Vin −13,27 điểm. HOSE có 338 mã giảm, 132 mã tăng.");
-  assert.equal(b.end.points[0], "**Nhóm Vin giữ chỉ số:** +9,63 điểm; không kể Vin, VN-Index −13,27 điểm. 132 mã tăng, 338 mã giảm: bên bán áp đảo trên diện rộng.");
-  Object.assign(d.market.rows[0], { up: 200, down: 150 }); Object.assign(d.board.impact, { vin: 0.5 });
-  assert.match(R.analyze(d).end.points[0], /Số mã tăng \(200\) nhiều hơn mã giảm \(150\)/);
+  assert.equal(b.title.text, "VN-Index {hot}; nhóm Vin +9,63 điểm, không kể Vin −13,27 điểm. Toàn thị trường 498 mã giảm, 252 tăng.");
+  assert.equal(b.end.verdict, "**Thị trường giảm nhẹ, bên bán chiếm ưu thế** (252 mã tăng, 498 mã giảm). Nhóm Vin giữ chỉ số +9,63 điểm; không kể Vin, VN-Index −13,27 điểm.");
+  Object.assign(d.market.total, { up: 400, down: 150 }); Object.assign(d.board.impact, { vin: 0.5 });
+  assert.match(R.analyze(d).end.verdict, /Chỉ số giảm do vài mã lớn, không phải giảm diện rộng\./);
 });
 
 test("đồ thị trong phiên: nến 9h–15h có khớp, vạch tham chiếu, đỉnh và đáy có giờ", () => {
@@ -158,28 +162,30 @@ test("đồ thị trong phiên: nến 9h–15h có khớp, vạch tham chiếu, 
   assert.equal(c.highAt, "13h55"); assert.equal(c.lowAt, "13h");
   const svg = R.dayChart(c);
   for (const part of ["Cao 1.583,95 · 13h55", "Thấp 1.556,44 · 13h", ">1.571,11</text>", ">1.573,14</text>", ">9h</text>", ">14h</text>"]) assert.ok(svg.includes(part), "thiếu: " + part);
-  assert.deepEqual(b.day.stats.map((s) => s.label), ["Cao nhất", "Thấp nhất", "Biên độ", "Từ 14h tới đóng cửa"]);
-  assert.equal(b.day.stats[3].value, "−9,46 điểm");
+  assert.deepEqual(b.day.stats.map((s) => s.label), ["Biên độ", "Sau 14h", "Thỏa thuận"], "cao, thấp đã ghi trên đồ thị");
+  assert.deepEqual(b.day.stats.map((s) => s.value), ["27,51 điểm", "−9,46 điểm", "3.956 tỷ"]);
+  assert.deepEqual(b.day.breadth, { up: 300, flat: 119, down: 306, ceil: 21, floor: 13 }, "độ rộng là toàn thị trường");
+  assert.ok(R.buildHtml(b).includes('<b class="up">120</b><b class="dn">160</b>'), "từng chỉ số có số mã tăng, giảm riêng");
   assert.deepEqual(b.day.indices.map((x) => x.name), ["VN-Index", "VN30", "UPCoM-Index"]);
   assert.equal(R.sessionBars(real.today, "2026-12-24").length, 0, "nến của phiên khác không lẫn vào");
 });
 
-test("khối ngoại: số ròng HOSE như bảng theo sàn, mua và bán ròng nhiều nhất, tự doanh sau phiên", () => {
+test("khối ngoại: số ròng toàn thị trường như ô số, mua và bán ròng nhiều nhất, tự doanh sau phiên", () => {
   const b = R.analyze(copy()), x = b.foreign;
-  assert.equal(x.net, -490.1e9);
+  assert.equal(x.net, -468.1e9);
   assert.deepEqual(x.buys.map((r) => r.symbol), ["VIC", "CTG", "HPG"]);
   assert.deepEqual(x.sells.map((r) => r.symbol), ["FPT", "VPB"]);
   near(x.prop, -67.9e9, 1);
-  assert.equal(b.kpis[3].value, "−490 tỷ");
+  assert.equal(b.kpis[3].value, "−468 tỷ");
   const html = R.buildHtml(b);
-  assert.ok(html.includes("Tự doanh HOSE bán ròng 68 tỷ (công bố sau phiên)."));
-  assert.match(b.end.points[2], /^\*\*Khối ngoại bán ròng 490 tỷ\*\* trong khi chỉ số tăng; mua nhiều nhất VIC \(\+37 tỷ\), bán nhiều nhất FPT \(−120 tỷ\)\./);
+  assert.ok(html.includes('khối ngoại <b class="dn">−468 tỷ</b> · tự doanh <b class="dn">−68 tỷ</b>'));
+  assert.equal(b.end.highlights[2], "**Khối ngoại bán ròng** 468 tỷ, phiên trước mua ròng; nhiều nhất FPT −120 tỷ.");
   assert.deepEqual(x.flows.foreign.map((r) => r.date), ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"]);
   const svg = R.netBars(x.flows.foreign);
   assert.equal((svg.match(/fill="#027a48"/g) || []).length, 2, "2 phiên mua ròng: cột xanh");
   assert.equal((svg.match(/fill="#b42318"/g) || []).length, 3, "3 phiên bán ròng: cột đỏ quay xuống");
   assert.ok(svg.includes(">−758</text>") && svg.includes(">25/12</text>"));
-  assert.ok(html.includes("Khối ngoại ròng HOSE, tỷ") && html.includes("Tự doanh ròng HOSE, tỷ"));
+  assert.ok(html.includes("<h3>Khối ngoại ròng, tỷ</h3>") && html.includes("<h3>Tự doanh ròng, tỷ</h3>"));
   assert.equal(R.netBars([]), "");
   const live = copy(); live.story.live = true;
   assert.equal(R.analyze(live).foreign.prop, null, "trong phiên chưa có tự doanh của phiên");
@@ -188,28 +194,55 @@ test("khối ngoại: số ròng HOSE như bảng theo sàn, mua và bán ròng 
 test("mốc cần theo dõi: kháng cự, hiện tại, hỗ trợ kèm khoảng cách và căn cứ; lịch 7 ngày", () => {
   const n = R.analyze(copy()).next;
   assert.equal(n.title, "Mốc cần theo dõi phiên 28/12");
-  assert.deepEqual(n.rows.map((r) => r.name), ["Kháng cự 2", "Kháng cự 1", "Đóng cửa", "Hỗ trợ 1", "Hỗ trợ 2"]);
-  assert.deepEqual(n.rows.map((r) => r.v), [1597.47, 1583.95, 1573.14, 1556.44, n.rows[4].v]);
-  near(n.rows[1].dist, (1583.95 / 1573.14 - 1) * 100, 1e-9);
-  assert.equal(n.rows[2].dist, null);
-  assert.equal(n.rows[4].from, "mốc tròn để ước lượng");
+  assert.deepEqual(n.rows.map((r) => r.name), ["Kháng cự 3", "Kháng cự 2", "Kháng cự 1", "Đóng cửa", "Hỗ trợ 1", "Hỗ trợ 2"]);
+  assert.deepEqual(n.rows.map((r) => r.v), [1690.37, 1643.57, 1583.95, 1573.14, 1556.44, 1550]);
+  near(n.rows[2].dist, (1583.95 / 1573.14 - 1) * 100, 1e-9);
+  assert.equal(n.rows[3].dist, null);
+  assert.equal(n.rows[5].from, "mốc tròn");
   assert.deepEqual(n.events.map((e) => `${e.day} ${e.date}`), ["Thứ Hai 2026-12-28"]);
 });
 
-test("KPI: phiên đã đóng so với phiên trước và TB20; phiên đang chạy so với cùng giờ", () => {
+test("KPI: số toàn thị trường; phiên đã đóng so với phiên trước và TB20, phiên đang chạy so với cùng giờ", () => {
   const b = R.analyze(copy());
-  assert.deepEqual(b.kpis.map((k) => k.label), ["VN-Index", "Giá trị khớp HOSE", "Tăng / giảm", "Khối ngoại HOSE"]);
-  assert.equal(b.kpis[1].note, "−12% so với phiên trước · +5% so với TB20");
-  const d = copy(); d.story.live = true; d.story.kpis[1].note = "KL khớp −8% so với cùng giờ phiên trước";
+  assert.deepEqual(b.kpis.map((k) => k.label), ["VN-Index", "Khớp toàn thị trường", "Mã tăng / giảm", "Khối ngoại"]);
+  assert.deepEqual(b.kpis.slice(1, 3).map((k) => k.value), ["9.427 tỷ", "300 / 306"]);
+  assert.equal(b.kpis[1].note, "KL −5% so phiên trước · +16% so TB20");
+  const d = copy(); d.story.live = true; Object.assign(d.liquidity, { live: true, until: "13h30", minute: 180, now: 331e6, same: 261.7e6, average_same: 267.5e6, pct: 26.4, pct_avg: 23.7 });
+  for (const k of ["today"]) d.liquidity[k] = d.liquidity[k].slice(0, 12);
   const live = R.analyze(d), html = R.buildHtml(live);
-  // Nhịp khối lượng tính từ chính bộ nến của đồ thị lũy kế (1,5e8 / 1,8e8), không lấy chữ của server.
-  assert.equal(live.kpis[1].note, "KL −17% so với cùng giờ phiên trước");
-  assert.ok(html.includes("Tạm tính lúc 15:12") && html.includes("tạm tính lúc 15:12"));
-  assert.equal(live.next.rows[2].name, "Hiện tại");
-  const noBars = copy(); noBars.story.live = true; noBars.story.kpis[1].note = "KL khớp −8% so với cùng giờ phiên trước"; noBars.days5 = null;
-  assert.equal(R.analyze(noBars).kpis[1].note, "KL −8% so với cùng giờ phiên trước", "thiếu nến thì dùng số của server");
+  assert.equal(live.kpis[1].note, "KL +26% so với cùng giờ phiên trước");
+  assert.ok(html.includes("Tạm tính lúc 15:12"));
+  assert.ok(html.includes("triệu CP tới 13h30") && html.includes('<b class="up">+26%</b> so với cùng giờ 24/12'));
+  assert.equal(live.next.rows[3].name, "Hiện tại");
+  assert.match(live.end.highlights[1], /^\*\*Thanh khoản cao nổi bật:\*\* 331,0 triệu CP tới 13h30, \+24% so với TB 5 phiên;/);
+  const old = copy(); old.story.live = true; old.liquidity.session = "2026-12-24";
+  assert.equal(R.analyze(old).flow, null, "thanh khoản của phiên khác thì bỏ, không ghép vào ảnh"); assert.equal(R.analyze(old).kpis[1].note, "");
   const lunch = copy(); lunch.story.live = true; lunch.market.rows[0].time = "12:09";
   assert.ok(R.buildHtml(R.analyze(lunch)).includes("Hết phiên sáng · 12:09"));
+});
+
+test("kết luận: điểm nhấn có giờ tiền vào, ra, thanh khoản, khối ngoại, tin; hành động theo mốc và MA", () => {
+  const b = R.analyze(copy()), { highlights: h, actions: a } = b.end;
+  assert.equal(h[0], "**Tiền lớn** ra mạnh nhất 11h–11h30 (54,3 triệu CP, gấp 1,6 lần thường lệ, VN-Index −5,18); vào mạnh nhất 13h–13h30 (91,2 triệu CP, gấp 1,2 lần thường lệ, VN-Index +16,54).");
+  assert.equal(h[1], "**Thanh khoản cao hơn thường lệ:** 550,3 triệu CP, +16% so với TB20; nhiều nhất ở Ngân hàng (31,3%).");
+  assert.match(h[3], /^\*\*Tin:\*\* /);
+  assert.deepEqual(a.map((x) => x.when), ["Phiên tới", "Ngắn hạn", "Trung hạn", "Dài hạn"]);
+  assert.match(a[0].text, /^Thủng \[-1\.556,44-\]: .+ mốc kế 1\.550\. Vượt \[\+1\.583,95\+\]/);
+  assert.match(a[1].text, /^Dưới MA20 \(1\.643,57\) 4,3%, xu hướng giảm/); assert.match(a[2].text, /^Dưới MA50 .+ 18% mã HOSE trên MA50/); assert.match(a[3].text, /^Dưới MA200 .+ P\/E 9,9/);
+  // Trên các MA thì lời đổi theo; thiếu MA thì bỏ dòng, không đoán
+  const d = copy(); Object.assign(d.story.technical, { ma20: 1500, ma50: 1480, ma200: null }); d.liquidity.surges = { in: null, out: null }; d.news = [];
+  const up = R.analyze(d).end;
+  assert.deepEqual(up.actions.map((x) => x.text.slice(0, 8)), ["Thủng [-", "Trên MA2", "Trên MA5"]);
+  assert.equal(up.highlights[0], "**Tiền lớn:** không có khung giờ nào khối lượng tăng vọt kèm chỉ số đổi rõ."); assert.equal(up.highlights.length, 3);
+  const turn = copy(); Object.assign(turn.market.total, { foreign: 120e9 }); turn.depth.foreign.forEach((x) => { x.net = -100e9; });
+  assert.match(R.analyze(turn).end.highlights[2], /^\*\*Khối ngoại ngưng bán:\*\* mua ròng 120 tỷ sau từ 4 phiên bán ròng liên tiếp/);
+  Object.assign(turn.market.total, { foreign: -120e9 });
+  assert.match(R.analyze(turn).end.highlights[2], /^\*\*Khối ngoại chưa ngưng bán:\*\* bán ròng 120 tỷ, phiên thứ 5 trở lên liên tiếp/);
+});
+
+test("nhận định: phiên đi ngang mà khối lượng lớn không gọi là giá lên có khối lượng đi cùng", () => {
+  const d = copy(); Object.assign(d.market.rows[0], { change: 0.17, pct: 0.01 }); d.market.total.volume = 900e6;
+  assert.match(R.analyze(d).end.verdict, /^\*\*Thị trường đi ngang, bên bán nhỉnh hơn\*\* \(300 mã tăng, 306 mã giảm\), khối lượng lớn mà chỉ số không đi xa\./);
 });
 
 test("ảnh không ghi nguồn; có logo khi được truyền vào; chữ được escape", () => {
@@ -226,7 +259,7 @@ test("ảnh không ghi nguồn; có logo khi được truyền vào; chữ đư�
 });
 
 test("thiếu nguồn nào thì bỏ phần đó, không vỡ ảnh", () => {
-  for (const gone of ["market", "board", "depth", "mood", "today", "days5", "events", "news"]) {
+  for (const gone of ["market", "liquidity", "board", "depth", "mood", "today", "events", "news"]) {
     const html = R.buildHtml(R.analyze({ ...copy(), [gone]: null }));
     assert.ok(html.includes("không phải khuyến nghị mua bán") && html.includes("BẢN TIN VNINDEX TRONG NGÀY"), gone);
     assert.ok(!/undefined|NaN|\{hot\}/.test(html), gone);
@@ -253,27 +286,21 @@ test("tin: chỉ trong khung giờ của phiên, ưu tiên tin thị trường, 
   assert.ok(!R.pickNews([gold], w).length, "bài giá vàng không vào tin chứng khoán dù có chữ Fed");
 });
 
-// Nến 5 phút giả của hai phiên: đầu nến (unix giây, UTC) theo giờ Việt Nam, như VNDirect.
+// Đầu nến (unix giây, UTC) theo giờ Việt Nam, như VNDirect.
 const at = (iso, hm) => Date.parse(`${iso}T${hm}:00+07:00`) / 1000;
-const bar = (iso, hm, volume, close = 1580) => ({ time: at(iso, hm), open: close, high: close, low: close, close, volume });
 
-test("nhịp khối lượng: chỉ cộng nến đã đóng, so với phiên trước tới cùng giờ, giống volume_pace của server", () => {
-  const xs = [bar("2026-12-24", "09:15", 100), bar("2026-12-24", "09:20", 100), bar("2026-12-24", "09:25", 100),
-    bar("2026-12-25", "09:15", 90), bar("2026-12-25", "09:20", 90), bar("2026-12-25", "09:25", 500)];
-  // Nến 9h25 đóng lúc 9h30: lúc 9h29 chưa tính, lúc 9h31 thì tính.
-  const open = R.paceFacts(xs, "2026-12-25", at("2026-12-25", "09:29"));
-  assert.equal(open.now, 180); assert.equal(open.same, 200); near(open.pct, -10, 1e-9);
-  assert.equal(open.upTo, "9h25"); assert.equal(open.full, false);
-  const closed = R.paceFacts(xs, "2026-12-25", at("2026-12-25", "09:31"));
-  assert.equal(closed.now, 680); assert.equal(closed.same, 300);
-  assert.deepEqual(R.paceFacts(xs, "2026-12-25"), closed, "không có giờ cắt thì coi mọi nến đã đóng");
-  assert.equal(R.paceFacts(xs, "2026-12-25", at("2026-12-25", "09:16")), null, "chưa có nến nào đóng");
-  assert.equal(R.paceFacts(xs.slice(3), "2026-12-25"), null, "không có phiên trước");
-  const day = R.paceFacts(real.days5, "2026-12-25");
-  assert.equal(day.full, true); assert.equal(day.prev, "2026-12-24"); near(day.pct, -16.67, 0.01);
-  assert.equal(day.today.at(-1).v, day.now); assert.ok(day.today.every((p, i, a) => !i || p.v >= a[i - 1].v), "đường lũy kế không đi xuống");
-  const svg = R.paceChart(day);
-  assert.ok(svg.includes("<path") && svg.includes(">9h</text>"));
+test("thanh khoản: chỉ còn đồ thị đường ba phiên, khung giờ tiền vào, ra; không còn biểu đồ tròn", () => {
+  const b = R.analyze(copy()), html = R.buildHtml(b), svg = R.paceChart(b.flow);
+  assert.equal((svg.match(/fill="none"/g) || []).length, 3, "ba đường: phiên này, phiên trước, bình quân");
+  assert.equal((svg.match(/stroke-dasharray/g) || []).length, 1, "chỉ đường bình quân đứt nét");
+  assert.equal((svg.match(/<rect/g) || []).length, 2, "hai khung giờ tiền vào, ra"); assert.ok(svg.includes(">13h</text>") && svg.includes(">15h</text>"));
+  assert.ok(!svg.includes("<circle cx") || (svg.match(/<circle/g) || []).length === 1, "hết phiên thì không có chấm cùng giờ của phiên trước");
+  assert.equal((R.paceChart({ ...b.flow, live: true, minute: 180, today: b.flow.today.slice(0, 12) }).match(/<circle/g) || []).length, 2);
+  for (const part of ["25/12 <b>550,3</b>", "24/12 <b>577,9</b>", "TB 5 phiên <b>529,4</b>", "13h–13h30", "11h–11h30", '<b class="dn">−5%</b> so với phiên 24/12']) assert.ok(html.includes(part), "thiếu: " + part);
+  assert.ok(!html.includes("Ngành khác") && !("share" in b.flow));
+  assert.equal(R.paceChart(null), ""); assert.equal(R.paceChart({ today: [] }), "");
+  const calm = copy(); calm.liquidity.surges = { in: null, out: null };
+  assert.ok(R.buildHtml(R.analyze(calm)).includes("không có"));
 });
 
 test("đồ thị phiên: một thời điểm cho cả ảnh, cắt nến theo giờ ô VN-Index và nối giá ô số vào cuối", () => {
@@ -299,25 +326,12 @@ test("khối ngoại và tự doanh: cùng các phiên, thiếu số thì ghi ch
   assert.equal(R.alignFlows(many, [], "2026-12-14").foreign.length, 10, "chỉ 10 phiên gần nhất");
 });
 
-test("tỷ trọng ngành: số in giống trang chủ, phần còn lại để tổng đúng 100,0; bảng ngành và kết luận dùng cùng số", () => {
-  const d = copy();
-  d.board.sectors = [["Ngân hàng", 27.14], ["Bất động sản", 16.14], ["Chứng khoán", 10.14], ["Thép", 7.74], ["Họ Vin", 4.04], ["Dầu khí", 3.1], ["Bán lẻ", 31.7]]
-    .map(([group, share], i) => ({ group, share, pct: [0.15, -1, 0.5, 1.2, 0.17, 0.8, 0.4][i], foreign: null, share_change: null }));
-  const b = R.analyze(d), s = b.flow.share;
-  assert.deepEqual(s.top.map((x) => [x.group, x.shown]), [["Bán lẻ", 31.7], ["Ngân hàng", 27.1], ["Bất động sản", 16.1], ["Chứng khoán", 10.1], ["Thép", 7.7]]);
-  assert.equal(s.used, 92.7); assert.equal(s.restShown, 7.3);
-  assert.equal(Math.round((s.used + s.restShown) * 10) / 10, 100);
-  const bank = b.sectors.rows.find((x) => x.group === "Ngân hàng");
-  assert.equal(bank.share, 27.1, "bảng ngành in đúng số của biểu đồ tròn");
-  const svg = R.donut([{ value: 70, color: "#2c4a9e" }, { value: 30, color: "#cfd3da" }], { top: "92,7%", sub: "5 ngành" });
-  assert.equal((svg.match(/<path/g) || []).length, 2); assert.ok(svg.includes(">92,7%</text>"));
-});
-
 test("mã ngoài HOSE trong danh sách khối ngoại có ghi sàn", () => {
   const d = copy();
   d.board.lists[0].items[0].ticker = "UPCOM:ACV"; d.board.lists[0].items[0].symbol = "ACV";
   const b = R.analyze(d), html = R.buildHtml(b);
   assert.equal(b.foreign.buys[0].exch, "UPCOM");
-  assert.match(b.end.points[2], /mua nhiều nhất ACV \(UPCoM\) \(\+37 tỷ\)/);
+  d.market.total.foreign = 200e9;
+  assert.match(R.analyze(d).end.highlights[2], /nhiều nhất ACV \(UPCoM\) \+37 tỷ/);
   assert.ok(html.includes("ACV<small>UPCoM</small>"));
 });

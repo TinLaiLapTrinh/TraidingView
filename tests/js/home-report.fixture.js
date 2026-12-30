@@ -1,27 +1,40 @@
 /* Số thật phiên 25/12/2026 (rút gọn) cho test ảnh bản tin "BẢN TIN VNINDEX TRONG NGÀY": nến 5 phút, các sàn, mã tác động, ngành,
- * khối ngoại, Basis, tâm lý, tin. Bản đồ và danh sách khối ngoại rút gọn còn vài mã (giá, % thật của phiên). */
+ * khối ngoại, Basis, tâm lý, tin, thanh khoản lũy kế toàn thị trường (HOSE + UPCoM), mốc kỹ thuật. Bản đồ và danh sách khối ngoại rút gọn còn vài mã (giá, % thật của phiên). */
 const t = (iso) => Date.parse(iso) / 1000;
 const LAST = ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"].map(t);
 const at = (d, h, m = 0) => LAST[d] + (h - 7) * 3600 + m * 60;
 const bar = (time, open, high, low, close, volume = 1e7) => ({ time, open, high, low, close, volume });
 const today = [bar(at(4, 9), 1560.94, 1560.94, 1540, 1560.94, 0), bar(at(4, 9, 15), 1571, 1577.5, 1570, 1577), ...[1572, 1570, 1568, 1569, 1567, 1565, 1562, 1561].map((c, i) => bar(at(4, 9, 30 + i * 15), c, c + 1, c - 1, c)),
   bar(at(4, 13), 1557.2, 1561.4, 1556.44, 1560.4), bar(at(4, 13, 30), 1572, 1578, 1571, 1577.6), bar(at(4, 13, 55), 1582.5, 1583.95, 1581.8, 1582.6), bar(at(4, 14), 1582.2, 1582.9, 1579.9, 1580.2), bar(at(4, 14, 25), 1575.4, 1576.5, 1574.4, 1574.4), bar(at(4, 14, 45), 1573.7, 1573.7, 1573.1, 1573.14)];
-const days5 = [[1647.97, 1606.57], [1623.32, 1593.94], [1619.31, 1597.58], [1597.47, 1566.08]].flatMap(([h, l], d) => [bar(at(d, 10), (h + l) / 2, h, l, h), bar(at(d, 14), h, h, l, l)])
-  // Phiên 24/12 thêm 16 nến 9h15–10h30 giá giữa vùng (không đổi đỉnh, đáy): cả phiên 1,8e8 cp, phiên 25/12 1,5e8 cp -> KL −16,7%.
-  .concat(Array.from({ length: 16 }, (_, i) => bar(at(3, 9, 15 + i * 5), 1580, 1580, 1580, 1580)))
-  .concat(today);
-
 const story = {
   session: "2026-12-25", live: false, time: "15:12", price: 1573.14, headline: "VN-Index tăng 2,0 điểm (+0,13%), 180 mã tăng so với 146 mã giảm",
-  kpis: [{ label: "VN-Index", value: "1.573,14", note: "+2,03 điểm (+0,13%)", tone: "up" }, { label: "Khớp lệnh HOSE", value: "9.126 tỷ", note: "−12% so với 10.426 tỷ phiên trước", tone: "" }],
+  kpis: [{ label: "VN-Index", value: "1.573,14", note: "+2,03 điểm (+0,13%)", tone: "up" }, { label: "Khớp toàn thị trường", value: "9.427 tỷ", note: "KL −5% so với phiên trước", tone: "" }],
   cards: [{ title: "Khối ngoại bán ròng lớn", value: "−490 tỷ", text: "Bằng khoảng 5% giá trị khớp lệnh HOSE.", tone: "down" }], not_because: [], counter: "",
-  outlook: { a: 1556.44, a_from: "đáy 20 phiên, ngày 25/12", c: 1643.57, c_from: "trung bình 20 phiên (MA20)", ma20: 1643.57, price: 1573.14, scenarios: [], signals: [{ if: "đóng cửa dưới 1.556,44", then: "x" }, { if: "chỉ số hồi mà khớp lệnh HOSE dưới 8.730 tỷ (bình quân 20 phiên)", then: "y" }] },
+  // technicals() của server trên nến tới 25/12/2026
+  technical: { ma20: 1643.57, ma50: 1690.37, ma200: 1765.95, high20: { v: 1689.23, date: "2026-12-02" }, low20: { v: 1556.44, date: "2026-12-25" },
+    high52w: { v: 1933.11, date: "2026-05-19" }, low52w: { v: 1556.44, date: "2026-12-25" },
+    days: [["2026-12-25", 1583.95, 1556.44], ["2026-12-24", 1597.47, 1566.05], ["2026-12-23", 1619.31, 1597.58], ["2026-12-22", 1623.32, 1593.94], ["2026-12-21", 1647.97, 1606.57], ["2026-12-18", 1658.32, 1611.72]]
+      .map(([date, high, low]) => ({ date, high, low })) },
 };
 const market = { rows: [
-  { code: "VNINDEX", name: "VN-Index", date: "2026-12-25", close: 1573.14, change: 2.03, pct: 0.129, high: 1583.95, low: 1556.44, match: 9126.2e9, deal: 1520.4e9, up: 180, down: 146, flat: 49, ceil: 9, floor: 4, foreign: -490.1e9 },
-  { code: "VN30", name: "VN30", date: "2026-12-25", close: 1667.97, change: 2.31, pct: 0.139, high: 1676.2, low: 1650.1, match: 4810.5e9, deal: 900e9, up: 14, down: 13, flat: 3, ceil: null, floor: null, foreign: null },
-  { code: "UPCOM", name: "UPCoM-Index", date: "2026-12-25", close: 119.49, change: -0.72, pct: -0.599, high: 120.3, low: 119.2, match: 301.2e9, deal: 50e9, up: 120, down: 160, flat: 70, ceil: 12, floor: 9, foreign: 22e9 },
-] };
+  { code: "VNINDEX", name: "VN-Index", date: "2026-12-25", close: 1573.14, change: 2.03, pct: 0.129, high: 1583.95, low: 1556.44, match: 9126.2e9, deal: 3906.2e9, volume: 504435720, up: 180, down: 146, flat: 49, ceil: 9, floor: 4, foreign: -490.1e9 },
+  { code: "VN30", name: "VN30", date: "2026-12-25", close: 1667.97, change: 2.31, pct: 0.139, high: 1676.2, low: 1650.1, match: 4810.5e9, deal: 900e9, volume: 160e6, up: 14, down: 13, flat: 3, ceil: null, floor: null, foreign: null },
+  { code: "UPCOM", name: "UPCoM-Index", date: "2026-12-25", close: 119.49, change: -0.72, pct: -0.599, high: 120.3, low: 119.2, match: 301.2e9, deal: 50e9, volume: 45820100, up: 120, down: 160, flat: 70, ceil: 12, floor: 9, foreign: 22e9 },
+],
+  // whole_market() của server: HOSE + UPCoM (HNX đã ngừng, VN30 nằm trong HOSE nên không cộng)
+  total: { date: "2026-12-25", exchanges: ["HOSE", "UPCOM"], match: 9427.4e9, deal: 3956.2e9, volume: 550255820, up: 300, flat: 119, down: 306, ceil: 21, floor: 13, foreign: -468.1e9,
+    prev: { date: "2026-12-24", volume: 577875116, match: 10426e9 }, avg_volume: 474.2e6 },
+};
+// /api/home/liquidity phiên 25/12/2026, thưa còn 15 phút một điểm (triệu cp, phút giao dịch bỏ nghỉ trưa)
+const mil = (xs) => xs.map((x) => x * 1e6);
+const liquidity = {
+  session: "2026-12-25", live: false, prev: "2026-12-24", avg_sessions: 5, until: "15h", minute: 270, minutes: Array.from({ length: 18 }, (_, i) => (i + 1) * 15),
+  today: mil([5.3, 51.6, 78.1, 97.5, 118.3, 137.9, 158.4, 185.5, 208.9, 239.8, 284, 331, 358.8, 414.9, 447.8, 489.4, 491.6, 550.3]),
+  before: mil([1.5, 29.1, 57.6, 76.7, 95.9, 113.3, 131.9, 152.4, 174.2, 194.9, 230.7, 261.7, 291.5, 326.2, 400.8, 494.3, 495.8, 577.9]),
+  average: mil([2.7, 36.5, 63.2, 87.3, 107.3, 126.9, 145.1, 161.1, 176.8, 194.3, 234, 267.5, 305.8, 350.2, 395.1, 463.1, 464.3, 529.4]),
+  now: 550255820, same: 577875116, average_same: 529354423, total: 577875116, pct: -4.8, pct_avg: 3.9,
+  surges: { in: { from: "13h", to: "13h30", minutes: [150, 180], volume: 91235657, ratio: 1.2, points: 16.54, pct: 1.06 }, out: { from: "11h", to: "11h30", minutes: [120, 150], volume: 54281586, ratio: 1.6, points: -5.18, pct: -0.33 } },
+};
 const im = (symbol, pct, points) => ({ symbol, pct, points });
 const it = (symbol, cap, pct, tone = pct > 0 ? "up" : pct < 0 ? "down" : "flat") => ({ symbol, cap, pct, tone, match: 1e10, price: 10000 });
 const sec = (group, pct, share, foreign) => ({ group, pct, share, foreign, share_change: null });
@@ -74,4 +87,4 @@ const news = [
   item("2026-12-23", "10:00", "CafeF", "Chứng khoán", "VN-Index lấy lại mốc 1.600 điểm nhờ nhóm ngân hàng"), // trước khung giờ của phiên 25/12
 ];
 const events = [{ date: "2026-12-28", text: "299 cổ phiếu HNX bắt đầu giao dịch ở HOSE; HNX-Index ngừng tính" }];
-module.exports = { story, market, board, depth, mood, today, days5, events, news };
+module.exports = { story, market, liquidity, board, depth, mood, today, events, news };
