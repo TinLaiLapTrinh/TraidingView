@@ -17,7 +17,7 @@ PAGES = {  # đường dẫn: tên mục được tô trong danh mục bên trá
     "/tin-hieu": "Tín hiệu",
     "/rrg": "RRG ngành",
     "/hang-hoa": "Hàng hóa",
-    "/lai-suat": "Lãi suất",
+    "/lai-suat": "Lãi suất và tỷ giá",
     "/quan-ly-danh-muc": "Quản lý danh mục",
     "/tin-tuc": "Tin tức",
 }

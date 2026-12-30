@@ -26,7 +26,14 @@ function squarify(items, x, y, w, h) {
   }
   return out;
 }
-if (typeof module !== "undefined") module.exports = { squarify };
+
+/* Cột ngang của biểu đồ ngành: vạch 0 (`zero`) và từng cột (left, width) theo % bề rộng vẽ; mọi giá trị cùng một thang. */
+function barScale(values) {
+  const lo = Math.min(0, ...values), hi = Math.max(0, ...values), span = hi - lo || 1;
+  const zero = ((0 - lo) / span) * 100;
+  return { zero, bars: values.map((v) => { const width = (Math.abs(v) / span) * 100; return { left: v < 0 ? zero - width : zero, width }; }) };
+}
+if (typeof module !== "undefined") module.exports = { squarify, barScale };
 
 if (typeof document !== "undefined") (function () {
   "use strict";
@@ -145,15 +152,12 @@ if (typeof document !== "undefined") (function () {
 
   /* ---------- Tiêu đề, ô số (phần phân tích và kịch bản phiên tới chỉ có trong ảnh bản tin) ---------- */
   block("story", {
-    fast: 10, path: () => "home/story", targets: ["hm-kpis"],
+    fast: 10, path: () => "home/story", targets: ["hm-title"],
     render(d) {
       trading = d.live || isTradingClock();
       $("hm-title").textContent = d.headline;
       $("hm-stamp").innerHTML = d.live
         ? `<span class="hm-live">Đang giao dịch</span> · ${esc(d.time)} ${dm(d.session)}` : `Phiên ${esc(d.session.split("-").reverse().join("/"))} · đã đóng cửa`;
-      $("hm-kpis").innerHTML = d.kpis.map((k) => `<div class="hm-kpi"><span class="l">${esc(k.label)}</span>
-        <b class="v ${esc(k.tone)}">${esc(k.value)}</b><span class="n" title="${esc(k.note)}">${esc(k.note)}</span>${k.basis ? basisBox(k.basis) : ""}</div>`).join("");
-      $("hm-kpis").removeAttribute("aria-busy");
     },
   });
   /* Ô vuông Basis cạnh VN30: VN30F1M − VN30 tại nến 5 phút chung mới nhất; dương xanh, âm đỏ (người dùng yêu cầu 28/12/2026). */
@@ -168,27 +172,85 @@ if (typeof document !== "undefined") (function () {
     return p.getDay() % 6 !== 0 && m >= 525 && m < 930;
   }
 
-  /* ---------- Từng sàn ---------- */
+  /* ---------- Dải chỉ số đầu trang ---------- */
+  /* Mỗi chỉ số một ô ba dòng: điểm và mức đổi; số mã tăng, đứng, giảm trên một thanh; giá trị khớp, thỏa thuận, khối ngoại. Ô cuối cộng các
+   * sàn (thay bảng Thống kê theo sàn và hai ô Khớp lệnh, Mã tăng / giảm, người dùng yêu cầu 29/12/2026). */
+  const wide = (r) => {
+    const all = r.up + r.flat + r.down || 1, limits = isNum(r.ceil) ? `, trong đó ${r.ceil} trần, ${r.floor} sàn` : "";
+    return `<div class="w" title="${n(r.up)} mã tăng, ${n(r.flat)} đứng giá, ${n(r.down)} giảm${limits}"><span><b class="up">${n(r.up)}</b>${isNum(r.ceil) ? ` <small class="ceil">${r.ceil}</small>` : ""}</span>
+      <span class="hm-split" aria-hidden="true"><i class="u" style="flex:${r.up / all}"></i><i class="f" style="flex:${r.flat / all}"></i><i class="d" style="flex:${r.down / all}"></i></span>
+      <span>${isNum(r.floor) ? `<small class="floor">${r.floor}</small> ` : ""}<b class="down">${n(r.down)}</b></span></div>`;
+  };
+  const money = (r, first = `<span title="Giá trị khớp lệnh">Khớp <b>${bn(r.match)}</b></span>`) => `<div class="m">${first}<span title="Giá trị giao dịch thỏa thuận">TT <b>${bn(r.deal)}</b></span>
+    ${isNum(r.foreign) ? `<span title="Khối ngoại mua trừ bán">Ngoại <b class="${cls(r.foreign)}">${sbn(r.foreign)}</b></span>` : ""}</div>`;
+  function drawTop() {
+    const d = blocks.market && blocks.market.data, liq = blocks.liquidity && blocks.liquidity.data;
+    if (!d) return;
+    const index = (r) => `<div class="hm-kpi"><div class="h"><a class="l" href="${url(r.ticker)}" target="_blank" rel="noopener">${esc(r.name)}</a>${r.date !== d.session ? `<small class="muted">${dm(r.date)}</small>` : ""}
+      <b class="v ${cls(r.change)}" title="Cao ${n(r.high, 2)} · Thấp ${n(r.low, 2)}">${n(r.close, 2)}</b><span class="n ${cls(r.change)}">${s(r.change, 2)} (${pct(r.pct)})</span>${r.code === "VN30" && d.basis ? basisBox(d.basis) : ""}</div>
+      ${wide(r)}${money(r)}</div>`;
+    const t = d.total, pace = liq && liq.session === t.date && isNum(liq.pct) ? `<span class="n" title="Khối lượng khớp tới ${esc(liq.until)} so với phiên ${dm(liq.prev)} tới cùng giờ">KL ${s(liq.pct, 0)}%</span>` : "";
+    $("hm-kpis").innerHTML = d.rows.map(index).join("") + `<div class="hm-kpi"><div class="h"><span class="l" title="${esc(t.exchanges.map((x) => (x === "UPCOM" ? "UPCoM" : x)).join(" + "))}">Toàn thị trường</span>
+      <b class="v">${bn(t.match)}</b>${pace}</div>${wide(t)}${money(t, `<span title="Khối lượng khớp lệnh">KL <b>${n(t.volume / 1e6)} triệu CP</b></span>`)}</div>`;
+    $("hm-kpis").removeAttribute("aria-busy");
+  }
   block("market", {
-    fast: 10, path: () => "home/market", targets: ["hm-floor-note"],
+    fast: 10, path: () => "home/market", targets: ["hm-kpis"],
     render(d) {
-      $("hm-floors").innerHTML = d.rows.map((r) => {
-        const total = r.up + r.flat + r.down || 1;
-        const old = r.date !== d.session ? ` <span class="muted">(${dm(r.date)})</span>` : "";
-        return `<tr><td><a href="${url(r.ticker)}" target="_blank" rel="noopener">${esc(r.name)}</a> <span class="muted">${r.code === "VN30" ? "" : esc(r.exchange)}</span>${old}</td>
-          <td class="num ${cls(r.change)}">${n(r.close, 2)}</td><td class="num ${cls(r.change)}">${s(r.change, 2)}</td><td class="num ${cls(r.change)}">${pct(r.pct)}</td>
-          <td class="num">${n(r.high, 2)} / ${n(r.low, 2)}</td><td class="num">${bn(r.match)}</td><td class="num">${bn(r.deal)}</td>
-          <td><div class="cnt"><span><span class="up">${n(r.up)}</span> · <span class="flat">${n(r.flat)}</span> · <span class="down">${n(r.down)}</span></span>
-            <span class="hm-split" aria-hidden="true"><i class="u" style="flex:${r.up / total}"></i><i class="f" style="flex:${r.flat / total}"></i><i class="d" style="flex:${r.down / total}"></i></span></div></td>
-          <td class="num">${r.ceil === null ? "—" : `<span class="ceil">${r.ceil}</span> / <span class="floor">${r.floor}</span>`}</td>
-          <td class="num ${cls(r.foreign)}">${sbn(r.foreign)}</td></tr>`;
-      }).join("");
-      // Chỉ giữ cảnh báo số cũ; các dòng giải thích (HNX chuyển sang HOSE...) người dùng bỏ 28/12/2026 cho gọn
+      drawTop();
       $("hm-floor-note").hidden = !d.stale;
       $("hm-floor-note").textContent = d.stale ? "Nguồn đang lỗi, đây là số lần lấy trước." : "";
-      reveal(["hm-floors"]);
     },
   });
+
+  /* ---------- Thanh khoản trong ngày ---------- */
+  /* Khối lượng khớp cộng dồn toàn thị trường: phiên này, phiên trước, bình quân 5 phiên trước, trên cùng một trục giờ. Đường phiên này nằm trên
+   * đường phiên trước là tiền vào nhiều hơn. Rê chuột thì chú thích hiện số tại giờ đó. */
+  let liqChart = null, liqLines = null, liqData = null, liqDrawn = "";
+  const LIQ = [["today", "--liq-now"], ["before", "--liq-was"], ["average", "--liq-avg"]];
+  const liqTime = (d, m) => Date.parse(d.session + "T09:00:00Z") / 1000 + (m + (m > 150 ? 90 : 0)) * 60; // giờ Việt Nam viết như UTC cho thư viện; bỏ nghỉ trưa
+  function liqLegend(i) {
+    const d = liqData, last = d.today.length - 1, at = i === null ? last : i, m = d.minutes[at];
+    const hm = new Date(liqTime(d, m) * 1000).toISOString().slice(11, 16).replace(":", "h");
+    const names = { today: dm(d.session), before: dm(d.prev), average: `TB ${d.avg_sessions} phiên` };
+    $("hm-liq-legend").innerHTML = `<em class="at">${hm}</em>` + LIQ.map(([k, color]) => `<span><i style="background:var(${color})"></i>${names[k]}<b>${isNum(d[k][at]) ? n(d[k][at] / 1e6, 1) : "—"}</b></span>`).join("");
+  }
+  function drawLiquidity(d) {
+    liqData = d;
+    drawTop();
+    const same = d.live ? `cùng giờ ${dm(d.prev)}` : `phiên ${dm(d.prev)}`;
+    $("hm-liq-pct").innerHTML = `<b class="${cls(d.pct)}">${s(d.pct, 0)}%</b> so với ${same}`;
+    $("hm-liq-pct").title = `${s(d.pct_avg, 0)}% so với bình quân ${d.avg_sessions} phiên trước${d.live ? " tới cùng giờ" : ""}`;
+    const kind = [d.session, Theme.light].join();
+    if (!liqChart || kind !== liqDrawn) {
+      if (liqChart) liqChart.remove();
+      $("hm-liq").innerHTML = "";
+      const L = LightweightCharts, c = Theme.chart;
+      liqChart = L.createChart($("hm-liq"), {
+        autoSize: true, layout: { background: { color: c.background }, textColor: c.text, fontSize: 12 },
+        grid: { vertLines: { visible: false }, horzLines: { color: c.grid } }, crosshair: { mode: 0 },
+        rightPriceScale: { borderColor: c.border, scaleMargins: { top: 0.06, bottom: 0 } },
+        timeScale: { borderColor: c.border, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
+        localization: { locale: "vi-VN" }, handleScroll: false, handleScale: false,
+      });
+      const base = { priceLineVisible: false, priceFormat: { type: "custom", formatter: (v) => n(v / 1e6), minMove: 1 } }, now = cssVar("--liq-now");
+      liqLines = {
+        average: liqChart.addSeries(L.LineSeries, { ...base, color: cssVar("--liq-avg"), lineWidth: 2, lineStyle: 2, lastValueVisible: false }),
+        before: liqChart.addSeries(L.LineSeries, { ...base, color: cssVar("--liq-was"), lineWidth: 2 }),
+        today: liqChart.addSeries(L.AreaSeries, { ...base, lineColor: now, lineWidth: 3, topColor: now + "38", bottomColor: now + "05" }),
+      };
+      liqChart.subscribeCrosshairMove((p) => {
+        if (!liqData) return;
+        const i = p && p.time ? liqData.minutes.findIndex((m) => liqTime(liqData, m) === p.time) : -1;
+        liqLegend(i < 0 ? null : i);
+      });
+      liqDrawn = kind;
+    }
+    for (const [k] of LIQ) liqLines[k].setData([{ time: liqTime(d, 0), value: 0 }, ...d[k].map((v, i) => ({ time: liqTime(d, d.minutes[i]), value: v }))]);
+    liqChart.timeScale().fitContent();
+    liqLegend(null);
+  }
+  block("liquidity", { fast: 15, path: () => "home/liquidity", targets: ["hm-liq"], render: drawLiquidity });
 
   /* ---------- Đồ thị trong ngày ---------- */
   let code = "VNINDEX", days = 1, chart = null, chartData = null, series = null, drawn = "";
@@ -203,9 +265,9 @@ if (typeof document !== "undefined") (function () {
   }
   pick("hm-chart-index", "code", (v) => { code = v; chartBlock.load(); });
   pick("hm-chart-days", "days", (v) => { days = +v; chartBlock.load(); });
-  addEventListener("themechange", () => { if (chartData) drawChart(chartData); if (board) drawMap(); });
+  addEventListener("themechange", () => { if (chartData) drawChart(chartData); if (liqData) drawLiquidity(liqData); if (board) drawMap(); });
 
-  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const cssVar = (name) => getComputedStyle($("home")).getPropertyValue(name).trim(); // #home: có cả màu riêng của trang (home.css)
   function drawChart(d) {
     chartData = d;
     const at = (t) => t + 7 * 3600; // thư viện vẽ theo UTC: cộng 7 giờ để ra giờ Việt Nam
@@ -251,8 +313,8 @@ if (typeof document !== "undefined") (function () {
   /* ---------- Bản đồ, mã kéo đè, ngành, danh sách ---------- */
   let board = null, mapBy = "cap", list = "gain", sectorBy = "pct", sectorAll = false, askedAgain = 0;
   const boardBlock = block("board", {
-    fast: 15, path: () => "home/board?watch=" + Watchlist.active.tickers.map((t) => t.split(":")[1]).join(","), targets: ["hm-map", "hm-impact", "hm-sectors", "hm-list", "hm-watch"],
-    render(d) { board = d; drawMap(); drawNet(d.flows); drawImpact(d.impact); drawSectors(d); drawList(); drawWatch(); },
+    fast: 15, path: () => "home/board", targets: ["hm-map", "hm-impact", "hm-sectors", "hm-list"],
+    render(d) { board = d; drawMap(); drawNet(d.flows); drawImpact(d.impact); drawSectors(d); drawList(); },
   });
   pick("hm-map-size", "size", (v) => { mapBy = v; if (board) drawMap(); });
 
@@ -292,25 +354,28 @@ if (typeof document !== "undefined") (function () {
     box.innerHTML = html || `<p class="muted">${empty}</p>`;
     box._groups = groups;
   }
-  /* Số ròng toàn HOSE trên đầu bản đồ (thay ô Khối ngoại của dải số): khối ngoại trong phiên, tự doanh phiên đã công bố. */
+  /* Số ròng toàn thị trường trên đầu bản đồ: khối ngoại trong phiên, tự doanh phiên đã công bố. */
   function drawNet(f) {
     if (!f) { $("hm-map-net").innerHTML = ""; return; }
     const run = Math.abs(f.foreign_run) > 1 ? `${f.foreign_run > 0 ? "mua" : "bán"} ròng ${Math.abs(f.foreign_run)} phiên liền` : "";
-    $("hm-map-net").innerHTML = `${isNum(f.foreign_net) ? `<span title="${esc(run || "Khối ngoại mua trừ bán, khớp lệnh HOSE")}">Ngoại ròng <b class="${cls(f.foreign_net)}">${sbn(f.foreign_net)}</b></span>` : ""}`
+    $("hm-map-net").innerHTML = `${isNum(f.foreign_net) ? `<span title="${esc(run || "Khối ngoại mua trừ bán, toàn thị trường")}">Ngoại ròng <b class="${cls(f.foreign_net)}">${sbn(f.foreign_net)}</b></span>` : ""}`
       + `${isNum(f.prop_net) ? `<span title="Tự doanh công ty chứng khoán, công bố sau phiên, gồm cả thỏa thuận">Tự doanh ${dm(f.prop_date)} <b class="${cls(f.prop_net)}">${sbn(f.prop_net)}</b></span>` : ""}`;
   }
   const tip = document.createElement("div");
   tip.className = "hm-tip"; tip.hidden = true; document.body.append(tip);
+  function showTip(e, html) {
+    tip.innerHTML = html;
+    tip.hidden = false;
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px";
+    tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
+  }
   $("hm-map").addEventListener("pointermove", (e) => {
     const a = e.target.closest("a[data-i]");
     if (!a) { tip.hidden = true; return; }
     const [i, j] = a.dataset.i.split(","), g = $("hm-map")._groups[i], it = g.items[j];
     const more = isNum(it.net) ? `${mapBy === "prop" ? `Tự doanh phiên ${dm(board.flows.prop_date)}` : "Khối ngoại"} ${it.net > 0 ? "mua" : "bán"} ròng <b class="${cls(it.net)}">${bn(Math.abs(it.net))}</b>`
       : `Vốn hóa ${bn(it.cap)}<br>Khớp lệnh ${bn(it.match)}`;
-    tip.innerHTML = `<strong>${esc(it.symbol)}</strong> · ${esc(g.group)}<br>${esc(it.name || "")}<br>${n(it.price)} đ <span class="${it.tone}">${pct(it.pct)}</span><br>${more}`;
-    tip.hidden = false;
-    tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px";
-    tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
+    showTip(e, `<strong>${esc(it.symbol)}</strong> · ${esc(g.group)}<br>${esc(it.name || "")}<br>${n(it.price)} đ <span class="${it.tone}">${pct(it.pct)}</span><br>${more}`);
   });
   $("hm-map").addEventListener("pointerleave", () => { tip.hidden = true; });
   let mapWidth = 0;
@@ -335,19 +400,32 @@ if (typeof document !== "undefined") (function () {
       ${m.gap_ok ? "" : `<p class="hm-warn">Lệch ${n(m.gap, 2)} điểm so với chỉ số thật, chỉ nên xem tương đối.</p>`}`;
   }
 
+  /* Biểu đồ ngành (thay bảng, người dùng yêu cầu 29/12/2026): mỗi ngành một cột ngang lệch hai bên vạch 0, xếp từ cao xuống thấp theo số đang chọn;
+   * các số còn lại của ngành ở chú thích khi rê chuột hoặc chọn bằng bàn phím. */
+  const SECTOR_MAIN = 0.5, SECTOR_MIN = 0.1; // % giá trị khớp: ngành nhỏ hơn thì ẩn sau nút "Xem đủ"; quá nhỏ thì % giá không nói lên gì
+  const SECTOR_TEXT = { pct: (v) => pct(v), share: (v) => n(v, 1) + "%", share_change: (v) => s(v, 1) + " đ%", foreign: (v) => sbn(v) };
+  let sectorRows = [];
+  const sectorNote = (x) => [`Giá ${pct(x.pct)}`, `Tỷ trọng tiền ${n(x.share, 1)}%${isNum(x.share_change) ? ` (${s(x.share_change, 1)} điểm % so với TB20)` : ""}`,
+    isNum(x.foreign) ? `Khối ngoại ${sbn(x.foreign)}` : "", `${x.up} mã tăng, ${x.down} mã giảm`, `Khớp nhiều nhất ${x.lead} (${x.lead_share}%)`].filter(Boolean);
   function drawSectors(d) {
-    const all = d.sectors.filter((x) => x.share >= 0.1).sort((a, b) => (b[sectorBy] ?? 0) - (a[sectorBy] ?? 0)); // ngành khớp quá ít: % giá không nói lên gì
-    const top = sectorAll ? all : all.slice(0, 6), low = sectorAll ? [] : all.slice(-6).filter((x) => !top.includes(x));
-    const hidden = all.length - top.length - low.length;
-    const row = (x) => `<tr><td>${x.ticker ? `<a class="plain" href="${url(x.ticker)}" target="_blank" rel="noopener" title="Mở biểu đồ ngành">${esc(x.group)}</a>` : esc(x.group)}</td><td class="num ${cls(x.pct)}">${pct(x.pct)}</td>
-      <td class="num">${n(x.share, 1)}%</td><td class="num ${cls(x.share_change)}">${x.share_change === null ? "—" : s(x.share_change, 1)}</td>
-      <td class="num ${cls(x.foreign)}">${sbn(x.foreign)}</td><td class="num"><a href="${url(x.lead_ticker)}" target="_blank" rel="noopener">${esc(x.lead)}</a> ${x.lead_share}%</td></tr>`;
-    $("hm-sectors").innerHTML = `<div class="hm-scroll"><table class="hm-table"><thead><tr><th>Ngành</th><th class="num">% giá</th>
-      <th class="num" title="Phần của ngành trong giá trị khớp cả thị trường">Tỷ trọng tiền</th><th class="num" title="So với bình quân 20 phiên trước, điểm phần trăm">Đổi</th>
-      <th class="num">Ngoại ròng</th><th class="num" title="Mã khớp nhiều nhất và phần của nó trong ngành">Hút tiền nhất</th></tr></thead>
-      <tbody>${top.map(row).join("")}${hidden > 0 ? `<tr class="gap"><td colspan="6"><button type="button" class="hm-more">Xem ${hidden} ngành ở giữa</button></td></tr>` : ""}${low.map(row).join("")}${sectorAll ? `<tr class="gap"><td colspan="6"><button type="button" class="hm-more">Thu gọn</button></td></tr>` : ""}</tbody></table></div>`;
+    const enough = d.sectors.filter((x) => x.share >= SECTOR_MIN && isNum(x[sectorBy]));
+    const main = enough.filter((x) => x.share >= SECTOR_MAIN);
+    sectorRows = (sectorAll ? enough : main).sort((a, b) => b[sectorBy] - a[sectorBy]);
+    if (!sectorRows.length) { $("hm-sectors").innerHTML = `<p class="muted">Chưa đủ số để so.</p>`; return; }
+    const { zero, bars } = barScale(sectorRows.map((x) => x[sectorBy])), plain = sectorBy === "share", text = SECTOR_TEXT[sectorBy];
+    $("hm-sectors").innerHTML = `<div class="hm-sbars${plain ? " plain" : ""}" style="--zero:${zero.toFixed(2)}%">${sectorRows.map((x, i) => {
+      const v = x[sectorBy], b = bars[i], side = v < 0 ? `right:${(100 - b.left).toFixed(2)}%` : `left:${(b.left + b.width).toFixed(2)}%`;
+      return `<${x.ticker ? `a href="${url(x.ticker)}" target="_blank" rel="noopener"` : "div"} class="hm-sbar" data-i="${i}" aria-label="${esc([x.group, ...sectorNote(x)].join(", "))}">
+        <span class="g">${esc(x.group)}</span><span class="t"><i class="${plain ? "bg-share" : v < 0 ? "bg-down" : "bg-up"}" style="left:${b.left.toFixed(2)}%;width:${b.width.toFixed(2)}%"></i><b class="${plain ? "" : cls(v)}" style="${side}">${text(v)}</b></span></${x.ticker ? "a" : "div"}>`;
+    }).join("")}</div>${enough.length > main.length ? `<button type="button" class="hm-more">${sectorAll ? "Thu gọn" : `Xem đủ ${enough.length} ngành`}</button>` : ""}`;
   }
-
+  $("hm-sectors").addEventListener("pointermove", (e) => {
+    const a = e.target.closest("[data-i]");
+    if (!a) { tip.hidden = true; return; }
+    const x = sectorRows[+a.dataset.i];
+    showTip(e, `<strong>${esc(x.group)}</strong><br>${sectorNote(x).map(esc).join("<br>")}`);
+  });
+  $("hm-sectors").addEventListener("pointerleave", () => { tip.hidden = true; });
   $("hm-sectors").addEventListener("click", (e) => { if (e.target.closest(".hm-more")) { sectorAll = !sectorAll; drawSectors(board); } });
   pick("hm-sector-by", "by", (v) => { sectorBy = v; if (board) drawSectors(board); });
 
@@ -361,16 +439,6 @@ if (typeof document !== "undefined") (function () {
       : `<p class="muted">Không có mã nào${cur.key === "surge" && !board.compared ? ", đang tải 20 phiên trước để so" : ""}.</p>`;
   }
   $("hm-list-tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && board) { list = b.dataset.key; drawList(); } });
-
-  const WATCH_ROWS = 10; // ô Theo dõi cao bằng ô Danh sách nhanh (10 mã), dài hơn thì mở Bảng giá
-  function drawWatch() {
-    const w = Watchlist.active;
-    const rows = w.tickers.map((t) => ({ ticker: t, symbol: t.split(":")[1], q: board.quotes[t.split(":")[1]] }));
-    $("hm-watch").innerHTML = rows.length ? `<table class="hm-table"><thead><tr><th>${esc(w.name)}</th><th class="num">Giá</th><th class="num">%</th></tr></thead>
-      <tbody>${rows.slice(0, WATCH_ROWS).map((x) => `<tr><td>${link(x)}</td><td class="num ${x.q ? x.q[3] : ""}">${x.q ? n(x.q[1]) : "—"}</td><td class="num ${x.q ? x.q[3] : ""}">${x.q ? pct(x.q[2]) : "—"}</td></tr>`).join("")}</tbody></table>`
-      : `<p class="muted">Bấm ☆ ở Bảng giá để thêm mã.</p>`;
-  }
-  addEventListener(Watchlist.CHANGE, () => { if (board) { drawWatch(); boardBlock.load(); } });
 
   /* ---------- Nặng đến đâu ---------- */
   block("depth", {
@@ -390,8 +458,8 @@ if (typeof document !== "undefined") (function () {
           ${w.items.map((i) => `<a class="hm-bar" href="${url("HOSE:" + i.symbol)}" target="_blank" rel="noopener"><b>${esc(i.symbol)}</b><span class="t"><i class="bg-down" style="width:${pos(-i.drop)}%"></i>${marks}</span><span class="r">${n(i.drop, 1)}%</span></a>`).join("")}
           <p class="hm-chips" title="${esc(why)}"><span>Quá ${n(w.call_drop)}% <b>${move(w.call)}</b></span><span>Quá ${n(w.force_drop)}% <b>${move(w.force)}</b></span></p></div>
         <div class="hm-facts">
-          <div class="hm-nets"><div><h3>Khối ngoại ròng HOSE, tỷ</h3>${netBars(d.foreign, d.live && d.session)}</div>
-            <div><h3 title="Công bố sau phiên, tính cả thỏa thuận">Tự doanh ròng HOSE, tỷ</h3>${netBars(d.prop, "")}</div></div>
+          <div class="hm-nets"><div><h3>Khối ngoại ròng, tỷ</h3>${netBars(d.foreign, d.live && d.session)}</div>
+            <div><h3 title="Công bố sau phiên, tính cả thỏa thuận">Tự doanh ròng, tỷ</h3>${netBars(d.prop, "")}</div></div>
           <div><h3>Độ rộng HOSE, ${b.count} mã</h3><div class="hm-pairs"><div><b>${n(b.ma20)}%</b><span>trên MA20</span></div><div><b>${n(b.ma50)}%</b><span>trên MA50</span></div><div><b>${n(b.ma200)}%</b><span>trên MA200</span></div>
             <div><b class="up">${b.high}</b><span>lập đỉnh 52 tuần</span></div><div><b class="down">${b.low}</b><span>thủng đáy 52 tuần</span></div></div></div>
           <div><h3>Định giá</h3><div class="hm-pairs"><div><b>${n(v.pe, 1)}</b><span>P/E VN-Index</span></div><div><b>${n(v.pb, 2)}</b><span>P/B VN-Index</span></div></div></div>
@@ -417,17 +485,6 @@ if (typeof document !== "undefined") (function () {
     }).join("");
     return `<svg class="hm-netbars" viewBox="0 0 ${BAR_W} ${BAR_H}" role="img" aria-label="Giá trị ròng ${xs.length} phiên"><line x1="0" x2="${BAR_W}" y1="${zero.toFixed(1)}" y2="${zero.toFixed(1)}"/>${bars}</svg>`;
   }
-
-  /* ---------- Hàng hóa ---------- */
-  block("goods", {
-    fast: 120, lazy: true, path: () => "commodities", targets: ["hm-goods"],
-    render(d) {
-      const top = d.groups.flatMap((g) => g.items).filter((x) => isNum(x.change_pct)).sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct)).slice(0, 6);
-      $("hm-goods").innerHTML = `<table class="hm-table"><thead><tr><th>Mặt hàng</th><th class="num">Giá</th><th class="num">%</th><th class="num">Mã liên quan</th></tr></thead>
-        <tbody>${top.map((x) => `<tr><td title="${esc(x.unit)}">${esc(x.name)}</td><td class="num">${n(x.price, x.digits)}</td><td class="num ${cls(x.change_pct)}">${pct(x.change_pct)}</td>
-        <td class="num">${x.related.slice(0, 2).map((r) => link(r)).join(" ") || `<span class="muted">—</span>`}</td></tr>`).join("")}</tbody></table>`;
-    },
-  });
 
   /* ---------- Lịch sự kiện ---------- */
   let events = [];

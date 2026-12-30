@@ -1,12 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Lãi suất · StockBoard{% endblock %}
+{% block title %}Lãi suất và tỷ giá · StockBoard{% endblock %}
 
 {% block content %}
 <div class="ls-page">
 {# Mục lục bám dưới thanh trên cùng; rates.js tô mục đang xem (aria-current). #}
-<nav class="ls-nav" id="ls-nav" aria-label="Các mục của trang Lãi suất">
-  <span class="ls-nav-title">Lãi suất</span>
-  <a href="#tong-quan">Tổng quan</a>
+<nav class="ls-nav" id="ls-nav" aria-label="Các mục của trang Lãi suất và tỷ giá">
+  <span class="ls-nav-title">Lãi suất và tỷ giá</span>
+  <a href="#tong-quan">Lãi suất</a>
+  <a href="#ty-gia">Tỷ giá</a>
   <a href="#do-thi">Đồ thị</a>
   <a href="#duong-cong">Đường cong</a>
   <a href="#cac-loai">Các loại lãi suất</a>
@@ -17,11 +18,18 @@
 </nav>
 
 <section class="filter-panel ls-overview" id="tong-quan" aria-labelledby="ov-h">
-  <h3 class="sr-only" id="ov-h">Tổng quan</h3>
+  <h3 class="filter-h" id="ov-h">Lãi suất</h3>
   {# Hàng 1: mức lãi suất then chốt. Hàng 2: chênh lệch giữa các mức (bp). Do rates.js dựng từ /api/rates (realtime)
      và /api/rates/deposits; bấm ô để mở đồ thị. #}
   <div class="ls-ov-grid" id="ov-rates" aria-label="Mặt bằng lãi suất"></div>
   <div class="ls-ov-grid" id="ov-spreads" aria-label="Chênh lệch then chốt"></div>
+</section>
+
+{# Tỷ giá: phần thứ hai, tách khỏi lãi suất (người dùng yêu cầu 29/12/2026). Mỗi ô: mức, thay đổi, đường 1 năm, mức đổi 1
+   tháng và 1 năm; bấm ô để mở đồ thị bên dưới. Do rates.js dựng (renderFx). #}
+<section class="filter-panel ls-fx-panel" id="ty-gia" aria-labelledby="fx-h">
+  <h3 class="filter-h" id="fx-h" title="Giá trên thị trường quốc tế (ICE), khác giá mua, bán niêm yết ở ngân hàng">Tỷ giá</h3>
+  <div class="ls-fx-grid" id="fx-grid"></div>
 </section>
 
 <section class="filter-panel ls-main" id="do-thi">
@@ -198,7 +206,7 @@
 </section>
 
 <p class="muted ls-sources" id="ls-sources">
-  Nguồn: TradingView ·
+  Nguồn: TradingView (tỷ giá: ICE) ·
   <a class="ext" href="https://dulieukinhte.com" target="_blank" rel="noopener">Dữ Liệu Kinh Tế</a> (NHNN, HNX, Vietcombank;
   CC BY 4.0) ·
   <a class="ext" href="https://stockbiz.vn/lai-suat" target="_blank" rel="noopener">Stockbiz</a> (FireAnt) ·

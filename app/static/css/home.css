@@ -4,9 +4,10 @@
 .container:has(.home) { max-width: 1600px; padding-top: 12px; }
 .home { display: grid; gap: 12px;
   --dial-fear: #ff4545; --dial-neutral: #ffb21a; --dial-greed: #0fc98a; /* cung đồng hồ, như MoodCore.COLORS: đỏ tiêu cực, xanh tích cực */
+  --liq-now: #8b6cf6; --liq-was: #c98a1f; --liq-avg: #7b7f93; /* đồ thị thanh khoản: phiên này, phiên trước, bình quân (đã chạy kiểm tra mù màu) */
   --dial-was: #5b9dff; /* vạch phiên trước: khác màu kim, vì hai cái thường nằm sát nhau */
   --mood-fear: var(--dial-fear); --mood-neutral: var(--dial-neutral); --mood-greed: var(--dial-greed); } /* chữ: điểm, tên vùng */
-[data-theme="light"] .home { --dial-was: #1657e0; --mood-fear: #d3261f; --mood-neutral: #a85d00; --mood-greed: #04794f; } /* đậm hơn để chữ đọc được trên nền trắng */
+[data-theme="light"] .home { --liq-now: #6d28d9; --liq-was: #c07a00; --liq-avg: #7d8291; --dial-was: #1657e0; --mood-fear: #d3261f; --mood-neutral: #a85d00; --mood-greed: #04794f; } /* đậm hơn để chữ đọc được trên nền trắng */
 .home > * { min-width: 0; }
 .home h1, .home h2, .home h3, .home p, .home ul { margin: 0; }
 .hm-card { background: var(--panel); border: 1px solid var(--frame); border-radius: 10px; padding: 12px 14px; min-width: 0; }
@@ -20,9 +21,9 @@
 .hm-warn { font-size: 12px; color: var(--danger-text); margin-top: 8px !important; }
 .hm-warn[hidden] { display: none; }
 .hm-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.hm-wide-right { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.hm-mood-row { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.hm-four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.hm-flow-row { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
+.hm-stack { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.hm-stack > .hm-card:last-child { min-height: 330px; }
 .hm-scroll { overflow-x: auto; }
 .home :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hm-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
@@ -71,13 +72,22 @@ a.hm-icon { text-decoration: none; }
 .hm-hero h1 { font-size: 17px; line-height: 1.3; font-weight: 650; margin-right: auto; }
 .hm-stamp { font-size: 12px; }
 .hm-live { color: var(--up); font-weight: 600; }
-/* Gọn (người dùng yêu cầu 28/12/2026): mỗi ô một dòng nhãn · số · ghi chú; ô VN30 có thêm ô vuông Basis ở bên phải */
+/* Mỗi chỉ số một ô ba dòng (home.js drawTop): .h nhãn · điểm · mức đổi, .w mã tăng / giảm, .m giá trị khớp; ô VN30 có thêm ô Basis */
 .hm-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--panel); border: 1px solid var(--frame); border-radius: 10px;
-  min-height: 46px; font-variant-numeric: tabular-nums; }
-.hm-kpi { display: flex; align-items: center; gap: 9px; padding: 5px 12px; min-width: 0; }
+  min-height: 92px; font-variant-numeric: tabular-nums; }
+.hm-kpi { display: grid; gap: 4px; align-content: center; padding: 8px 12px; min-width: 0; }
+.hm-kpi .h { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 34px; }
+.hm-kpi a.l:hover { text-decoration: underline; }
+.hm-kpi .w { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 12px; }
+.hm-kpi .w small { font-size: 11px; }
+.hm-kpi .w .ceil { color: var(--ceil); } .hm-kpi .w .floor { color: var(--floor); }
+.hm-kpi .m { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--muted); }
+.hm-kpi .m b { font-weight: 600; color: var(--text); }
+.hm-kpi .m b.up { color: var(--up); } .hm-kpi .m b.down { color: var(--down); }
 .hm-kpi + .hm-kpi { border-left: 1px solid var(--border); }
 .hm-kpi .l { flex: none; font-size: 12px; color: var(--muted); }
 .hm-kpi .v { flex: none; font-size: 17px; font-weight: 650; line-height: 1.3; white-space: nowrap; }
+.hm-kpi .n.up { color: var(--up); } .hm-kpi .n.down { color: var(--down); }
 .hm-kpi .n { min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hm-basis { flex: none; margin-left: auto; display: grid; justify-items: center; align-content: center; min-width: 50px; height: 34px; padding: 0 6px; border-radius: 6px;
   border: 1px solid color-mix(in srgb, var(--flat) 45%, transparent); background: color-mix(in srgb, var(--flat) 12%, transparent); cursor: help; }
@@ -86,8 +96,14 @@ a.hm-icon { text-decoration: none; }
 .hm-basis.up { border-color: color-mix(in srgb, var(--up) 55%, transparent); background: color-mix(in srgb, var(--up) 14%, transparent); color: var(--up); }
 .hm-basis.down { border-color: color-mix(in srgb, var(--down) 55%, transparent); background: color-mix(in srgb, var(--down) 14%, transparent); color: var(--down); }
 
-/* Đồ thị, bản đồ: phần chính của trang */
+/* Hàng đầu: đồ thị trong ngày cạnh thanh khoản; bản đồ cả khổ ở hàng dưới (người dùng yêu cầu 29/12/2026) */
 .hm-chart, .hm-map { position: relative; height: clamp(420px, 58vh, 620px); }
+.hm-chart { height: clamp(300px, 40vh, 400px); }
+.hm-liq { height: calc(clamp(300px, 40vh, 400px) - 24px); } /* trừ hàng chú thích để hai ô cao bằng nhau */
+.hm-head h2 small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.hm-liq-pct { font-size: 13px; color: var(--muted); }
+.hm-liq-pct b { font-size: 15px; }
+.hm-flow-legend em.at { margin-left: 0; font-variant-numeric: tabular-nums; }
 /* Nền bản đồ lộ ra 3 px giữa các nhóm ngành (home.js GAP) để thấy rõ ranh giới; tên nhóm nằm trên một dải riêng */
 .hm-map { overflow: hidden; border-radius: 6px; background: var(--bg); }
 .hm-map .g { position: absolute; overflow: hidden; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 5px; color: var(--text); background: var(--panel-2);
@@ -104,10 +120,9 @@ a.hm-icon { text-decoration: none; }
   padding: 8px 11px; font-size: 13px; line-height: 1.5; box-shadow: 0 6px 20px var(--shadow); max-width: 280px; }
 
 /* Tâm lý: mỗi chỉ số một đồng hồ nửa vòng, kim chỉ điểm hiện tại (home-mood.js, MoodCore.dial) */
-/* Ô tâm lý cao bằng ô dòng tiền bên cạnh: các đồng hồ giãn đều, chú giải nằm đáy ô */
-.hm-mood-row > .hm-card:first-child { display: flex; flex-direction: column; }
-#hm-mood { min-height: 214px; flex: 1; display: flex; flex-direction: column; }
-.hm-gauges { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: center; }
+/* Bốn đồng hồ một hàng ngang cả khổ (người dùng yêu cầu 29/12/2026) */
+#hm-mood { min-height: 130px; }
+.hm-gauges { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; align-items: center; }
 .hm-gauge { display: grid; grid-template-columns: minmax(0, 156px) 84px; gap: 14px; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
 .hm-gauge .tx { display: grid; gap: 1px; font-size: 12px; white-space: nowrap; }
 .hm-gauge .tx strong { font-size: 13px; font-weight: 600; }
@@ -145,15 +160,10 @@ a.hm-icon { text-decoration: none; }
 .hm-flow-legend b { font-weight: 600; margin-left: 4px; }
 .hm-flow-legend em { font-style: normal; color: var(--muted); margin-left: auto; }
 .hm-flow { position: relative; height: 240px; }
-.hm-mood-row.hm-flow-wide { grid-template-columns: minmax(0, 1fr); }
-.hm-mood-row.hm-flow-wide .hm-flow { height: 520px; }
+.hm-flow-row.hm-flow-wide { grid-template-columns: minmax(0, 1fr); }
+.hm-flow-row.hm-flow-wide .hm-flow { height: 520px; }
 
-/* Từng sàn */
-.hm-floors td, .hm-floors th { padding: 6px 10px !important; }
-.hm-floors tbody tr:hover { cursor: default !important; }
-.hm-floors a { font-weight: 600; }
-.hm-floors a:hover { text-decoration: underline; }
-.hm-floors .cnt { display: grid; grid-template-columns: auto minmax(90px, 1fr); gap: 10px; align-items: center; }
+/* Thanh số mã tăng, đứng giá, giảm */
 .hm-split { display: flex; height: 6px; gap: 2px; }
 .hm-split i { display: block; border-radius: 2px; }
 .hm-split .u { background: var(--up); } .hm-split .f { background: var(--flat); } .hm-split .d { background: var(--down); }
@@ -180,7 +190,7 @@ a.hm-bar:hover { background: var(--panel-2); }
 .hm-table th { color: var(--muted); font-weight: 500; text-align: left; padding: 3px 8px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; font-size: 12px; }
 .hm-table td { padding: 4px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 /* Kẻ dọc giữa các cột và tô xen kẽ hàng cho dễ dóng (người dùng yêu cầu 28/12/2026) */
-.hm-table th + th, .hm-table td + td, .hm-floors th + th, .hm-floors td + td { border-left: 1px solid var(--border); }
+.hm-table th + th, .hm-table td + td { border-left: 1px solid var(--border); }
 .hm-table tbody tr:nth-child(even):not(.gap) td { background: color-mix(in srgb, var(--panel-2) 55%, transparent); }
 .hm-table th:first-child, .hm-table td:first-child { padding-left: 6px !important; }
 .hm-table tr:last-child td { border-bottom: 0; }
@@ -192,7 +202,23 @@ a.hm-bar:hover { background: var(--panel-2); }
 .hm-table .gap td { padding: 3px 0; color: var(--muted); font-size: 12px; }
 .hm-more { border: 0; background: none; padding: 2px 0; font: inherit; color: var(--pressed); cursor: pointer; }
 .hm-more:hover { text-decoration: underline; }
-#hm-sectors { min-height: 300px; }
+
+/* Biểu đồ ngành: tên bên trái, cột lệch hai bên vạch 0 (--zero), số ở đầu cột; hai lề của .t chừa chỗ cho số. Hàng giãn đều cho đầy ô khi
+   hai ô bên cạnh cao hơn. */
+.hm-card:has(> #hm-sectors) { display: flex; flex-direction: column; }
+#hm-sectors { min-height: 480px; flex: 1; display: flex; flex-direction: column; }
+.hm-sbars { flex: 1; display: grid; grid-auto-rows: minmax(24px, 32px); align-content: start; }
+.hm-more { align-self: flex-start; }
+.hm-sbar { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13px; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.hm-sbar:hover { background: var(--panel-2); }
+.hm-sbar .g { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 6px; }
+.hm-sbar .t { position: relative; height: 100%; margin: 0 64px; }
+.hm-sbars.plain .t { margin-left: 0; }
+.hm-sbar .t::before { content: ""; position: absolute; left: var(--zero); top: 0; bottom: 0; border-left: 1px solid var(--muted); opacity: .6; }
+.hm-sbar .t i { position: absolute; top: calc(50% - 7px); height: 14px; min-width: 1px; border-radius: 2px; }
+.hm-sbar .t b { position: absolute; top: calc(50% - 12px); line-height: 24px; padding: 0 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.bg-share { background: var(--liq-now); }
+.hm-sbars + .hm-more { margin-top: 8px; font-size: 12px; }
 
 /* Nặng đến đâu */
 .hm-depth { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px 32px; min-height: 300px; }
@@ -215,8 +241,7 @@ a.hm-bar:hover { background: var(--panel-2); }
 .hm-pairs b { display: block; font-size: 16px; font-weight: 600; }
 .hm-pairs span { color: var(--muted); }
 
-/* Hàng cuối: danh sách nhanh, theo dõi, hàng hóa, lịch sự kiện */
-.hm-four > .hm-card { min-height: 300px; }
+/* Danh sách nhanh, lịch sự kiện */
 #hm-list-tabs { margin-bottom: 8px; }
 #hm-list-tabs .chip { padding: 3px 9px; font-size: 12px; }
 .hm-events ul { list-style: none; padding: 0; display: grid; gap: 2px; font-size: 13px; max-height: 210px; overflow-y: auto; }
@@ -247,19 +272,18 @@ a.hm-bar:hover { background: var(--panel-2); }
   .hm-in, .hm-wait::after, .hm-spin, .hm-dot.live, .hm-kpis[aria-busy="true"]:empty::before { animation: none; }
   .hm-dial .needle { transition: none; }
 }
-@media (max-width: 1280px) {
-  .hm-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1360px) {
+  .hm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hm-kpi:nth-child(3) { border-left: 0; }
+  .hm-kpi:nth-child(n + 3) { border-top: 1px solid var(--border); }
 }
-/* Ô tâm lý hẹp (điện thoại, hoặc nằm cạnh ô dòng tiền trên màn vừa): chữ xuống dưới đồng hồ, vẫn hai đồng hồ một hàng */
-@media (max-width: 620px), (min-width: 1101px) and (max-width: 1280px) {
+/* Không đủ chỗ cho chữ cạnh đồng hồ thì chữ xuống dưới, vẫn bốn đồng hồ một hàng; điện thoại hai đồng hồ một hàng */
+@media (max-width: 1180px) {
   .hm-gauge { grid-template-columns: minmax(0, 140px); gap: 2px; }
   .hm-gauge .tx { justify-items: center; }
 }
 @media (max-width: 1100px) {
-  .hm-two, .hm-wide-right, .hm-mood-row, .hm-depth { grid-template-columns: minmax(0, 1fr); }
-  .hm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hm-kpi:nth-child(3) { border-left: 0; }
-  .hm-kpi:nth-child(n + 3) { border-top: 1px solid var(--border); }
+  .hm-two, .hm-flow-row, .hm-depth { grid-template-columns: minmax(0, 1fr); }
   .hm-world { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 }
 @media (max-width: 900px) {
@@ -267,12 +291,12 @@ a.hm-bar:hover { background: var(--panel-2); }
   .hm-export { padding: 0 10px; font-size: 15px; }
 }
 @media (max-width: 620px) {
-  .hm-bars2, .hm-four { grid-template-columns: minmax(0, 1fr); }
-  .hm-four > .hm-card { min-height: 0; } /* một cột: ô trống (Theo dõi chưa có mã) không cần cao bằng ô bên cạnh */
-  .hm-chart { height: 300px; } .hm-map { height: 460px; }
+  .hm-bars2, .hm-kpis { grid-template-columns: minmax(0, 1fr); }
+  .hm-gauges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hm-kpi + .hm-kpi { border-left: 0; border-top: 1px solid var(--border); }
+  .hm-chart { height: 280px; } .hm-map { height: 460px; }
+  .hm-sbar { grid-template-columns: 112px minmax(0, 1fr); font-size: 12px; }
+  .hm-sbar .t { margin: 0 56px; }
   .hm-pairs, .hm-nets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hm-kpi .n { display: none; } /* màn hẹp: chỉ nhãn, số và ô Basis */
-  .hm-kpi { padding: 8px 10px; } .hm-kpi .v { font-size: 17px; }
-  .hm-kpi { flex-wrap: wrap; row-gap: 4px; } /* cột biểu tượng bên trái chiếm chỗ: không đủ thì ô Basis xuống dòng, khỏi tràn ngang */
-  .hm-flow { height: 240px; } .hm-mood-row.hm-flow-wide .hm-flow { height: 380px; }
+  .hm-flow { height: 240px; } .hm-flow-row.hm-flow-wide .hm-flow { height: 380px; }
 }
