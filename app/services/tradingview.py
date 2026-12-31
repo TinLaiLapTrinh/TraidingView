@@ -154,7 +154,7 @@ DAY = 86400
 # New York), TVC:US10Y 23:00 hoặc 00:00 UTC, ECONOMICS 00:00 UTC. Cộng 12 giờ rồi lấy ngày UTC thì ra đúng ngày giao dịch.
 SESSION_SHIFT = 12 * 3600
 
-# Báo giá realtime qua websocket (QuoteStream, trang Lãi suất). Đo ngày 26/12/2026: 23 mã lãi suất trên MỘT phiên báo giá
+# Báo giá realtime qua websocket (QuoteStream, trang Lãi suất và tỷ giá). Đo ngày 26/12/2026: 23 mã lãi suất trên MỘT phiên báo giá
 # đều trả số ngay (update_mode "streaming", không trễ); TradingView gửi nhịp tim "~h~" đều 10 giây một lần. Trong phiên,
 # TVC:US10Y đổi số 266–354 lần mỗi ngày (1–3 phút một lần); TVC:VN*Y chỉ 2–3 lần (khoảng 7:05, 7:20, 11:10 giờ VN).
 # open_time là giờ mở phiên của nến ngày đang chạy (cùng kiểu giờ với nến lịch sử, chuẩn hóa bằng SESSION_SHIFT);
@@ -488,7 +488,7 @@ class QuoteWatcher:
 
 
 class QuoteStream:
-    """Giữ MỘT websocket báo giá của TradingView cho cả app, với danh sách mã cố định (23 mã của trang Lãi suất).
+    """Giữ MỘT websocket báo giá của TradingView cho cả app, với danh sách mã cố định (rates.TICKERS: lãi suất, tỷ giá).
 
     Chỉ mở khi có người xem đầu tiên (``subscribe``), nên khởi động app, CLI, test không kết nối. Tự nối lại khi rớt (chờ
     theo QUOTE_RETRY), tự đóng khi không còn ai xem quá QUOTE_IDLE giây. Hàm công khai an toàn đa luồng.

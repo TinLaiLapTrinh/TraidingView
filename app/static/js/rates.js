@@ -1,10 +1,11 @@
-/* Trang Lãi suất (kiểu investing): đồ thị đường lịch sử của một loại lãi suất (đường chính), nút tròn dấu cộng thêm tối
+/* Trang Lãi suất và tỷ giá (kiểu investing): đồ thị đường lịch sử của một loại lãi suất (đường chính), nút tròn dấu cộng thêm tối
  * đa 3 đường so sánh, ô thông tin cơ bản, danh sách các loại lãi suất theo mục (bấm để đổi đường chính), thanh khoản OMO,
  * bảng lãi suất tiết kiệm các ngân hàng, lãi suất bình quân từng ngân hàng theo báo cáo tài chính quý.
  * Dữ liệu: /api/rates (danh sách, số mới nhất), /api/rates/history/<key> (lịch sử, thông tin cơ bản),
  * /api/rates/stream (SSE, số realtime của TradingView: dòng danh sách, điểm cuối của các đường đang vẽ),
  * /api/rates/curve/<kind>, /api/rates/omo, /api/rates/deposits, /api/rates/banks: services/rates.py. Số realtime có
- * chấm xanh lá (RT_DOT). Đầu trang: mục lục, Tổng quan (mức then chốt, chênh lệch), rồi đồ thị, đường cong lãi suất.
+ * chấm xanh lá (RT_DOT). Đầu trang: mục lục, Lãi suất (mức then chốt, chênh lệch), Tỷ giá (4 cặp với VND, DXY), rồi đồ thị,
+ * đường cong lãi suất.
  * Realtime chạy thì số TradingView không cần làm mới; realtime lỗi thì danh sách tự làm mới mỗi APP.refreshInterval giây.
  * Số NHNN, HNX, ngân hàng (không realtime) tự làm mới mỗi APP.slowRefresh giây.
  * Trạng thái nằm trên URL: ?ma=<đường chính>&ss=<so sánh, cách nhau dấu phẩy>&kh=<khoảng thời gian>. */
@@ -45,9 +46,12 @@
   // Chấm xanh lá sau tên số realtime (TradingView). Màu theo body[data-live] (setLive): chỉ xanh khi luồng đang nối.
   const RT_DOT = `<i class="ls-rt" title="Realtime: TradingView đẩy số ngay khi đổi" aria-label="realtime"></i>`;
   const VS = {
-    bond: "phiên trước", index: "phiên trước", daily: "phiên trước", auction: "phiên đấu thầu trước", monthly: "tháng trước",
+    bond: "phiên trước", index: "phiên trước", fx: "phiên trước", daily: "phiên trước", auction: "phiên đấu thầu trước", monthly: "tháng trước",
     macro: "lần công bố trước", policy: "lần công bố trước",
   };
+
+  const FX_GROUP = "ty-gia";  // khóa mục tỷ giá của /api/rates (rates.FX_GROUP)
+  const FX_NAMES = { "usd-vnd": "Đô la Mỹ", "eur-vnd": "Euro", "jpy-vnd": "Yên Nhật", "cny-vnd": "Nhân dân tệ", dxy: "Sức mạnh đô la Mỹ" };
 
   const $ = (id) => document.getElementById(id);
   const el = {
@@ -62,7 +66,7 @@
     depChannel: $("dep-channel"), depTable: $("dep-table"), depStatus: $("dep-status"), depCurve: $("dep-curve"),
     depMore: $("dep-more"), depWarn: $("dep-warn"),
     bankTable: $("bank-table"), bankMore: $("bank-more"), bankStatus: $("bank-status"), bankVs: $("bank-vs"),
-    ovRates: $("ov-rates"), ovSpreads: $("ov-spreads"),
+    ovRates: $("ov-rates"), ovSpreads: $("ov-spreads"), fx: $("fx-grid"),
     curveKind: $("curve-kind"), curveStatus: $("curve-status"), curveLegend: $("curve-legend"),
     curveChart: $("curve-chart"), curveTip: $("curve-tip"), curveTable: $("curve-table"),
   };
@@ -100,20 +104,30 @@
     return r === 0 ? "0" : (r > 0 ? "+" : "") + r.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
   }
   const bpSpan = (v) => (isNum(v) ? `<span class="${changeClass(Number(v.toFixed(1)))}">${bp(v)} bp</span>` : "—");
-  // Đơn vị (unit của KINDS bên Python): "%" là lãi suất, thay đổi tính bằng bp; "điểm" là chỉ số (DXY), thay đổi tính
-  // bằng điểm (các trường *_bp khi đó mang số điểm). p: item của danh sách hoặc payload lịch sử (có digits, unit).
+  // Đơn vị (unit của KINDS bên Python): "%" là lãi suất, thay đổi tính bằng bp; "điểm" là chỉ số (DXY), "đồng" là tỷ giá: thay
+  // đổi tính bằng chính đơn vị đó (các trường *_bp khi đó mang số điểm, số đồng), kèm % so với mức cũ. p: item của danh sách
+  // hoặc payload lịch sử (có digits, unit).
   const unitOfP = (p) => (p && p.unit) || "%";
   const plainNum = (v, digits) => (isNum(v)
     ? v.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits }) : "—");
   const fmtVal = (v, p) => (unitOfP(p) === "%" ? pct(v, p.digits) : plainNum(v, p.digits));
-  function signedPts(v, digits) {  // thay đổi bằng điểm: dấu + khi tăng, làm tròn về 0 thì "0"
+  function signedPts(v, digits) {  // thay đổi bằng điểm, đồng: dấu + khi tăng, làm tròn về 0 thì "0"
     if (!isNum(v)) return "—";
     const r = Number(v.toFixed(digits));
     return r === 0 ? "0" : (r > 0 ? "+" : "") + r.toLocaleString("vi-VN", { maximumFractionDigits: digits });
   }
   const fmtChg = (v, p) => (unitOfP(p) === "%" ? bp(v) : signedPts(v, p.digits));  // cột hẹp, không ghi đơn vị
   const chgSpan = (v, p) => (unitOfP(p) === "%" ? bpSpan(v)
-    : isNum(v) ? `<span class="${changeClass(Number(v.toFixed(p.digits)))}">${signedPts(v, p.digits)} điểm</span>` : "—");
+    : isNum(v) ? `<span class="${changeClass(Number(v.toFixed(p.digits)))}">${signedPts(v, p.digits)} ${unitOfP(p)}</span>` : "—");
+  // % của một mức đổi so với mức cũ: giá nay 25.970, đổi −20 -> −0,08%. Chỉ dùng cho giá (tỷ giá, DXY), không dùng cho lãi suất.
+  const pctOf = (change, value) => (isNum(change) && isNum(value) && value !== change ? (change / (value - change)) * 100 : null);
+  function pctSpan(v) {
+    if (!isNum(v)) return "—";
+    const r = Number(v.toFixed(2));
+    return `<span class="${changeClass(r)}">${r > 0 ? "+" : ""}${r === 0 ? "0,00%" : pct(r, 2)}</span>`;
+  }
+  // Thay đổi đủ ở đầu đồ thị, ô thông tin: "−20 đồng (−0,08%)"; lãi suất chỉ có bp.
+  const chgFull = (v, p, value) => chgSpan(v, p) + (unitOfP(p) === "%" || !isNum(v) ? "" : ` (${pctSpan(pctOf(v, value))})`);
   // Thời gian là 00:00 UTC của ngày: đọc theo UTC để không lệch ngày.
   const dateVN = (t) => (isNum(t) ? new Date(t * 1000).toLocaleDateString("vi-VN", { timeZone: "UTC" }) : "—");
   // Mốc trên trục đang vẽ: khung trong ngày có giờ (đã cộng TZ nên đọc theo UTC), tuần, tháng ghi đầu kỳ.
@@ -174,11 +188,12 @@
 
   const keys = () => [state.main, ...state.compare.map((c) => c.key)];
   const slotOf = (key) => (key === state.main ? state.mainSlot : (state.compare.find((c) => c.key === key) || {}).slot);
-  // Không vẽ hai đơn vị chung một trục (điểm DXY ~100 đè dẹt lãi suất ~4%): đường khác đơn vị với đường chính sang khung
-  // dưới (pane 1), có trục giá riêng và chung trục thời gian, con trỏ. Khung dưới thấp bằng PANE_RATIO khung trên.
+  // Không vẽ hai thang chung một trục (USD/VND 26.000 đè dẹt lãi suất 4%, JPY/VND 160): mọi lãi suất chung một khung, mỗi tỷ
+  // giá và DXY một khung riêng, xếp theo thứ tự đường (đường chính trên cùng), có trục giá riêng và chung trục thời gian, con
+  // trỏ. Các khung dưới thấp bằng PANE_RATIO khung trên.
   const PANE_RATIO = 0.5;
-  const unitOfKey = (k) => unitOfP(loaded.get(k) || itemOf(k));
-  const paneOf = (k) => (unitOfKey(k) === unitOfKey(state.main) ? 0 : 1);
+  const scaleOf = (k) => (unitOfP(loaded.get(k) || itemOf(k)) === "%" ? "%" : k);
+  const paneOf = (k) => [...new Set(keys().map(scaleOf))].indexOf(scaleOf(k));
 
   /* ---------- URL ---------- */
   function readUrl() {
@@ -273,7 +288,7 @@
       priceLineVisible: false,
       lastValueVisible: true,
       ...(isOhlc(kind) ? {} : { crosshairMarkerRadius: 4 }),
-      priceFormat: { type: "custom", formatter: (v) => (unitOfP(payload) === "%" ? pct(v, 2) : plainNum(v, 2)), minMove: 0.001 },
+      priceFormat: { type: "custom", formatter: (v) => (unitOfP(payload) === "%" ? pct(v, 2) : plainNum(v, Math.min(2, payload.digits))), minMove: 0.001 },
     }, paneOf(key));
     kinds.set(key, kind);
     return series;
@@ -472,7 +487,7 @@
     errors.history = failed.length ? `Không tải được lịch sử ${failed.join(", ")}: ${reason.message}` : "";
     report();
     const panes = chart.panes();
-    if (panes[1]) panes[1].setStretchFactor(PANE_RATIO * panes[0].getStretchFactor());
+    for (const pane of panes.slice(1)) pane.setStretchFactor(PANE_RATIO * panes[0].getStretchFactor());
     chart.applyOptions({ timeScale: { timeVisible: isIntraday() } });
 
     // Hình vẽ gắn vào series của đường chính: đổi đường chính hay kiểu vẽ thì chuyển sang series mới.
@@ -505,7 +520,7 @@
       b.classList.toggle("active", b.dataset.res === state.res);
       b.setAttribute("aria-pressed", String(b.dataset.res === state.res));
       b.disabled = off;
-      b.title = off ? `${b.dataset.title}: chỉ có với lợi suất trái phiếu, DXY (giá TradingView)` : b.dataset.title;
+      b.title = off ? `${b.dataset.title}: chỉ có với lợi suất trái phiếu, tỷ giá, DXY (giá TradingView)` : b.dataset.title;
     });
     el.styles.querySelectorAll("[data-style]").forEach((b) => {
       const on = !step && b.dataset.style === state.style;
@@ -575,7 +590,7 @@
       return;
     }
     el.value.textContent = fmtVal(s.value, p);
-    el.change.innerHTML = `${chgSpan(s.change_bp, p)} <span class="muted">${changeWhen(p, s)} · ${asOf(s)}</span>`;
+    el.change.innerHTML = `${p.prev_label ? chgFull(s.change_bp, p, s.value) : chgSpan(s.change_bp, p)} <span class="muted">${changeWhen(p, s)} · ${asOf(s)}</span>`;
   }
 
   // "so với gì" của thay đổi ở đầu trang: số theo phiên/tháng so với điểm trước; mức điều hành so với lần đổi gần nhất.
@@ -637,8 +652,8 @@
     const short = isNum(s.first) && s.first > s.as_of - 365 * DAY;
     rows.push(
       [short ? `Thấp – cao từ ${shortDate(s.first)}` : "Thấp – cao 52 tuần", span(s.low_52w, s.high_52w)],
-      ["± 1 tháng", chgSpan(s.m1_bp, p)],
-      ["± 1 năm", chgSpan(s.y1_bp, p)],
+      ["± 1 tháng", chgFull(s.m1_bp, p, s.value)],
+      ["± 1 năm", chgFull(s.y1_bp, p, s.value)],
       ["Số liệu đến", asOf(s)],
       ["Nguồn", link(p.source)],
     );
@@ -646,18 +661,18 @@
   }
 
   // Chênh lệch đường chính − từng đường so sánh, theo số mới nhất của mỗi bên (ghi ngày vì hai bên có thể khác ngày).
-  // Chỉ tính với đường cùng đơn vị (lãi suất trừ lãi suất); DXY so với lãi suất không có chênh lệch.
+  // Chỉ tính lãi suất trừ lãi suất: hiệu của hai tỷ giá, hay của tỷ giá và lãi suất, không có nghĩa.
   function renderDiff() {
     const m = loaded.get(state.main);
     const others = state.compare.filter((c) => lines.has(c.key)).map((c) => ({ key: c.key, p: loaded.get(c.key) }))
-      .filter((o) => o.p.stats && m && unitOfP(o.p) === unitOfP(m));
+      .filter((o) => o.p.stats && m && unitOfP(o.p) === "%" && unitOfP(m) === "%");
     if (!m || !m.stats || !lines.has(state.main) || !others.length) { el.diff.innerHTML = ""; return; }
     el.diff.innerHTML = `<h3 class="ls-info-h">Chênh lệch với đường chính</h3>` + others.map(({ key, p }) => {
       const diff = m.stats.value - p.stats.value;
       const tip = `${fmtVal(m.stats.value, m)} (${dateVN(m.stats.as_of)}) − ${fmtVal(p.stats.value, p)} (${dateVN(p.stats.as_of)})`;
       return `<div class="ls-diff-row" title="${esc(tip)}">
         <span class="ls-diff-name"><i class="ls-sw" style="--c:${colorOf(slotOf(key))}" aria-hidden="true"></i>${esc(p.name)}</span>
-        <strong class="num">${chgSpan(unitOfP(m) === "%" ? diff * 100 : diff, m)}</strong>
+        <strong class="num">${chgSpan(diff * 100, m)}</strong>
       </div>`;
     }).join("");
   }
@@ -728,14 +743,15 @@
 
   /* ---------- Danh sách ---------- */
   // Mỗi mục một khối: tên (mô tả ở title), các dòng một hàng. Số không realtime ghi ngày ngắn của số ở cột riêng (số NHNN
-  // là của phiên trước); số realtime có chấm xanh thay cho ngày.
+  // là của phiên trước); số realtime có chấm xanh thay cho ngày. Tỷ giá có phần riêng (renderFx) nên không nằm ở đây.
   function renderList() {
-    el.list.innerHTML = board.groups.map((g) => `<section class="ls-group">
+    renderFx();
+    el.list.innerHTML = board.groups.filter((g) => g.key !== FX_GROUP).map((g) => `<section class="ls-group">
       <h4 class="ls-group-h" title="${esc(g.desc || "")}">${esc(g.name)}</h4>`
       + g.items.map((it) => {
         const slot = slotOf(it.key);
         const sw = isNum(slot) ? `<i class="ls-sw" style="--c:${colorOf(slot)}" aria-hidden="true"></i>` : `<i class="ls-sw none" aria-hidden="true"></i>`;
-        const tip = `${unitOfP(it) === "%" ? "bp" : "điểm"} so với ${VS[it.kind] || "kỳ trước"}`;
+        const tip = `${unitOfP(it) === "%" ? "bp" : unitOfP(it)} so với ${VS[it.kind] || "kỳ trước"}`;
         const date = !it.live && isNum(it.as_of) ? shortDate(it.as_of) : "";
         return `<button type="button" class="ls-row${it.key === state.main ? " active" : ""}" data-main="${esc(it.key)}" title="${esc(it.name)}${isNum(it.as_of) ? ` · số liệu ${dateVN(it.as_of)}` : ""}">
           ${sw}<span class="ls-row-label">${esc(it.name)}${it.live ? RT_DOT : ""}</span><span class="ls-row-date muted">${date}</span>
@@ -910,6 +926,7 @@
         readUrl();
         writeUrl();
         show();
+        loadFx();
       } else {
         renderMenu();
         renderList();
@@ -941,6 +958,7 @@
       for (const k of [...lines.keys()]) removeLine(k);
       loadList();
       show();
+      loadFx();
       loadOmo();
       loadDeposits();
     } else {
@@ -1322,6 +1340,54 @@
     el.ovSpreads.innerHTML = OV_SPREADS.map(ovSpread).join("") + ovCorridor();
   }
 
+  /* ---------- Tỷ giá (phần thứ hai của trang) ----------
+   * Mức, thay đổi trong ngày lấy từ danh sách (realtime); đường 1 năm và mức đổi 1 tháng, 1 năm lấy từ chính lịch sử vẽ đồ thị
+   * (load), nên ô và khung Thông tin cơ bản luôn cùng một số. Lịch sử chưa về hoặc lỗi thì ô vẫn hiện mức, thay đổi. */
+  const SPARK_W = 200;
+  const SPARK_H = 40;
+  const fxItems = () => ((board && board.groups.find((g) => g.key === FX_GROUP)) || { items: [] }).items;
+
+  function spark(points) {
+    const cut = points.length ? points[points.length - 1].time - 365 * DAY : 0;
+    const xs = points.filter((q) => q.time >= cut && isNum(q.value));
+    if (xs.length < 2) return `<svg class="ls-fx-spark" viewBox="0 0 ${SPARK_W} ${SPARK_H}" aria-hidden="true"></svg>`;
+    const vals = xs.map((q) => q.value);
+    const lo = Math.min(...vals);
+    const hi = Math.max(...vals);
+    const t0 = xs[0].time;
+    const x = (t) => ((t - t0) / (xs[xs.length - 1].time - t0)) * SPARK_W;
+    const y = (v) => 2 + (1 - (v - lo) / (hi - lo || 1)) * (SPARK_H - 4);
+    const line = xs.map((q, i) => `${i ? "L" : "M"}${x(q.time).toFixed(1)} ${y(q.value).toFixed(1)}`).join("");
+    return `<svg class="ls-fx-spark" viewBox="0 0 ${SPARK_W} ${SPARK_H}" preserveAspectRatio="none" aria-hidden="true">`
+      + `<path class="a" d="${line}L${SPARK_W} ${SPARK_H}L0 ${SPARK_H}Z"/><path class="l" d="${line}"/></svg>`;
+  }
+
+  function renderFx() {
+    el.fx.innerHTML = fxItems().map((it) => {
+      const p = loaded.get(it.key);
+      const s = p && p.stats;
+      const value = isNum(it.value) ? it.value : s ? s.value : null;
+      const change = isNum(it.change_bp) ? it.change_bp : s ? s.change_bp : null;
+      // So với cùng mốc cũ của lịch sử nhưng theo mức đang hiện, để số realtime và % không lệch nhau.
+      const since = (d) => (s && isNum(s[d]) && isNum(value) ? pctOf(value - (s.value - s[d]), value) : null);
+      const range = s && isNum(s.low_52w) ? ` · thấp – cao 52 tuần ${fmtVal(s.low_52w, it)} – ${fmtVal(s.high_52w, it)}` : "";
+      return `<button type="button" class="ls-fx${it.key === state.main ? " active" : ""}" data-main="${esc(it.key)}" title="${esc(((p && p.note) || it.name) + range)}">
+        <span class="ls-fx-h"><b>${esc(it.name)}</b><small class="muted">${esc(FX_NAMES[it.key] || "")}</small>${it.live ? RT_DOT : ""}</span>
+        <span class="ls-fx-row"><span class="ls-fx-v">${fmtVal(value, it)}</span><span class="ls-fx-c">${chgSpan(change, it)} · ${pctSpan(pctOf(change, value))}</span></span>
+        ${spark(p ? p.points : [])}
+        <span class="ls-fx-f muted"><span>1 tháng ${pctSpan(since("m1_bp"))}</span><span>1 năm ${pctSpan(since("y1_bp"))}</span></span></button>`;
+    }).join("") || `<p class="muted">Chưa có số tỷ giá.</p>`;
+  }
+
+  // Lịch sử của các ô: tải một lần sau khi có danh sách, xong ô nào vẽ ô đó.
+  function loadFx() {
+    for (const it of fxItems()) load(it.key).then(renderFx, () => {});
+  }
+  el.fx.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-main]");
+    if (btn && board) openChart(btn.dataset.main, []);  // mở một mình: đường so sánh đang có thường là lãi suất
+  });
+
   // Mở đồ thị chính từ ô tổng quan hoặc bảng đường cong. compare = null: giữ các đường so sánh đang có (như danh sách).
   function openChart(main, compare) {
     state.main = main;
@@ -1350,6 +1416,7 @@
     liveTimer = setTimeout(() => {
       liveTimer = null;
       renderOverview();
+      renderFx();
       if (curve.kind === "tpcp") renderCurve();
     }, LIVE_REDRAW_MS);
   }

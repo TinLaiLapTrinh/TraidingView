@@ -7080,7 +7080,7 @@ body.wl-dragging * {
   --rt: #16a34a;
 }
 
-/* ---------- Lãi suất (trang /lai-suat, rates.js) ----------
+/* ---------- Lãi suất và tỷ giá (trang /lai-suat, rates.js) ----------
  * Kiểu investing: đầu đồ thị một dòng (tên, mã, mức, thay đổi), hàng chú thích các đường + nút tròn dấu cộng, hàng công cụ,
  * đồ thị (Lightweight Charts) với ô Thông tin cơ bản bên phải, các bảng bên dưới. Màu đường do rates.js đặt qua --c; mỗi
  * đường luôn có tên ở chú thích, không chỉ có màu. Trang gọn: không đoạn giải thích, số nhỏ, ít khoảng trống, ưu tiên đồ
@@ -7093,6 +7093,11 @@ body.wl-dragging * {
 .ls-page .filter-h {
   margin: 0;
   font-size: 14px;
+}
+
+.ls-overview .filter-h,
+.ls-fx-panel .filter-h {
+  margin-bottom: 6px;
 }
 
 .ls-page .filter-h .muted {
@@ -8148,6 +8153,7 @@ table td.ls-rg-cell {
 }
 
 #tong-quan,
+#ty-gia,
 #do-thi,
 #duong-cong,
 #cac-loai,
@@ -8260,15 +8266,108 @@ button.ls-ov:focus-visible {
   box-shadow: 0 0 0 2px var(--panel-2);
 }
 
+/* Tỷ giá: mỗi cặp một ô (tên, mức, thay đổi, đường 1 năm, mức đổi 1 tháng và 1 năm), bấm để mở đồ thị. */
+.ls-fx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 6px;
+}
+
+.ls-fx {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.ls-fx:hover,
+.ls-fx:focus-visible {
+  border-color: var(--muted);
+  outline: none;
+}
+
+.ls-fx.active {
+  border-color: var(--accent);
+}
+
+.ls-fx-h,
+.ls-fx-row,
+.ls-fx-f {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.ls-fx-h b {
+  font-size: 13px;
+}
+
+.ls-fx-h small {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+
+.ls-fx-row {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.ls-fx-v {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.ls-fx-c,
+.ls-fx-f {
+  font-size: 11px;
+}
+
+.ls-fx-f {
+  justify-content: space-between;
+}
+
+.ls-fx-spark {
+  display: block;
+  width: 100%;
+  height: 40px;
+}
+
+.ls-fx-spark .l {
+  fill: none;
+  stroke: var(--cv-now);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.ls-fx-spark .a {
+  fill: var(--cv-now);
+  opacity: .12;
+}
+
 /* Đường cong lãi suất: các mốc cùng một màu (PALETTE ô 0 trong rates.js), cũ dần thì nhạt dần và đổi kiểu nét; 1 năm trước
  * là xám nét đứt. Mới nhất nét liền đậm, có chấm viền nền. */
 .ls-overview,
+.ls-fx-panel,
 .ls-curve {
   --cv-now: #338ced;
   --cv-old: #787b86;
 }
 
 [data-theme="light"] .ls-overview,
+[data-theme="light"] .ls-fx-panel,
 [data-theme="light"] .ls-curve {
   --cv-now: #257de0;
   --cv-old: #6a6d78;

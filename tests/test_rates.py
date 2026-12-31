@@ -341,12 +341,13 @@ def test_delta_follows_unit_of_item():
     assert rt.delta(rt.get("vn-10y"), -0.0049) == -0.5
     assert rt.delta(rt.get("dxy"), -0.2289999999999992) == -0.229
     assert str(rt.delta(rt.get("dxy"), -0.0001)) == "0.0" and rt.delta(rt.get("dxy"), None) is None
-    assert rt.KINDS["index"]["unit"] == "điểm" and all(k["unit"] == "%" for n, k in rt.KINDS.items() if n != "index")
+    assert rt.KINDS["index"]["unit"] == "điểm" and rt.KINDS["fx"]["unit"] == "đồng"
+    assert all(k["unit"] == "%" for n, k in rt.KINDS.items() if n not in ("index", "fx"))
 
 
 def test_dxy_rows_and_stats_use_points():
     dxy = rt.get("dxy")
-    assert (dxy.ticker, dxy.group) == ("TVC:DXY", "my") and dxy.ticker in rt.TICKERS
+    assert (dxy.ticker, dxy.group) == ("TVC:DXY", rt.FX_GROUP) and dxy.ticker in rt.TICKERS
     board = rt.board([{"ticker": "TVC:DXY", "price": 106.123, "change": -0.229}], {})
     row = next(it for g in board["groups"] for it in g["items"] if it.get("key") == "dxy")
     assert (row["value"], row["change_bp"], row["unit"], row["digits"], row["live"]) == (106.123, -0.229, "điểm", 3, True)
@@ -361,6 +362,31 @@ def test_dxy_rows_and_stats_use_points():
     st = h["stats"]
     assert (st["change_bp"], st["m1_bp"], st["y1_bp"]) == (0.123, 1.623, 6.123)
     assert (st["day_low"], st["day_high"]) == (105.974, 106.356)
+
+
+def test_fx_group_has_the_four_pairs_and_dxy():
+    group = [it for it in rt.ITEMS if it.group == rt.FX_GROUP]
+    assert [(it.key, it.ticker, rt.digits_of(it)) for it in group] == [
+        ("usd-vnd", "FX_IDC:USDVND", 0), ("eur-vnd", "FX_IDC:EURVND", 0),
+        ("jpy-vnd", "FX_IDC:JPYVND", 2), ("cny-vnd", "FX_IDC:CNYVND", 1), ("dxy", "TVC:DXY", 3),
+    ]
+    assert all(it.ticker in rt.TICKERS for it in group)
+
+
+def test_fx_rows_and_stats_use_dong_not_bp():
+    # USD/VND giảm 20 đồng là −20 đồng, không phải −2.000 bp
+    usd = rt.get("usd-vnd")
+    board = rt.board([{"ticker": "FX_IDC:USDVND", "price": 25970.0, "change": -20.0}], {})
+    row = next(it for g in board["groups"] for it in g["items"] if it.get("key") == "usd-vnd")
+    assert (row["value"], row["change_bp"], row["unit"], row["digits"], row["live"]) == (25970.0, -20.0, "đồng", 0, True)
+    bars = [bar(399, 25990.0, 25980.0, 26000.0), bar(400, 25970.0, 25950.0, 25995.0)]
+    h = rt.history(usd, bars)
+    assert (h["unit"], h["digits"], h["prev_label"]) == ("đồng", 0, "Phiên trước")
+    st = h["stats"]
+    assert (st["change_bp"], st["day_low"], st["day_high"]) == (-20.0, 25950.0, 25995.0)
+    rt.check_resolution(usd, "60")  # tỷ giá có nến trong ngày
+    assert rt.history(rt.get("jpy-vnd"), bars)["digits"] == 2
+
 
 D24, D23 = D_2026_12_25 - DAY, D_2026_12_25 - 2 * DAY
 
@@ -989,7 +1015,7 @@ def test_api_rate_history_reports_tradingview_error_as_502(app):
 
 def test_rates_page_renders_with_its_tab(app):
     html = app.test_client().get("/lai-suat").get_data(as_text=True)
-    assert active_tab(html) == "Lãi suất"
+    assert active_tab(html) == "Lãi suất và tỷ giá"
     assert "js/rates.js" in html and "lightweight-charts" in html
     assert 'id="ls-add"' in html and 'aria-label="Thêm đường so sánh"' in html
     assert 'id="ls-live"' in html  # trạng thái realtime
@@ -1002,7 +1028,8 @@ def test_rates_page_renders_with_its_tab(app):
     assert 'id="bank-table"' in html and 'href="https://vietnam-bank-dashboard.nguyen-thaison87.chatgpt.site/"' in html
     assert 'class="ls-rt"' in html  # chú thích chấm realtime
     # Mục lục trỏ tới đúng các phần của trang
-    for sec in ("tong-quan", "do-thi", "duong-cong", "cac-loai", "omo", "tiet-kiem", "ngan-hang"):
+    for sec in ("tong-quan", "ty-gia", "do-thi", "duong-cong", "cac-loai", "omo", "tiet-kiem", "ngan-hang"):
         assert f'href="#{sec}"' in html and f'id="{sec}"' in html
-    assert 'id="ov-rates"' in html and 'id="ov-spreads"' in html
+    assert 'id="ov-rates"' in html and 'id="ov-spreads"' in html and 'id="fx-grid"' in html
+    assert html.index('id="tong-quan"') < html.index('id="ty-gia"') < html.index('id="do-thi"')  # tỷ giá là mục thứ hai
     assert 'id="curve-chart"' in html and 'id="curve-table"' in html and 'data-kind="lnh"' in html

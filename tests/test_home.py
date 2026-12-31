@@ -15,7 +15,7 @@ from tests.test_api import active_tab
 
 def raw(code, day, close=100.0, change=0.0, nm=1e12, pt=0.0, adv=0, dec=0, flat=0, ceil=0, floor=0, high=None, low=None):
     return {"code": code, "date": day, "time": "15:12:08", "close": close, "change": change, "pctChange": change / (close - change) * 100,
-            "high": high or close, "low": low or close, "nmValue": nm, "ptValue": pt, "advances": adv, "declines": dec, "noChange": flat,
+            "high": high or close, "low": low or close, "nmValue": nm, "nmVolume": nm / 20000, "ptValue": pt, "advances": adv, "declines": dec, "noChange": flat,
             "ceilingStocks": ceil, "floorStocks": floor}
 
 
@@ -94,16 +94,99 @@ def test_impact_adds_up_to_the_index_change():
     assert home.impact([stock("X", 1, cap=None)], 100, 1) is None
 
 
-def test_volume_pace_skips_the_open_candle():
-    t0 = int(datetime(2026, 12, 25, 6, 25, tzinfo=timezone.utc).timestamp())  # 13h25 giờ VN
-    before = [{"time": t0 - 86400 + i * 300, "volume": v} for i, v in enumerate([100, 100, 100])]
-    today = [{"time": t0 + i * 300, "volume": v} for i, v in enumerate([90, 90, 3])]  # nến 13h35 mới khớp vài giây
-    # 13h36: nến 13h35 chưa đóng nên chỉ so 13h25–13h35 (180 / 200), không phải 183 / 300.
-    assert home.volume_pace(today, before, t0 + 660) == -10.0
-    # Nến đã đóng hết (sau phiên): so đủ cả ba nến.
-    assert home.volume_pace(today, before, t0 + 900) == round((183 / 300 - 1) * 100, 1)
-    assert home.volume_pace(today[:1], before, t0 + 60) is None
-    assert home.volume_pace(today, [], t0 + 900) is None
+def bars(day, hm, volumes, close=lambda i: 1600.0):
+    """Nến 5 phút liên tiếp từ giờ `hm` (giờ Việt Nam) của ngày `day`."""
+    t0 = int(datetime.fromisoformat(f"{day}T{hm}:00+07:00").timestamp())
+    return [{"time": t0 + i * 300, "volume": v, "close": close(i)} for i, v in enumerate(volumes)]
+
+
+def test_trading_minutes_skip_the_lunch_break():
+    minute = lambda hm: home.trading_minute(bars("2026-12-25", hm, [1])[0]["time"])  # noqa: E731
+    assert [minute(x) for x in ("08:55", "09:00", "11:25", "11:30", "12:55", "13:00", "14:45", "14:55", "15:05")] == [5, 5, 150, 150, 150, 155, 260, 270, 270]
+    assert [home.clock_of(m) for m in (15, 60, 150, 155, 270)] == ["9h15", "10h", "11h30", "13h05", "15h"]
+
+
+def test_liquidity_adds_the_floors_and_skips_the_open_candle():
+    hose = bars("2026-12-22", "13:25", [1]) + bars("2026-12-23", "13:25", [100, 100, 100]) + bars("2026-12-24", "13:25", [200, 200, 200])
+    upcom = bars("2026-12-23", "13:25", [10, 10, 10]) + bars("2026-12-24", "13:25", [20, 20, 20])
+    today = bars("2026-12-25", "13:25", [90, 90, 3])  # nến 13h35 mới khớp vài giây
+    floors = {"VNINDEX": hose + today, "UPCOM": upcom + bars("2026-12-25", "13:25", [9, 9, 1])}
+    at = lambda hm: int(datetime.fromisoformat(f"2026-12-25T{hm}:00+07:00").timestamp())  # noqa: E731
+    live = home.liquidity(floors, "2026-12-25", at("13:36"), True)
+    # 13h36: nến 13h35 chưa đóng nên chỉ so 13h25–13h35: 198 / 440, không phải 202 / 660. Ngày đầu (22/12) có thể thiếu nên bỏ.
+    assert (live["now"], live["same"], live["average_same"], live["until"]) == (198, 440, 330, "13h35")
+    assert live["pct"] == -55.0 and live["pct_avg"] == -40.0 and live["prev"] == "2026-12-24" and live["avg_sessions"] == 2
+    assert len(live["today"]) < len(live["before"]) == len(live["minutes"]) == 54 and live["total"] == 660
+    # Đã xong: đủ mọi nến, điểm cuối là KL chính thức (nến UPCoM của nguồn thiếu vài phần trăm).
+    done = home.liquidity(floors, "2026-12-25", at("16:00"), False, {"2026-12-25": 210, "2026-12-24": 700})
+    assert (done["now"], done["total"], done["until"], done["pct"]) == (210, 700, "15h", -70.0)
+    assert done["today"] == sorted(done["today"])
+    assert home.liquidity({"VNINDEX": today}, "2026-12-25", at("16:00"), False) is None  # không có phiên trước để so
+    assert home.liquidity(floors, "2026-12-25", at("13:26"), True) is None  # chưa có nến nào đóng
+    # UPCoM có nến mới hơn HOSE một nhịp: dừng ở nến của HOSE
+    late = {"VNINDEX": hose + today[:1], "UPCOM": floors["UPCOM"]}
+    assert home.liquidity(late, "2026-12-25", at("13:36"), True)["until"] == "13h30"
+
+
+def test_day_chart_ends_at_the_price_of_the_index_tile():
+    candle = lambda hm, close: {**bars("2026-12-29", hm, [5])[0], "open": 1550, "high": 1556, "low": 1549, "close": close}  # noqa: E731
+    candles = [candle("11:15", 1553.0), candle("11:20", 1555.4)]
+    row = {"close": 1551.44, "time": "11:28"}
+    out = home.end_at_price(candles, row)  # ô số mới hơn nến cuối một nhịp: nối thêm một điểm
+    assert len(out) == 3 and out[-1]["time"] == candles[-1]["time"] + 300 and (out[-1]["close"], out[-1]["volume"]) == (1551.44, 0)
+    for clock in ("11:23", "11:45", "15:12"):  # cùng nến, nghỉ trưa, đã đóng cửa: sửa giá nến cuối, không thêm nến
+        out = home.end_at_price(candles, {**row, "time": clock})
+        assert len(out) == 2 and out[-1]["close"] == 1551.44 and out[0] == candles[0]
+    assert candles[-1]["close"] == 1555.4  # không sửa bộ nến gốc (giữ trong bộ nhớ, dùng chung)
+    assert home.end_at_price(candles, {"close": None, "time": "11:28"}) == candles
+
+
+def test_surges_find_when_big_money_came_and_left():
+    # Bình thường 100 mỗi nến. 10h–10h30 khớp gấp đôi và chỉ số tăng 12 điểm; 13h30–14h gấp ba và giảm 18 điểm.
+    usual = [bar for d in ("2026-12-22", "2026-12-23", "2026-12-24") for bar in bars(d, "09:00", [100] * 30) + bars(d, "13:00", [100] * 24)]
+    price = lambda i: 1600 + 2 * min(max(i - 11, 0), 6)  # noqa: E731
+    morning = bars("2026-12-25", "09:00", [100] * 12 + [200] * 6 + [100] * 12, price)
+    fall = lambda i: 1612 - 3 * min(max(i - 5, 0), 6)  # noqa: E731
+    noon = bars("2026-12-25", "13:00", [100] * 6 + [300] * 6 + [100] * 12, fall)
+    candles = morning + noon
+    liq = home.liquidity({"VNINDEX": usual + candles}, "2026-12-25", 2e9, False)
+    out = home.surges(liq, candles, 1600.0)
+    assert out["in"] == {"from": "10h", "to": "10h30", "minutes": [60, 90], "volume": 1200, "ratio": 2.0, "points": 12.0, "pct": 0.75}
+    assert out["out"] == {"from": "13h30", "to": "14h", "minutes": [180, 210], "volume": 1800, "ratio": 3.0, "points": -18.0, "pct": -1.12}
+    # Hai khung không chồng giờ: khung tăng sát ngay trước khung giảm mạnh hơn thì lùi ra, không lấy hai khung gần trùng nhau.
+    near = home.surges(liq, morning + bars("2026-12-25", "13:00", [100] * 6 + [300] * 6 + [100] * 12, lambda i: 1612 + 5 * (i == 7) - 3 * max(i - 7, 0)), 1600.0)
+    assert near["out"]["from"] == "13h40" and near["in"]["to"] == "10h30"
+    # Khối lượng như thường ngày: không có khung nào gọi là tiền lớn dù chỉ số đổi.
+    calm = [{**c, "volume": 100} for c in candles]
+    quiet = home.liquidity({"VNINDEX": usual + calm}, "2026-12-25", 2e9, False)
+    assert home.surges(quiet, calm, 1600.0) == {"in": None, "out": None}
+
+
+def test_whole_market_adds_the_floors_but_not_vn30():
+    rows = [V24, V23, raw("VN30", "2026-12-24", 1661.39, -38.89, adv=4, dec=26), raw("UPCOM", "2026-12-24", 119.49, -0.72, 3e11, adv=51, dec=107, flat=67, ceil=6, floor=19),
+            raw("UPCOM", "2026-12-23", 120.21, 0, 2.4e11), raw("HNX", "2026-12-23", 245.72, 1.48, 4.8e11)]
+    table = home.floors_table(rows, {("HOSE", "2026-12-24"): 1.667e11, ("UPCOM", "2026-12-24"): 2.2e10, ("UPCOM", "2026-12-25"): 5e9})
+    total = table["total"]
+    assert total["match"] == V24["nmValue"] + 3e11 and total["exchanges"] == ["HOSE", "UPCOM"]
+    assert (total["up"], total["flat"], total["down"], total["ceil"], total["floor"]) == (46 + 57, 34 + 67, 288 + 126, 11, 30)
+    assert total["foreign"] == 1.667e11 + 2.2e10 == table["foreign"][-1]["net"]
+    assert table["foreign"][-1]["date"] == "2026-12-24"  # ngày chỉ có UPCoM thì chưa đủ số, không lấy
+    # Phiên trước còn sàn HNX: cộng cả ba sàn
+    assert total["prev"]["date"] == "2026-12-23" and total["prev"]["match"] == pytest.approx(V23["nmValue"] + 2.4e11 + 4.8e11)
+    assert total["avg_volume"] is None and table["volumes"]["2026-12-23"] == total["prev"]["volume"]
+    many = [raw("VNINDEX", (datetime(2026, 12, 24) - timedelta(days=i)).date().isoformat(), nm=2e12) for i in range(21)]
+    assert home.floors_table(many)["total"]["avg_volume"] == 1e8
+
+
+def test_technical_levels_need_enough_sessions():
+    rows = [home.floor_row(raw("VNINDEX", (datetime(2026, 12, 24) - timedelta(days=i)).date().isoformat(), 1500.0 + i, high=1510.0 + i, low=1490.0 + i)) for i in range(250)]
+    t = home.technicals(rows)
+    assert (t["ma20"], t["ma50"], t["ma200"]) == (1509.5, 1524.5, 1599.5)
+    assert t["low52w"] == {"v": 1490.0, "date": "2026-12-24"} and t["high52w"]["v"] == 1759.0 and t["high20"]["v"] == 1529.0
+    assert [d["low"] for d in t["days"]] == [1490.0, 1491.0, 1492.0, 1493.0, 1494.0, 1495.0]
+    short = home.technicals(rows[:60])
+    assert short["ma50"] == 1524.5 and short["ma200"] is None and short["high52w"] is None
+    assert home.technicals([]) is None
 
 
 def test_sector_share_change_compares_with_past_sessions():
@@ -165,8 +248,9 @@ def test_streak():
 
 def test_headline_and_cards_match_the_24_december_session():
     cur, prev = home.floor_row(V24), home.floor_row(V23)
-    assert home.headline(cur, prev, False) == "VN-Index mất 34,5 điểm (−2,15%), khớp lệnh tăng 56% so với phiên trước"
-    assert "288 mã giảm so với 46 mã tăng" in home.headline(cur, prev, True)  # trong phiên không so với cả phiên trước
+    total = {"up": 103, "down": 414, "volume": 5.78e8, "prev": {"volume": 3.93e8}}
+    assert home.headline(cur, False, total) == "VN-Index mất 34,5 điểm (−2,15%), khối lượng khớp tăng 47% so với phiên trước"
+    assert "414 mã giảm so với 103 mã tăng" in home.headline(cur, True, total)  # trong phiên không so với cả phiên trước
     imp = {"down": [{"symbol": s, "points": -5.0} for s in "ABCDE"], "up": [], "vin": -9.0, "ex_vin": -25.5}
     foreign = {"date": "2026-12-24", "net": 1.67e11}
     cards = home.why_cards(cur, [cur, prev], False, imp, [], foreign, None)
@@ -289,7 +373,7 @@ class FakeHistory:
         return {"VIC": -3e9, "SHS": 1e9}
 
     def proprietary_flow(self, code, days):
-        return [{"date": "2026-12-23", "net_value": 6e11}]
+        return {"VNINDEX": [{"date": "2026-12-23", "net_value": 6e11}], "UPCOM": [{"date": "2026-12-23", "net_value": -9e9}, {"date": "2026-12-24", "net_value": 1e9}]}.get(code, [])
 
     def proprietary_day(self, day):
         return {"VIC": 4e9, "SHS": -1e9} if day == "2026-12-23" else {}
@@ -306,7 +390,8 @@ class FakeHistory:
     def candles(self, code, resolution, start=None, end=None, is_index=False):
         t0 = int(datetime(2026, 12, 23, 2, 15, tzinfo=timezone.utc).timestamp())
         out = [{"time": t0 + i * 300, "open": 1600, "high": 1600, "low": 1600, "close": 1600 + i, "volume": 100} for i in range(5)]
-        return {"candles": out + [{**c, "time": c["time"] + 86400, "volume": 150} for c in out[:3]]}
+        first = [{**out[0], "time": t0 - 86400}]  # ngày đầu của khoảng tải về, có thể bị cắt giữa phiên
+        return {"candles": first + out + [{**c, "time": c["time"] + 86400, "volume": 150} for c in out[:3]]}
 
 
 class FakeTV:
@@ -346,24 +431,32 @@ def test_every_block_answers(app):
     assert market["session"] == "2026-12-24" and not market["live"] and market["hnx"]["close"] == 245.72 and not market["moved"]
     story = c.get("/api/home/story").get_json()
     assert story["headline"].startswith("VN-Index mất 34,5 điểm") and len(story["kpis"]) == 4 and len(story["outlook"]["scenarios"]) == 3
+    assert story["kpis"][2] == {"label": "Khớp toàn thị trường", "value": "10.726 tỷ", "tone": "", "note": "KL khớp +50% so với phiên trước"}
+    assert story["technical"]["ma20"] and story["technical"]["ma200"] is None
     assert not c.get("/api/home/board").get_json()["compared"]
     depth = c.get("/api/home/depth").get_json()
     assert depth["drawdown"]["pool"] == 2 and depth["valuation"]["pe"] == 9.89 and depth["breadth"]["count"] == 2
-    board = c.get("/api/home/board?watch=vic,XXX").get_json()
-    assert board["compared"] and board["quotes"].keys() == {"VIC"} and board["quotes"]["VIC"][:2] == ["HOSE", 9700]
+    board = c.get("/api/home/board").get_json()
+    assert board["compared"]
     assert board["sectors"][0]["ticker"].startswith("NGANH:")
     # Ô VN30 kèm Basis (VN30F1M − VN30 cùng nến 5 phút) thay cho ô khối ngoại.
     vn30 = story["kpis"][1]
-    assert vn30["label"] == "VN30" and vn30["value"] == "1.661,39" and vn30["basis"]["basis"] == 0
-    # Một nguồn cho khối ngoại: số ròng trên bản đồ, bảng từng sàn và biểu đồ cột phải bằng nhau.
+    assert vn30["label"] == "VN30" and vn30["value"] == "1.661,39" and vn30["basis"]["basis"] == 0 and market["basis"] == vn30["basis"]
+    # Một số khối ngoại toàn thị trường: bản đồ, ô Toàn thị trường, biểu đồ cột; cộng các sàn ra đúng số đó.
     flows = board["flows"]
-    assert flows["foreign_net"] == market["rows"][0]["foreign"] == depth["foreign"][-1]["net"] == 1.667e11 and flows["foreign_run"] == 1
+    assert flows["foreign_net"] == market["total"]["foreign"] == depth["foreign"][-1]["net"] == 1.667e11 + 2.2e10 and flows["foreign_run"] == 1
+    assert sum(r["foreign"] for r in market["rows"] if r["foreign"] is not None) == market["total"]["foreign"]
     assert [i["symbol"] for g in flows["foreign"] for i in g["items"]] == ["VIC", "SHS"]
-    assert flows["prop_date"] == "2026-12-23" and flows["prop_net"] == 6e11 and flows["prop"][0]["items"][0]["net"] == 4e9
+    assert flows["prop_date"] == "2026-12-23" and flows["prop_net"] == 6e11 - 9e9 and flows["prop"][0]["items"][0]["net"] == 4e9
     world = c.get("/api/home/world").get_json()["regions"]
     assert world[0]["items"][0]["name"] == "Dow Jones" and [i["name"] for i in world[1]["items"]] == ["Mỹ 10 năm", "Dầu Brent"]
     chart = c.get("/api/home/chart/vnindex?days=1").get_json()
-    assert len(chart["candles"]) == 3 and chart["ref"] == 1605.59 and chart["pace"] == 50.0
+    assert len(chart["candles"]) == 3 and chart["ref"] == 1605.59 and chart["candles"][-1]["close"] == market["rows"][0]["close"]
+    # Thanh khoản: ba sàn cộng lại (bản giả trả cùng bộ nến cho mỗi sàn); điểm cuối là KL chính thức cả ngày
+    liq = c.get("/api/home/liquidity").get_json()
+    assert liq["session"] == "2026-12-24" and liq["prev"] == "2026-12-23" and liq["until"] == "15h"
+    assert liq["today"][3] == 450 and liq["now"] == market["total"]["volume"] and liq["total"] == market["total"]["prev"]["volume"]
+    assert liq["pct"] == round((liq["now"] / liq["total"] - 1) * 100, 1) and set(liq["surges"]) == {"in", "out"}
     assert c.get("/api/home/chart/ABC").status_code == 400 and c.get("/api/home/nope").status_code == 404
     deri = c.get("/api/home/derivatives").get_json()
     assert deri["front"]["close"] == 1672.0 and deri["since_expiry"]["sessions"] == 3
