@@ -240,6 +240,97 @@ def test_rest_failure_backs_off():
         assert s._claim_snapshot("FPT") is False
 
 
+TICK_DAY = "2026-12-14"  # ngày của TICK_FPT
+
+
+def fallback_stream(monkeypatch, answer):
+    """Stream có REST luôn lỗi và nguồn tham chiếu dự phòng `answer(symbols)`; trả (stream, các lượt hỏi nguồn dự phòng)."""
+    monkeypatch.setattr(dnse, "today_vn", lambda: TICK_DAY)
+    asked = []
+    s = make_stream(rest=FakeRest(fail=True))
+    s.ref_fallback = lambda symbols: asked.append(symbols) or answer(symbols)
+    s.subscribe({"FPT": "HOSE:FPT", "HPG": "HOSE:HPG", "VIC": "HOSE:VIC"})
+    return s, asked
+
+
+def test_fallback_reference_gives_change_and_asks_once_for_all_watched(monkeypatch):
+    ref = {"ref": 47_600, "ceiling": 50_900, "floor": 44_300, "day": TICK_DAY}
+    s, asked = fallback_stream(monkeypatch, lambda symbols: {x: ref for x in symbols})
+    asyncio.run(s._sync(FakeWs()))
+    s._pool.shutdown(wait=True)
+    assert asked == [["FPT", "HPG", "VIC"]]  # ba mã cùng thiếu: hỏi gộp một lần
+    s._merge("FPT", trade=TICK_FPT)
+    q = s.quote("FPT")
+    assert (q["price"], q["ref"], q["ceiling"], q["change"], q["change_pct"]) == (47_800, 47_600, 50_900, 200, 0.42)
+    with s._lock:
+        assert s._claim_snapshot("FPT") is False  # đã có tham chiếu hôm nay: không hỏi DNSE nữa
+
+
+def test_fallback_reference_of_today_is_not_mixed_with_an_older_price(monkeypatch):
+    s, _ = fallback_stream(monkeypatch, lambda symbols: {x: {"ref": 1, "ceiling": 2, "floor": 1, "day": "2026-12-15"} for x in symbols})
+    s._merge("FPT", trade=TICK_FPT, from_rest=True)  # giá khớp ngày 14, tham chiếu ngày 15
+    s._load_snapshot("FPT")
+    assert s.quote("FPT")["ref"] == 1 and s.quote("FPT")["change"] is None
+
+
+def test_failing_fallback_rests_before_being_asked_again(monkeypatch):
+    def broken(symbols):
+        raise RuntimeError("VPS chặn")
+
+    s, asked = fallback_stream(monkeypatch, broken)
+    for sym in ("FPT", "HPG", "VIC"):
+        s._load_snapshot(sym)
+    assert len(asked) == 1
+    with s._lock:
+        assert s._claim_snapshot("FPT") is False
+
+
+def test_rest_pauses_after_repeated_network_errors_then_recovers(monkeypatch):
+    now, calls = [1000.0], []
+    monkeypatch.setattr(dnse, "time", type("T", (), {"monotonic": staticmethod(lambda: now[0])}))
+    monkeypatch.setattr(dnse, "rest_headers", lambda *a: {})
+    client = dnse.DnseRestClient("k", "s")
+    up = [False]
+
+    class Ok:
+        status_code = 200
+
+        def json(self):
+            return []
+
+    def get(url, **kwargs):
+        calls.append(url)
+        if not up[0]:
+            raise dnse.requests.ConnectTimeout("hết giờ")
+        return Ok()
+
+    monkeypatch.setattr(client._session, "get", get)
+    for _ in range(10):
+        with pytest.raises(DnseError):
+            client.security_definition("FPT")
+    assert len(calls) == dnse.REST_DOWN_AFTER  # sau đó báo lỗi ngay, không chờ 10 giây mỗi lần
+    now[0] += dnse.REST_DOWN_FOR
+    with pytest.raises(DnseError):
+        client.security_definition("FPT")
+    with pytest.raises(dnse.DnseDown):  # thử lại vẫn lỗi: ngừng tiếp ngay
+        client.security_definition("FPT")
+    assert len(calls) == dnse.REST_DOWN_AFTER + 1
+    now[0] += dnse.REST_DOWN_FOR
+    up[0] = True
+    assert client.security_definition("FPT") is None and client.security_definition("FPT") is None
+    assert len(calls) == dnse.REST_DOWN_AFTER + 3
+
+
+def test_app_uses_vps_as_reference_fallback_only_when_enabled(tmp_path):
+    from app.config import Config
+
+    for enabled in (True, False):
+        app = create_app(type("Cfg", (Config,), {
+            "DB_BACKEND": "sqlite", "SQLITE_PATH": str(tmp_path / "t.db"), "DNSE_API_KEY": "k", "DNSE_API_SECRET": "s", "VPS_ENABLED": enabled,
+        }))
+        assert (app.extensions["dnse"].ref_fallback is not None) is enabled
+
+
 def test_handle_ping_and_tick():
     s = make_stream()
     ws = FakeWs()

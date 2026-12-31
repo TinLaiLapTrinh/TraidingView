@@ -66,6 +66,7 @@ VNDirect không sắp xếp thì các trang có thể chồng lên nhau: đếm 
 - Khoảng 20:45 DNSE công bố giá tham chiếu của phiên **sau**. Lúc đó `change` là `None` có chủ ý, đừng "sửa" thành số.
 - Nến giây app tự gom từ từng lệnh khớp, lọc trùng theo tổng khối lượng lũy kế.
 - Khóa sai thì chờ 60 giây mới thử lại.
+- REST không nối được từ máy chủ nước ngoài (EC2 Sydney, 31/12/2026) dù WebSocket là địa chỉ khác. Lỗi mạng liền `REST_DOWN_AFTER` lần thì `DnseRestClient` báo `DnseDown` ngay trong `REST_DOWN_FOR` giây. Tham chiếu, trần, sàn khi đó lấy từ `ref_fallback` (`VpsFeed.session_refs`, chỉ khi `VPS_ENABLED=1`), hỏi gộp mọi mã đang xem một lần mỗi ngày; nến giây và mua bán chủ động không có nguồn thay thế.
 - Bên chủ động (`side` = `BUY` | `SELL`) chỉ có trong REST `/price/<mã>/trades`; gói tick WebSocket mẫu không có. Vì vậy sổ lệnh dùng nhật ký riêng `_sided`, chỉ lấp từ REST, mỗi mã hỏi tối đa 3 giây một lần (`day_trades`). Lệnh ATO, ATC cũng mang `side` nhưng không có nghĩa: `stock_panel.auction_marks` tách riêng.
 
 ## VPS (`VpsFeed`)
