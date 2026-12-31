@@ -147,26 +147,26 @@ def test_admin_page_approves_accounts_and_sets_features(page, auth_url):
     expect(page).to_have_url(f"{auth_url}/quan-tri")
 
     # Từ chối ngay trên dòng: hộp xác nhận hỏi lý do
-    page.locator("#ad-user-rows tr", has_text="tuchoi@vidu.vn").get_by_role("button", name="Từ chối").click()
-    dialog = page.locator("#ad-confirm")
+    page.locator("#qt-user-rows tr", has_text="tuchoi@vidu.vn").get_by_role("button", name="Từ chối").click()
+    dialog = page.locator("#qt-confirm")
     expect(dialog).to_be_visible()
-    dialog.locator("#ad-confirm-note").fill("Không rõ danh tính")
+    dialog.locator("#qt-confirm-note").fill("Không rõ danh tính")
     dialog.get_by_role("button", name="Từ chối").click()
-    expect(page.locator("#ad-flash")).to_contain_text("Đã từ chối tuchoi@vidu.vn")
-    expect(page.locator("#ad-user-rows tr", has_text="tuchoi@vidu.vn")).to_have_count(0)  # đang lọc Chờ duyệt
+    expect(page.locator("#qt-flash")).to_contain_text("Đã từ chối tuchoi@vidu.vn")
+    expect(page.locator("#qt-user-rows tr", has_text="tuchoi@vidu.vn")).to_have_count(0)  # đang lọc Chờ duyệt
     assert admin_user(page, auth_url, "tuchoi@vidu.vn")["note"] == "Không rõ danh tính"
 
     # Duyệt từ bảng chi tiết: tích trang Tin tức thì nhóm API Tin tức được tích kèm, Duyệt cấp đúng các ô đang tích
-    page.locator("#ad-user-rows tr", has_text="duyet@vidu.vn").locator("td").first.click()  # ô tên, tránh nút Duyệt nhanh
-    detail = page.locator("#ad-detail")
+    page.locator("#qt-user-rows tr", has_text="duyet@vidu.vn").locator("td").first.click()  # ô tên, tránh nút Duyệt nhanh
+    detail = page.locator("#qt-detail")
     expect(detail.locator("h2")).to_have_text("Chờ Duyệt")
     expect(detail.locator('input[data-key="page.home"]')).to_be_checked()  # mục cấp sẵn khi duyệt
     detail.locator('input[data-key="page.news"]').check()
     expect(detail.locator('input[data-key="api.news"]')).to_be_checked()
-    expect(detail.locator("#ad-perm-auto")).to_contain_text("Đã tích kèm")
+    expect(detail.locator("#qt-perm-auto")).to_contain_text("Đã tích kèm")
     detail.get_by_role("button", name="Duyệt tài khoản").click()
-    expect(page.locator("#ad-flash")).to_contain_text("Đã duyệt duyet@vidu.vn")
-    expect(detail.locator(".ad-dhead .ad-badge")).to_have_text("Đang dùng")
+    expect(page.locator("#qt-flash")).to_contain_text("Đã duyệt duyet@vidu.vn")
+    expect(detail.locator(".qt-dhead .qt-badge")).to_have_text("Đang dùng")
     who = admin_user(page, auth_url, "duyet@vidu.vn")
     assert who["status"] == "active" and {"page.home", "page.news", "api.news"} <= set(who["permissions"])
 
@@ -176,19 +176,19 @@ def test_admin_page_approves_accounts_and_sets_features(page, auth_url):
     detail.locator('input[data-key="page.news"]').uncheck()
     expect(save).to_be_enabled()
     save.click()
-    expect(page.locator("#ad-flash")).to_contain_text("Đã lưu quyền")
+    expect(page.locator("#qt-flash")).to_contain_text("Đã lưu quyền")
     assert "page.news" not in admin_user(page, auth_url, "duyet@vidu.vn")["permissions"]
 
     # Công tắc chung: đóng Tin tức với mọi người dùng rồi mở lại
     page.get_by_role("tab", name="Chức năng & quyền").click()
     expect(page).to_have_url(f"{auth_url}/quan-tri#chuc-nang")
-    switch = page.locator('#ad-cat-rows tr[data-key="page.news"] label.ad-switch').first
+    switch = page.locator('#qt-cat-rows tr[data-key="page.news"] label.qt-switch').first
     switch.click()
-    expect(page.locator("#ad-flash")).to_contain_text("đã đóng với mọi người dùng")
+    expect(page.locator("#qt-flash")).to_contain_text("đã đóng với mọi người dùng")
     items = page.request.get(f"{auth_url}/api/admin/catalog").json()["items"]
     assert next(it for it in items if it["key"] == "page.news")["enabled"] is False
     switch.click()
-    expect(page.locator("#ad-flash")).to_contain_text("đã mở lại")
+    expect(page.locator("#qt-flash")).to_contain_text("đã mở lại")
 
 
 def test_admin_reaches_swagger_from_the_admin_page(page, auth_url):

@@ -9,85 +9,87 @@
      hạn mức token AI, phiên đăng nhập, khóa, xóa.
    - Chức năng & quyền: công tắc chung từng mục (tắt là đóng với mọi người dùng) và mục cấp sẵn khi duyệt.
    - Token AI: số token trợ lý AI từng người từng ngày.
+   Tên class, id bắt đầu bằng "qt" (quản trị), KHÔNG dùng "ad": tiện ích chặn quảng cáo ẩn mọi khối tên kiểu đó nên cả trang
+   trống trơn (người dùng gặp trên máy chủ 31/12/2026).
    Dữ liệu: /api/admin/* (routes/admin.py); vẽ bằng js/admin.js. #}
-<div class="ad" id="ad-app" data-me="{{ me }}" data-ai-limit="{{ ai_limit }}">
-  <header class="ad-top">
+<div class="qt" id="qt-app" data-me="{{ me }}" data-ai-limit="{{ ai_limit }}">
+  <header class="qt-top">
     <div>
       <h1>Quản trị</h1>
       <p class="muted">Duyệt tài khoản, cấp quyền từng người, bật tắt chức năng cho mọi người dùng.</p>
     </div>
-    <a class="ad-docs" href="{{ url_for('admin.docs') }}" target="_blank" rel="noopener">Tài liệu API (Swagger) ↗</a>
+    <a class="qt-docs" href="{{ url_for('admin.docs') }}" target="_blank" rel="noopener">Tài liệu API (Swagger) ↗</a>
   </header>
   <div id="error" class="alert" role="alert" hidden></div>
-  <div id="ad-flash" class="ad-flash" role="status" aria-live="polite" hidden></div>
+  <div id="qt-flash" class="qt-flash" role="status" aria-live="polite" hidden></div>
 
-  <nav class="ad-tabs" role="tablist" aria-label="Quản trị">
-    <button type="button" role="tab" id="ad-tab-users-btn" data-tab="users" aria-controls="ad-tab-users" aria-selected="true" class="active">Tài khoản<span class="ad-count" id="ad-pending-count" hidden></span></button>
-    <button type="button" role="tab" id="ad-tab-catalog-btn" data-tab="catalog" aria-controls="ad-tab-catalog" aria-selected="false" tabindex="-1">Chức năng &amp; quyền</button>
-    <button type="button" role="tab" id="ad-tab-usage-btn" data-tab="usage" aria-controls="ad-tab-usage" aria-selected="false" tabindex="-1">Token AI</button>
+  <nav class="qt-tabs" role="tablist" aria-label="Quản trị">
+    <button type="button" role="tab" id="qt-tab-users-btn" data-tab="users" aria-controls="qt-tab-users" aria-selected="true" class="active">Tài khoản<span class="qt-count" id="qt-pending-count" hidden></span></button>
+    <button type="button" role="tab" id="qt-tab-catalog-btn" data-tab="catalog" aria-controls="qt-tab-catalog" aria-selected="false" tabindex="-1">Chức năng &amp; quyền</button>
+    <button type="button" role="tab" id="qt-tab-usage-btn" data-tab="usage" aria-controls="qt-tab-usage" aria-selected="false" tabindex="-1">Token AI</button>
   </nav>
 
-  <section id="ad-tab-users" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-users-btn">
-    <div class="ad-bar">
-      <div class="chips" id="ad-status" role="group" aria-label="Lọc theo trạng thái"></div>
-      <input id="ad-search" type="search" placeholder="Tìm email, họ tên" aria-label="Tìm tài khoản" autocomplete="off" maxlength="100">
+  <section id="qt-tab-users" class="qt-panel" role="tabpanel" aria-labelledby="qt-tab-users-btn">
+    <div class="qt-bar">
+      <div class="chips" id="qt-status" role="group" aria-label="Lọc theo trạng thái"></div>
+      <input id="qt-search" type="search" placeholder="Tìm email, họ tên" aria-label="Tìm tài khoản" autocomplete="off" maxlength="100">
     </div>
-    <div class="ad-users" id="ad-users">
-      <div class="table-wrap ad-list">
+    <div class="qt-users" id="qt-users">
+      <div class="table-wrap qt-list">
         <table class="grid">
           <thead>
             <tr><th>Tài khoản</th><th>Trạng thái</th><th>Đăng ký</th><th>Đăng nhập gần nhất</th><th class="num">Token AI hôm nay</th><th><span class="sr-only">Thao tác</span></th></tr>
           </thead>
-          <tbody id="ad-user-rows">{{ rows(4, 6, nums=(4,)) }}</tbody>
+          <tbody id="qt-user-rows">{{ rows(4, 6, nums=(4,)) }}</tbody>
         </table>
       </div>
-      <aside class="ad-card ad-detail" id="ad-detail" aria-label="Chi tiết tài khoản" hidden></aside>
+      <aside class="qt-card qt-detail" id="qt-detail" aria-label="Chi tiết tài khoản" hidden></aside>
     </div>
   </section>
 
-  <section id="ad-tab-catalog" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-catalog-btn" hidden>
-    <p class="muted ad-help">Tắt một mục là đóng mục đó với mọi người dùng, kể cả người đã được cấp; bật lại thì ai đã được cấp dùng tiếp.
+  <section id="qt-tab-catalog" class="qt-panel" role="tabpanel" aria-labelledby="qt-tab-catalog-btn" hidden>
+    <p class="muted qt-help">Tắt một mục là đóng mục đó với mọi người dùng, kể cả người đã được cấp; bật lại thì ai đã được cấp dùng tiếp.
       "Cấp sẵn khi duyệt": mục tự có khi duyệt tài khoản mới. Quản trị viên luôn dùng được mọi mục.</p>
     <div class="table-wrap">
-      <table class="grid ad-cat">
+      <table class="grid qt-cat">
         <thead><tr><th>Mục</th><th>Bật cho người dùng</th><th>Cấp sẵn khi duyệt</th><th class="num">Số người được cấp</th></tr></thead>
-        <tbody id="ad-cat-rows">{{ rows(6, 4, nums=(3,)) }}</tbody>
+        <tbody id="qt-cat-rows">{{ rows(6, 4, nums=(3,)) }}</tbody>
       </table>
     </div>
   </section>
 
-  <section id="ad-tab-usage" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-usage-btn" hidden>
-    <div class="ad-bar">
-      <div class="seg" id="ad-days" role="group" aria-label="Khoảng ngày">
+  <section id="qt-tab-usage" class="qt-panel" role="tabpanel" aria-labelledby="qt-tab-usage-btn" hidden>
+    <div class="qt-bar">
+      <div class="seg" id="qt-days" role="group" aria-label="Khoảng ngày">
         <button type="button" data-days="7" class="active" aria-pressed="true">7 ngày</button>
         <button type="button" data-days="30" aria-pressed="false">30 ngày</button>
         <button type="button" data-days="90" aria-pressed="false">90 ngày</button>
       </div>
-      <span class="muted" id="ad-usage-sum" aria-live="polite"></span>
+      <span class="muted" id="qt-usage-sum" aria-live="polite"></span>
     </div>
     <div class="table-wrap">
-      <table class="grid ad-usage">
+      <table class="grid qt-usage">
         <thead><tr><th>Ngày</th><th>Tài khoản</th><th class="num">Token</th><th class="num">Lượt hỏi</th></tr></thead>
-        <tbody id="ad-usage-rows">{{ rows(4, 4, nums=(2, 3)) }}</tbody>
+        <tbody id="qt-usage-rows">{{ rows(4, 4, nums=(2, 3)) }}</tbody>
       </table>
     </div>
-    <p class="muted ad-help">Mặc định mỗi người dùng {{ "{:,}".format(ai_limit).replace(",", ".") }} token mỗi ngày (đổi riêng từng người ở bảng chi tiết tài khoản),
+    <p class="muted qt-help">Mặc định mỗi người dùng {{ "{:,}".format(ai_limit).replace(",", ".") }} token mỗi ngày (đổi riêng từng người ở bảng chi tiết tài khoản),
       tính lại lúc 0:00 giờ Việt Nam; quản trị viên không giới hạn. Dấu ≈: mô hình không báo số token nên app ước 3 ký tự ≈ 1 token.</p>
   </section>
 
-  {# Hộp xác nhận cho việc khó hoàn tác (từ chối, khóa, xóa, nâng quyền quản trị). Đặt trong #ad-app: con trực tiếp của
+  {# Hộp xác nhận cho việc khó hoàn tác (từ chối, khóa, xóa, nâng quyền quản trị). Đặt trong #qt-app: con trực tiếp của
      main.container nhận hiệu ứng vào trang (tv-rise, style.css), mỗi lần mở hộp lại mờ rồi trồi lên. #}
-  <dialog id="ad-confirm" class="ad-dialog" aria-labelledby="ad-confirm-title" aria-describedby="ad-confirm-text">
+  <dialog id="qt-confirm" class="qt-dialog" aria-labelledby="qt-confirm-title" aria-describedby="qt-confirm-text">
     <form method="dialog">
-      <h2 id="ad-confirm-title"></h2>
-      <p id="ad-confirm-text"></p>
-      <label class="ad-field" id="ad-confirm-note-wrap" hidden>
+      <h2 id="qt-confirm-title"></h2>
+      <p id="qt-confirm-text"></p>
+      <label class="qt-field" id="qt-confirm-note-wrap" hidden>
         <span>Lý do (không bắt buộc; chỉ quản trị viên thấy)</span>
-        <input id="ad-confirm-note" maxlength="255" autocomplete="off">
+        <input id="qt-confirm-note" maxlength="255" autocomplete="off">
       </label>
-      <div class="ad-dialog-actions">
+      <div class="qt-dialog-actions">
         <button type="submit" value="cancel">Hủy</button>
-        <button type="submit" value="ok" class="btn-primary" id="ad-confirm-ok">Đồng ý</button>
+        <button type="submit" value="ok" class="btn-primary" id="qt-confirm-ok">Đồng ý</button>
       </div>
     </form>
   </dialog>

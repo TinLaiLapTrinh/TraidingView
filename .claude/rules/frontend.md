@@ -24,6 +24,7 @@ paths:
 ## Quy ước
 
 - Chuỗi đưa vào `innerHTML` phải qua `esc()`. Ticker trong URL phải qua `encodeURIComponent`.
+- Không đặt class, id bắt đầu bằng `ad-`, `ads-`, `banner-`, `sponsor-`: tiện ích chặn quảng cáo ẩn mất (trang Quản trị từng trống trơn, nay dùng `qt-`).
 - Gọi API bất đồng bộ: dùng biến `seq` để bỏ kết quả của yêu cầu cũ.
 - Tự làm mới hoặc giữ luồng thì kiểm tra `document.hidden`. Hiệu ứng chuyển động phải tôn trọng `prefers-reduced-motion`.
 - Số, ngày hiển thị kiểu `vi-VN`. Màu tăng/giảm/trần/sàn dùng class `up`, `down`, `flat`, `ceil`, `floor` và biến CSS ở `:root` trong `style.css`.

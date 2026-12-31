@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
@@ -467,7 +468,7 @@ def test_admin_page_is_only_for_admins_and_the_menu_counts_pending_accounts(app)
 
     boss = admin_client(app)
     html = boss.get("/quan-tri").get_data(as_text=True)
-    assert 'id="ad-app"' in html and "js/admin.js" in html and "css/admin.css" in html and 'href="/api/docs"' in html
+    assert 'id="qt-app"' in html and "js/admin.js" in html and "css/admin.css" in html and 'href="/api/docs"' in html
     nav = html[html.index('<nav class="side-nav"'):html.index("</nav>")]
     assert 'href="/quan-tri" class="tab active"' in nav and 'id="admin-badge"' in nav and "1 tài khoản chờ duyệt" in nav
 
@@ -645,3 +646,13 @@ def test_create_admin_does_not_promote_a_stranger_who_registered_first(app):
     # đã là admin thì --google-only chỉ mở khóa, không xóa mật khẩu đang dùng
     assert run(args=["create-admin", "sep@gmail.com", "--google-only"]).exit_code == 0
     assert try_password(app, "sep@gmail.com", "MatKhauMoi-456")[0] == 200
+
+
+def test_no_class_or_id_looks_like_an_advert():
+    """Tiện ích chặn quảng cáo (EasyList) ẩn .ad-top, .ad-tabs, .ad-panel, #ad-bar...: trang Quản trị từng trống trơn vì vậy."""
+    root = Path(__file__).resolve().parents[1] / "app"
+    files = [*root.glob("templates/**/*.html"), *root.glob("static/js/**/*.js"), *root.glob("static/css/**/*.css")]
+    assert files
+    advert = re.compile(r"""(?<=[.#"'` ])(?:ads?|advert|banner|sponsor)-[a-z][\w-]*|class="ads?["\s]""")
+    found = {f"{f.name}: {m}" for f in files for m in advert.findall(f.read_text(encoding="utf-8"))}
+    assert not found
