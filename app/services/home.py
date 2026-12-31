@@ -262,7 +262,8 @@ def board_page(stocks, sort="market_cap", order="desc", page=1, limit=50, query=
     """Một trang Bảng giá từ danh sách cổ phiếu cả ba sàn (stock_rows): lọc theo mã, sắp xếp, chia trang -> {total, items}.
 
     Dòng cùng dạng screener của TradingView (ticker, symbol, description, price, change_pct, change, volume, market_cap,
-    exchange, group, currency) để screener.js và giá realtime dùng như cũ. Giá, thay đổi theo đồng; volume là KL khớp lệnh.
+    exchange, group, currency) để screener.js và giá realtime dùng như cũ. Giá, thay đổi theo đồng; volume là KL khớp lệnh. Thêm các
+    cột bảng điện (31/12/2026): ref, ceiling, floor, high, low (đồng), value (giá trị khớp, đồng); chưa khớp thì high, low là None.
     Ô thiếu số (vốn hóa của mã UPCOM nhỏ TradingView không có) luôn xếp cuối, dù sắp tăng hay giảm."""
     rows = stocks
     if query:
@@ -276,6 +277,7 @@ def board_page(stocks, sort="market_cap", order="desc", page=1, limit=50, query=
         "ticker": s["ticker"], "symbol": s["symbol"], "description": s["name"] or "", "exchange": s["exchange"],
         "price": round(s["price"], 2), "change_pct": round(s["pct"], 4), "change": round(s["price"] - s["ref"], 2),
         "volume": s["volume"], "market_cap": s["cap"], "group": s["group"], "currency": "VND",
+        "value": s.get("match"), **{k: s.get(k) for k in ("ref", "ceiling", "floor", "high", "low")},
     } for s in rows[start:start + limit]]
     return {"total": len(rows), "items": items}
 

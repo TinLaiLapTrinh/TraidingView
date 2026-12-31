@@ -8,6 +8,7 @@ __pycache__/
 instance/
 ichimoku_forecast/ket_qua/
 hoc_may/du_lieu/
+loc_backtest/du_lieu/
 test-results/
 # Khóa OAuth tải từ Google Cloud Console (client_secret_<id>.apps.googleusercontent.com.json): repo công khai, app đọc GOOGLE_CLIENT_ID/SECRET từ .env
 client_secret_*.json

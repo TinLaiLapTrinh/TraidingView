@@ -48,6 +48,9 @@
 
   I.register({
     id: "ichimoku",
+    // Người dùng yêu cầu 31/12/2026: hai chỉ báo Ichimoku trùng nhau nên nhập làm một, hộp ƒx chỉ còn ichimoku-forecast.js. Bản này là
+    // phần tính chung (chỉ báo kia, Tổng hợp, trợ lý AI gọi tới), không tự vẽ nữa; bản lưu cũ có nó được đổi sang ở readList.
+    mergedInto: "ichimoku-forecast",
     name: "Ichimoku Trịnh Phát",
     short: "Ichimoku",
     desc: "xác định xu hướng và các mức hỗ trợ, kháng cự.",

@@ -1000,8 +1000,11 @@
       this.past = new Map(); // các dự phóng cũ đã tính, Ichimoku dự phóng tự ghi vào
       this.hidden = !!spec.hidden;
       // Bật bằng nút Dự phóng: không nhóm nào đang bật có Ichimoku thì chạy nền (quiet), chỉ vẽ def.priceOnly. quiet do syncQuiet đặt.
-      this.priceOnly = !!(spec.priceOnly && this.def.priceOnly);
+      // Admin tắt hiển thị Ichimoku của tài khoản mà vẫn cho dự phóng (groups.js, offDef) thì luôn chạy nền.
+      this.priceOnly = !!(this.def.priceOnly && (spec.priceOnly || Groups.offDef(this.type)));
       this.quiet = false;
+      // Dự phóng đang bật (người dùng yêu cầu 31/12/2026): chỉ nút Dự phóng bật được, xem turn. Tắt thì không tính, không vẽ def.forecastPlots.
+      this.project = !!(this.def.forecastPlots && spec.project && !Groups.offForecast());
       this.homes = homesOf(this.def, this.look);
       this.places = readPlaces(spec.places, this.def.pane, this.homes);
       this.band = null; // dải đang chiếm ở đáy khung nến khi chồng lên nến
@@ -1024,7 +1027,7 @@
 
     toJSON() {
       return { type: this.type, params: this.params, styles: this.styles, hidden: this.hidden, base: this.base, colors: this.colors, places: this.places,
-        ...(this.item ? { item: this.item, lent: this.lent } : {}), ...(this.tone ? { tone: this.tone } : {}), ...(this.priceOnly ? { priceOnly: true } : {}),
+        ...(this.item ? { item: this.item, lent: this.lent } : {}), ...(this.tone ? { tone: this.tone } : {}), ...(this.priceOnly ? { priceOnly: true } : {}), ...(this.project ? { project: true } : {}),
         ...(this.folded ? { folded: true } : {}) };
     }
 
@@ -1081,7 +1084,8 @@
     }
 
     label() {
-      return this.quiet ? `Dự phóng giá ${this.params.ahead} nến · Ichimoku chạy nền` : this.def.label(this.params);
+      if (this.quiet) return `Dự phóng giá ${this.params.ahead} nến · Ichimoku chạy nền`;
+      return this.def.label(this.params) + (this.project ? ` · dự phóng ${this.params.ahead} nến` : "");
     }
 
     plotLabel(plot, params = this.params) {
@@ -1089,13 +1093,17 @@
     }
 
     isShown(plot) {
-      return !this.hidden && this.styles[plot.key].visible && (!this.quiet || this.def.priceOnly.includes(plot.key));
+      return !this.hidden && this.styles[plot.key].visible && this.drawable(plot.key);
     }
 
-    /* Kiểu vẽ đưa cho hình vẽ tự do: lúc chạy nền, các đường không vẽ coi như ẩn, để nét của dự phóng cũ theo chúng cũng không vẽ. */
+    /* Phần vẽ này có được vẽ lúc này không: chạy nền thì chỉ def.priceOnly, dự phóng đang tắt thì bỏ def.forecastPlots. */
+    drawable(key) {
+      return (!this.quiet || this.def.priceOnly.includes(key)) && (this.project || !this.def.forecastPlots?.includes(key));
+    }
+
+    /* Kiểu vẽ đưa cho hình vẽ tự do: các đường không vẽ coi như ẩn, để nét của dự phóng cũ theo chúng cũng không vẽ. */
     shownStyles() {
-      if (!this.quiet) return this.styles;
-      return Object.fromEntries(Object.entries(this.styles).map(([key, st]) => [key, this.def.priceOnly.includes(key) ? st : { ...st, visible: false }]));
+      return Object.fromEntries(Object.entries(this.styles).map(([key, st]) => [key, this.drawable(key) ? st : { ...st, visible: false }]));
     }
 
     mainColor() {
@@ -1526,7 +1534,7 @@
 
   /* ---------- Lưu danh sách chỉ báo ---------- */
 
-  const VERSION = 12;
+  const VERSION = 13;
 
   // Bản 9: hai Ichimoku chỉ dùng một bộ số, một bộ màu và độ đậm (xem ichimoku.js).
   const ICHIMOKU_PERIODS = ["tenkan", "kijun", "senkouB", "shift", "chikou", "dg1", "dg2"];
@@ -1552,8 +1560,49 @@
    * Trước bản 11 (24/12/2026, người dùng yêu cầu): Ichimoku dự phóng của người dùng (bật bằng nút Dự phóng, không thuộc nhóm) luôn vẽ đủ
    * các đường Ichimoku. Nay nó là dự phóng chạy nền: không nhóm nào đang bật có Ichimoku thì chỉ hiện mũi tên giá.
    * Trước bản 12 (25/12/2026, người dùng yêu cầu): có chỉ báo "Tổng hợp" (tong-hop) riêng trong hộp ƒx; nay gộp vào Ichimoku dự phóng nên
-   * bỏ khỏi bản lưu. Vùng vận động (khoảng giá 80%) của dự phóng mặc định hiện lại, bản lưu cũ cũng hiện theo một lần, tắt đi thì giữ. */
+   * bỏ khỏi bản lưu. Vùng vận động (khoảng giá 80%) của dự phóng mặc định hiện lại, bản lưu cũ cũng hiện theo một lần, tắt đi thì giữ.
+   * Trước bản 13 (31/12/2026, người dùng yêu cầu): xem oneIchimoku, joinIchimoku. */
   function readList(value) {
+    const list = upgrade(value);
+    return list && !Array.isArray(value) && value.version >= 13 ? list : list && joinIchimoku(list);
+  }
+
+  const MERGED = "ichimoku-forecast"; // chỉ báo Ichimoku duy nhất từ bản 13
+
+  /* Bản 13, một chỉ báo: "Ichimoku Trịnh Phát" cũ thành chỉ báo Ichimoku chung, không dự phóng, vẫn chỉ vẽ những gì nó từng vẽ (mây mỏng,
+   * vùng đỡ / cản ẩn, bật ở ⚙). "Ichimoku dự phóng" cũ: do nhóm bật thì thôi kèm dự phóng, người dùng tự bật thì dự phóng vẫn chạy. */
+  function oneIchimoku(spec) {
+    if (!spec) return spec;
+    if (spec.type === MERGED) return { ...spec, project: !spec.hidden && (!spec.item || spec.lent === "shown") };
+    if (Indicators.current(spec.type) !== MERGED) return spec;
+    const quietly = Object.fromEntries(["thinClouds", "zones"].map((key) => [key, { visible: false }]));
+    return { ...spec, type: MERGED, was: spec.type, styles: { ...spec.styles, ...quietly } };
+  }
+
+  /* Bản 13, cả danh sách: biểu đồ từng có cả hai chỉ báo cùng bộ số thì chỉ giữ một, để không vẽ chồng hai lần. Bản đang ẩn nhường bản đang
+   * hiện; cả hai đang hiện thì giữ bản dự phóng, coi như người dùng tự thêm và cho hiện đủ các đường. */
+  function joinIchimoku(list) {
+    const periods = (spec) => JSON.stringify(ICHIMOKU_PERIODS.map((key) => Indicators.defaults(Indicators.get(MERGED), { ...spec.base, ...spec.params })[key]));
+    const out = [...list];
+    for (const plain of list.filter((s) => s && s.was)) {
+      const twin = out.findIndex((s) => s && s.type === MERGED && !s.was && periods(s) === periods(plain));
+      if (twin < 0 || plain.item) continue;
+      if (out[twin].hidden && !out[twin].item && !plain.hidden) {
+        out.splice(twin, 1);
+        continue;
+      }
+      if (!plain.hidden) out[twin] = { ...out[twin], priceOnly: undefined, ...(out[twin].item ? { lent: "shown" } : {}) };
+      out.splice(out.indexOf(plain), 1);
+    }
+    return out.map((spec) => {
+      if (!spec || !spec.was) return spec;
+      const { was, ...kept } = spec;
+      return kept;
+    });
+  }
+
+  /* Đổi từng chỉ báo của bản lưu cũ sang cách lưu hiện tại, không gộp chỉ báo nào (rest của nhóm cần đúng số phần tử). */
+  function upgrade(value) {
     const list = Array.isArray(value) ? value : value && Array.isArray(value.list) ? value.list : null;
     const version = list && (value.version || 0);
     if (!list || version >= VERSION) return list;
@@ -1586,7 +1635,7 @@
         // Chikou của Ichimoku dự phóng trước đây mặc định ẩn; của Ichimoku Trịnh Phát vẫn hiện, ai đã tắt thì giữ.
         if (def.id === "ichimoku-forecast" && out.styles.chikou) out.styles.chikou = { ...out.styles.chikou, visible: undefined };
       }
-      return out;
+      return oneIchimoku(out);
     });
   }
 
@@ -1597,8 +1646,12 @@
   function readGroups(value) {
     const { GROUPS, PAIRS } = Groups;
     const { groups, rest, pairs, members, version } = value && !Array.isArray(value) ? value : {};
-    const kept = Object.entries(rest || {}).filter(([key, spec]) => Groups.item(key) && spec && spec.type === Groups.item(key).def);
-    const specs = readList({ version, list: kept.map(([, spec]) => spec) });
+    const kept = Object.entries(rest || {}).filter(([key, spec]) => Groups.item(key) && spec && Indicators.current(spec.type) === Groups.item(key).def);
+    const specs = upgrade({ version, list: kept.map(([, spec]) => spec) }).map((spec) => {
+      if (!spec.was) return spec;
+      const { was, ...clean } = spec;
+      return clean;
+    });
     const had = (id) => members && typeof members === "object" && Array.isArray(members[id]) && members[id].filter((key) => typeof key === "string");
     const all = Groups.list();
     const on = Array.isArray(groups) ? groups.filter((id) => typeof id === "string") : [];
@@ -1792,7 +1845,13 @@
       return entry.data;
     }
 
-    host.context = (inst) => ({
+    /* Dữ liệu cho một lần tính. Dự phóng đang tắt thì bỏ hết phần chỉ nó cần: không hỏi server đường AI, không tải VNINDEX. */
+    host.context = (inst) => {
+      const ctx = contextOf(inst);
+      return inst.def?.forecastPlots && !inst.project ? { res: ctx.res, source: ctx.source, project: false } : ctx;
+    };
+
+    const contextOf = (inst) => ({
       res: host.data.res,
       source: sourceOf,
       ai: () => aiOf(inst), // chỉ Ichimoku dự phóng hỏi tới, và chỉ ở khung Ngày
@@ -1841,7 +1900,7 @@
 
     function save() {
       try {
-        localStorage.setItem(tabKey(STORAGE_KEY, tab), JSON.stringify({ version: VERSION, list: instances.map((i) => i.toJSON()), groups: [...groupsOn], rest, pairs, members }));
+        localStorage.setItem(tabKey(STORAGE_KEY, tab), JSON.stringify({ version: VERSION, list: [...instances.map((i) => i.toJSON()), ...parked], groups: [...groupsOn], rest, pairs, members }));
       } catch (_) {
         /* trình duyệt chặn localStorage: chỉ mất phần ghi nhớ */
       }
@@ -2225,6 +2284,7 @@
       }
       const inst = new Instance(host, { ...spec, colors: spec.colors || (spec.item ? undefined : pickColors(def)) });
       inst.quiet = inst.priceOnly && !ichimokuOn(); // đặt trước khi tính lần đầu, khỏi tính hai lần
+      if (inst.quiet && !inst.project) inst.hidden = true; // không vẽ gì: xem syncQuiet
       instances.push(inst);
       if (!(inst.hidden && def.collapseHidden)) {
         inst.attach();
@@ -2251,7 +2311,11 @@
       }
     }
 
+    /* Chỉ báo chỉ còn giữ cài đặt của lần dự phóng trước: không đường nào được vẽ. */
+    const idle = (inst) => inst.priceOnly && !inst.project && (inst.hidden || inst.quiet);
+
     function toggleHidden(inst) {
+      if (inst.hidden && idle(inst)) wake(inst); // người dùng bấm Hiện: hiện các đường Ichimoku, không hiện dự phóng
       inst.setHidden(!inst.hidden);
       placeRow(inst);
       inst.renderRow();
@@ -2259,22 +2323,43 @@
       refresh();
     }
 
-    /* Chỉ báo loại này trong ô, ưu tiên bản đang hiện. */
+    /* Cho chỉ báo đang chạy nền vẽ đủ các đường của nó. Tài khoản bị tắt hiển thị chỉ báo này thì vẫn chạy nền. */
+    function wake(inst) {
+      if (Groups.offDef(inst.type)) return;
+      inst.priceOnly = false;
+      inst.quiet = false;
+    }
+
+    /* Chỉ báo loại này trong ô, ưu tiên bản đang dự phóng, rồi bản đang hiện. */
     const firstOf = (type) => {
       const all = instances.filter((i) => i.type === type);
-      return all.find((i) => !i.hidden) || all[0];
+      return all.find((i) => !i.hidden && i.project) || all.find((i) => !i.hidden) || all[0];
     };
 
-    /* Bật chỉ báo với các tham số này: chưa có thì thêm, đang ẩn thì hiện. params null: ẩn đi, không xóa để giữ cài đặt. */
+    /* Nút Dự phóng, nơi duy nhất bật tắt dự phóng của chỉ báo `type`. params: bật với các tham số này; chưa có chỉ báo thì thêm, chạy nền
+     * (chỉ đường giá). null: tắt; các đường Ichimoku mà nhóm hay người dùng đang bật vẫn ở lại, đang chạy nền thì ẩn, giữ cài đặt. */
     function turn(type, params) {
       const inst = firstOf(type);
       if (!params) {
-        if (inst && !inst.hidden) toggleHidden(inst);
+        if (!inst || !inst.project) return;
+        inst.project = false;
+        if (inst.quiet && !inst.hidden) return toggleHidden(inst);
+        inst.applyStyles();
+        inst.recompute();
+        inst.renderRow();
+        save();
+        refresh();
+      } else if (Groups.offForecast()) {
+        return; // admin đã tắt dự phóng của tài khoản này
       } else if (!inst) {
-        addInstance({ type, params, priceOnly: true }); // nút Dự phóng: không có nhóm Ichimoku thì chạy nền
+        addInstance({ type, params, priceOnly: true, project: true }); // không có nhóm Ichimoku thì chạy nền
       } else {
-        if (inst.item) inst.priceOnly = !!inst.def.priceOnly; // lấy lại từ nhóm: tắt nhóm thì dự phóng vẫn chạy, chạy nền
-        release(inst); // người dùng tự bật: tắt nhóm thì vẫn ở lại
+        // Của nhóm, hoặc người dùng đang ẩn: dự phóng không tự làm các đường Ichimoku hiện ra hay ở lại sau khi tắt nhóm.
+        if (inst.hidden || (inst.item && inst.lent !== "shown")) inst.priceOnly = !!inst.def.priceOnly;
+        release(inst); // người dùng tự bật: tắt nhóm thì dự phóng vẫn ở lại
+        inst.project = true;
+        inst.quiet = inst.priceOnly && !ichimokuOn();
+        inst.applyStyles();
         inst.update({ ...inst.params, ...params }, inst.styles);
         if (inst.hidden) return toggleHidden(inst);
         inst.renderRow();
@@ -2318,11 +2403,12 @@
 
     const groupsOn = new Set();
     let rest = {};
+    let parked = []; // chỉ báo trong bản lưu mà tài khoản đang bị tắt hiển thị, xem addSaved
     let pairs = [];
     let members = Groups.members(); // danh sách nhóm mà biểu đồ này đã theo, xem syncMembers
 
     const itemOf = (key) => instances.find((i) => i.item === key) || instances.find((i) => !i.item && Groups.fits(key, i.type, i.params));
-    const specOf = (key) => ({ type: Groups.item(key).def, ...rest[key], item: key, lent: null, hidden: false });
+    const specOf = (key) => ({ type: Groups.item(key).def, ...rest[key], item: key, lent: null, hidden: false, project: false, priceOnly: false });
 
     function setHidden(inst, hidden) {
       inst.setHidden(hidden);
@@ -2383,13 +2469,18 @@
     /* Có nhóm nào đang bật chứa Ichimoku dự phóng không: có thì dự phóng hiện đủ đường, không thì dự phóng của người dùng chạy nền. */
     const ichimokuOn = () => Groups.itemsOf([...groupsOn]).includes("ichimoku");
 
-    /* Đặt lại chế độ chạy nền của từng chỉ báo theo các nhóm đang bật; đổi thì vẽ lại. */
+    /* Đặt lại chế độ chạy nền của từng chỉ báo theo các nhóm đang bật; đổi thì vẽ lại. Chạy nền mà dự phóng đã tắt thì không còn gì
+     * để vẽ: ẩn hẳn, bật lại nhóm hay nút Dự phóng thì hiện. */
     function syncQuiet() {
       const on = ichimokuOn();
       for (const inst of instances) {
         const quiet = inst.priceOnly && !on;
         if (quiet === inst.quiet) continue;
         inst.quiet = quiet;
+        if (quiet && !inst.project && !inst.hidden) {
+          setHidden(inst, true);
+          continue;
+        }
         inst.applyStyles();
         inst.recompute();
         placeRow(inst);
@@ -2480,8 +2571,8 @@
       toggle: toggleGroup,
       /* Cài đặt của một mục, dù đang có trên biểu đồ hay không. */
       look(key) {
-        const { def, params, styles, tone } = peek(key);
-        return { def, params, styles, tone };
+        const { def, params, styles, tone, project } = peek(key);
+        return { def, params, styles, tone, project };
       },
       edit: editItem,
       reset(key) {
@@ -2527,14 +2618,14 @@
 
     function renderPicker() {
       const words = fold(search.value).split(/\s+/).filter(Boolean);
-      matches = Indicators.list().filter((d) => {
+      matches = Indicators.list().filter((d) => !Groups.offDef(d.id)).filter((d) => {
         const hay = fold([d.name, d.short, d.id, d.desc, d.keywords].join(" "));
         return words.every((w) => hay.includes(w));
       });
       active = Math.min(active, Math.max(0, matches.length - 1));
       list.innerHTML = matches
         .map((d, k) => {
-          const { shown, hidden, canAdd, canOff } = pickerState(d, instances.filter((i) => i.def === d));
+          const { shown, hidden, canAdd, canOff } = pickerState(d, instances.filter((i) => i.def === d && !i.quiet && !idle(i))); // dự phóng chạy nền: tắt ở nút Dự phóng
           const status = [shown && `Đang bật ${shown}`, hidden && `${shown ? "ẩn" : "Đang ẩn"} ${hidden}`].filter(Boolean).join(" · ");
           const name = esc(d.name);
           return (
@@ -2557,7 +2648,8 @@
 
     /* Nút Thêm / Tắt của một dòng: what = "add" | "off". focus: bấm chuột vào nút thì sau khi dựng lại trả con trỏ về nút đó. */
     function pick(def, what, focus) {
-      const mine = instances.filter((i) => i.def === def);
+      const mine = instances.filter((i) => i.def === def && !i.quiet && !idle(i));
+      const sleeper = instances.find((i) => i.def === def && !mine.includes(i));
       const { canAdd, canOff } = pickerState(def, mine);
       if (what === "add" ? !canAdd : !canOff) return;
       if (def.builtin) {
@@ -2565,7 +2657,16 @@
       } else if (what === "add") {
         // Chọn hẳn một chỗ thì dùng cho cả trang thường lẫn toàn màn hình; sau đó mỗi nơi đổi riêng được.
         const place = picker.querySelector(`[name="${placeName}"]:checked`)?.value || "";
-        addInstance({ type: def.id, places: place ? { page: place, full: place } : undefined });
+        if (sleeper) {
+          // Đang chạy nền cho dự phóng: hiện luôn các đường của bản đó, khỏi vẽ hai bản chồng nhau.
+          wake(sleeper);
+          setHidden(sleeper, false);
+          if (place) setPlace(sleeper, place);
+          save();
+          refresh();
+        } else {
+          addInstance({ type: def.id, places: place ? { page: place, full: place } : undefined });
+        }
       } else {
         for (const inst of mine) removeInstance(inst);
       }
@@ -2642,12 +2743,21 @@
     /* Bảng cài đặt chia mục (def.sections, hiện chỉ Ichimoku dự phóng): mỗi mục một tab. Mục thường: lời giải thích, bảng tham số
      * (tên + ý nghĩa, ô nhập, khoảng cho phép và mặc định), rồi các phần vẽ. Mục có table: bảng số chỉ để đọc. Tham số, phần vẽ
      * không thuộc mục nào thì hiện ở mục đầu, để không bao giờ bị giấu. */
-    function sectionsOf(def) {
+    function sectionsOf(inst) {
+      const { def, project } = inst;
       const used = new Set(def.sections.flatMap((x) => [...(x.params || []), ...(x.plots || [])]));
-      return def.sections.map((x, k) => ({
+      const all = def.sections.map((x, k) => ({
         ...x,
         params: [...(x.params || []), ...(k ? [] : def.params.map((q) => q.key).filter((key) => !used.has(key)))],
         plots: [...(x.plots || []), ...(k ? [] : def.plots.map((q) => q.key).filter((key) => !used.has(key)))],
+      }));
+      if (project || !def.forecastPlots) return all;
+      // Dự phóng đang tắt: bỏ các mục và phần của nó, chỉ còn cài đặt của các đường đang vẽ.
+      return all.filter((x) => !x.forecast).map((x) => ({
+        ...x,
+        note: x.main ? (Groups.offForecast() ? "" : "Dự phóng đang tắt: chọn số phiên ở nút Dự phóng trên thanh công cụ thì có thêm phần cài đặt của nó.") : x.note,
+        params: x.params.filter((key) => !def.forecastParams.includes(key)),
+        plots: x.plots.filter((key) => !def.forecastPlots.includes(key)),
       }));
     }
 
@@ -2716,7 +2826,7 @@
       const def = inst.def;
       dlg.classList.toggle("is-wide", Boolean(def.sections));
       if (def.sections) {
-        const sections = sectionsOf(def);
+        const sections = sectionsOf(inst);
         dlg.innerHTML =
           `<form method="dialog" novalidate>` +
           `<div class="is-head"><h3>Cài đặt ${esc(def.name)}</h3>` +
@@ -2870,8 +2980,14 @@
       groupsOn.clear();
       for (const id of state.groups) if (!Groups.blocked(id)) groupsOn.add(id); // nhóm tài khoản chưa được cấp (groups.js) thì bỏ
       ({ rest, pairs, members } = state);
-      const specs = (saved ? [...saved] : [...defaults]).filter((s) => !s.item || s.lent || !Groups.lockedItem(s.item));
-      const missing = Indicators.list().filter((d) => d.builtin && !specs.some((s) => s.type === d.id));
+      // Chỉ báo admin đã tắt hiển thị (groups.js, offDef): không vẽ nhưng vẫn giữ trong bản lưu, mở lại quyền là có như cũ.
+      const banned = (s) => !!s && Groups.offDef(s.type) && !(s.project && !Groups.offForecast());
+      const all = saved ? [...saved] : [...defaults];
+      const owned = (s) => !!s && s.item && !s.lent;
+      for (const s of all) if (owned(s) && Groups.lockedItem(s.item)) rest[s.item] = s;
+      parked = all.filter((s) => !owned(s) && banned(s));
+      const specs = all.filter((s) => (owned(s) ? !Groups.lockedItem(s.item) : !banned(s)));
+      const missing = Indicators.list().filter((d) => d.builtin && !Groups.offDef(d.id) && !specs.some((s) => s.type === d.id));
       for (const d of missing.reverse()) specs.unshift(defaults.find((s) => s.type === d.id) || { type: d.id });
       for (const spec of specs) addInstance(spec, true);
       const before = JSON.stringify(members);
@@ -2970,22 +3086,22 @@
       },
       openPicker,
       turn,
-      /* Mở bảng cài đặt của chỉ báo loại này (nút ⚙ cuối thanh Dự phóng). Chưa có hoặc đang ẩn thì bật trước với params. */
+      /* Mở bảng cài đặt dự phóng (nút ⚙ cuối thanh Dự phóng). Dự phóng đang tắt thì bật trước với params. */
       settings(type, params) {
         const inst = firstOf(type);
-        if (!inst || inst.hidden) turn(type, params);
+        if (!inst || inst.hidden || !inst.project) turn(type, params);
         const on = firstOf(type);
         if (on) openSettings(on);
       },
       show,
       redraw,
       groups,
-      /* { params, styles, quiet, rows: [{ label, text }], card } của chỉ báo loại này, rows là các dòng cố định của chú thích, quiet: đang chạy nền
+      /* { params, styles, quiet, project, rows: [{ label, text }], card } của chỉ báo loại này, project: dự phóng đang bật, rows là các dòng cố định của chú thích, quiet: đang chạy nền
        * (chỉ vẽ mũi tên giá), card: nội dung ô nhỏ (def.card) hoặc null; null = không có hoặc đang ẩn. */
       find(type) {
         const inst = firstOf(type);
         return inst && !inst.hidden
-          ? { params: inst.params, styles: inst.styles, quiet: inst.quiet, rows: inst.statics.map((s) => ({ label: s.label, text: inst.staticText(s) })), card: inst.cardInfo }
+          ? { params: inst.params, styles: inst.styles, quiet: inst.quiet, project: inst.project, rows: inst.statics.map((s) => ({ label: s.label, text: inst.staticText(s) })), card: inst.cardInfo }
           : null;
       },
       futureBars,

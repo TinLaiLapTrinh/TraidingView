@@ -114,6 +114,8 @@ Thứ tự lần đầu: `db upgrade`, `refresh-universe`, `refresh-candles`, `r
 
 **Tự cập nhật hằng ngày** (`services/autoupdate.py`, từ 23/12/2026): `run.py` bật một luồng chạy lần lượt `refresh-universe`, `refresh-fundamentals` (gồm lấp vốn hóa), `refresh-groups`, `refresh-candles`, `refresh-sectors` lúc `AUTO_UPDATE_AT` giờ VN (mặc định 15:30), lỡ giờ thì chạy bù một lần khi mở server. Mốc đã chạy và bước còn lỗi nằm ở `instance/auto_update.json`, file khóa `instance/auto_update.lock` chặn hai server chạy chồng. `create_app` không bật luồng này nên CLI và test không gọi mạng. Mở server thử nghiệm bằng `run.py` thì đặt `AUTO_UPDATE_AT=off` (cùng `VPS_ENABLED=0`), nếu không server đó có thể tự ghi vào database thật. `backfill_candles` bỏ nến của hôm nay khi phiên chưa đóng cửa (`SESSION_CLOSE` 15:00), vì nến dở trong kho làm lần nạp sau tưởng giá điều chỉnh đã đổi.
 
+**Nạp bù nến thiếu** (cùng file, cùng luồng và file khóa, từ 31/12/2026): cứ `FILL_EVERY` (10 phút) `expected_session` lấy phiên cuối của VNINDEX (hôm nay chỉ tính từ 15:45), `missing_candles` đếm mã chưa có phiên đó; quá `FILL_SHARE` (2%) thì `fill_candles` nạp đúng các mã thiếu, rồi chụp NAV, chỉ số ngành, khối ngoại (`FILL_NEXT`) và `rrg.expire_base()`. Đếm theo mã chứ không theo phiên mới nhất của kho, vì nạp bị ngắt giữa chừng thì kho vẫn trông như đủ. `AUTO_FILL_CANDLES` trống thì theo `AUTO_UPDATE_AT`, nên server thử nghiệm đặt `AUTO_UPDATE_AT=off` vẫn không ghi database; `1` bật riêng (máy chủ EC2). Trang RRG đọc cờ `auto_fill` để đổi lời cảnh báo.
+
 Thêm lệnh mới: viết trong `app/cli.py`, gắn `@with_appcontext`, đăng ký ở `register_cli`, thêm vào docstring đầu file.
 
 ## Cấu hình

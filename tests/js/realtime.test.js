@@ -16,7 +16,7 @@ function load() {
       sources.push(this);
     }
     addEventListener(type, fn) { this.handlers[type] = fn; }
-    close() {}
+    close() { this.closed = true; }
     emit(type, data) { this.handlers[type]({ data: JSON.stringify(data) }); }
   }
   const ctx = vm.createContext({
@@ -24,6 +24,8 @@ function load() {
     document: { getElementById: () => null },
     EventSource: FakeEventSource,
     queueMicrotask,
+    setTimeout,
+    clearTimeout,
     URLSearchParams,
     isNum: (v) => typeof v === "number" && Number.isFinite(v),
     changeClass: (v) => (!v ? "flat" : v > 0 ? "up" : "down"),
@@ -83,4 +85,33 @@ test("đầu trang và danh mục Theo dõi dùng chung một luồng; quá 50 m
   const got = symbolsOf(sources.at(-1));
   assert.equal(got.length, 50);
   assert.ok(got.includes("HNX:ZZZ"));
+});
+
+test("bảng giá bấm liên tục: lần đầu mở ngay, sau đó chỉ mở lại một lần khi đã ngừng bấm", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { Realtime, sources } = load();
+  Realtime.watch(["HOSE:A"], "page", 1500);
+  await Promise.resolve();
+  assert.equal(sources.length, 1); // mở trang: không phải chờ
+  for (const s of ["HOSE:B", "HOSE:C", "HOSE:D"]) {
+    Realtime.watch([s], "page", 1500);
+    t.mock.timers.tick(1000);
+  }
+  assert.equal(sources.length, 1);
+  assert.ok(!sources[0].closed); // trong lúc chờ vẫn giữ luồng cũ
+  t.mock.timers.tick(500);
+  assert.equal(sources.length, 2);
+  assert.ok(sources[0].closed && sources[1].url.includes("HOSE%3AD"));
+});
+
+test("bấm sang rồi quay về danh sách cũ trong lúc chờ: không mở lại luồng", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { Realtime, sources } = load();
+  Realtime.watch(["HOSE:A"], "page", 1500);
+  await Promise.resolve();
+  Realtime.watch(["HOSE:B"], "page", 1500);
+  Realtime.watch(["HOSE:A"], "page", 1500);
+  t.mock.timers.tick(5000);
+  assert.equal(sources.length, 1);
+  assert.ok(!sources[0].closed);
 });

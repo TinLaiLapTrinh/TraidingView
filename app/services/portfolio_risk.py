@@ -82,7 +82,7 @@ def merge_views(views, name="Tổng"):
 # ---------- Tỷ trọng, ngành, cảnh báo ----------
 
 def annotate(rows, nav, limits):
-    """Thêm vào mỗi dòng (bản sao): weight_pct (% NAV), risk_pct (% NAV), symbol_pct (% NAV của mã đó cộng mọi tiểu khoản,
+    """Thêm vào mỗi dòng (bản sao): weight_pct (% NAV), risk_pct (% NAV), contrib_pct (lãi/lỗ của mã góp bao nhiêu % NAV), symbol_pct (% NAV của mã đó cộng mọi tiểu khoản,
     mọi khách trong rows), over_cap (vượt trần một mã). rows cần {symbol, value, risk}."""
     by_symbol = {}
     for r in rows:
@@ -94,6 +94,7 @@ def annotate(rows, nav, limits):
         out.append({**r,
                     "weight_pct": _r(r["value"] / nav * 100) if ok and r.get("value") is not None else None,
                     "risk_pct": _r(r["risk"] / nav * 100) if ok and r.get("risk") is not None else None,
+                    "contrib_pct": _r(r["pnl"] / nav * 100) if ok and r.get("pnl") is not None else None,
                     "symbol_pct": _r(sym_pct),
                     "over_cap": sym_pct is not None and sym_pct > limits["symbol_pct"]})
     return out

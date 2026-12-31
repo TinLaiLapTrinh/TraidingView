@@ -121,6 +121,9 @@
   const NOTED = ["pricerange", "daterange"]; // số đo luôn hiện, không chỉ khi đang chọn
   const OWN_COLORS = ["long", "short", "fib", "fibext", "fibtime", "fibfan", "gannfan"]; // màu cố định hoặc nhiều màu: không cho đổi màu
   const NO_WIDTH = ["long", "short", "text", "pricelabel"];
+  // Kiểu nét người dùng chọn cho từng hình; nét vốn đã đứt của công cụ (đường giữa kênh, đường cơ sở) giữ nguyên.
+  const DASHES = { solid: { name: "Nét liền", of: () => [] }, dashed: { name: "Nét đứt", of: (w) => [4 + 2 * w, 3 + w] }, dotted: { name: "Nét chấm", of: (w) => [w, 2 + 1.5 * w] } };
+  const dashOf = (d) => (DASHES[d.style] || DASHES.solid).of(d.width);
 
   /* Biểu tượng nét 24×24 của từng công cụ, theo màu chữ (currentColor). */
   const ICONS = {
@@ -164,6 +167,8 @@
     unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+    undo: '<path d="M8 5L3.5 9.5L8 14"/><path d="M4 9.5h10a6 6 0 0 1 0 12h-3"/>',
+    redo: '<path d="M16 5l4.5 4.5L16 14"/><path d="M20 9.5H10a6 6 0 0 0 0 12h3"/>',
     trash: '<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6"/>',
     chevron: '<path d="M9 6l6 6-6 6"/>',
   };
@@ -710,7 +715,7 @@
         trace(ctx, l);
         ctx.stroke();
       }
-      ctx.setLineDash(l.dash ? [5, 4] : []);
+      ctx.setLineDash(l.dash ? [5, 4] : dashOf(d));
       ctx.lineWidth = l.w ?? (l.color ? 1 : d.width);
       ctx.strokeStyle = withAlpha(l.color || d.color, l.alpha ?? 1);
       trace(ctx, l);
@@ -720,6 +725,7 @@
         if (Math.hypot(to.x - from.x, to.y - from.y) < 10) continue;
         const angle = Math.atan2(to.y - from.y, to.x - from.x);
         const size = l.color ? 8 : 6 + 3 * d.width; // mũi tên vẽ tay to theo độ dày nét
+        ctx.setLineDash([]); // đầu mũi tên luôn liền, nét đứt làm nó vỡ vụn
         ctx.beginPath();
         for (const turn of [2.6, -2.6]) {
           ctx.moveTo(to.x, to.y);
@@ -768,6 +774,7 @@
         width: [1, 2, 3, 4].includes(d.width) ? d.width : 2,
         res: typeof d.res === "string" ? d.res : "D",
       };
+      if (d.style !== "solid" && Object.hasOwn(DASHES, d.style || "")) clean.style = d.style; // nét liền thì không ghi, như bản lưu trước 31/12/2026
       if (d.tool === "text") clean.text = d.text.slice(0, TEXT_MAX);
       out.push(clean);
     }
@@ -789,6 +796,10 @@
         const saved = v.recent && typeof v.recent === "object" ? v.recent[g.id] : null;
         return [g.id, g.tools.includes(saved) ? saved : g.tools[0]];
       })),
+      // Màu, độ dày, kiểu nét dùng gần nhất của từng công cụ: đổi màu đường xu hướng thì đường ngang không đổi theo.
+      looks: Object.fromEntries(Object.entries(v.looks && typeof v.looks === "object" ? v.looks : {})
+        .filter(([key, l]) => Object.hasOwn(TOOLS, key) && l && HEX.test(l.color) && [1, 2, 3, 4].includes(l.width))
+        .map(([key, l]) => [key, { color: l.color, width: l.width, style: Object.hasOwn(DASHES, l.style || "") ? l.style : "solid" }])),
     };
   }
 
@@ -856,6 +867,8 @@
       button(`data-act="lock" aria-pressed="false"`, "Khóa hình vẽ, không cho kéo nhầm", icon("unlock")) +
       button(`data-act="hide" aria-pressed="false"`, "Ẩn hình vẽ", icon("eye")) +
       `<hr>` +
+      button(`data-act="undo"`, "Hoàn tác (Ctrl+Z)", icon("undo")) +
+      button(`data-act="redo"`, "Làm lại (Ctrl+Y)", icon("redo")) +
       button(`data-act="trash"`, "Xóa hình vẽ", icon("trash"));
   }
 
@@ -871,6 +884,7 @@
     let data = { candles: [], axis: makeTimeAxis([], "D"), res: "D" };
     let list = []; // các hình của mã đang xem, ở tab đang mở
     let undo = []; // bản chụp `list` trước mỗi thay đổi
+    let redo = []; // các bản vừa hoàn tác, để làm lại; có thay đổi mới thì bỏ
     let selected = null;
     let hovered = null; // hình đang có con trỏ: hiện số đi kèm
     let tool = null; // công cụ đang cầm; null = con trỏ
@@ -893,22 +907,31 @@
       }
     }
 
+    /* Nhớ bản trước khi sửa. */
+    function snap(before) {
+      undo.push(before);
+      if (undo.length > UNDO_MAX) undo.shift();
+      redo = [];
+    }
+
     /* Mọi thay đổi đi qua đây: chụp lại để hoàn tác, sửa, rồi lưu. */
     function change(fn) {
-      undo.push(JSON.stringify(list));
-      if (undo.length > UNDO_MAX) undo.shift();
+      snap(JSON.stringify(list));
       fn();
       save();
       sync();
     }
 
-    function undoLast() {
-      if (!undo.length) return;
-      list = readDrawings(JSON.parse(undo.pop()));
+    function travel(from, to) {
+      if (!from.length) return;
+      to.push(JSON.stringify(list));
+      list = readDrawings(JSON.parse(from.pop()));
       selected = null;
       save();
       sync();
     }
+    const undoLast = () => travel(undo, redo);
+    const redoLast = () => travel(redo, undo);
 
     /* ---------- Đổi qua lại giữa nến, giá và tọa độ ---------- */
 
@@ -1066,12 +1089,14 @@
       `<span class="de-name"></span>` +
       `<input type="color" title="Màu" aria-label="Màu hình vẽ">` +
       `<select title="Độ dày nét" aria-label="Độ dày nét">${[1, 2, 3, 4].map((w) => `<option value="${w}">${w} px</option>`).join("")}</select>` +
+      `<select class="de-style" title="Kiểu nét" aria-label="Kiểu nét">${Object.entries(DASHES).map(([key, s]) => `<option value="${key}">${s.name}</option>`).join("")}</select>` +
       `<button type="button" data-act="retext">Sửa chữ</button>` +
       `<button type="button" data-act="copy" title="Sao chép hình này (Ctrl+C), dán bằng Ctrl+V">Sao chép</button>` +
       `<button type="button" data-act="cut" title="Cắt hình này (Ctrl+X), dán bằng Ctrl+V">Cắt</button>` +
       `<button type="button" data-act="delete" title="Xóa hình này (phím Delete)">Xóa</button>`;
     const colorInput = editBox.querySelector("input");
     const widthInput = editBox.querySelector("select");
+    const styleInput = editBox.querySelector(".de-style");
 
     let toastTimer = 0;
     function toast(message, undoable) {
@@ -1137,6 +1162,8 @@
       bar.querySelector('[data-open="magnet"]').setAttribute("aria-expanded", String(!menu.hidden && menu.dataset.group === "magnet"));
       flip(bar.querySelector("[data-act=lock]"), prefs.locked, ["lock", "unlock"], ["Đang khóa hình vẽ: bấm để mở khóa", "Khóa hình vẽ, không cho kéo nhầm"]);
       flip(bar.querySelector("[data-act=hide]"), hidden, ["eyeOff", "eye"], [`Đang ẩn hình vẽ${list.length ? ` (${list.length})` : ""}: bấm để hiện lại`, "Ẩn hình vẽ"]);
+      bar.querySelector("[data-act=undo]").disabled = !undo.length;
+      bar.querySelector("[data-act=redo]").disabled = !redo.length;
       const trash = bar.querySelector("[data-act=trash]");
       trash.disabled = !list.length;
       trash.title = selected ? "Xóa hình đang chọn (phím Delete)" : `Xóa tất cả hình vẽ của mã này${list.length ? ` (${list.length})` : ""}`;
@@ -1150,7 +1177,8 @@
       if (selected) {
         editBox.querySelector(".de-name").textContent = TOOLS[selected.tool].name;
         colorInput.hidden = OWN_COLORS.includes(selected.tool); // Mua / Bán xanh lãi, đỏ lỗ; Fibonacci, quạt Gann nhiều màu
-        widthInput.hidden = NO_WIDTH.includes(selected.tool);
+        widthInput.hidden = styleInput.hidden = NO_WIDTH.includes(selected.tool);
+        styleInput.value = selected.style || "solid";
         colorInput.value = selected.color;
         widthInput.value = String(selected.width);
         editBox.querySelector("[data-act=retext]").hidden = selected.tool !== "text";
@@ -1265,7 +1293,10 @@
 
     /* ---------- Vẽ hình mới ---------- */
 
-    const newShape = (kind, points) => ({ tool: kind, points, color: TOOLS[kind].color || prefs.color, width: prefs.width, res: data.res });
+    const newShape = (kind, points) => {
+      const look = prefs.looks[kind] || { color: TOOLS[kind].color || prefs.color, width: prefs.width, style: "solid" };
+      return { tool: kind, points, color: look.color, width: look.width, ...(look.style !== "solid" && { style: look.style }), res: data.res };
+    };
 
     function finish() {
       const d = draft;
@@ -1347,8 +1378,7 @@
       if (!drag.moved) {
         if (Math.hypot(pos.x - from.x, pos.y - from.y) < DRAG) return;
         drag.moved = true;
-        undo.push(drag.before);
-        if (undo.length > UNDO_MAX) undo.shift();
+        snap(drag.before);
       }
       if (handle >= 0) {
         const point = pointAt(pos, d.tool);
@@ -1515,6 +1545,8 @@
         remove(selected);
       } else if (shortcut(e, "z") && undo.length && !draft) {
         undoLast();
+      } else if ((shortcut(e, "y") || ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyZ")) && redo.length && !draft) {
+        redoLast();
       } else if (shortcut(e, "c") && selected && !hidden && !draft && !String(getSelection())) {
         copy(false); // đang bôi đen chữ trên trang thì để trình duyệt chép chữ
       } else if (shortcut(e, "x") && selected && !hidden && !draft) {
@@ -1578,6 +1610,10 @@
         selected = null;
         if (hidden && list.length) toast(`Đang ẩn ${list.length} hình vẽ. Bấm lại nút con mắt để hiện.`);
         setTool(null); // đang cầm công cụ mà ẩn hình thì vẽ xong không thấy gì
+      } else if (act === "undo") {
+        undoLast();
+      } else if (act === "redo") {
+        redoLast();
       } else if (act === "trash") {
         if (selected) remove(selected);
         else if (list.length) removeAll();
@@ -1626,12 +1662,14 @@
     editBox.addEventListener("input", () => {
       if (!selected) return;
       if (!recoloring) {
-        undo.push(JSON.stringify(list));
+        snap(JSON.stringify(list));
         recoloring = true;
       }
       selected.color = colorInput.value;
-      if (!TOOLS[selected.tool].color) prefs.color = selected.color; // màu riêng của bút dạ quang không thành màu chung
-      selected.width = prefs.width = Number(widthInput.value);
+      selected.width = Number(widthInput.value);
+      if (styleInput.value === "solid") delete selected.style;
+      else selected.style = styleInput.value;
+      prefs.looks[selected.tool] = { color: selected.color, width: selected.width, style: styleInput.value };
       layer.redraw();
     });
     editBox.addEventListener("change", (e) => {
@@ -1639,7 +1677,8 @@
       savePrefs();
       save();
       onChange();
-      if (e.target === widthInput) widthInput.blur(); // để phím Delete lại dành cho hình vẽ
+      if (e.target !== colorInput) e.target.blur(); // để phím Delete lại dành cho hình vẽ
+      sync(); // nút hoàn tác sáng lên
     });
     editBox.addEventListener("click", (e) => {
       const button = e.target.closest("button");
@@ -1671,6 +1710,7 @@
         ticker = nextTicker;
         list = tab ? readDrawings(load(keyOf(tab, ticker))) : [];
         undo = [];
+        redo = [];
         drag = ruler = selected = hovered = null;
         toastBox.hidden = true;
         setTool(null);

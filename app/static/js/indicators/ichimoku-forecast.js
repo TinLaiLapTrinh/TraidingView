@@ -73,6 +73,7 @@
  * Trang backtest nhúng nguyên file này để tính lại khi người xem tự vẽ trendline. Các mục của ctx ngoài phần chung (core.js):
  *   ctx.drawn   [{ name, at: (nến) → giá }]: trendline vẽ tay, là mốc di chuyển theo từng nến như Kijun (xem DRAWN)
  *   ctx.timing  true: tính vùng thời gian và Fibonacci
+ *   ctx.project false: không tính dự phóng, chỉ phần Ichimoku, mây mỏng, vùng đỡ / cản (dự phóng chỉ bật ở nút Dự phóng, 31/12/2026)
  *   ctx.frames  chỉ trang backtest: Kijun và mây mỏng của các khung đã tính sẵn (dạng multiFrame trả về), thay cho ctx.source
  *   ctx.ai      () → kết quả /api/forecast/ai của mã đang xem, null khi đang tải hoặc lỗi: đường Dự đoán AI (aiShapes), chỉ khung Ngày
  */
@@ -1137,12 +1138,13 @@
     [out.bandUpper, out.bandLower] = [bands.upper, bands.lower];
 
     /* Đường dự phóng: nối từ giá trị hiện tại; Senkou nối từ đầu mút đã biết (p.shift nến tới). */
+    const project = !ctx || ctx.project !== false;
     const timing = Boolean(ctx && ctx.timing);
-    const turns = timing ? turnsOf(tops, bottoms, thinCloud(s, p), last, p.ahead) : null;
+    const turns = project && timing ? turnsOf(tops, bottoms, thinCloud(s, p), last, p.ahead) : null;
     // Kijun của các khung ưu tiên nằm dưới giá thì giá đi lên là đi tiếp sau khi đã vượt Kijun, và ngược lại (xem BEYOND).
     const top = favored(res, p);
     const behind = (way) => BEYOND * frames.filter((f) => top.includes(f.key) && f.kijunWay === -way).length;
-    const ahead = forecast(s, p, (cloud) => marksOf(s, p, res, frames, cloud, bands, ...recent, old, timing), (bands.upper[last] - bands.lower[last]) / 2 / atr, (ctx && ctx.drawn) || [], turns, { 1: behind(1), [-1]: behind(-1) });
+    const ahead = !project ? { drawn: [] } : forecast(s, p, (cloud) => marksOf(s, p, res, frames, cloud, bands, ...recent, old, timing), (bands.upper[last] - bands.lower[last]) / 2 / atr, (ctx && ctx.drawn) || [], turns, { 1: behind(1), [-1]: behind(-1) });
     const start = { senkouA: last + p.shift, senkouB: last + p.shift };
     const label = {
       tenkan: "Tenkan", kijun: "Kijun", senkouA: "Senkou A", senkouB: "Senkou B",
@@ -1296,7 +1298,7 @@
     const now = { dg1: out.dg1[last], dg2: out.dg2[last] };
     out.past = ctx && ctx.past ? { lines: pastOf(candles, p, ctx, out) } : null;
     const hit = res === "D" && (p.tol ?? 3) === 3 ? MEASURED[p.ahead] || null : null; // số đo của mũi tên chính, chỉ có ở khung Ngày, ±3%
-    out.info = { res, p, price, atr, now, ahead, turns, level, dest, hit, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p), ai: ai ? ai.info : null };
+    out.info = { project, res, p, price, atr, now, ahead, turns, level, dest, hit, gap, support, resistance, trend, frames, bands, signals: signalsOf(s, p), ai: ai ? ai.info : null };
 
     // Tổng hợp hướng giá (tong-hop.js): phiếu các phương pháp, học máy, ô nhỏ. Mũi tên và đường giữa vùng của nó gộp vào mũi tên giá
     // trắng ngày 25/12/2026 (người dùng yêu cầu). Chỉ tính khi đang vẽ trên biểu đồ (có ctx.closes để lấy VNINDEX); dự phóng cũ, test,
@@ -1494,12 +1496,11 @@
 
   function legend(out) {
     if (!out.info) return [];
-    const { res, p, price, now, ahead, gap, support, resistance, trend, frames, bands, signals } = out.info;
+    const { project, res, p, price, now, ahead, gap, support, resistance, trend, frames, bands, signals } = out.info;
     const round = (v) => (v >= 10000 ? Math.round(v) : v); // giá cổ phiếu tính bằng đồng: bỏ số lẻ
-    const rows = [aiRow(out.info, round), ...sceneRows(out.info, round)].filter(Boolean);
-    rows.push(cloudRow(ahead.cloud, res, p));
-    const pass = passRow(ahead, now, price, res, p);
-    if (pass) rows.push(pass);
+    const rows = !project ? [] : [
+      aiRow(out.info, round), ...sceneRows(out.info, round), cloudRow(ahead.cloud, res, p), passRow(ahead, now, price, res, p),
+    ].filter(Boolean);
     for (const d of ahead.drawn) rows.push({ label: `${d.name[0].toUpperCase()}${d.name.slice(1)} vẽ tay`, text: drawnText(d, res, p) });
     rows.push(
       gap
@@ -1523,11 +1524,11 @@
 
   I.register({
     id: "ichimoku-forecast",
-    name: "Ichimoku dự phóng",
-    short: "Ichimoku dự phóng",
+    name: "Ichimoku Trịnh Phát",
+    short: "Ichimoku",
     desc:
-      "Ichimoku bộ số 9 – 17 – 26 kèm đường dự phóng, các kịch bản giá 5 tới 26 nến tới có xác suất (chạm vùng Kijun, khe mây, mây mỏng nào trước), khả năng xuyên mây và vượt dao găm, mây mỏng của 5 khung từ 1 giờ tới Tháng, vùng đỡ / vùng cản. " +
-      "Để tham khảo, không phải tín hiệu mua bán.",
+      "xác định xu hướng và các mức hỗ trợ, kháng cự: bộ số 9 – 17 – 26, dao găm 65 – 129, mây mỏng của 5 khung từ 1 giờ tới Tháng, vùng đỡ / vùng cản. " +
+      "Các đường dự phóng chỉ hiện khi chọn số phiên ở nút Dự phóng trên thanh công cụ; để tham khảo, không phải tín hiệu mua bán.",
     keywords:
       "tenkan kijun senkou chikou kumo may khe may may mong dao gam can bang dg65 dg129 ho tro khang cu vung do vung can trendline xu huong du bao du doan gia tuong lai forecast kich ban xac suat bollinger",
     pane: "price",
@@ -1535,6 +1536,10 @@
     // Dự phóng chạy nền (người dùng yêu cầu 24/12/2026): bật bằng nút Dự phóng mà không nhóm nào đang bật có Ichimoku thì vẫn tính đủ,
     // nhưng chỉ vẽ các phần này; các đường Ichimoku ẩn đi. Xem priceOnly, quiet trong chart-indicators.js.
     priceOnly: ["aiPath", "aiBand", "trustArrow", "outlook", "past", "drawnAhead"],
+    // Phần dự phóng (người dùng yêu cầu 31/12/2026): chỉ vẽ khi đã chọn số phiên ở nút Dự phóng, bật nhóm hay thêm từ ƒx thì không có.
+    // Khe mây cũng ở đây vì nó là một đường nét đứt kéo từ giá hiện tại tới trước. Xem project trong chart-indicators.js.
+    forecastPlots: ["aiPath", "aiBand", "trustArrow", "outlook", "past", "drawnAhead", "forecast", "cloudAhead", "gap"],
+    forecastParams: ["ahead", "kumo"],
     needs: () => ["HOSE:VNINDEX"], // phiếu VNINDEX và tương quan của phần Tổng hợp
     // Ô nhỏ Tổng hợp ở góc khung giá; ẩn hiện theo plot "outlook" (nút Giá, tab Hiển thị).
     card: (out, p) => (out.info && out.info.outlook && globalThis.TongHop ? globalThis.TongHop.card(out.info.outlook, p) : null),
@@ -1553,12 +1558,14 @@
     sections: [
       {
         title: "Dự phóng giá",
+        forecast: true, // chỉ có khi dự phóng đang bật
         note: "Đường tím là Dự đoán AI, do server tính bằng đúng code trang backtest (chỉ khung Ngày): theo xu hướng SMC, gặp vùng cản hay hỗ trợ thì đi ngang 3–5 phiên rồi vượt hoặc quay đầu. Dải tím là ±0,67σ quanh đường, như Bollinger quanh MA20 nhưng đường giữa là giá dự đoán; khoảng 2/3 số lần giá ra ngoài dải. Đo trên 120 mã: đường chưa hơn đoán giá đứng yên. Mũi tên trắng nét đứt chỉ hiện khi có dự đoán uy tín (đo đúng từ 60/100; tới nay chỉ học máy tin cao): giá dễ chạm ±1 ATR trước trong 10 phiên.",
         params: ["ahead"],
         plots: ["aiPath", "aiBand", "trustArrow", "outlook", "past"],
       },
       {
         title: "Ichimoku",
+        main: true, // mở mục này trước khi dự phóng đang tắt
         note: "Bộ số và đường dự phóng của Tenkan, Kijun, mây, dao găm. Đổi bộ số thì vùng đích, kịch bản và mũi tên giá đều tính lại.",
         params: [...base.params.map((x) => x.key), "kumo"],
         plots: [...base.plots.map((x) => x.key), "forecast", "cloudAhead"],
@@ -1569,7 +1576,7 @@
         params: ["thin", "zone"],
         plots: ["thinClouds", "gap", "zones", "trendlines", "drawnAhead", "bandUpper", "bandLower"],
       },
-      { title: "Đo trên quá khứ", table: () => measuredTable() },
+      { title: "Đo trên quá khứ", forecast: true, table: () => measuredTable() },
     ],
     plots: [
       ...base.plots.map((x) => (COLORS[x.key] ? { ...x, color: COLORS[x.key] } : x)),
@@ -1603,7 +1610,7 @@
         note: () => `Trung bình ${BAND_N} giá đóng cửa ${k ? "trừ" : "cộng"} ${BAND_K} lần độ lệch chuẩn. Là một mốc của kịch bản giá; nằm ở đâu trong dải không báo trước được giá lên hay xuống.`,
       })),
     ],
-    label: (p) => `Ichimoku dự phóng ${p.tenkan} ${p.kijun} ${p.senkouB} ${p.shift} ${p.chikou} · ${p.dg1} ${p.dg2}`,
+    label: (p) => `Ichimoku ${p.tenkan} ${p.kijun} ${p.senkouB} ${p.shift} ${p.chikou} · ${p.dg1} ${p.dg2}`,
     legend,
     compute,
   });

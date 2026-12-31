@@ -22,7 +22,7 @@ from app.services.rrg import (
     forward_fill,
     pillars_of,
     group_of,
-    money_flow,
+    money_flow, money_metrics, market_value,
     pick_members,
     quadrant,
     rrg_series,
@@ -340,6 +340,19 @@ def test_service_counts_missing_store_sessions(store):
     assert res["stale_sessions"] == 2
 
 
+def test_expire_base_reads_new_store_candles_at_once(store):
+    with store.app_context():
+        store.fill(N - 4)
+    svc = _service(FakeFeed({sym: _price(sym, N - 1) for sym, *_ in UNIVERSE}, index_value=BENCH[-1]))
+    svc._refresh.threaded = False  # đọc lại tại chỗ, khỏi chờ luồng nền
+    assert svc.compute()["stale_sessions"] == 2
+    with store.app_context():
+        store.fill(N - 2)
+    assert svc.compute()["stale_sessions"] == 2  # bản đọc trước còn hạn
+    svc.expire_base()
+    assert svc.compute()["stale_sessions"] == 0
+
+
 SESSION_DAY = datetime.fromtimestamp(TIMES[N - 1], timezone.utc).date().isoformat()
 
 
@@ -559,9 +572,11 @@ def test_api_rrg_passes_and_clamps_params(app):
     app.extensions["rrg"] = fake
     c = app.test_client()
     assert c.get("/api/rrg").status_code == 200
-    assert fake.calls[-1] == {"group": "sector", "sector": None, "tf": "D", "window": 14, "tail": 10, "limit": 20}
+    assert fake.calls[-1] == {"group": "sector", "sector": None, "tf": "D", "window": 14, "tail": 10, "limit": 20,
+                              "weight": "cap", "focus": None}
     c.get("/api/rrg?group=stock&sector=%20Banks%20&tf=W&window=999&tail=0&limit=100")
-    assert fake.calls[-1] == {"group": "stock", "sector": "Banks", "tf": "W", "window": 60, "tail": 1, "limit": 40}
+    assert fake.calls[-1] == {"group": "stock", "sector": "Banks", "tf": "W", "window": 60, "tail": 1, "limit": 40,
+                              "weight": "cap", "focus": None}
 
 
 def test_api_rrg_errors(app):
@@ -607,7 +622,8 @@ def test_rrg_stream_pushes_on_new_prices(app, monkeypatch):
     resp.close()
     assert [e[0] for e in events] == ["rrg", "rrg", "rrg"]
     assert [e[1]["n"] for e in events] == [1, 2, 3]  # mỗi lần nguồn đổi -> tính lại và đẩy
-    assert fake.calls[0] == {"group": "sector", "sector": None, "tf": "W", "window": 14, "tail": 5, "limit": 20}
+    assert fake.calls[0] == {"group": "sector", "sector": None, "tf": "W", "window": 14, "tail": 5, "limit": 20,
+                              "weight": "cap", "focus": None}
 
 
 def test_rrg_stream_reports_errors_and_keeps_going(app, monkeypatch):
@@ -704,6 +720,33 @@ def test_service_reports_weights_and_money_flow(store):
     assert sum(it["weight"] for it in stocks) == pytest.approx(100, abs=0.2)  # 3 mã ngân hàng đều hiện
     assert all(it["weight"] <= 35.0 for it in stocks)
     assert sum(it["market_weight"] for it in stocks) == pytest.approx(items["Banks"]["market_weight"], abs=0.05)
+
+
+def test_money_metrics_measure_net_money_and_share_shift():
+    up = (8e9, 2e9, 10e9, 5, 1e9)  # 5 phiên: 8 tỷ ở phiên tăng, 2 tỷ ở phiên giảm; trước đó 1 tỷ mỗi phiên
+    down = (1e9, 9e9, 10e9, 5, 4e9)
+    market = market_value([up, down])
+    assert market == (4e9, 5e9)
+    m = money_metrics([up], market)
+    assert m["value_b"] == 2 and m["net_b"] == 1.2  # (8 − 2) / 5 phiên
+    assert m["share"] == 50 and m["share_shift"] == 30  # từ 1/5 lên 2/4 tổng tiền
+    assert m["flow_score"] == round(100 * 0.6 * 2 ** 0.5)
+    assert money_metrics([down], market)["flow_score"] < 0 and money_metrics([down], market)["share_shift"] == -30
+    assert money_metrics([None], market) == {}
+
+
+def test_service_value_weight_focus_and_members(store):
+    svc = _service()
+    cap = {it["key"]: it for it in svc.compute(group="stock", sector="Banks", window=5)["items"]}
+    val = svc.compute(group="stock", sector="Banks", window=5, weight="value")
+    assert val["weight"] == "value" and val["pillars"] == {"Banks": ["VCB", "BID"]}  # trụ vẫn theo vốn hóa
+    assert {it["key"]: it["weight"] for it in val["items"]} != {k: it["weight"] for k, it in cap.items()}
+    assert all("flow_score" in it and "net_b" in it for it in cap.values())
+    small = svc.compute(group="stock", sector="Banks", window=5, limit=1, focus="CTG")
+    assert "CTG" in [it["key"] for it in small["items"]]  # mã tra cứu luôn hiện dù ngoài nhóm vốn hóa lớn nhất
+    assert {"symbol": "VCB", "name": svc.members()[0]["name"], "sector": "Banks"} == svc.members()[0]
+    with pytest.raises(ValueError):
+        svc.compute(weight="x")
 
 
 def test_pillars_are_the_biggest_weights_up_to_half_the_sector():

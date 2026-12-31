@@ -7,6 +7,8 @@ Người dùng chốt:
   * Điểm mua (BUY_SPEC): tạm CHỈ theo Ichimoku Trịnh Phát (tài liệu ITP người dùng gửi, các phương pháp khác thêm lại sau): một
     trong 5 chiến lược của tài liệu (ichimoku_tp.py), bắt buộc Chikou thoáng, đủ thanh khoản. Nhóm chỉ báo nào cũng đạt
     (GROUP_PRESETS) thì ghi "Nhóm n" vào ghi chú; mã nhiều nhóm đồng thuận được xếp trước (tin cậy hơn).
+  * 31/12/2026 (người dùng yêu cầu "áp dụng các bộ lọc đã backtest"): mã đạt điểm mua mà trùng bộ lọc đã backtest (TESTED_PRESETS) được xếp
+    trước hết và ghi tên bộ lọc; bộ "Nền khô gần đỉnh" (DRY_SPEC) là nguồn điểm mua thứ hai, chiến lược riêng dry_base.
   * Mua gia tăng (ADDON_SPEC): mã đang theo dõi có phiên KL ≥ 4 lần TB20 kèm nến xanh mạnh -> mục mới nằm trên mục cũ, với giá
     vào, hỗ trợ, kháng cự, cắt lỗ, mục tiêu mới. Mục cũ giữ nguyên.
   * Cắt lỗ quanh 4% giá vốn cho mọi mục (stop_of: giá vào − STOP_COST %, làm tròn bước giá). Thoát khác theo tài liệu, theo
@@ -26,8 +28,8 @@ Một lần quét (scan):
 2. Mục đang theo dõi: cập nhật giá, đưa cắt lỗ về giá vào − 4% (mục thêm trước luật này), thoát theo luật của mục (_exit): lỗ
    là "chấm dứt", lời là "chốt lời hoàn toàn" (lý do đứng trước ghi chú cũ).
 3. Mã đang theo dõi (trừ mã vừa chấm dứt có lỗ) đạt điều kiện gia tăng: thêm mục gia tăng (mỗi mã tối đa một mục mới mỗi ngày).
-4. Mã mới đạt điểm mua (và đạt bộ lọc đã lưu người dùng chọn cho trang này ở trang Bộ lọc, nếu có: _user_filter): xét nhóm chỉ báo, thêm tối đa MAX_NEW_PER_SCAN mã (nhiều nhóm trước, rồi nhiều chiến lược, rồi thanh
-   khoản), không quá MAX_ACTIVE mục đang theo dõi; mã vừa đóng trong ngày không vào lại ngay.
+4. Mã mới đạt điểm mua (và đạt bộ lọc đã lưu người dùng chọn cho trang này ở trang Bộ lọc, nếu có: _user_filter): xét bộ lọc đã backtest và nhóm chỉ
+   báo, thêm tối đa MAX_NEW_PER_SCAN mã (trùng nhiều bộ đã backtest trước, rồi nhiều nhóm, nhiều chiến lược, thanh khoản), không quá MAX_ACTIVE mục đang theo dõi; mã vừa đóng trong ngày không vào lại ngay.
 5. Giữ MAX_CLOSED mục đã đóng gần nhất, xóa phần cũ hơn (cùng lịch sử của chúng).
 
 Mốc quét gần nhất ở instance/signals.json. Luồng nền chỉ run.py bật (start), create_app không bật, nên CLI và test không gọi
@@ -52,6 +54,7 @@ from .. import db
 from ..models import SignalEntry, SignalEvent, Symbol
 from . import filters, ichimoku_tp, os_notify, store, trade_levels
 from .filter_criteria import LIQUID, chikou_text, ichi_snapshot, pct, vn
+from .scan_lock import exclusive
 
 log = logging.getLogger(__name__)
 
@@ -85,6 +88,14 @@ ADDON_SPEC = {"name": "Mua gia tăng", "logic": "all", "conditions": [
 # Nhóm chỉ báo của biểu đồ (bộ lọc mẫu "Nhóm chỉ báo"); Nhóm 4 Tương quan cần VNINDEX trong kho nên chưa có.
 GROUP_PRESETS = (("group_trade", "Nhóm 1"), ("group_strength", "Nhóm 2"), ("group_mood", "Nhóm 3"), ("group_west", "Nhóm 5"),
                  ("group_market", "Nhóm 6"))
+# Bộ lọc đã backtest (loc_backtest/, 31/12/2026). Điểm mua Ichimoku trùng ít nhất một bộ lãi bình quân +2,46% / +0,66% mỗi lệnh (2018–2022 /
+# 2023–2026, sau phí, cắt lỗ 4%), không trùng bộ nào +1,34% / +0,33%; trùng từ hai bộ +3,03% / +0,77%: nên xếp theo số bộ trùng.
+TESTED_PRESETS = (("bt_dry_base", "Nền khô"), ("bt_leader", "Sát đỉnh"), ("bt_money", "Tiền vào"), ("bt_band", "BB mở"))
+# Chỉ bộ này đủ tốt để tự làm điểm mua: +2,56% / +1,09% mỗi lệnh, khoảng 1–2 mã mỗi phiên. Ba bộ kia mỗi phiên 15–30 mã, lãi 2023–2026 chỉ
+# nhỉnh hơn phí, dùng một mình sẽ lấp đầy danh sách mà không thêm được gì.
+DRY_SPEC = {"preset": "bt_dry_base"}
+DRY = "dry_base"  # cột strategy; thoát khi giá xuống dưới MA20, đúng cách đã đo
+STRATEGY_NAMES = {**ichimoku_tp.NAMES, DRY: "Nền khô gần đỉnh"}
 
 
 class SignalError(Exception):
@@ -92,7 +103,7 @@ class SignalError(Exception):
 
 
 class SignalBusy(Exception):
-    """Đang quét — luồng nền bỏ qua lượt này."""
+    """Đang quét (server này hoặc server khác cùng database) — luồng nền bỏ qua lượt này."""
 
 
 def _vn_now():
@@ -118,6 +129,31 @@ def _r2(x):
 
 def _sym(ticker):
     return ticker.partition(":")[2]
+
+
+def duplicates(rows):
+    """[(mục thừa, mục giữ lại)]: cùng một tín hiệu bị ghi hai lần. So theo mã trần, vì mã đổi sàn (HNX:NTP -> HOSE:NTP, 28/12/2026) vẫn
+    là một mã. Mục mua thừa: báo khi mục mua trước của mã đó chưa đóng. Mục gia tăng thừa: cùng mã, cùng ngày (luật mỗi mã một mục
+    mới mỗi ngày). Mua lại sau khi mục trước đã đóng là lệnh khác, không phải trùng. Giữ mục báo trước; riêng mục người dùng đã
+    sửa tay mục tiêu thì ưu tiên giữ."""
+    out, kept = [], defaultdict(list)
+    for row in sorted(rows, key=lambda r: (r.signaled_at or datetime.min, r.id or 0)):
+        same = kept[(_sym(row.ticker), row.kind or "buy")]
+        prev = same[-1] if same else None
+        if prev is None or not _same_signal(prev, row):
+            same.append(row)
+        elif row.target_manual and not prev.target_manual and row.status == prev.status:
+            same[-1] = row
+            out.append((prev, row))
+        else:
+            out.append((row, prev))
+    return out
+
+
+def _same_signal(prev, row):
+    if row.kind == "add":
+        return _vn_date(prev.signaled_at) == _vn_date(row.signaled_at)
+    return prev.removed_at is None or (row.signaled_at or datetime.min) < prev.removed_at
 
 
 def _blend(row, price):
@@ -158,6 +194,8 @@ def exit_rule(sid):
         return f"{head}; Chikou chui lại vào mây thì bán hết; chạm mục tiêu bán 1/2"
     if sid in ("swords", "breakout"):
         return f"{head}; giá cắt xuống Kijun thì bán hết; chạm mục tiêu bán 1/2"
+    if sid == DRY:
+        return f"{head}; giá xuống dưới MA20 thì bán hết; chạm mục tiêu bán 1/2"
     if sid in HALF_KIJUN:
         return f"{head}; chạm mục tiêu bán 1/2, sau đó giá cắt xuống Kijun thì bán hết"
     return f"{head}; chạm mục tiêu bán hết"
@@ -167,13 +205,20 @@ def _plan(s):
     """Số liệu thêm của filters.run cho trang này: ATR và các cản phía trên (trade_levels.plan, cho mục gia tăng, mục cũ), số
     liệu Ichimoku Trịnh Phát ở nến cuối (chiến lược đạt, mục tiêu, Kijun, mây ở vị trí Chikou) và nến (cùng danh sách
     ichi_snapshot đã dùng, không chép) để tính mục tiêu cho mục Ichimoku còn thiếu."""
-    return {**trade_levels.plan(s.tuples(trade_levels.HARD_BARS)), "ichi": ichi_snapshot(s), "candles": s.tuples(len(s))}
+    return {**trade_levels.plan(s.tuples(trade_levels.HARD_BARS)), "ichi": ichi_snapshot(s), "candles": s.tuples(len(s)),
+            "ma20": sum(s.c[-20:]) / 20 if len(s) >= 20 else None}
 
 
-def buy_note(snap, groups):
-    """Ghi chú của điểm mua: chiến lược đạt (kèm chi tiết), xu hướng (bước 1 của tài liệu), Chikou, nhóm chỉ báo cũng đạt."""
-    if not snap:
-        return _join(", ".join(groups))
+def _exit_data(extra):
+    """Số liệu để xét thoát: của Ichimoku, thêm MA20 cho mục Nền khô."""
+    return {**(extra.get("ichi") or {}), "ma20": extra.get("ma20")}
+
+
+def buy_note(snap, groups, tested=()):
+    """Ghi chú của điểm mua: chiến lược đạt (kèm chi tiết), xu hướng (bước 1 của tài liệu), Chikou, bộ lọc đã backtest và nhóm chỉ báo cũng đạt."""
+    passed = "Đã backtest: " + ", ".join(tested) if tested else ""
+    if not snap or not snap["hits"]:
+        return _join(passed, ", ".join(groups))
     parts = []
     for sid, name in ichimoku_tp.STRATEGIES:
         h = snap["hits"].get(sid)
@@ -189,7 +234,7 @@ def buy_note(snap, groups):
         else:
             parts.append(name)
     tr = snap.get("trend")
-    return _join(", ".join(parts), f"Xu hướng {tr['trend']}" if tr else "", chikou_text(snap), ", ".join(groups))
+    return _join(", ".join(parts), f"Xu hướng {tr['trend']}" if tr else "", chikou_text(snap), passed, ", ".join(groups))
 
 
 def in_session(now):
@@ -213,6 +258,8 @@ def rules():
         f"Bắt buộc Chikou thoáng (trong {g(d['reach'])} ATR phía trên Chikou không có mây / ao sen dày, dao găm phẳng), GTGD TB20 "
         f"≥ {vn(LIQUID['params']['min'])} tỷ. Nhóm chỉ báo cũng đạt (" + ", ".join(label for _, label in GROUP_PRESETS) +
         ") ghi trong ghi chú; mã nhiều nhóm xếp trước.",
+        "Điểm mua thứ hai: Nền khô gần đỉnh (dải Bollinger co hẹp nhất 60 phiên, KL cạn, cách đỉnh 52 tuần không quá 15%), bán hết khi giá "
+        "xuống dưới MA20. Mã trùng bộ lọc đã backtest (" + ", ".join(label for _, label in TESTED_PRESETS) + ") xếp trước.",
         f"Cắt lỗ quanh {g(STOP_COST)}% giá vốn (giá vào − {g(STOP_COST)}%, làm tròn bước giá) cho mọi mục. Thoát khác theo tài "
         "liệu: song kiếm, breakout khi giá cắt xuống Kijun; vượt mây khi Chikou chui lại vào mây. Mục tiêu luôn đặt, theo Price "
         f"Action / SMC: cản cứng gần nhất phía trên (vùng ≥ {ichimoku_tp.HARD_MIN} đỉnh / đáy cũ trong 52 tuần, hoặc dao găm); "
@@ -343,17 +390,23 @@ class SignalService:
 
         now_price: mục đang theo dõi là giá lúc quét gần nhất; mục đã đóng là giá đóng cửa mới nhất trong kho (theo dõi giá sau
         khi đóng; trang thay bằng giá realtime nếu có)."""
-        rows = self._order(self._rows())
-        tickers = sorted({r.ticker for r in rows})
-        names = dict(db.session.execute(select(Symbol.ticker, Symbol.name).where(Symbol.ticker.in_(tickers))).all()) if rows else {}
+        rows = self._rows()
+        extra = {id(d) for d, _ in duplicates(rows)}  # bản ghi trùng chờ lần quét kế tiếp xóa: không hiện
+        rows = self._order([r for r in rows if id(r) not in extra])
+        syms = sorted({_sym(r.ticker) for r in rows})
+        # Theo sàn đang niêm yết: mục báo trước khi mã đổi sàn vẫn mở đúng biểu đồ, đúng giá realtime
+        listed = {s: (t, n) for s, t, n in db.session.execute(
+            select(Symbol.symbol, Symbol.ticker, Symbol.name).where(Symbol.symbol.in_(syms), Symbol.active.is_(True))).all()} if rows else {}
         closes = store.last_closes(_sym(r.ticker) for r in rows if r.status != "active")
         out = []
         for r in rows:
-            exch, _, sym = r.ticker.partition(":")
+            sym = _sym(r.ticker)
+            ticker, name = listed.get(sym, (r.ticker, None))
+            exch = ticker.partition(":")[0]
             active = r.status == "active"
             out.append({
-                "id": r.id, "ticker": r.ticker, "symbol": sym, "exchange": exch, "name": names.get(r.ticker),
-                "kind": r.kind or "buy", "strategy": r.strategy, "strategy_name": ichimoku_tp.NAMES.get(r.strategy),
+                "id": r.id, "ticker": ticker, "symbol": sym, "exchange": exch, "name": name,
+                "kind": r.kind or "buy", "strategy": r.strategy, "strategy_name": STRATEGY_NAMES.get(r.strategy),
                 "status": r.status, "price": r.price, "support": r.support, "resistance": r.resistance,
                 "atr": r.atr, "stop": r.stop, "target": r.target, "target_auto": r.target_auto, "target_src": r.target_src,
                 "target_manual": bool(r.target_manual), "last_price": r.last_price,
@@ -465,10 +518,15 @@ class SignalService:
         if not self._scan_lock.acquire(blocking=False):
             raise SignalBusy("Đang quét, chờ vài giây")
         try:
-            return self._scan(reason, now or _vn_now())
+            with exclusive("signals", os.path.dirname(self.path)) as ok:
+                if not ok:
+                    raise SignalBusy("Server khác đang quét cùng database")
+                # MySQL đọc theo ảnh chụp lúc giao dịch bắt đầu (due() đã mở giao dịch): bỏ ảnh cũ để thấy mục server kia vừa ghi
+                db.session.rollback()
+                return self._scan(reason, now or _vn_now())
         except Exception as exc:
             db.session.rollback()
-            if not isinstance(exc, (SignalError, ValueError)):
+            if not isinstance(exc, (SignalError, SignalBusy, ValueError)):
                 self._save_state(error=f"{type(exc).__name__}: {str(exc)[:200]}", error_at=(now or _vn_now()).isoformat())
             raise
         finally:
@@ -476,7 +534,7 @@ class SignalService:
 
     def _scan(self, reason, now):
         started = time.monotonic()
-        rows = self._rows()
+        rows = self._tidy(self._rows())
         active = [r for r in rows if r.status == "active"]
         common = {"live": "auto", "now": now, "live_max_age": LIVE_MAX_AGE}
         buy = filters.run(BUY_SPEC, track={_sym(r.ticker) for r in active}, extra=_plan, **common)
@@ -505,24 +563,31 @@ class SignalService:
                 if target:
                     self._log(row, "target", f"Mục tiêu tự tính {vn(target)} ({src})", stamp)
             self._restop(row, stamp)
-            if self._step(row, price, extra.get("ichi"), stamp, closed, partial) == "removed":
+            if self._step(row, price, _exit_data(extra), stamp, closed, partial) == "removed":
                 stopped.add(row.ticker)
 
         # 2. Mua gia tăng: mã đang theo dõi (kể cả vừa đóng có lời, trừ vừa chấm dứt có lỗ), chưa có mục mới hôm nay.
-        signaled_today = {r.ticker for r in rows if _vn_date(r.signaled_at) == today}
+        #    Mọi phép "đã có chưa" so theo mã trần: mã đổi sàn vẫn là một mã.
+        signaled_today = {_sym(r.ticker) for r in rows if _vn_date(r.signaled_at) == today}
         holders = {r.ticker for r in active} - stopped
         adds = []
         if holders:
             res = filters.run(ADDON_SPEC, only={_sym(t) for t in holders}, extra=_plan, **common)
-            adds = [it for it in res["items"] if it["ticker"] not in signaled_today]
+            adds = [it for it in res["items"] if it["symbol"] not in signaled_today]
 
         # 3. Điểm mua mới.
-        open_now = {r.ticker for r in rows if r.status == "active"}
-        closed_today = {r.ticker for r in rows if r.status != "active" and _vn_date(r.removed_at) == today}
-        fresh = [it for it in buy["items"] if it["ticker"] not in open_now and it["ticker"] not in closed_today]
+        open_now = {_sym(r.ticker) for r in rows if r.status == "active"}
+        closed_today = {_sym(r.ticker) for r in rows if r.status != "active" and _vn_date(r.removed_at) == today}
+        dry = filters.run(DRY_SPEC, extra=_plan, **common)
+        ichi = {it["symbol"] for it in buy["items"]}
+        found = buy["items"] + [{**it, "dry": True} for it in dry["items"] if it["symbol"] not in ichi]
+        fresh = [it for it in found if it["symbol"] not in open_now and it["symbol"] not in closed_today]
         fresh, user_filter = self._user_filter(fresh, common, warnings)
-        groups =self._groups({it["symbol"] for it in fresh + adds}, common) if fresh or adds else {}
-        fresh.sort(key=lambda it: (-len(groups.get(it["ticker"], [])), -(it["checks"][0]["value"] or 0), -it["liquidity"]))
+        names = {it["symbol"] for it in fresh + adds}
+        groups = self._labels(GROUP_PRESETS, names, common)
+        tested = self._labels(TESTED_PRESETS, names, common)
+        hits = lambda it: 1 if it.get("dry") else it["checks"][0]["value"] or 0  # noqa: E731 — số chiến lược Ichimoku đạt
+        fresh.sort(key=lambda it: (-len(tested.get(it["ticker"], [])), -len(groups.get(it["ticker"], [])), -hits(it), -it["liquidity"]))
         room = max(0, MAX_ACTIVE - len(open_now))
         if fresh and room < min(len(fresh), MAX_NEW_PER_SCAN):
             warnings.append(f"Đang theo dõi {len(open_now)} mục (tối đa {MAX_ACTIVE}): chỉ thêm {room} điểm mua mới")
@@ -533,7 +598,8 @@ class SignalService:
             head = f"Gia tăng: KL {vn(ch[0]['value'], 1)}× TB20, {pct(ch[1]['value'])}"
             added.append(self._add(it, "add", stamp, _join(head, ", ".join(groups.get(it["ticker"], [])))))
         for it in fresh[:min(MAX_NEW_PER_SCAN, room)]:
-            added.append(self._add(it, "buy", stamp, buy_note((it.get("extra") or {}).get("ichi"), groups.get(it["ticker"], []))))
+            added.append(self._add(it, "buy", stamp, buy_note((it.get("extra") or {}).get("ichi"), groups.get(it["ticker"], []),
+                                                               tested.get(it["ticker"], []))))
 
         # 4. Giữ MAX_CLOSED mục đã đóng gần nhất (xóa kèm lịch sử).
         done = sorted((r for r in rows if r.status != "active"), key=lambda r: (r.removed_at or datetime.min, r.id or 0),
@@ -544,15 +610,27 @@ class SignalService:
 
         summary = {
             "at": now.isoformat(), "reason": reason, "added": added, "closed": closed, "partial": partial, "updated": updated,
-            "matched": buy["count"], "scanned": buy["scanned"], "live": buy["live"], "filter": user_filter, "warnings": warnings,
+            "matched": len(found), "scanned": buy["scanned"], "live": buy["live"], "filter": user_filter, "warnings": warnings,
             "elapsed_ms": round((time.monotonic() - started) * 1000),
         }
         self._save_state(last_scan_ts=now.timestamp(), last_scan=now.isoformat(), store_time=buy["store_time"],
                          last=summary, error=None)
-        log.info("Tín hiệu (%s): %d mã đạt điểm mua, thêm %d, bán 1/2 %d, đóng %d", reason, buy["count"], len(added),
+        log.info("Tín hiệu (%s): %d mã đạt điểm mua, thêm %d, bán 1/2 %d, đóng %d", reason, len(found), len(added),
                  len(partial), len(closed))
         self._notify(added, closed, partial)
         return summary
+
+    def _tidy(self, rows):
+        """Đầu mỗi lần quét: đổi mục sang sàn mới nếu mã đã chuyển sàn, xóa bản ghi trùng (duplicates). Trả các mục còn lại."""
+        moved = store.moved_tickers()
+        for r in rows:
+            r.ticker = moved.get(r.ticker, r.ticker)
+        dup = duplicates(rows)
+        for r, keep in dup:
+            log.info("Tín hiệu: xóa mục trùng #%s %s (giữ #%s)", r.id, r.ticker, keep.id)
+            db.session.delete(r)
+        gone = {id(r) for r, _ in dup}
+        return [r for r in rows if id(r) not in gone]
 
     # ----- Giá realtime giữa hai lần quét -----
     def watch_live(self, now=None):
@@ -571,24 +649,31 @@ class SignalService:
         if not self._scan_lock.acquire(blocking=False):
             return None  # đang quét: lần quét tự xử lý
         try:
-            rows = [r for r in self._rows() if r.status == "active"]
-            self._rewatch(stream, {_sym(r.ticker): r.ticker for r in rows})
-            stamp, today = _utc_naive(now), now.date()
-            closed, partial, checked = [], [], 0
-            for row in rows:
-                q = stream.quote(_sym(row.ticker))
-                t = q.get("time") if q else None
-                if not q or not q.get("price") or not t or datetime.fromtimestamp(t / 1000, VN_TZ).date() != today:
-                    continue  # chưa có giá, hoặc giá khớp của phiên trước
-                checked += 1
-                self._restop(row, stamp)
-                self._step(row, q["price"], None, stamp, closed, partial)
-            db.session.commit()
+            with exclusive("signals", os.path.dirname(self.path)) as ok:
+                if not ok:
+                    return None  # server khác đang xử lý cùng danh sách
+                db.session.rollback()  # như scan(): đọc bản mới nhất, khỏi đóng lại mục server kia vừa đóng
+                return self._watch_live(stream, now)
         except Exception:
             db.session.rollback()
             raise
         finally:
             self._scan_lock.release()
+
+    def _watch_live(self, stream, now):
+        rows = [r for r in self._rows() if r.status == "active"]
+        self._rewatch(stream, {_sym(r.ticker): r.ticker for r in rows})
+        stamp, today = _utc_naive(now), now.date()
+        closed, partial, checked = [], [], 0
+        for row in rows:
+            q = stream.quote(_sym(row.ticker))
+            t = q.get("time") if q else None
+            if not q or not q.get("price") or not t or datetime.fromtimestamp(t / 1000, VN_TZ).date() != today:
+                continue  # chưa có giá, hoặc giá khớp của phiên trước
+            checked += 1
+            self._restop(row, stamp)
+            self._step(row, q["price"], None, stamp, closed, partial)
+        db.session.commit()
         self._live = {"at": now.isoformat(), "checked": checked}
         if closed or partial:
             log.info("Tín hiệu (giá realtime): bán 1/2 %d, đóng %d", len(partial), len(closed))
@@ -661,10 +746,10 @@ class SignalService:
         return out, {**info, "kept": len(out)}
 
     @staticmethod
-    def _groups(symbols, common):
-        """{ticker: ["Nhóm 1", ...]}: nhóm chỉ báo nào cũng đạt, chỉ xét các mã đưa vào."""
+    def _labels(presets, symbols, common):
+        """{ticker: ["Nhóm 1", ...]}: bộ lọc mẫu nào trong presets cũng đạt, chỉ xét các mã đưa vào."""
         out = defaultdict(list)
-        for preset, label in GROUP_PRESETS:
+        for preset, label in presets if symbols else ():
             for it in filters.run({"preset": preset}, only=symbols, **common)["items"]:
                 out[it["ticker"]].append(label)
         return out
@@ -676,7 +761,7 @@ class SignalService:
         - Mọi mục: giá chạm cắt lỗ (giá vào − 4%) thì đóng hẳn.
         - Điểm mua Ichimoku (người dùng chốt 26/12/2026: "thông thường bán 1 nửa, đến khi yếu thì bán hết"): giá chạm mục tiêu
           thì bán 1/2; phần còn lại bán hết khi có tín hiệu yếu = luật thoát của tài liệu (vượt mây: Chikou chui mây; song kiếm,
-          breakout: giá cắt xuống Kijun), dao găm / cường độ yếu sau khi bán 1/2 thêm giá cắt xuống Kijun (HALF_KIJUN).
+          breakout: giá cắt xuống Kijun; Nền khô: giá dưới MA20), dao găm / cường độ yếu sau khi bán 1/2 thêm giá cắt xuống Kijun (HALF_KIJUN).
         - Mục gia tăng, mục cũ bán hết ở mục tiêu.
         snap None (xem giá realtime): không có Kijun, mây nên chỉ xét cắt lỗ và mục tiêu."""
         sid, snap = row.strategy, snap or {}
@@ -691,6 +776,9 @@ class SignalService:
         weak_kijun = sid in ("swords", "breakout") or (row.half_price and sid in HALF_KIJUN)
         if weak_kijun and kijun and price < kijun:
             return outcome, f"Giá cắt xuống Kijun {vn(kijun)}, giá {vn(price)}"
+        ma20 = snap.get("ma20")
+        if sid == DRY and ma20 and price < ma20:
+            return outcome, f"Giá xuống dưới MA20 {vn(ma20)}, giá {vn(price)}"
         if row.target and price >= row.target and not row.half_price:
             if sid:
                 return "half", f"Bán 1/2 ở mục tiêu {vn(row.target)} ({target_src}), giá {vn(price)}"
@@ -724,13 +812,18 @@ class SignalService:
                           signaled_at=stamp)
         plan = it.get("extra") or {}
         snap = plan.get("ichi")
-        if kind == "buy" and snap and snap["hits"]:
+        if it.get("dry"):
+            row.strategy, row.atr = DRY, _r2(plan.get("atr"))
+            target, src = ichimoku_tp.target_at(plan["candles"], row.price) if plan.get("candles") else (None, None)
+            row.target_auto, row.target_src = _r2(target), src
+            row.target = row.target_auto
+        elif kind == "buy" and snap and snap["hits"]:
             self._fill_ichi(row, snap)
         else:
             self._fill(row, plan)
         row.stop = stop_of(row.price, row.ticker)
         # Dữ liệu đã báo (giữ nguyên dù về sau mục tiêu, cắt lỗ, ghi chú đổi)
-        head = "Báo gia tăng" if kind == "add" else " ".join(x for x in ("Báo mua", ichimoku_tp.NAMES.get(row.strategy)) if x)
+        head = "Báo gia tăng" if kind == "add" else " ".join(x for x in ("Báo mua", STRATEGY_NAMES.get(row.strategy)) if x)
         levels = [f"giá vào {vn(row.price)}", f"cắt lỗ {vn(row.stop)} ({STOP_TEXT})"]
         if row.target:
             levels.append(f"mục tiêu {vn(row.target)}" + (f" ({row.target_src})" if row.target_src else ""))

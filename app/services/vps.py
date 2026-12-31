@@ -308,6 +308,30 @@ class VpsFeed:
                     out[sym] = {"price": st.get("price") or ses["ref"], "ref": ses["ref"], "ceiling": ses.get("ceiling"), "floor": ses.get("floor")}
             return out
 
+    def session_refs(self, symbols):
+        """{mã: {ref, ceiling, floor, day}} (đồng) của phiên hôm nay: dự phòng cho giá realtime DNSE khi REST của DNSE lỗi.
+
+        Lấy từ ảnh chụp đang có; mã còn thiếu hỏi REST gộp theo cụm, không mở kết nối Socket.IO và không ghi vào giá của RRG.
+        Ngoài giờ lấy tham chiếu (ref_day) thì trả rỗng. Người gọi giữ kết quả cả ngày. Ném VpsError khi lỗi."""
+        day = ref_day()
+        if day is None:
+            return {}
+        have = self.session_quotes(day)
+        out = {s: {"day": day, **{k: have[s][k] for k in ("ref", "ceiling", "floor")}} for s in symbols if s in have}
+        missing = [s for s in symbols if s not in have]
+        try:
+            rows = self._stock_rows(missing) if missing else []
+        except VpsError as exc:
+            if not out:
+                raise
+            log.warning("VPS: chưa lấy được tham chiếu của %d mã: %s", len(missing), exc)
+            rows = []
+        for row in rows:
+            f = stock_fields(row)
+            if f and f["ref"]:
+                out[f["symbol"]] = {"day": day, "ref": f["ref"], "ceiling": f["ceiling"], "floor": f["floor"]}
+        return out
+
     def version(self):
         """Số tăng dần mỗi khi có giá mới hoặc trạng thái kết nối đổi."""
         with self._lock:
@@ -440,10 +464,19 @@ class VpsFeed:
         Chỉ dùng REST theo cụm rest_chunk mã, nghỉ chunk_delay giây giữa các cụm, không đụng kết nối Socket.IO. Người gọi
         giữ kết quả vài phút (filters.LIVE_TTL), nên cả thị trường (~1.500 mã, 15 cụm) chỉ hỏi VPS vài lần mỗi giờ.
         VPS báo chặn thì không hỏi lại trong BLOCKED_WAIT giây (dùng chung mốc với sổ lệnh). Ném VpsError khi lỗi."""
+        out = {}
+        for row in self._stock_rows(symbols):
+            bar = bar_fields(row)
+            if bar:
+                out[bar["symbol"]] = bar
+        return out
+
+    def _stock_rows(self, symbols):
+        """Ảnh chụp REST của nhiều mã theo cụm rest_chunk, nghỉ chunk_delay giữa các cụm. Bị chặn thì nghỉ BLOCKED_WAIT giây."""
         with self._lock:
             if time.monotonic() < self._books_blocked_until:
                 raise VpsBlocked("VPS đang tạm chặn, thử lại sau ít phút")
-        out = {}
+        out = []
         symbols = sorted({s.upper() for s in symbols if s})
         for i in range(0, len(symbols), self._rest_chunk):
             try:
@@ -452,10 +485,7 @@ class VpsFeed:
                 with self._lock:
                     self._books_blocked_until = time.monotonic() + BLOCKED_WAIT
                 raise
-            for row in rows:
-                bar = bar_fields(row) if isinstance(row, dict) else None
-                if bar:
-                    out[bar["symbol"]] = bar
+            out += [row for row in rows if isinstance(row, dict)]
             if i + self._rest_chunk < len(symbols):
                 time.sleep(self._chunk_delay)
         return out

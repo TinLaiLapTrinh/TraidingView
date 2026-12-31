@@ -15,12 +15,12 @@
   "use strict";
 
   const OLD_KEY = "stockboard.filters.saved"; // bộ lọc lưu trong trình duyệt trước 26/12/2026
-  const DEFAULT_PRESET = "breakout_volume"; // mở trang lần đầu (URL trống) thì lọc sẵn mẫu này
+  const DEFAULT_PRESET = "bt_leader"; // mở trang lần đầu (URL trống) thì lọc sẵn mẫu này
   const TAGS = { technical: "Kỹ thuật", fundamental: "Cơ bản", flow: "Dòng tiền" };
   const GROUP_TAB = "indgroups";
   // Tên hiển thị của chỉ báo biểu đồ (id đăng ký trong static/js/indicators/) ở tab Nhóm chỉ báo; thiếu thì hiện id.
   const DEF_NAMES = {
-    volume: "Khối lượng", "ichimoku-forecast": "Ichimoku dự phóng", ichimoku: "Ichimoku", rsi: "RSI", mfi: "MFI", macd: "MACD",
+    volume: "Khối lượng", "ichimoku-forecast": "Ichimoku", rsi: "RSI", mfi: "MFI", macd: "MACD",
     bollinger: "Bollinger Bands", vpvr: "VPVR", dmi: "DMI (ADX)", aroon: "Aroon", correlation: "Tương quan", ma: "MA",
     supertrend: "SuperTrend", rvgi: "RVGI", vortex: "Vortex", psy: "PSY", ulcer: "Ulcer Index", bachtuoc: "Bạch tuộc",
     smc: "SMC (CHoCH, BOS, OB)", fibonacci: "Fibonacci",
@@ -299,6 +299,18 @@
     return out.saved || out.spec ? out : null;
   }
 
+  /* Kết quả đo trên quá khứ của mẫu (BACKTEST trong filter_criteria.py). Giai đoạn sau không dùng để chọn bộ lọc nên đáng tin hơn. */
+  function measured(rows) {
+    const note = (text) => `<span class="fl-bt-none">${text}</span>`;
+    if (!rows) return note("Chưa đo được trên quá khứ (cần số cơ bản, khối ngoại hoặc giá trong phiên của ngày cũ).");
+    const n = (v, d = 2) => Number(v).toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d });
+    const last = rows[rows.length - 1];
+    return `<span class="fl-bt" title="Mua giá mở cửa phiên sau, bán khi đóng cửa lỗ 4% hoặc dưới MA20, đã trừ phí 0,35%. Mỗi số là bình quân một lệnh.">` +
+      rows.map((r) => `<span>${esc(r.period)}: <b class="${r.avg > 0 ? "up" : "down"}">${r.avg > 0 ? "+" : ""}${n(r.avg)}%</b>/lệnh, ` +
+        `${n(r.win, 0)}% lệnh lời, lời/lỗ ${n(r.pf)}, ${n(r.trades, 0)} lệnh</span>`).join("") + `</span>` +
+      (last.avg <= 0 ? note(`Mẫu này lỗ ở ${esc(last.period)} sau phí: chỉ nên dùng để tìm mã xem thêm.`) : "");
+  }
+
   function usePreset(id) {
     const p = catalog.presets.find((x) => x.id === id);
     if (!p) return false;
@@ -307,7 +319,7 @@
     savedId = null;
     dirty = false;
     el.preset.value = id;
-    el.presetDesc.textContent = p.desc;
+    el.presetDesc.innerHTML = esc(p.desc) + measured(p.backtest);
     renderCurrent();
     return true;
   }

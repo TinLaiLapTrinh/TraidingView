@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
@@ -91,6 +92,18 @@ def test_catalog_is_consistent_with_indicator_groups_of_the_chart():
         js = f.read()
     block = js[js.index("const GROUPS = ["):js.index("];", js.index("const GROUPS = ["))]
     assert [f"ind.{i}" for i in re.findall(r'\{ id: "([a-z]+)"', block)] == [k for k in keys if k.startswith("ind.")]
+
+
+def test_every_chart_indicator_can_be_switched_off():
+    """Mỗi chỉ báo trong js/indicators/ (trừ bản đã nhập vào chỉ báo khác) có một mục show.<id>, thêm mục Dự phóng."""
+    ids = set()
+    folder = Path(ROOT) / "app" / "static" / "js" / "indicators"
+    for path in folder.glob("*.js"):
+        block = re.search(r"\bI(?:ndicators)?\.register\(\{\s*id: \"([a-z-]+)\",(.{0,600})", path.read_text(encoding="utf-8"), re.S)
+        if block and "mergedInto:" not in block[2]:
+            ids.add(block[1])
+    assert "rsi" in ids and "ichimoku" not in ids
+    assert {f"show.{i}" for i in ids} | {"show.forecast"} == permissions.SHOWN
 
 
 def test_admin_only_items_are_not_grantable():
@@ -241,6 +254,40 @@ def test_global_switch_closes_an_item_for_every_client_but_not_admin(app):
     assert boss.get("/api/filter/catalog").status_code == 200
     assert boss.put("/api/admin/catalog/khong.co", json={"enabled": False}, headers=ORIGIN).status_code == 400
     assert boss.put("/api/admin/catalog/api.portfolio", json={"default_grant": True}, headers=ORIGIN).status_code == 400
+
+
+def test_indicators_and_forecast_can_be_hidden_for_one_account(app):
+    """Mục hiển thị: tài khoản có từ trước vẫn thấy đủ; admin tắt ai thì chỉ người đó mất; tắt dự phóng thì đóng cả API đường AI."""
+    ua = make_user(app, "a@vidu.vn", perms=["page.chart", "api.market", "api.history", "api.forecast"])
+    make_user(app, "b@vidu.vn", perms=["api.forecast"])
+    a, b, boss = login(app, "a@vidu.vn"), login(app, "b@vidu.vn"), admin_client(app)
+    perms = lambda c: set(c.get("/api/auth/me").get_json()["permissions"])  # noqa: E731
+    assert permissions.SHOWN <= perms(a)
+
+    url = f"/api/admin/users/{ua}/permissions"
+    r = boss.put(url, json={"revoke": ["show.rsi", "show.forecast"]}, headers=ORIGIN)
+    assert r.status_code == 200 and not {"show.rsi", "show.forecast"} & set(r.get_json()["user"]["permissions"])
+    items = {x["key"]: x for x in r.get_json()["catalog"]}
+    assert (items["show.rsi"]["granted"], items["show.ma"]["granted"], items["show.rsi"]["clients"], items["show.ma"]["clients"]) == (False, True, 1, 2)
+    assert not {"show.rsi", "show.forecast", "api.forecast"} & perms(a) and {"show.ma", "page.chart"} <= perms(a)
+    assert a.get("/api/forecast/ai/HOSE:FPT").status_code == 403
+    assert {"show.rsi", "show.forecast", "api.forecast"} <= perms(b)
+
+    # Bật lại; lưu cả danh sách như trang Quản trị: mục hiển thị thiếu trong danh sách là tắt
+    boss.put(url, json={"grant": ["show.forecast"]}, headers=ORIGIN)
+    assert {"show.forecast", "api.forecast"} <= perms(a) and "show.rsi" not in perms(a)
+    keep = sorted((permissions.SHOWN - {"show.macd"}) | {"page.chart"})
+    r = boss.put(url, json={"set": keep, "with_needs": False}, headers=ORIGIN)
+    assert r.get_json()["user"]["permissions"] == keep and perms(a) == set(keep)
+
+    # Công tắc chung đóng với mọi người dùng, admin vẫn có; bỏ cấp sẵn thì tài khoản duyệt sau đó mới bị tắt
+    boss.put("/api/admin/catalog/show.vpvr", json={"enabled": False}, headers=ORIGIN)
+    assert "show.vpvr" not in perms(b) and "show.vpvr" in perms(boss)
+    boss.put("/api/admin/catalog/show.psy", json={"default_grant": False}, headers=ORIGIN)
+    uid = make_user(app, "c@vidu.vn", status="pending")
+    r = boss.post(f"/api/admin/users/{uid}/approve", json={}, headers=ORIGIN).get_json()
+    assert "show.psy" not in r["granted_defaults"] and "show.psy" not in r["user"]["permissions"] and "show.ulcer" in r["user"]["permissions"]
+    assert "show.psy" in perms(b)
 
 
 def test_default_grant_setting_changes_what_new_accounts_get(app):
@@ -467,7 +514,7 @@ def test_admin_page_is_only_for_admins_and_the_menu_counts_pending_accounts(app)
 
     boss = admin_client(app)
     html = boss.get("/quan-tri").get_data(as_text=True)
-    assert 'id="ad-app"' in html and "js/admin.js" in html and "css/admin.css" in html and 'href="/api/docs"' in html
+    assert 'id="qt-app"' in html and "js/admin.js" in html and "css/admin.css" in html and 'href="/api/docs"' in html
     nav = html[html.index('<nav class="side-nav"'):html.index("</nav>")]
     assert 'href="/quan-tri" class="tab active"' in nav and 'id="admin-badge"' in nav and "1 tài khoản chờ duyệt" in nav
 
@@ -645,3 +692,13 @@ def test_create_admin_does_not_promote_a_stranger_who_registered_first(app):
     # đã là admin thì --google-only chỉ mở khóa, không xóa mật khẩu đang dùng
     assert run(args=["create-admin", "sep@gmail.com", "--google-only"]).exit_code == 0
     assert try_password(app, "sep@gmail.com", "MatKhauMoi-456")[0] == 200
+
+
+def test_no_class_or_id_looks_like_an_advert():
+    """Tiện ích chặn quảng cáo (EasyList) ẩn .ad-top, .ad-tabs, .ad-panel, #ad-bar...: trang Quản trị từng trống trơn vì vậy."""
+    root = Path(__file__).resolve().parents[1] / "app"
+    files = [*root.glob("templates/**/*.html"), *root.glob("static/js/**/*.js"), *root.glob("static/css/**/*.css")]
+    assert files
+    advert = re.compile(r"""(?<=[.#"'` ])(?:ads?|advert|banner|sponsor)-[a-z][\w-]*|class="ads?["\s]""")
+    found = {f"{f.name}: {m}" for f in files for m in advert.findall(f.read_text(encoding="utf-8"))}
+    assert not found

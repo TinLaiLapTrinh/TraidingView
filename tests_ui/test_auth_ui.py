@@ -26,6 +26,7 @@ from .conftest import LOCAL_HOSTS, SESSION_CLOCK, FakeHistory, FakeTV, dchart_ro
 
 PASSWORD = "mat-khau-thu-123"
 CLIENT_PERMS = ["page.home", "page.board", "api.home", "api.market", "api.history", "ind.volume"]
+CHART_PERMS = ["page.chart", "api.market", "api.history", "ind.trade"]
 
 
 @pytest.fixture(scope="module")
@@ -147,26 +148,26 @@ def test_admin_page_approves_accounts_and_sets_features(page, auth_url):
     expect(page).to_have_url(f"{auth_url}/quan-tri")
 
     # Từ chối ngay trên dòng: hộp xác nhận hỏi lý do
-    page.locator("#ad-user-rows tr", has_text="tuchoi@vidu.vn").get_by_role("button", name="Từ chối").click()
-    dialog = page.locator("#ad-confirm")
+    page.locator("#qt-user-rows tr", has_text="tuchoi@vidu.vn").get_by_role("button", name="Từ chối").click()
+    dialog = page.locator("#qt-confirm")
     expect(dialog).to_be_visible()
-    dialog.locator("#ad-confirm-note").fill("Không rõ danh tính")
+    dialog.locator("#qt-confirm-note").fill("Không rõ danh tính")
     dialog.get_by_role("button", name="Từ chối").click()
-    expect(page.locator("#ad-flash")).to_contain_text("Đã từ chối tuchoi@vidu.vn")
-    expect(page.locator("#ad-user-rows tr", has_text="tuchoi@vidu.vn")).to_have_count(0)  # đang lọc Chờ duyệt
+    expect(page.locator("#qt-flash")).to_contain_text("Đã từ chối tuchoi@vidu.vn")
+    expect(page.locator("#qt-user-rows tr", has_text="tuchoi@vidu.vn")).to_have_count(0)  # đang lọc Chờ duyệt
     assert admin_user(page, auth_url, "tuchoi@vidu.vn")["note"] == "Không rõ danh tính"
 
     # Duyệt từ bảng chi tiết: tích trang Tin tức thì nhóm API Tin tức được tích kèm, Duyệt cấp đúng các ô đang tích
-    page.locator("#ad-user-rows tr", has_text="duyet@vidu.vn").locator("td").first.click()  # ô tên, tránh nút Duyệt nhanh
-    detail = page.locator("#ad-detail")
+    page.locator("#qt-user-rows tr", has_text="duyet@vidu.vn").locator("td").first.click()  # ô tên, tránh nút Duyệt nhanh
+    detail = page.locator("#qt-detail")
     expect(detail.locator("h2")).to_have_text("Chờ Duyệt")
     expect(detail.locator('input[data-key="page.home"]')).to_be_checked()  # mục cấp sẵn khi duyệt
     detail.locator('input[data-key="page.news"]').check()
     expect(detail.locator('input[data-key="api.news"]')).to_be_checked()
-    expect(detail.locator("#ad-perm-auto")).to_contain_text("Đã tích kèm")
+    expect(detail.locator("#qt-perm-auto")).to_contain_text("Đã tích kèm")
     detail.get_by_role("button", name="Duyệt tài khoản").click()
-    expect(page.locator("#ad-flash")).to_contain_text("Đã duyệt duyet@vidu.vn")
-    expect(detail.locator(".ad-dhead .ad-badge")).to_have_text("Đang dùng")
+    expect(page.locator("#qt-flash")).to_contain_text("Đã duyệt duyet@vidu.vn")
+    expect(detail.locator(".qt-dhead .qt-badge")).to_have_text("Đang dùng")
     who = admin_user(page, auth_url, "duyet@vidu.vn")
     assert who["status"] == "active" and {"page.home", "page.news", "api.news"} <= set(who["permissions"])
 
@@ -176,19 +177,56 @@ def test_admin_page_approves_accounts_and_sets_features(page, auth_url):
     detail.locator('input[data-key="page.news"]').uncheck()
     expect(save).to_be_enabled()
     save.click()
-    expect(page.locator("#ad-flash")).to_contain_text("Đã lưu quyền")
+    expect(page.locator("#qt-flash")).to_contain_text("Đã lưu quyền")
     assert "page.news" not in admin_user(page, auth_url, "duyet@vidu.vn")["permissions"]
 
     # Công tắc chung: đóng Tin tức với mọi người dùng rồi mở lại
     page.get_by_role("tab", name="Chức năng & quyền").click()
     expect(page).to_have_url(f"{auth_url}/quan-tri#chuc-nang")
-    switch = page.locator('#ad-cat-rows tr[data-key="page.news"] label.ad-switch').first
+    switch = page.locator('#qt-cat-rows tr[data-key="page.news"] label.qt-switch').first
     switch.click()
-    expect(page.locator("#ad-flash")).to_contain_text("đã đóng với mọi người dùng")
+    expect(page.locator("#qt-flash")).to_contain_text("đã đóng với mọi người dùng")
     items = page.request.get(f"{auth_url}/api/admin/catalog").json()["items"]
     assert next(it for it in items if it["key"] == "page.news")["enabled"] is False
     switch.click()
-    expect(page.locator("#ad-flash")).to_contain_text("đã mở lại")
+    expect(page.locator("#qt-flash")).to_contain_text("đã mở lại")
+
+
+def test_admin_hides_an_indicator_and_the_forecast_for_one_account(page, auth_url):
+    register(page, auth_url, "tat@vidu.vn", "Bị Tắt Bớt")
+    page.goto(f"{auth_url}/dang-nhap")
+    sign_in(page, "sep@vidu.vn")
+    expect(page).to_have_url(f"{auth_url}/")
+    page.goto(f"{auth_url}/quan-tri")
+    page.locator("#qt-user-rows tr", has_text="tat@vidu.vn").locator("td").first.click()
+    detail = page.locator("#qt-detail")
+    expect(detail.locator('input[data-key="show.rsi"]')).to_be_checked()  # ai cũng có sẵn
+    for key in CHART_PERMS:
+        detail.locator(f'input[data-key="{key}"]').check()
+    detail.get_by_role("button", name="Tắt hết").click()
+    expect(detail.locator('input[data-key="show.macd"]')).not_to_be_checked()
+    expect(detail.locator('input[data-key="page.chart"]')).to_be_checked()  # chỉ khung Hiển thị
+    detail.get_by_role("button", name="Bật hết").click()
+    for key in ("show.rsi", "show.forecast"):
+        detail.locator(f'input[data-key="{key}"]').uncheck()
+    detail.get_by_role("button", name="Duyệt tài khoản").click()
+    expect(page.locator("#qt-flash")).to_contain_text("Đã duyệt tat@vidu.vn")
+    have = set(admin_user(page, auth_url, "tat@vidu.vn")["permissions"])
+    assert not {"show.rsi", "show.forecast"} & have and {"show.macd", *CHART_PERMS} <= have
+
+    expect(detail.locator(".qt-dhead .qt-badge")).to_have_text("Đang dùng")
+    page.goto("about:blank")  # rời trang trước khi xóa phiên: yêu cầu còn dở mà gặp 401 thì trang tự chuyển về Đăng nhập
+    page.context.clear_cookies()
+    page.goto(f"{auth_url}/dang-nhap")
+    sign_in(page, "tat@vidu.vn")
+    page.wait_for_url(lambda url: "dang-nhap" not in url)
+    page.goto(f"{auth_url}/symbol/HOSE:FPT")
+    page.locator("#hist-grid canvas").first.wait_for()
+    expect(page.locator("#forecast-btn")).to_be_hidden()
+    expect(page.locator("#forecast-gear")).to_be_hidden()
+    page.locator("#ind-picker-btn").click()
+    names = page.locator(".ind-picker[open] .ip-name").all_inner_texts()
+    assert "RSI" not in names and "MACD" in names and names.count("Ichimoku Trịnh Phát") == 1
 
 
 def test_admin_reaches_swagger_from_the_admin_page(page, auth_url):

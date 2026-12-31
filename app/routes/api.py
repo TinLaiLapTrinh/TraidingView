@@ -107,6 +107,7 @@ def _attach_groups(items):
 @bp.get("/groups")
 def groups_list():
     """GET /api/groups?offset=0&limit=6&q=ngân — mã xếp theo nhóm ngành kiểu CTCK (Họ Vin, Ngân hàng, BĐS_KCN...), theo trang.
+    Từ 31/12/2026 trang Nhóm ngành dùng /api/groups/board và /api/groups/charts; đường này giữ cho script gọi API ngoài trang.
 
     Mỗi mã kèm giá đóng cửa phiên gần nhất trong kho nến, % thay đổi so với phiên trước và vốn hóa.
     Trong nhóm, mã xếp theo vốn hóa giảm dần. `ticker` của nhóm: mã chỉ số ngành mở được trên trang
@@ -119,6 +120,22 @@ def groups_list():
     offset = _int_arg("offset", 0, 0, MAX_GROUP_OFFSET)
     limit = _int_arg("limit", groups_svc.PAGE_SIZE, 1, groups_svc.MAX_PAGE)
     return jsonify(groups_svc.board_page(current_app.extensions["groups"].data(), q, offset, limit))
+
+
+@bp.get("/groups/board")
+def groups_board():
+    """GET /api/groups/board — tab Phân nhóm: mọi ngành một lần, giá phiên đang chạy, % chỉ số ngành, sức mạnh (services/sector_board.py)."""
+    return jsonify(current_app.extensions["sector_board"].board())
+
+
+@bp.get("/groups/charts")
+def groups_charts():
+    """GET /api/groups/charts?span=1d — tab Biểu đồ nhỏ: điểm, thay đổi, đường nhỏ của chỉ số thị trường và từng ngành.
+
+    span: 2h (2,5 giờ giao dịch gần nhất), 1d, 1w, 1m."""
+    return jsonify(current_app.extensions["sector_board"].charts(
+        request.args.get("span", "1d"), lambda ix, res, start: _index_history(ix, res, start, None)["candles"]
+    ))
 
 
 # ---------- Trang chủ (services/home.py) ----------
@@ -240,7 +257,8 @@ def commodities():
     Mỗi mặt hàng: price, change (theo đơn vị `unit`), change_pct, perf_w, perf_1m (%), high_52w, low_52w, pos_52w
     (% trong khoảng 52 tuần), volume, open_interest (hợp đồng), delay_min (phút trễ của nguồn), price_time (unix ms, giờ
     thị trường của giá đang hiện), session (market, out_of_session, holiday...), digits (chữ số thập phân nên hiện),
-    related (cổ phiếu liên quan, ticker lấy theo bảng symbols). `missing`: mã TradingView không trả giá.
+    related (cổ phiếu liên quan: ticker theo bảng symbols, role "sells" bán ra hoặc "buys" mua làm nguyên liệu, change_pct % phiên này, null
+    khi VNDirect lỗi). `missing`: mã TradingView không trả giá.
     """
     from ..models import Symbol
     from ..services import commodities as cm
@@ -251,7 +269,11 @@ def commodities():
         .filter(Symbol.symbol.in_(cm.RELATED_SYMBOLS), Symbol.active.is_(True))
         .all()
     )
-    return jsonify(source="TradingView", **cm.board(quotes, cm.resolve_related(rows)))
+    try:
+        changes = {s["symbol"]: round(s["pct"], 2) for s in home_service().session_stocks()[1]}
+    except HistoryError:  # bảng hàng hóa vẫn hiện, chỉ mất % cạnh mã cổ phiếu
+        changes = {}
+    return jsonify(source="TradingView", **cm.board(quotes, cm.resolve_related(rows), changes))
 
 
 @bp.get("/rates")
@@ -982,6 +1004,17 @@ def filter_run():
     return _filter_run(body, live, symbols)
 
 
+@bp.get("/filter/symbol/<path:ticker>")
+def filter_symbol(ticker):
+    """GET /api/filter/symbol/HOSE:FPT — một mã đang đạt những bộ lọc mẫu nào (mục Tín hiệu của thanh bên phải trang biểu đồ).
+
+    tested: bốn bộ đã backtest, cả khi chưa đạt: {id, name, passed, met, checks: [{ok, text}], backtest}. others: mẫu khác đang đạt.
+    basis: số liệu của phiên nào. Dùng nến cuối ngày của kho, không hỏi giá VPS."""
+    from ..services import filters
+
+    return jsonify(filters.symbol_presets(_filter_symbols([_valid_ticker(ticker)])[0]))
+
+
 def signals_svc():
     return current_app.extensions["signals"]
 
@@ -1136,7 +1169,15 @@ def _rrg_params():
         window=_int_arg("window", 14, 5, 60),
         tail=_int_arg("tail", 10, 1, 30),
         limit=_int_arg("limit", 20, 3, 40),
+        weight=request.args.get("weight", "cap"),
+        focus=(request.args.get("focus") or "").strip().upper()[:20] or None,
     )
+
+
+@bp.get("/rrg/members")
+def rrg_members():
+    """GET /api/rrg/members: mã đang có trên RRG kèm nhóm ngành, cho ô tra cứu của trang."""
+    return jsonify({"items": current_app.extensions["rrg"].members()})
 
 
 @bp.get("/rrg")
@@ -1145,7 +1186,8 @@ def rrg():
 
     RRG so với VNINDEX. group=sector: các nhóm ngành; group=stock: cổ phiếu (vốn hóa lớn nhất,
     tối đa `limit` mỗi ngành; từ 4 ngành trở lên thì bớt còn ~3 x limit / số ngành) của một hoặc
-    nhiều nhóm ngành. Mỗi item có `sector` (khóa nhóm ngành) để tô màu theo ngành. Điểm cuối dùng
+    nhiều nhóm ngành. weight=cap|value: gia quyền chỉ số ngành theo vốn hóa hay giá trị khớp; focus=FPT: luôn
+    trả mã này. Mỗi item có `sector` (khóa nhóm ngành) để tô màu theo ngành. Điểm cuối dùng
     giá realtime VPS (`live`).
     """
     return jsonify(current_app.extensions["rrg"].compute(**_rrg_params()))

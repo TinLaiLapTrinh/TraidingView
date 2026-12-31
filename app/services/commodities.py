@@ -5,12 +5,16 @@ tiếp từ route ``/api/commodities``.
 
 - Giá là hợp đồng gần nhất liên tục (mã ``1!``) của sàn gốc, có thể khác kỳ hạn mà MXV đang lấy làm hợp đồng chính.
 - Nguồn miễn phí nên trễ, mỗi sàn một mức (đọc từ ``update_mode``, đối chiếu ngày 25/12/2026): CME, ICE, SGX 10 phút,
-  Bursa Malaysia 15 phút, TOCOM (cao su RSS3) 20 phút. Đó là mức thấp nhất của nguồn miễn phí; giá realtime thật cần
+  Bursa Malaysia, SHFE, ZCE 15 phút, TOCOM (cao su RSS3) 20 phút. Đó là mức thấp nhất của nguồn miễn phí; giá realtime thật cần
   trả phí (xem report research ngày 25/12/2026). Vì vậy mỗi dòng ghi giờ thị trường của giá (``price_time``), độ trễ và
   phiên của sàn, không gọi là realtime.
-- Danh sách theo các nhóm hàng MXV liên thông quốc tế. Cổ phiếu liên quan chỉ để tham khảo, lấy theo ví dụ FireAnt công
-  bố (đường: SBT, QNS; quặng sắt: HPG, HSG, NKG; ngô, khô đậu tương: DBC, HAG; cao su: GVR, PHR, DPR; dầu thô: BSR,
-  PVD, PVS), thêm GAS cho khí tự nhiên.
+- Danh sách theo các nhóm hàng MXV liên thông quốc tế, thêm hàng gắn với cổ phiếu Việt Nam (vàng, kẽm, than, urê, gạo, xăng: rà lại
+  31/12/2026). Hợp đồng gần như không giao dịch thì không dùng: nhôm và HRC của COMEX khớp 1 hợp đồng/phiên nên chuyển sang SHFE.
+  Heo hơi, nhựa PVC, cước container: sàn Trung Quốc có nhưng nguồn miễn phí không trả (DCE, INE); heo nạc Mỹ không đi cùng giá heo Việt Nam.
+- Cổ phiếu liên quan chia hai phía: ``sells`` bán ra mặt hàng này (hoặc sống nhờ giá nó: dịch vụ dầu khí), giá tăng thường có lợi;
+  ``buys`` mua làm nguyên liệu, giá tăng là chi phí tăng. Phân theo hoạt động chính của công ty, KHÔNG đo tương quan giá, chỉ để
+  tham khảo. Ví dụ quặng sắt chỉ có HPG (lò cao); HSG, NKG mua HRC về cán, mạ nên nằm ở dòng HRC và kẽm.
+- Giá liên tục (``1!``) nhảy khi chuyển sang kỳ hạn mới: % ngày hôm đó gồm cả chênh lệch hai kỳ hạn, không phải giá đi thật.
 """
 
 import math
@@ -23,40 +27,48 @@ GROUPS = (
     ("nang-luong", "Năng lượng"),
 )
 
-Item = namedtuple("Item", "key name group ticker exchange unit related")
+Item = namedtuple("Item", "key name group ticker exchange unit sells buys")
 
-# Mã TradingView đã gọi thử ngày 25/12/2026, tất cả đều trả giá. Cao su RSS3 của sàn OSE nằm dưới tên TOCOM trên
-# TradingView (TOCOM đã nhập vào OSE). "giạ" = bushel, "tấn ngắn" = short ton (907 kg), USX của TradingView = cent.
+# Mã TradingView đã gọi thử, tất cả đều trả giá (25/12/2026; các mã SHFE, ZCE, GC, RB, ZR, NCF, ULS ngày 31/12/2026). Đơn vị đối chiếu
+# với trường currency (USX = cent, CNY, MYR, JPY) và khoảng giá thật. Cao su RSS3 của sàn OSE nằm dưới tên TOCOM trên TradingView (TOCOM
+# đã nhập vào OSE). "giạ" = bushel, "tấn ngắn" = short ton (907 kg), "tạ Mỹ" = cwt (45,36 kg).
 ITEMS = (
-    Item("ngo", "Ngô", "nong-san", "CBOT:ZC1!", "CBOT", "cent/giạ", ("DBC", "HAG")),
-    Item("dau-tuong", "Đậu tương", "nong-san", "CBOT:ZS1!", "CBOT", "cent/giạ", ()),
-    Item("kho-dau-tuong", "Khô đậu tương", "nong-san", "CBOT:ZM1!", "CBOT", "USD/tấn ngắn", ("DBC", "HAG")),
-    Item("dau-dau-tuong", "Dầu đậu tương", "nong-san", "CBOT:ZL1!", "CBOT", "cent/pound", ()),
-    Item("lua-mi", "Lúa mì", "nong-san", "CBOT:ZW1!", "CBOT", "cent/giạ", ()),
-    Item("lua-mi-kansas", "Lúa mì Kansas", "nong-san", "CBOT:KE1!", "CBOT", "cent/giạ", ()),
-    Item("bac", "Bạc", "kim-loai", "COMEX:SI1!", "COMEX", "USD/ounce", ()),
-    Item("bach-kim", "Bạch kim", "kim-loai", "NYMEX:PL1!", "NYMEX", "USD/ounce", ()),
-    Item("dong", "Đồng", "kim-loai", "COMEX:HG1!", "COMEX", "USD/pound", ()),
-    Item("nhom", "Nhôm", "kim-loai", "COMEX:ALI1!", "COMEX", "USD/tấn", ()),
-    Item("quang-sat", "Quặng sắt", "kim-loai", "SGX:FEF1!", "SGX", "USD/tấn", ("HPG", "HSG", "NKG")),
-    Item("thep-hrc", "Thép cuộn cán nóng", "kim-loai", "COMEX:HRC1!", "COMEX", "USD/tấn ngắn", ("HPG", "HSG", "NKG")),
-    Item("robusta", "Cà phê Robusta", "nguyen-lieu", "ICEEUR:RC1!", "ICE EU", "USD/tấn", ()),
-    Item("arabica", "Cà phê Arabica", "nguyen-lieu", "ICEUS:KC1!", "ICE US", "cent/pound", ()),
-    Item("ca-cao", "Ca cao", "nguyen-lieu", "ICEUS:CC1!", "ICE US", "USD/tấn", ()),
-    Item("duong-11", "Đường 11", "nguyen-lieu", "ICEUS:SB1!", "ICE US", "cent/pound", ("SBT", "QNS")),
-    Item("duong-trang", "Đường trắng", "nguyen-lieu", "ICEEUR:W1!", "ICE EU", "USD/tấn", ("SBT", "QNS")),
-    Item("bong", "Bông", "nguyen-lieu", "ICEUS:CT1!", "ICE US", "cent/pound", ()),
-    Item("dau-co", "Dầu cọ thô", "nguyen-lieu", "MYX:FCPO1!", "Bursa Malaysia", "MYR/tấn", ()),
-    Item("cao-su-rss3", "Cao su RSS3", "nguyen-lieu", "TOCOM:TRB1!", "OSE", "JPY/kg", ("GVR", "PHR", "DPR")),
-    Item("cao-su-tsr20", "Cao su TSR20", "nguyen-lieu", "SGX:TF1!", "SGX", "cent/kg", ("GVR", "PHR", "DPR")),
-    Item("wti", "Dầu thô WTI", "nang-luong", "NYMEX:CL1!", "NYMEX", "USD/thùng", ("BSR", "PVD", "PVS")),
-    Item("brent", "Dầu Brent", "nang-luong", "ICEEUR:BRN1!", "ICE EU", "USD/thùng", ("BSR", "PVD", "PVS")),
-    Item("khi-tu-nhien", "Khí tự nhiên", "nang-luong", "NYMEX:NG1!", "NYMEX", "USD/MMBtu", ("GAS",)),
-    Item("dau-suoi", "Dầu sưởi", "nang-luong", "NYMEX:HO1!", "NYMEX", "USD/gallon", ()),
+    Item("ngo", "Ngô", "nong-san", "CBOT:ZC1!", "CBOT", "cent/giạ", (), ("DBC", "BAF", "HAG", "MML")),
+    Item("dau-tuong", "Đậu tương", "nong-san", "CBOT:ZS1!", "CBOT", "cent/giạ", (), ()),
+    Item("kho-dau-tuong", "Khô đậu tương", "nong-san", "CBOT:ZM1!", "CBOT", "USD/tấn ngắn", (), ("DBC", "BAF", "HAG", "MML")),
+    Item("dau-dau-tuong", "Dầu đậu tương", "nong-san", "CBOT:ZL1!", "CBOT", "cent/pound", (), ("KDC",)),
+    Item("dau-co", "Dầu cọ thô", "nong-san", "MYX:FCPO1!", "Bursa", "MYR/tấn", (), ("KDC",)),
+    Item("lua-mi", "Lúa mì", "nong-san", "CBOT:ZW1!", "CBOT", "cent/giạ", (), ()),
+    Item("lua-mi-kansas", "Lúa mì Kansas", "nong-san", "CBOT:KE1!", "CBOT", "cent/giạ", (), ()),
+    Item("gao", "Gạo thô (Mỹ)", "nong-san", "CBOT:ZR1!", "CBOT", "USD/tạ Mỹ", ("PAN", "AFX", "VSF", "TAR"), ()),
+    Item("vang", "Vàng", "kim-loai", "COMEX:GC1!", "COMEX", "USD/ounce", (), ("PNJ",)),
+    Item("bac", "Bạc", "kim-loai", "COMEX:SI1!", "COMEX", "USD/ounce", (), ()),
+    Item("bach-kim", "Bạch kim", "kim-loai", "NYMEX:PL1!", "NYMEX", "USD/ounce", (), ()),
+    Item("dong", "Đồng", "kim-loai", "COMEX:HG1!", "COMEX", "USD/pound", ("KSV", "MSR"), ("GEE",)),
+    Item("nhom", "Nhôm (TQ)", "kim-loai", "SHFE:AL1!", "SHFE", "CNY/tấn", (), ()),
+    Item("kem", "Kẽm (TQ)", "kim-loai", "SHFE:ZN1!", "SHFE", "CNY/tấn", ("KSV",), ("HSG", "NKG", "GDA")),
+    Item("quang-sat", "Quặng sắt", "kim-loai", "SGX:FEF1!", "SGX", "USD/tấn", (), ("HPG",)),
+    Item("thep-hrc", "Thép cuộn HRC (TQ)", "kim-loai", "SHFE:HC1!", "SHFE", "CNY/tấn", ("HPG",), ("HSG", "NKG", "GDA", "VGS")),
+    Item("thep-thanh", "Thép thanh (TQ)", "kim-loai", "SHFE:RB1!", "SHFE", "CNY/tấn", ("HPG", "TVN", "TIS"), ()),
+    Item("robusta", "Cà phê Robusta", "nguyen-lieu", "ICEEUR:RC1!", "ICE EU", "USD/tấn", (), ("VCF",)),
+    Item("arabica", "Cà phê Arabica", "nguyen-lieu", "ICEUS:KC1!", "ICE US", "cent/pound", (), ()),
+    Item("ca-cao", "Ca cao", "nguyen-lieu", "ICEUS:CC1!", "ICE US", "USD/tấn", (), ()),
+    Item("duong-11", "Đường thô số 11", "nguyen-lieu", "ICEUS:SB1!", "ICE US", "cent/pound", ("SBT", "QNS", "LSS", "SLS"), ()),
+    Item("duong-trang", "Đường trắng", "nguyen-lieu", "ICEEUR:W1!", "ICE EU", "USD/tấn", ("SBT", "QNS", "LSS", "SLS"), ()),
+    Item("bong", "Bông", "nguyen-lieu", "ICEUS:CT1!", "ICE US", "cent/pound", (), ("TCM", "ADS", "HTG")),
+    Item("cao-su-rss3", "Cao su RSS3", "nguyen-lieu", "TOCOM:TRB1!", "OSE", "JPY/kg", ("GVR", "PHR", "DPR", "DRI", "TRC"), ("DRC", "CSM")),
+    Item("cao-su-tsr20", "Cao su TSR20", "nguyen-lieu", "SGX:TF1!", "SGX", "cent/kg", ("GVR", "PHR", "DPR", "DRI", "TRC"), ("DRC", "CSM")),
+    Item("ure", "Urê (TQ)", "nguyen-lieu", "ZCE:UR1!", "ZCE", "CNY/tấn", ("DPM", "DCM", "DHB"), ("BFC",)),
+    Item("wti", "Dầu thô WTI", "nang-luong", "NYMEX:CL1!", "NYMEX", "USD/thùng", ("PVD", "PVS", "GAS"), ("BSR",)),
+    Item("brent", "Dầu Brent", "nang-luong", "ICEEUR:BRN1!", "ICE EU", "USD/thùng", ("PVD", "PVS", "GAS"), ("BSR",)),
+    Item("xang", "Xăng RBOB", "nang-luong", "NYMEX:RB1!", "NYMEX", "USD/gallon", ("BSR",), ("PLX", "OIL")),
+    Item("diesel", "Dầu diesel (gasoil)", "nang-luong", "ICEEUR:ULS1!", "ICE EU", "USD/tấn", ("BSR",), ("PLX", "OIL", "HVN", "VJC")),
+    Item("khi-tu-nhien", "Khí tự nhiên (Mỹ)", "nang-luong", "NYMEX:NG1!", "NYMEX", "USD/MMBtu", ("GAS",), ()),
+    Item("than", "Than Newcastle", "nang-luong", "ICEEUR:NCF1!", "ICE EU", "USD/tấn", ("TVD", "NBC"), ("QTP", "PPC", "HND")),
 )
 
 TICKERS = tuple(it.ticker for it in ITEMS)
-RELATED_SYMBOLS = tuple(sorted({s for it in ITEMS for s in it.related}))
+RELATED_SYMBOLS = tuple(sorted({s for it in ITEMS for s in it.sells + it.buys}))
 
 # Một mã có ở nhiều sàn (hiếm) thì lấy sàn đứng trước.
 EXCHANGE_ORDER = ("HOSE", "HNX", "UPCOM")
@@ -117,7 +129,7 @@ def resolve_related(rows):
     return out
 
 
-def _row(item, quote, tickers):
+def _row(item, quote, tickers, changes):
     price = _num(quote.get("price"))
     high, low = _num(quote.get("high_52w")), _num(quote.get("low_52w"))
     price_time = _num(quote.get("price_time"))
@@ -144,21 +156,22 @@ def _row(item, quote, tickers):
         "session": session if session in SESSIONS else None,
         "digits": price_digits(quote.get("pricescale")),
         # Mã không có trong bảng symbols (chưa nạp, hủy niêm yết) thì bỏ, không đoán sàn.
-        "related": [{"symbol": s, "ticker": tickers[s]} for s in item.related if s in tickers],
+        "related": [{"symbol": s, "ticker": tickers[s], "role": role, "change_pct": changes.get(s)}
+                    for role in ("sells", "buys") for s in getattr(item, role) if s in tickers],
     }
 
 
-def board(quotes, related_tickers=None):
+def board(quotes, related_tickers=None, changes=None):
     """Dựng bảng theo nhóm từ dòng giá TradingView (``TradingViewClient.futures``).
 
-    related_tickers: {symbol: ticker} của cổ phiếu liên quan (``resolve_related``). Mặt hàng TradingView không trả giá
+    related_tickers: {symbol: ticker} của cổ phiếu liên quan (``resolve_related``). changes: {symbol: % phiên này}, thiếu thì None. Mặt hàng TradingView không trả giá
     vẫn có dòng, các số là None, và mã được liệt kê trong ``missing``.
     """
     by_ticker = {q.get("ticker"): q for q in quotes}
     tickers = related_tickers or {}
     groups = []
     for key, name in GROUPS:
-        items = [_row(it, by_ticker.get(it.ticker, {}), tickers) for it in ITEMS if it.group == key]
+        items = [_row(it, by_ticker.get(it.ticker, {}), tickers, changes or {}) for it in ITEMS if it.group == key]
         groups.append({"key": key, "name": name, "items": items})
     missing = [it.ticker for it in ITEMS if it.ticker not in by_ticker]
     return {"groups": groups, "missing": missing}

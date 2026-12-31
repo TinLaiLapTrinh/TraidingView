@@ -9,17 +9,20 @@ Tách khỏi routes/api.py vì phần này có nhiều API riêng. Cùng quy ư�
 - SECRET_KEY còn mặc định thì tạo khóa ngẫu nhiên trong bộ nhớ (không ghi ra file): khởi động lại server là phải đăng nhập lại.
 """
 
+import base64
+import binascii
 import hmac
 import logging
 import secrets
 import threading
 import time
+from datetime import date
 from functools import wraps
 from urllib.parse import urlparse
 
-from flask import Blueprint, current_app, jsonify, render_template, request, session
+from flask import Blueprint, Response, current_app, jsonify, render_template, request, session
 
-from ..services import clients, portfolio_ai
+from ..services import clients, portfolio_ai, portfolio_io
 from . import guard
 from ..services import portfolio_rules as R
 
@@ -137,6 +140,47 @@ def portfolio_board():
     dòng), tín hiệu chi tiết từng mã (signals), data_date (phiên nến mới nhất), limits, regime (chế độ theo VNINDEX), totals (thẻ
     tổng mọi khách). Không ghi gì vào database."""
     return jsonify(clients.board())
+
+
+# ---------- Nhập, xuất file (người dùng yêu cầu 31/12/2026) ----------
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _file(data, name):
+    return Response(data, mimetype=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+@bp.get("/api/portfolio/export")
+@admin_api
+def portfolio_export():
+    """GET /api/portfolio/export?client=3 — file Excel: Khách, Mã giữ (nhập lại được), Sổ lệnh, NAV; bỏ client là mọi khách.
+    ?template=1: file mẫu để điền."""
+    if request.args.get("template"):
+        return _file(portfolio_io.template(), "mau-nhap-danh-muc.xlsx")
+    raw = request.args.get("client", "").strip()
+    c = clients.get_client(int(raw)) if raw.isdigit() else None
+    if raw and c is None:
+        return _not_found("khách")
+    return _file(portfolio_io.export(clients.board(), c.id if c else None),
+                 f"danh-muc-{c.code + '-' if c else ''}{date.today().isoformat()}.xlsx")
+
+
+@bp.post("/api/portfolio/import")
+@admin_api
+def portfolio_import():
+    """POST /api/portfolio/import {"name", "file": base64, "mode": "merge"|"replace", "unit": 1|1000, "client": "KH001", "apply": false}
+
+    apply false: chỉ xem trước (không ghi); true: ghi tất cả hoặc không ghi gì. client: khách nhận mã khi file không có cột mã khách."""
+    body = _body()
+    try:
+        data = base64.b64decode(str(body.get("file") or ""), validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("File gửi lên bị hỏng, chọn lại file") from None
+    args = (str(body.get("name") or ""), data, body.get("mode", "merge"), body.get("unit", 1), body.get("client") or None)
+    if body.get("apply") is True:
+        return jsonify(applied=True, counts=portfolio_io.apply(*args))
+    return jsonify(portfolio_io.plan(*args))
 
 
 # ---------- Rủi ro & hiệu suất (người dùng chốt 28/12/2026 theo ảnh mẫu bảng PMS/RMS) ----------

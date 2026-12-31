@@ -57,11 +57,21 @@ PRICE_UNIT = 1000
 VOLUME_UNIT = 10
 VALUE_UNIT = 1_000_000_000
 
+# Máy chủ ở nước ngoài có thể không nối được REST trong khi WebSocket vẫn chạy (EC2 Sydney, 31/12/2026: mọi lần gọi đều chờ hết
+# 10 giây rồi lỗi). Lỗi mạng liền REST_DOWN_AFTER lần thì báo lỗi ngay, REST_DOWN_FOR giây sau mới gọi thử lại.
+REST_DOWN_AFTER = 3
+REST_DOWN_FOR = 300
+REF_RETRY = 60  # giây chờ trước khi hỏi lại tham chiếu một mã vừa lỗi; nguồn dự phòng lỗi cũng nghỉ chừng này
+
 VN_TZ = timezone(timedelta(hours=7))  # Việt Nam không đổi giờ mùa hè
 
 
 class DnseError(Exception):
     """Lỗi khi gọi DNSE (mạng, phản hồi không hợp lệ)."""
+
+
+class DnseDown(DnseError):
+    """REST đang tạm ngừng gọi vì vừa lỗi mạng nhiều lần liền (xem REST_DOWN_AFTER)."""
 
 
 class DnseAuthError(DnseError):
@@ -356,13 +366,24 @@ class DnseRestClient:
         self._base = base_url.rstrip("/")
         self.timeout = timeout
         self._session = requests.Session()
+        self._lock = threading.Lock()
+        self._failures = 0  # số lần lỗi mạng liền nhau
+        self._down_until = 0.0  # time.monotonic(): trước lúc này thì không gọi
 
     def _get(self, path, params=None):
+        with self._lock:
+            if time.monotonic() < self._down_until:
+                raise DnseDown("Máy chủ này không kết nối được DNSE, sẽ thử lại sau ít phút")
         headers = rest_headers(self._key, self._secret, "GET", path)
         try:
             resp = self._session.get(self._base + path, params=params, headers=headers, timeout=self.timeout)
         except requests.RequestException as exc:
+            self._network_failed()
             raise DnseError(f"Không gọi được DNSE: {exc}") from exc
+        with self._lock:
+            recovered, self._failures = self._failures >= REST_DOWN_AFTER, 0
+        if recovered:
+            log.info("DNSE REST gọi lại được")
         if resp.status_code in (401, 403):
             raise DnseAuthError(f"DNSE từ chối API key (HTTP {resp.status_code})")
         if resp.status_code >= 400:
@@ -371,6 +392,17 @@ class DnseRestClient:
             return resp.json()
         except ValueError as exc:
             raise DnseError("DNSE trả về dữ liệu không hợp lệ") from exc
+
+    def _network_failed(self):
+        with self._lock:
+            self._failures += 1
+            now = time.monotonic()
+            # Vài luồng cùng đang chờ thì cùng lỗi một lúc: chỉ luồng đầu bật ngừng gọi và ghi log.
+            pause = self._failures >= REST_DOWN_AFTER and now >= self._down_until
+            if pause:
+                self._down_until = now + REST_DOWN_FOR
+        if pause:
+            log.warning("DNSE REST: lỗi mạng %d lần liền, tạm ngừng gọi %d phút", self._failures, REST_DOWN_FOR // 60)
 
     def security_definition(self, symbol, board="G1"):
         rows = self._get(f"/price/{symbol}/secdef", {"boardId": board})
@@ -564,6 +596,11 @@ class DnseStream:
         self._sided = {}
         self._sided_at = {}  # mã -> time.monotonic() lần hỏi REST gần nhất (xem SIDED_SYNC_EVERY)
         self._clock = time.time  # test thay được
+        # Nguồn dự phòng của tham chiếu, trần, sàn khi REST lỗi (create_app gắn VpsFeed.session_refs): nhận danh sách mã, trả
+        # {mã: {ref, ceiling, floor, day}} đơn vị đồng. Thiếu tham chiếu thì giá nhảy mà % đứng yên. None = không có.
+        self.ref_fallback = None
+        self._fallback_lock = threading.Lock()  # một lượt hỏi một lúc: lượt đầu lấy luôn cho mọi mã đang xem
+        self._fallback_after = 0.0  # time.monotonic() được hỏi lại nguồn dự phòng sau khi nó lỗi
         self._ref_loading = set()  # mã đang chờ REST (mỗi mã tối đa một request)
         self._ref_retry_at = {}  # mã -> time.monotonic() được thử lại sau khi REST lỗi
         self._status = {"state": "idle", "error": None, "limited": False}
@@ -714,12 +751,12 @@ class DnseStream:
         for sub in subs:
             sub.notify_status()
 
-    def _merge(self, symbol, trade=None, secdef=None, from_rest=False):
-        """Gộp dữ liệu mới vào trạng thái của mã rồi báo người theo dõi."""
+    def _merge(self, symbol, trade=None, secdef=None, from_rest=False, ref=None):
+        """Gộp dữ liệu mới vào trạng thái của mã rồi báo người theo dõi. ref: tham chiếu đã quy ra đồng của nguồn dự phòng."""
         with self._lock:
             state = dict(self._quotes.get(symbol) or {})
-            if secdef:
-                state.update(secdef_fields(secdef))
+            if secdef or ref:
+                state.update(secdef_fields(secdef) if secdef else ref)
                 state["ref_day"] = today_vn()
             if trade:
                 fields = trade_fields(trade)
@@ -842,16 +879,48 @@ class DnseStream:
                 trade = self._rest.latest_trade(symbol, self.board)
         except DnseError as exc:
             failed = True
-            log.warning("DNSE REST %s: %s", symbol, exc)
+            if not isinstance(exc, DnseDown):  # đang tạm ngừng: đã ghi log một lần, không lặp theo từng mã
+                log.warning("DNSE REST %s: %s", symbol, exc)
+            if secdef is None and self._load_fallback(symbol):
+                failed = False
         finally:
             with self._lock:
                 self._ref_loading.discard(symbol)
                 if failed:
-                    self._ref_retry_at[symbol] = time.monotonic() + 60
+                    self._ref_retry_at[symbol] = time.monotonic() + REF_RETRY
                 else:
                     self._ref_retry_at.pop(symbol, None)
         if secdef or trade:
             self._merge(symbol, trade=trade, secdef=secdef, from_rest=True)
+
+    def _load_fallback(self, symbol):
+        """Lấy tham chiếu phiên hôm nay từ nguồn dự phòng cho mã này và mọi mã đang xem còn thiếu. True nếu mã này đã có.
+
+        Hỏi gộp một lần thay vì mỗi mã một lần, vì nguồn dự phòng (VPS) chặn IP hỏi dồn dập."""
+        if self.ref_fallback is None:
+            return False
+        with self._fallback_lock:
+            today = today_vn()
+            with self._lock:
+                has = lambda s: (self._quotes.get(s) or {}).get("ref_day") == today  # noqa: E731
+                if has(symbol):
+                    return True  # lượt trước đã lấy luôn cho mã này
+                watched = {s for channel, s in self._wanted if channel == self._tick_channel}
+                missing = sorted(s for s in watched | {symbol} if not has(s))
+            if time.monotonic() < self._fallback_after:
+                return False
+            try:
+                refs = self.ref_fallback(missing)
+            except Exception as exc:  # noqa: BLE001  lỗi của nguồn khác: giá vẫn chạy, chỉ thiếu %
+                self._fallback_after = time.monotonic() + REF_RETRY
+                log.warning("Tham chiếu dự phòng: %s", exc)
+                return False
+            for sym, r in refs.items():
+                # Mốc công bố = đầu ngày: giá khớp của phiên trước thì build_quote coi là lệch phiên, không tính %.
+                self._merge(sym, from_rest=True, ref={
+                    "ref": r["ref"], "ceiling": r["ceiling"], "floor": r["floor"], "ref_time": day_start(r["day"]) * 1000,
+                })
+            return symbol in refs
 
     # ----- Nội bộ: luồng nền -----
     def _ensure_started(self):

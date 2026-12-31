@@ -154,7 +154,8 @@ def user_update(uid):
 @bp.put("/api/admin/users/<int:uid>/permissions")
 def user_permissions(uid):
     """PUT /api/admin/users/12/permissions {"grant": ["page.news"], "revoke": ["page.rrg"], "with_needs": true} — cấp, bỏ quyền
-    từng mục. with_needs (mặc định true): cấp trang thì cấp luôn nhóm API trang đó cần. {"set": [...]} thay cả danh sách."""
+    từng mục. with_needs (mặc định true): cấp trang thì cấp luôn nhóm API trang đó cần. {"set": [...]} thay cả danh sách.
+    Mục hiển thị (show.*, ví dụ show.rsi, show.forecast) ai cũng có sẵn: revoke để tắt, grant để bật lại; set mà thiếu là tắt."""
     user, body = _user(uid), _body()
     if user.role == "admin":
         raise ValueError("Admin đã có mọi quyền: không cần cấp")
@@ -162,7 +163,7 @@ def user_permissions(uid):
     if "set" in body:
         permissions.set_grants(user, body["set"], g.user, needs=needs)
     if body.get("revoke"):
-        permissions.revoke(user, body["revoke"])
+        permissions.revoke(user, body["revoke"], g.user)
     if body.get("grant"):
         permissions.grant(user, body["grant"], g.user, needs=needs)
     return jsonify(user=_detail(user), catalog=permissions.catalog(user))
@@ -199,7 +200,7 @@ def user_delete(uid):
 
 @bp.get("/api/admin/catalog")
 def catalog():
-    """GET /api/admin/catalog — mọi mục cấp được: chức năng (page.*), nhóm API (api.*), nhóm chỉ báo (ind.*), kèm công tắc chung
+    """GET /api/admin/catalog — mọi mục cấp được: chức năng (page.*), nhóm API (api.*), nhóm chỉ báo (ind.*), hiển thị (show.*), kèm công tắc chung
     (enabled), cấp sẵn khi duyệt (default_grant), số client đã được cấp; grantable false là mục chỉ admin dùng."""
     return jsonify(sections=permissions.SECTIONS, items=permissions.catalog())
 

@@ -733,6 +733,8 @@ trên cùng bộ nến, `tests/test_filters.py`). Sửa công thức bên JavaSc
 
 ## Phụ lục: Ichimoku dự phóng
 
+> Từ 31/12/2026 đây là phần dự phóng của chỉ báo Ichimoku Trịnh Phát trên biểu đồ, không còn là chỉ báo riêng; chỉ tính và vẽ khi chọn số phiên ở nút Dự phóng. Công thức không đổi.
+
 > Không có trong tài liệu gốc. Code ở `app/static/js/indicators/ichimoku-forecast.js`, cùng công thức với `ichimoku_forecast/mo_phong_backtest.py` (bản có backtest). Giải thích dễ hiểu về kịch bản giá: [Kịch bản giá](ly-thuyet-duong-gia-du-phong.md).
 
 - **Dùng để:** xem các đường Ichimoku có thể đi tới đâu, giá dễ chạm vùng nào trước, và đang có chỗ đỡ, chỗ cản nào. Để tham khảo, không phải tín hiệu mua bán.

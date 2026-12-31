@@ -22,7 +22,7 @@ Trang chi tiết: `vendor` → `indicators/core.js` → các chỉ báo → `ind
 | Chờ người dùng gõ xong | `debounce(fn, ms)` | `common.js` |
 | Giá realtime | `Realtime.watch`, `onQuote`, `overlay` | `realtime.js` |
 
-`filter.js` và `groups.js` còn bản `esc` và định dạng riêng, đừng chép theo. Bản `esc` đó thiếu dấu nháy đơn.
+`filter.js` còn bản `esc` và định dạng riêng, đừng chép theo. Bản `esc` đó thiếu dấu nháy đơn.
 
 Mọi chuỗi từ API (tên công ty, mã, nhóm ngành) phải qua `esc()` trước khi vào `innerHTML`; mã đưa vào đường dẫn phải qua `encodeURIComponent()`.
 

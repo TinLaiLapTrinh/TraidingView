@@ -122,6 +122,11 @@ TRADING_DAYS_YEAR = 252
 MIN_RETURNS = 20  # dưới 20 phiên lợi nhuận thì chưa tính Sharpe, Sortino (quá ít số, kết quả nhảy lung tung)
 RISK_FREE_PCT = 0.0  # %/năm trừ khỏi lợi nhuận khi tính Sharpe, Sortino; 0 = không trừ (bản đơn giản)
 
+# Phân hóa: tham số đầu tư từng mã, từng khách (services/portfolio_spread.py, người dùng yêu cầu 31/12/2026)
+SPREAD_SESSIONS = 120  # phiên gần nhất dùng tính beta, biến động: khoảng nửa năm, đủ dài để đỡ nhiễu mà vẫn theo kịp gần đây
+SPREAD_MIN = 60  # ít hơn chừng này phiên lợi nhuận chung với VNINDEX thì chưa tính
+RETURN_SHORT, RETURN_LONG = 20, 60  # phiên: khoảng 1 tháng, 3 tháng
+
 # ---------- Ô Trợ lý danh mục (services/portfolio_ai.py, người dùng yêu cầu 27/12/2026) ----------
 # Từ 28/12/2026 trần một mã, một ngành lấy từ khung hạn mức rủi ro (LIMIT_FIELDS, người dùng chỉnh được), tỷ trọng tính trên NAV
 # (tiền + cổ phiếu − dư nợ). Phần mềm so trần, AI chỉ giải thích.

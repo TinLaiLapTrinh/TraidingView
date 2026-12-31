@@ -6,6 +6,7 @@
 > Mở rộng 28/12/2026 (người dùng yêu cầu): 124 tiêu chí, thêm mục Ichimoku Trịnh Phát theo toàn bộ tài liệu ITP (5 chiến lược bán,
 > 5 bước, Khách sạn, định thời gian, khung tuần; ngưỡng chỉnh được ở ô "Tùy chỉnh ngưỡng"), tâm lý ngược dòng PSY + Ulcer (mã và
 > VN-Index), Fibonacci tỷ lệ vàng hỗ trợ – kháng cự. Trang Tín hiệu không đổi.
+> Mở rộng 31/12/2026 (người dùng yêu cầu): backtest mọi bộ lọc mẫu, thêm nhóm "Đã backtest", trang Tín hiệu dùng nhóm này (mục 7).
 > Code: `app/services/filter_criteria.py` (danh mục), `app/services/filters.py` (engine), `app/services/signals.py` (Tín hiệu),
 > `app/services/saved_filters.py` (bộ lọc đã lưu),
 > `app/services/trade_levels.py` (mốc giá của điểm mua, mục tiêu),
@@ -147,6 +148,9 @@ khi đóng), không chỉnh chu kỳ, không quét tay, không nút bật/tắt 
 - **Nhóm chỉ báo xác nhận**: với mã đạt điểm mua, chạy 5 bộ lọc mẫu nhóm (Nhóm 1 Trade, 2 Cường độ, 3 Tâm lý, 5 Phương tây,
   6 Thị trường). Nhóm đạt ghi vào ghi chú ("Vượt mây · Xu hướng tăng · Chikou thoáng · Nhóm 1, Nhóm 6"); mã nhiều nhóm xếp trước,
   rồi tới nhiều chiến lược, rồi thanh khoản. Nhóm 4 Tương quan cần VNINDEX trong kho nên chưa có.
+- **Bộ lọc đã backtest** (31/12/2026, `TESTED_PRESETS`): mã đạt điểm mua mà trùng bộ lọc nhóm "Đã backtest" được xếp trước nhất, ghi chú
+  ghi tên bộ. Bộ "Nền khô gần đỉnh" là nguồn điểm mua thứ hai (strategy `dry_base`): cắt lỗ 4% như mọi mục, giá xuống dưới MA20 thì
+  bán hết, chạm mục tiêu bán 1/2. Số đo ở mục 7.
 - **Mua gia tăng** (`ADDON_SPEC`): mã đang theo dõi có phiên KL ≥ 4 lần TB20 kèm nến xanh mạnh (tăng ≥ 3%) thì thêm mục mới nằm
   ngay trên mục cũ, với giá vào, hỗ trợ, kháng cự, cắt lỗ, mục tiêu mới; mục cũ giữ nguyên. Mỗi mã tối đa một mục mới mỗi ngày.
 - **Cắt lỗ quanh 4% giá vốn cho mọi mục** (người dùng chốt 26/12/2026; `signals.stop_of`): giá vào − 4%, làm tròn tới bước giá
@@ -292,3 +296,42 @@ popup; dùng được cho chức năng khác (người dùng chọn Tín hiệu 
   sửa trong localStorage `stockboard.indicatorGroups`, kể cả nhóm tự tạo); mỗi chỉ báo trong nhóm hiện các tiêu chí của nó theo
   bảng `INDICATORS` (`filter_criteria.py`), bấm thêm thì điền sẵn tham số của chỉ báo (MA 200 → n = 200). Test
   `test_indicator_map_covers_chart_groups` bắt thêm chỉ báo vào `groups.js` mà quên bảng này.
+
+## 7. Backtest bộ lọc (31/12/2026)
+
+Code: `loc_backtest/tinh_diem.py` (chạy đúng hàm của trang Bộ lọc trên từng phiên quá khứ, khoảng 25 phút, chỉ đọc kho), rồi
+`loc_backtest/danh_gia.py` (`do`: dò tổ hợp, khoảng 2 phút; `bang`: in bảng `BACKTEST` của `filter_criteria.py`).
+
+**Cách đo.** 515.269 điểm (mã × phiên) từ 2018, GTGD TB20 ≥ 3 tỷ. Mua giá mở cửa phiên sau, mở cửa kịch trần thì bỏ; bán sớm nhất T+3, khi
+đóng cửa lỗ 4% hoặc dưới MA20, tối đa 60 phiên; trừ phí, thuế 0,35%. Dò 5.148 tổ hợp 2–3 điều kiện, **chọn trên 2018–2022, kiểm trên
+2023–2026**. "Vượt" = lãi bình quân trừ lãi của mọi mã đủ thanh khoản mua cùng ngày.
+
+| Bộ lọc | 2018–2022: lãi/lệnh, lời ÷ lỗ, vượt | 2023–2026: lãi/lệnh, lời ÷ lỗ, vượt | Mã mỗi phiên |
+|---|---|---|---|
+| Mua mọi mã | +0,28%, 1,10, −0,43 | −0,25%, 0,88, −0,06 | — |
+| **Nền khô gần đỉnh** | +2,56%, 2,29, +1,06 | +1,09%, 1,66, +1,12 | 1–2 |
+| **Tiền vào, trên hai dao găm** | +2,51%, 1,84, +0,51 | +0,33%, 1,11, +0,26 | ~29 |
+| **Mạnh hơn VN-Index, dải BB mở** | +3,16%, 1,96, +1,02 | +0,25%, 1,07, +0,17 | ~15 |
+| **Sát đỉnh 52 tuần, ít giật** | +3,48%, 2,24, +1,19 | +0,17%, 1,06, +0,53 | ~23 |
+| Nền tích lũy chặt (mẫu cũ) | +1,95%, 1,84, +0,60 | +0,83%, 1,47, +0,36 | |
+| ITP: 5 chiến lược mua | +1,60%, 1,52, −0,20 | +0,53%, 1,19, +0,48 | |
+
+**Ghép với điểm mua Ichimoku của trang Tín hiệu:**
+
+| Điểm mua Ichimoku | 2018–2022 | 2023–2026 |
+|---|---|---|
+| Không trùng bộ nào | +1,34% (3.003 lệnh) | +0,33% (2.509 lệnh) |
+| Trùng ít nhất một bộ | +2,46% (1.930 lệnh) | +0,66% (2.063 lệnh) |
+| Trùng từ hai bộ | +3,03% (941 lệnh) | +0,77% (1.034 lệnh) |
+
+**Điều cần nhớ:**
+
+- Phần lớn mẫu cũ **lỗ sau phí ở 2023–2026** (vượt đỉnh 20 phiên −0,44%, phá đỉnh cấu trúc −0,49%, RSI thoát quá bán −0,37%, Nhóm 1–6 quanh
+  −0,1 tới −0,3%). Mẫu vẫn giữ để tìm mã, trang Bộ lọc ghi số đo ngay dưới tên mẫu.
+- Lãi 2023–2026 của ba bộ sau chỉ nhỉnh hơn phí và chưa vượt ngưỡng tin cậy thống kê (t theo tháng −0,1 tới 1,7); Nền khô t = 2,2.
+  Chỉ khoảng một phần ba số lệnh lời: lãi đến từ ít lệnh lớn. 2018, 2022 và 2026 thị trường xấu thì phần lớn các bộ vẫn lỗ.
+- Nền khô gần đỉnh là biến thể của mẫu Nền tích lũy chặt, được thử thêm sau khi đã xem số 2023–2026 của mẫu đó, nên số thật có thể kém hơn bảng.
+- Lọc thêm "VN-Index trên MA50" không giúp gì rõ ở 2023–2026 nên không đưa vào.
+- `market_panic_dagger` đẹp ở 2023–2026 (+3,85%) nhưng âm ở 2018–2022 và chỉ gồm vài đợt hoảng loạn: không coi là đã kiểm chứng.
+- Không đo được: tiêu chí cơ bản, khối ngoại, giá trong phiên (kho không có số quá khứ). Kho không có mã đã hủy niêm yết nên mọi số hơi đẹp hơn
+  thật. Trang Tín hiệu bán ngay khi giá chạm cắt lỗ trong phiên và chốt 1/2 ở mục tiêu, khác cách đo ở đây.

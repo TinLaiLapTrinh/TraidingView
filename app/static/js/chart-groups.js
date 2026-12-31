@@ -114,17 +114,20 @@
     // Tên mục: MA kèm số phiên; nhóm có hai mục cùng loại (RSI 14, RSI 21) thì kèm tham số cho khỏi nhầm.
     const nameOf = (def, params, twin) => (def.id === "ma" ? `MA ${params.period}` : twin && def.label ? def.label(params) : def.short || def.name);
 
+    // Tham số của dự phóng không chỉnh ở nhóm: nhóm không vẽ dự phóng, nó có ⚙ riêng cạnh nút Dự phóng.
+    const paramsOf = (def) => def.params.filter((p) => !def.forecastParams?.includes(p.key));
+
     function rowOf(key, group) {
       const { def, params, styles, tone } = engine().groups.look(key);
       const twin = group.items.filter((k) => IndicatorGroups.item(k).def === def.id).length > 1;
       const title = nameOf(def, params, twin);
-      const numbers = def.params.map((p) => {
+      const numbers = paramsOf(def).map((p) => {
         const at = attrs(key, "param", p.key);
         if (p.type === "symbol") return field("So với mã", `<input type="text" ${at} value="${esc(shortOf(params[p.key]))}" autocomplete="off" spellcheck="false" placeholder="VCB">`);
         const options = p.type === "select" && p.options.map((o) => (typeof o === "object" ? o.value : o));
         return field(p.label, options ? choice(at, options, params[p.key]) : number(at, params[p.key], p));
       });
-      const colors = def.plots.filter((plot) => styles[plot.key].visible).flatMap((plot) => {
+      const colors = def.plots.filter((plot) => styles[plot.key].visible && !def.forecastPlots?.includes(plot.key)).flatMap((plot) => {
         const name = labelOf(plot, params);
         const [first, second] = !plot.color2 ? ["", ""] : plot.names ? plot.names.map((n) => ` ${n}`) : SECOND[plot.type] || ["", " (màu 2)"];
         const weight = styles[plot.key].weight ? weightOf(attrs(key, "weight", plot.key), styles[plot.key].weight, name) : "";
@@ -145,8 +148,9 @@
     const partOn = (part, styles) => part.keys.some((key) => styles[key].visible);
 
     function partsRow() {
-      const { params, styles } = engine().groups.look("ichimoku");
+      const { def, params, styles, project } = engine().groups.look("ichimoku");
       const chips = PARTS.map((part, k) => {
+        if (!project && part.keys.every((key) => def.forecastPlots.includes(key))) return ""; // thuộc dự phóng (Khe mây), đang tắt
         const color = ChartIndicators.ink(styles[part.keys[0]].color); // giao diện sáng: màu trắng đổi sang màu chữ
         return `<button type="button" class="chip" data-part="${k}" aria-pressed="${partOn(part, styles)}"><span class="key" style="--c:${esc(color)}" aria-hidden="true"></span>${esc(part.label(params))}</button>`;
       });
@@ -155,10 +159,11 @@
 
     /* Dòng cuối bảng ⚙: chọn chỉ báo và tham số rồi thêm vào nhóm, cho mọi biểu đồ. Tham số mã (Tương quan) chọn sau ở dòng của nó. */
     function addRow() {
-      const defs = Indicators.list().filter((d) => !d.builtin);
-      const def = Indicators.get(adding.def) || defs[0];
+      const defs = Indicators.list().filter((d) => !d.builtin && !IndicatorGroups.offDef(d.id));
+      const def = defs.find((d) => d.id === adding.def) || defs[0];
+      if (!def) return ""; // tài khoản bị tắt hiển thị mọi chỉ báo
       const params = Indicators.defaults(def, adding.params);
-      const fields = def.params.filter((p) => p.type !== "symbol").map((p) => {
+      const fields = paramsOf(def).filter((p) => p.type !== "symbol").map((p) => {
         const at = `data-add="param" data-key="${esc(p.key)}"`;
         const options = p.type === "select" && p.options.map((o) => (typeof o === "object" ? o.value : o));
         return field(p.label, options ? choice(at, options, params[p.key]) : number(at, params[p.key], p));
@@ -202,7 +207,7 @@
       if (!group) return void (drawn = table = "");
       const { groups } = engine();
       const { ticker, res, tab } = cell();
-      const now = JSON.stringify([editing, group.name, tab, ticker, res, IndicatorGroups.edited(editing), group.items.map((key) => { const { params, styles, tone } = groups.look(key); return [key, params, styles, tone]; })]);
+      const now = JSON.stringify([editing, group.name, tab, ticker, res, IndicatorGroups.edited(editing), group.items.map((key) => { const { params, styles, tone, project } = groups.look(key); return [key, params, styles, tone, project]; })]);
       if (now !== drawn) {
         drawn = now;
         table = "";
@@ -313,12 +318,16 @@
       if (menuFor && !menuBox.contains(e.target) && !menuFor.contains(e.target)) closeMenu();
     });
 
-    /* Ichimoku dự phóng mà nút `chip` đọc trạng thái: của ô đang chọn; nút đồng bộ cả tab mà ô này chưa bật dự phóng thì của ô khác. */
+    /* Dự phóng mà nút `chip` đọc trạng thái: của ô đang chọn; nút đồng bộ cả tab mà ô này chưa bật dự phóng thì của ô khác. */
     function sourceOf(chip) {
-      const own = engine().find(FORECAST);
+      const running = (indicators) => {
+        const found = indicators.find(FORECAST);
+        return found && found.project ? found : null;
+      };
+      const own = running(engine());
       if (own || !chip.tab) return own;
       for (const c of cells()) {
-        const found = c.indicators.find(FORECAST);
+        const found = running(c.indicators);
         if (found) return found;
       }
       return null;
