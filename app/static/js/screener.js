@@ -2,6 +2,7 @@
 
 (function () {
   const PAGE_SIZE = 25;
+  const REALTIME_DELAY = 1500; // mili giây: ngừng bấm chừng này mới mở lại luồng realtime (xem Realtime.watch)
   const params = new URLSearchParams(location.search);
 
   const state = {
@@ -41,7 +42,7 @@
   function renderRows(items) {
     shown.clear();
     items.forEach((r) => shown.set(r.ticker, r));
-    Realtime.watch(items.map((r) => r.ticker));
+    Realtime.watch(items.map((r) => r.ticker), "page", REALTIME_DELAY);
     if (!items.length) {
       rowsEl.innerHTML = `<tr><td class="empty" colspan="9">Không có dữ liệu</td></tr>`;
       return;

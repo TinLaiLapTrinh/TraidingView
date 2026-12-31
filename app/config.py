@@ -68,6 +68,8 @@ class Config:
     # Server tự cập nhật danh sách mã, cơ bản, vốn hóa, nến ngày mỗi ngày lúc này (giờ VN, HH:MM); lỡ giờ thì chạy bù khi
     # mở server. "off" = tắt. Chỉ run.py bật (xem services/autoupdate.py), CLI và test không chạy.
     AUTO_UPDATE_AT = os.getenv("AUTO_UPDATE_AT", "15:30")
+    # Kho nến thiếu phiên thì server tự nạp bù. Trống = theo AUTO_UPDATE_AT; "1" = bật cả khi AUTO_UPDATE_AT=off; "0" = tắt.
+    AUTO_FILL_CANDLES = os.getenv("AUTO_FILL_CANDLES", "")
 
     # Trang Tín hiệu: luồng nền lọc lại 15–30 phút một lần trong phiên (services/signals.py). Chỉ run.py bật; 0 = tắt.
     SIGNAL_SCAN = os.getenv("SIGNAL_SCAN", "1") == "1"

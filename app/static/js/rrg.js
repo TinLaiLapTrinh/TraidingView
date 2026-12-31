@@ -427,7 +427,8 @@
     if (d.stale_sessions > 0) {
       warns.push(
         `Kho nến thiếu ${d.stale_sessions} phiên trước phiên hiện tại (dữ liệu cuối ${fmtDate(d.db_last)}): ` +
-          `chạy "flask refresh-candles" để cập nhật, trong lúc chờ các phiên thiếu dùng lại giá cũ.`
+          (d.auto_fill ? "máy chủ tự nạp bù, thường xong trong 10–30 phút" : 'chạy "flask refresh-candles" để cập nhật') +
+          ", trong lúc chờ các phiên thiếu dùng lại giá cũ."
       );
     }
     warnEl.textContent = warns.join(" ");

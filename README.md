@@ -25,6 +25,8 @@ python run.py               # http://127.0.0.1:5000 (dòng " * DB: ..." cho bi�
 
 **Tự cập nhật dữ liệu:** `python run.py` tự chạy lần lượt danh sách mã, dữ liệu cơ bản + vốn hóa, nhóm ngành, nến ngày mỗi ngày lúc 15:30 giờ Việt Nam (`AUTO_UPDATE_AT`, `off` để tắt). Lúc tới giờ mà server đang tắt thì lần mở server kế tiếp chạy bù một lần, khởi động lại nhiều lần không chạy lại. Mỗi lần khoảng 15-20 phút, tiến độ in ra cửa sổ server (dòng ` * Tự cập nhật: ...`), mốc đã chạy ghi ở `instance/auto_update.json`. Bước lỗi được thử lại sau 30 phút, tối đa 3 lần mỗi ngày. Nạp trong phiên thì không lưu nến dở của hôm nay.
 
+**Tự nạp bù nến thiếu:** cứ 10 phút server so kho nến với lịch phiên của VNINDEX. Thiếu phiên (server tắt vài hôm, lần nạp trước bị ngắt, nguồn trả trễ) thì tự nạp đúng các mã thiếu rồi chụp NAV khách, tính lại chỉ số ngành, nạp khối ngoại. Phiên hôm nay chỉ tính từ 15:45. Nguồn chưa có thì thử lại sau 30 phút, tối đa 3 lần mỗi ngày. `AUTO_FILL_CANDLES`: để trống thì bật tắt theo `AUTO_UPDATE_AT`, `1` để bật cả khi `AUTO_UPDATE_AT=off`, `0` để tắt.
+
 Chạy test: `pip install -r requirements-dev.txt` rồi `pytest`. Test phần tính chỉ báo (cần Node 18+, không cài thêm gói): `node --test "tests/js/*.test.js"`. Test giao diện (mở Chrome thật, bấm thử các trang, dữ liệu giả): `pytest tests_ui`, thêm `--headed` để nhìn trình duyệt chạy.
 
 Mỗi lần đẩy code lên GitHub, cả ba bộ test tự chạy ([.github/workflows/ci.yml](.github/workflows/ci.yml)); kết quả ở tab Actions và ở cuối trang PR. Test giao diện hỏng thì tải ảnh chụp `anh-chup-test-hong` ở cuối trang của lượt chạy đó.

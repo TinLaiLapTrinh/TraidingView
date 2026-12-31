@@ -394,6 +394,7 @@ class RrgService:
         # 26/12/2026; trước đó cứ hết hạn là một người xem đợi 7,3 s đọc kho, 4,5 s nến giờ 413 mã, đo 26/12/2026 trên MySQL thật).
         # Giá realtime VPS không qua đây: luôn lấy mới từ feed.
         self._refresh = Refresher("RRG")
+        self.auto_fill = False  # server có tự nạp bù nến thiếu không (autoupdate.start đặt): để trang báo đúng việc cần làm
         self._base = None  # (hết hạn, dữ liệu)
         self._bench = None  # (hết hạn, times, closes)
         self._results = {}  # tham số -> (hết hạn, kết quả)
@@ -454,6 +455,12 @@ class RrgService:
         with self._lock:
             self._base = (time.monotonic() + self._base_ttl, base)
         return base
+
+    def expire_base(self):
+        """Kho vừa có nến mới: lần tính kế tiếp đọc lại ngầm ngay, không chờ hết base_ttl (30 phút)."""
+        with self._lock:
+            if self._base:
+                self._base = (0.0, self._base[1])
 
     def _read_base(self, cutoff):
         """Đọc kho: universe, giá đóng cửa và giá trị khớp từ `cutoff`, thanh khoản 20 phiên, danh sách mã cho nguồn VPS."""
@@ -1009,6 +1016,7 @@ class RrgService:
             "live": live,
             "db_last": db_last,
             "stale_sessions": stale,  # số phiên kho nến bị thiếu trước phiên hiện tại
+            "auto_fill": self.auto_fill,
             "feed": feed_status,
             "computed_at": int(time.time()),
             "leaders": leaders,  # chế độ Cổ phiếu: {ngành: [mã leader theo thứ hạng]}

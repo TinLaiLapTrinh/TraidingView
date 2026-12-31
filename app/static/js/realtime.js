@@ -1,8 +1,9 @@
 /* Giá khớp lệnh realtime (DNSE) qua Server-Sent Events: /api/stream?symbols=HOSE:FPT,...
  *
- *   Realtime.watch(tickers, owner)  theo dõi danh sách này (mã sàn khác tự bỏ qua). Mỗi nơi gọi (owner: "page" mặc định là đầu
+ *   Realtime.watch(tickers, owner, delay)  theo dõi danh sách này (mã sàn khác tự bỏ qua). Mỗi nơi gọi (owner: "page" mặc định là đầu
  *                             trang, "watchlist" là danh mục Theo dõi) giữ danh sách riêng, luồng gộp tất cả; gọi lại thì thay
- *                             danh sách của nơi đó. Quá MAX_SYMBOLS mã thì ưu tiên "page", mã có nến, rồi tới nơi khác
+ *                             danh sách của nơi đó. Quá MAX_SYMBOLS mã thì ưu tiên "page", mã có nến, rồi tới nơi khác.
+ *                             delay (mili giây, mặc định 0): đang có luồng thì chờ ngừng đổi chừng đó mới mở lại
  *   Realtime.setBars(list)    nhận thêm nến đang chạy của các cặp [ticker, khung] (1|5|15|30|60|D, giây 1S|5S|15S|30S)
  *   Realtime.onQuote(fn)      fn(quote) mỗi khi có giá mới; quote.ticker = ticker đã gửi
  *   Realtime.onBar(fn)        fn(bar) mỗi khi nến đang chạy đổi (bar.time: unix giây UTC đầu nến)
@@ -25,6 +26,7 @@ const Realtime = (() => {
   const owners = new Map(); // nơi gọi -> danh sách mã
   let bars = []; // các cặp "ticker@khung" đang nhận nến
   let queued = false;
+  let timer = 0; // lần mở lại đang chờ (delay của watch)
 
   const supports = (ticker) => cfg.enabled && exchanges.has(String(ticker || "").split(":")[0]);
 
@@ -50,9 +52,19 @@ const Realtime = (() => {
     es = null;
   }
 
-  function watch(tickers, owner = "page") {
+  /* delay: bảng giá bấm sang trang, sắp xếp, gõ lọc liên tục thì mỗi lần là một danh sách mới. Server chỉ biết luồng cũ đã đóng ở
+     lần gửi kế tiếp (tới 15 giây), nên mở lại theo từng cú bấm là luồng và đăng ký DNSE (tối đa 100 mã) chồng lên nhau. Trong lúc
+     chờ, luồng cũ vẫn mở: bấm quay về danh sách cũ thì khỏi mở lại. Chưa có luồng nào thì mở ngay. */
+  function watch(tickers, owner = "page", delay = 0) {
     owners.set(owner, (tickers || []).filter(supports));
-    schedule();
+    clearTimer();
+    if (delay && es) timer = setTimeout(connect, delay);
+    else schedule();
+  }
+
+  function clearTimer() {
+    if (timer) clearTimeout(timer);
+    timer = 0;
   }
 
   function setBars(list) {
@@ -71,6 +83,7 @@ const Realtime = (() => {
   }
 
   function connect() {
+    clearTimer(); // nơi khác vừa mở lại với danh sách mới nhất: lần đang chờ không còn cần
     // Mã có nến cũng là mã có giá: bấm qua lại giữa các ô thì danh sách không đổi, luồng không phải mở lại.
     const others = [...owners].filter(([o]) => o !== "page").flatMap(([, list]) => list);
     const wanted = [...(owners.get("page") || []), ...bars.map((pair) => pair.split("@")[0]), ...others];

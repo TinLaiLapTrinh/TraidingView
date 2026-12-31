@@ -147,6 +147,8 @@ def create_app(config_object="app.config.Config"):
             ws_url=app.config["VPS_WS_URL"], api_url=app.config["VPS_API_URL"], timeout=app.config["REQUEST_TIMEOUT"]
         )
     app.extensions["vps"] = feed
+    if feed is not None and app.extensions["dnse"] is not None:
+        app.extensions["dnse"].ref_fallback = feed.session_refs  # DNSE REST lỗi (máy chủ nước ngoài): % vẫn tính được
     app.extensions["rrg"] = RrgService(
         app.extensions["history"],
         feed,

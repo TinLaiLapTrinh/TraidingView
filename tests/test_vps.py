@@ -380,3 +380,33 @@ def test_unknown_namespace_packet_raises():
 
     with pytest.raises(VpsError):
         asyncio.run(feed._handle(WS(), "41"))
+
+
+def test_session_refs_uses_the_snapshot_then_asks_rest_for_the_rest(monkeypatch):
+    now = [vps.datetime(2026, 12, 14, 10, 0, tzinfo=vps.VN_TZ)]
+    monkeypatch.setattr(vps, "_vn_now", lambda: now[0])
+    feed, paths = VpsFeed(), []
+
+    def get(path):
+        paths.append(path)
+        return [{"sym": "HPG", "r": 25.0, "c": 26.75, "f": 23.25}, {"sym": "VIC"}]
+
+    monkeypatch.setattr(feed, "_get", get)
+    feed._merge_stock({"sym": "FPT", "r": 47.6, "c": 50.9, "f": 44.3}, realtime=False, day="2026-12-14")
+    refs = feed.session_refs(["FPT", "HPG", "VIC"])
+    assert refs == {
+        "FPT": {"day": "2026-12-14", "ref": 47600, "ceiling": 50900, "floor": 44300},
+        "HPG": {"day": "2026-12-14", "ref": 25000, "ceiling": 26750, "floor": 23250},
+    }
+    assert paths == ["/getliststockdata/HPG,VIC"]
+    assert "HPG" not in feed.prices() and feed._thread is None  # không lẫn vào giá của RRG, không mở kết nối
+
+    def blocked(path):
+        raise VpsBlocked("429")
+
+    monkeypatch.setattr(feed, "_get", blocked)
+    assert set(feed.session_refs(["FPT", "HPG"])) == {"FPT"}  # bị chặn vẫn trả phần đang có
+    with pytest.raises(VpsBlocked):
+        feed.session_refs(["HPG"])
+    now[0] = now[0].replace(hour=21)  # tối: VPS có thể đã sang tham chiếu phiên sau
+    assert feed.session_refs(["FPT"]) == {}
