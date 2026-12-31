@@ -24,7 +24,7 @@ Client mở trang chưa được cấp thì thấy `forbidden.html` (403, kế t
 ## File dùng chung
 
 - `common.js`: `esc`, `isNum`, `fmt` (`price`, `signed`, `pct`, `num`, `compact`), `changeClass`, `api`, `showError`, `debounce`, và ô tìm mã toàn cục (Enter bấm vào kết quả đầu của đúng từ khóa vừa gõ).
-- `realtime.js`: đối tượng `Realtime` giữ một `EventSource` tới `/api/stream`.
+- `realtime.js`: đối tượng `Realtime` giữ một `EventSource` tới `/api/stream`. Bảng giá gọi `watch` kèm `delay` 1,5 giây (`REALTIME_DELAY` trong `screener.js`): bấm liên tục chỉ mở lại luồng một lần.
   - `watch`, `setBars`, `onQuote`, `onBar`, `onStatus`, `get`, `overlay`, `colorClass`, `supports`.
   - `setBars` nhận danh sách `[ticker, khung]` của mọi ô. Đổi danh sách mã hoặc nến là mở lại luồng; nhiều lần đổi trong một lượt chỉ mở lại một lần (`schedule`).
   - `flashCell` làm nháy ô khi giá đổi.
