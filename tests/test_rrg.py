@@ -340,6 +340,19 @@ def test_service_counts_missing_store_sessions(store):
     assert res["stale_sessions"] == 2
 
 
+def test_expire_base_reads_new_store_candles_at_once(store):
+    with store.app_context():
+        store.fill(N - 4)
+    svc = _service(FakeFeed({sym: _price(sym, N - 1) for sym, *_ in UNIVERSE}, index_value=BENCH[-1]))
+    svc._refresh.threaded = False  # đọc lại tại chỗ, khỏi chờ luồng nền
+    assert svc.compute()["stale_sessions"] == 2
+    with store.app_context():
+        store.fill(N - 2)
+    assert svc.compute()["stale_sessions"] == 2  # bản đọc trước còn hạn
+    svc.expire_base()
+    assert svc.compute()["stale_sessions"] == 0
+
+
 SESSION_DAY = datetime.fromtimestamp(TIMES[N - 1], timezone.utc).date().isoformat()
 
 
