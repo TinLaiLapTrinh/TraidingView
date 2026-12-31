@@ -3,99 +3,107 @@
 
 {% block content %}
 {% from "_skeleton.html" import rows %}
-<section class="filter-panel rrg-panel">
-  <div class="rrg-top">
-    <h2 class="filter-h">Vòng quay sức mạnh tương đối (RRG) so với VNINDEX</h2>
-    <div class="rrg-bench" id="rrg-bench" aria-live="polite"></div>
+{# Bố cục gọn (người dùng yêu cầu 31/12/2026): một hàng công cụ, biểu đồ, cột phải vừa là bộ lọc vừa là bảng xếp hạng dòng tiền.
+   Phần giải thích dài nằm trong nút "Cách đọc"; độ dày nét, trọng số nằm trong nút ⚙ #}
+<section class="rrg-bar" aria-label="Công cụ RRG">
+  <div class="rrg-search">
+    <input type="search" id="rrg-q" placeholder="Tra ngành, mã: ngân hàng, FPT" autocomplete="off" spellcheck="false"
+           role="combobox" aria-expanded="false" aria-controls="rrg-suggest" aria-autocomplete="list" aria-label="Tra ngành hoặc mã">
+    <ul id="rrg-suggest" class="rrg-suggest" role="listbox" hidden></ul>
   </div>
-
-  <div class="filter-cond">
-    <span class="cond-label">Hiển thị</span>
-    <div class="chips" id="rrg-view" role="group" aria-label="Hiển thị">
-      <button type="button" class="chip active" data-view="sector">Nhóm ngành</button>
-      <button type="button" class="chip" data-view="stock">Cổ phiếu</button>
-    </div>
-
-    <label class="cond-label" for="rrg-period">Chu kỳ</label>
-    <select id="rrg-period" class="cond-select" title="Độ dài cửa sổ tính RS-Ratio / RS-Momentum">
-      <option value="1D">1 ngày (12 nến giờ ≈ 2,5 phiên)</option>
-      <option value="1W" selected>1 tuần (5 phiên)</option>
-      <option value="1M">1 tháng (22 phiên)</option>
-    </select>
-
-    <label class="cond-label" for="rrg-tail">Đuôi</label>
-    <span class="rrg-range">
-      <span class="rrg-scale">
-        <input type="range" id="rrg-tail" min="1" max="20" step="1" value="5">
-        <span class="rrg-ticks" aria-hidden="true">
-          <span style="--p:0">1</span><span style="--p:.2105">5</span><span style="--p:.4737">10</span><span style="--p:.7368">15</span><span style="--p:1">20</span>
-        </span>
-      </span>
-      <output for="rrg-tail" id="rrg-tail-out">5 giờ (1 phiên)</output>
-    </span>
-
-    <span class="cond-label" id="rrg-width-label">Độ dày nét</span>
-    <div class="rrg-widths" id="rrg-width" role="radiogroup" aria-labelledby="rrg-width-label">
-      <button type="button" role="radio" data-w="1" title="1 px" aria-label="1 px"><span style="--lw:1px"></span></button>
-      <button type="button" role="radio" data-w="2" title="2 px" aria-label="2 px"><span style="--lw:2px"></span></button>
-      <button type="button" role="radio" data-w="3" title="3 px" aria-label="3 px"><span style="--lw:3px"></span></button>
-      <button type="button" role="radio" data-w="4" title="4 px" aria-label="4 px"><span style="--lw:4px"></span></button>
-    </div>
-
-    <span class="rt-badge rrg-status" id="rrg-status" aria-live="polite"></span>
+  <div class="seg-chips" id="rrg-view" role="group" aria-label="Hiển thị">
+    <button type="button" class="chip active" data-view="sector">Ngành</button>
+    <button type="button" class="chip" data-view="stock">Cổ phiếu</button>
   </div>
-  <div class="rrg-warn" id="rrg-warn" hidden></div>
+  <div class="seg-chips" id="rrg-period" role="group" aria-label="Chu kỳ">
+    <button type="button" class="chip" data-period="1D" title="12 nến giờ, khoảng 2,5 phiên">1 ngày</button>
+    <button type="button" class="chip" data-period="1W" title="5 phiên">1 tuần</button>
+    <button type="button" class="chip" data-period="1M" title="22 phiên">1 tháng</button>
+  </div>
+  <label class="rrg-tailbox" title="Độ dài đuôi: mỗi chấm là một giờ giao dịch, 5 chấm là một phiên">
+    <span>Đuôi</span>
+    <input type="range" id="rrg-tail" min="1" max="20" step="1" value="5">
+    <output for="rrg-tail" id="rrg-tail-out">5 giờ</output>
+  </label>
+  <div class="rrg-bench" id="rrg-bench" aria-live="polite"></div>
+  <span class="rt-badge rrg-status" id="rrg-status" aria-live="polite"></span>
+
+  <details class="rrg-pop" id="rrg-options">
+    <summary title="Tùy chọn hiển thị" aria-label="Tùy chọn hiển thị">⚙</summary>
+    <div class="rrg-pop-body">
+      <fieldset>
+        <legend>Trọng số mã trong chỉ số ngành</legend>
+        <label><input type="radio" name="rrg-weight" value="cap"> Vốn hóa <span class="muted">(như VN-Index)</span></label>
+        <label><input type="radio" name="rrg-weight" value="value"> Giá trị khớp <span class="muted">(mã nhiều tiền giao dịch kéo ngành nhiều hơn)</span></label>
+      </fieldset>
+      <label><input type="checkbox" id="rrg-bubbles"> Vòng tròn dòng tiền quanh mũi tên</label>
+      <fieldset>
+        <legend id="rrg-width-label">Độ dày nét</legend>
+        <div class="rrg-widths" id="rrg-width" role="radiogroup" aria-labelledby="rrg-width-label">
+          <button type="button" role="radio" data-w="1" title="1 px" aria-label="1 px"><span style="--lw:1px"></span></button>
+          <button type="button" role="radio" data-w="2" title="2 px" aria-label="2 px"><span style="--lw:2px"></span></button>
+          <button type="button" role="radio" data-w="3" title="3 px" aria-label="3 px"><span style="--lw:3px"></span></button>
+          <button type="button" role="radio" data-w="4" title="4 px" aria-label="4 px"><span style="--lw:4px"></span></button>
+        </div>
+      </fieldset>
+    </div>
+  </details>
+  <details class="rrg-pop rrg-help">
+    <summary>Cách đọc</summary>
+    <div class="rrg-pop-body">
+      <p><b>Vị trí.</b> Ngang là sức mạnh so với VN-Index (RS-Ratio), dọc là đà của sức mạnh đó (RS-Momentum). Càng xa tâm càng vượt hoặc
+        kém nhiều. Các nhóm thường quay theo chiều kim đồng hồ: Cải thiện → Dẫn dắt → Suy yếu → Tụt hậu.</p>
+      <p><b>Dòng tiền.</b> Vòng tròn quanh mũi tên to theo giá trị khớp, xanh là tiền nghiêng về phiên tăng, đỏ là nghiêng về phiên giảm.
+        Ví dụ ròng +120 tỷ/phiên: mỗi phiên, giá trị khớp ở phiên tăng nhiều hơn phiên giảm 120 tỷ. Điểm dòng tiền từ −100 tới 100, tính thêm
+        việc giá trị khớp nhiều hay ít hơn 20 phiên trước. "Tỷ trọng tiền" tăng là tiền đang dồn về nhóm đó.</p>
+      <p><b>Dấu hiệu.</b> Mũi tên mờ trong vòng nét đứt: chưa rõ xu hướng. Mũi tên rỗng: dẫn dắt hẹp, do ít mã kéo. Tím: leader của ngành.
+        Gạch chân vàng: trụ ngành, các mã lớn nhất cộng lại nửa chỉ số ngành.</p>
+      <p class="muted">Dòng tiền tính trên phiên đã đóng cửa, mô tả tiền đang ở đâu. Đo 2024–2026, dòng tiền cấp ngành không báo trước được
+        ngành nào sẽ vượt. Mỗi mã tối đa 35% chỉ số ngành. Không phải khuyến nghị mua bán.</p>
+    </div>
+  </details>
 </section>
-
+<div class="rrg-warn" id="rrg-warn" hidden></div>
 <div id="error" class="alert" hidden></div>
 
 <div class="rrg-layout">
   <figure class="rrg-figure">
+    <div class="rrg-pin" id="rrg-pin" hidden></div>
     <div class="rrg-chart" id="rrg-chart"></div>
     <div class="rrg-tip" id="rrg-tip" role="tooltip" hidden></div>
-    <figcaption class="muted rrg-caption">
-      Trục ngang: RS-Ratio (sức mạnh tương đối so với VNINDEX, chuẩn hóa chung quanh 100: càng xa tâm càng vượt/kém nhiều). Trục dọc: RS-Momentum (đà thay đổi của RS-Ratio).
-      Chỉ số nhóm gia quyền vốn hóa, mỗi mã tối đa 35%. Vòng nét đứt giữa tâm là vùng trung tính (mũi tên mờ: chưa rõ xu hướng);
-      mũi tên rỗng là nhóm "dẫn dắt hẹp" — RS-Ratio trên 100 nhưng dưới một nửa số mã trong nhóm vượt VNINDEX, hoặc một mã gánh từ một nửa biến động của nhóm.
-      Mỗi nhóm ngành một màu (cổ phiếu mang màu ngành của nó; ở chế độ Cổ phiếu chỉ hiện mã của các ngành đã chọn, tối đa 3 leader mỗi ngành tô tím —
-      mã ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ, đủ thanh khoản và có dòng tiền xác nhận).
-      Nhãn gạch chân vàng là trụ ngành: các mã vốn hóa lớn nhất, cộng lại chiếm một nửa chỉ số ngành.
-      Cột Tỷ trọng: ngành = % vốn hóa các mã trên RRG, mã = % trong chỉ số ngành; mã và ngành vốn hóa lớn kéo VNINDEX nhiều hơn.
-      Cột Dòng tiền: giá trị khớp phiên tăng trừ phiên giảm trên tổng giá trị khớp của chu kỳ (phiên đã đóng cửa), kèm giá trị khớp so với 20 phiên trước.
-      Đuôi nối các điểm trước, mỗi chấm nhỏ cách nhau một giờ giao dịch (5 chấm là một phiên),
-      mũi tên là điểm mới nhất và chỉ hướng đang đi; các nhóm thường quay theo chiều kim đồng hồ:
-      Cải thiện → Dẫn dắt → Suy yếu → Tụt hậu. <span id="rrg-hint">Bấm vào một ngành để xem cổ phiếu trong ngành.</span>
-    </figcaption>
   </figure>
 
   <aside class="rrg-side" aria-labelledby="rrg-side-h">
     <div class="rrg-side-head">
-      <h3 class="rrg-side-h" id="rrg-side-h">Nhóm ngành</h3>
+      <h3 class="rrg-side-h" id="rrg-side-h">Dòng tiền ngành</h3>
       <button type="button" class="rrg-link" id="rrg-all">Tất cả</button>
       <button type="button" class="rrg-link" id="rrg-none">Bỏ chọn</button>
     </div>
-    <p class="muted rrg-side-hint" id="rrg-side-hint">Tích chọn nhóm ngành hiện trên biểu đồ.</p>
     <label class="rrg-leader-toggle" id="rrg-leaders-only" hidden><input type="checkbox"> Chỉ hiện leader của ngành</label>
-    <p class="rrg-strong-note" id="rrg-strong" hidden></p>
-    <ul class="rrg-list" id="rrg-list" aria-label="Lọc nhóm ngành"></ul>
+    <div class="rrg-strong-note" id="rrg-strong" hidden></div>
+    <div class="rrg-side-cols muted" aria-hidden="true"><span>Tích để hiện</span><span id="rrg-side-unit" title="Tiền ròng bình quân mỗi phiên trong chu kỳ">Ròng, tỷ/phiên</span></div>
+    <ul class="rrg-list" id="rrg-list" aria-label="Lọc nhóm ngành, xếp theo điểm dòng tiền"></ul>
   </aside>
 </div>
 
 <div class="table-wrap">
-  <table class="grid" id="rrg-grid">
+  <table class="grid compact rrg-grid" id="rrg-grid">
     <thead>
       <tr>
         <th id="rrg-col-name">Nhóm ngành</th>
         <th>Góc phần tư</th>
         <th class="num">RS-Ratio</th>
-        <th class="num">RS-Momentum</th>
-        <th class="num">% phiên này</th>
-        <th class="num" id="rrg-col-weight">Tỷ trọng</th>
-        <th class="num" title="Dòng tiền trong chu kỳ: (giá trị khớp phiên tăng − phiên giảm) / tổng giá trị khớp; ×: giá trị khớp so với 20 phiên trước">Dòng tiền</th>
-        <th class="num" id="rrg-col-extra">Số mã</th>
+        <th class="num">RS-Mom</th>
+        <th class="num">% phiên</th>
+        <th class="num" title="Điểm dòng tiền −100 tới 100: tiền nghiêng về phiên tăng hay phiên giảm, tính thêm giá trị khớp so với 20 phiên trước">Dòng tiền</th>
+        <th class="num" title="Giá trị khớp phiên tăng trừ phiên giảm, bình quân mỗi phiên trong chu kỳ">Ròng (tỷ/phiên)</th>
+        <th class="num" title="Giá trị khớp bình quân mỗi phiên trong chu kỳ; × là so với 20 phiên trước">GTGD (tỷ/phiên)</th>
+        <th class="num" title="Phần của nhóm trong tổng giá trị khớp các mã trên RRG, và thay đổi so với 20 phiên trước (điểm %)">Tỷ trọng tiền</th>
+        <th class="num" id="rrg-col-weight">Tỷ trọng vốn hóa</th>
+        <th class="num" id="rrg-col-extra">Độ rộng</th>
       </tr>
     </thead>
-    <tbody id="rrg-rows">{{ rows(8, 8, nums=(2, 3, 4, 5, 6, 7)) }}</tbody>
+    <tbody id="rrg-rows">{{ rows(8, 11, nums=(2, 3, 4, 5, 6, 7, 8, 9, 10)) }}</tbody>
   </table>
 </div>
 {% endblock %}

@@ -19,14 +19,21 @@
 
 <div class="table-wrap">
   <table class="grid" id="grid">
+    {# Cột .vn là cột bảng điện, chỉ hiện khi xem thị trường Việt Nam (screener.js đặt .vn-board) #}
     <thead>
       <tr>
         <th class="star-col"><span class="sr-only">Theo dõi</span></th>
         <th data-sort="symbol">Mã</th>
+        <th class="num vn" title="Giá tham chiếu">TC</th>
+        <th class="num vn">Giá trần</th>
+        <th class="num vn">Giá sàn</th>
         <th data-sort="price" class="num">Giá</th>
         <th data-sort="change_pct" class="num">% Thay đổi</th>
         <th class="num">Thay đổi</th>
         <th data-sort="volume" class="num">Khối lượng</th>
+        <th class="num vn" title="Giá trị khớp lệnh, không gồm thỏa thuận">GT khớp</th>
+        <th class="num vn">Cao</th>
+        <th class="num vn">Thấp</th>
         <th data-sort="market_cap" class="num">Vốn hóa</th>
         <th>Sàn</th>
         <th>Ngành</th>

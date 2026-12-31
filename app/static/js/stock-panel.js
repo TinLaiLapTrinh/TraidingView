@@ -8,8 +8,8 @@
  *              khớp; khối ngoại, GTGD của phiên đang chạy lấy từ VPS, DNSE (VNDirect chỉ có sau phiên); mọi số cùng một phiên.
  *   Theo dõi   danh mục mã đánh dấu sao (js/watchlist.js), nhiều danh mục; mỗi dòng có giá, % thay đổi realtime và đồ thị nhỏ trong
  *              ngày, kéo 6 chấm để đổi thứ tự, chuột phải để xóa hoặc mở biểu đồ (người dùng yêu cầu 25/12/2026; trước đó chỉ ghi tên mã)
- *   Tín hiệu   chưa làm
- *   Hàng hóa   giá hàng hóa liên quan tới doanh nghiệp (cao su: hai hợp đồng tương lai...): mới có nút, nội dung chưa làm (25/12/2026)
+ *   Tín hiệu   tín hiệu của mã đang xem, bộ lọc mã đang đạt; Hàng hóa: hợp đồng tương lai liên quan tới doanh nghiệp. File này chỉ dựng
+ *              khung #sp-extra, js/signal-panel.js vẽ (31/12/2026)
  *   Trợ lý AI  (khi .env có khóa mô hình) khung chat của js/assistant.js, chuyển từ nút tròn góc trái dưới vào đây ngày 24/12/2026.
  *              Khung đó do assistant.js dựng và giữ (chat đang chạy không mất khi đổi mục), file này chỉ ẩn .sp-body và báo
  *              sự kiện "sidepanel"; assistant.js mở, đóng mục này qua window.SidePanel.
@@ -307,10 +307,8 @@
     hideTip();
     if (state.open === "info") renderInfo();
     else if (state.open === "watch") renderWatch();
-    else if (state.open === "signal") {
-      body.innerHTML = `<div class="sp-pad"><h2 class="sp-h">Tín hiệu</h2>${note("Phần tín hiệu đang được phát triển.")}</div>`;
-    } else if (state.open === "goods") {
-      body.innerHTML = `<div class="sp-pad"><h2 class="sp-h">Hàng hóa</h2>${note("Giá hàng hóa liên quan tới doanh nghiệp (ví dụ cao su: giá hai hợp đồng tương lai) đang được phát triển.")}</div>`;
+    else if (state.open === "signal" || state.open === "goods") {
+      body.innerHTML = `<div class="sp-pad" id="sp-extra"></div>`; // js/signal-panel.js vẽ khi nhận sự kiện "sidepanel"
     } else if (state.open === "news") {
       body.innerHTML = `<div class="sp-news" id="sp-news"></div>`; // js/news-panel.js vẽ khi nhận sự kiện "sidepanel"
     }

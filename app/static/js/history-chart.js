@@ -28,8 +28,9 @@
   const SECTOR_FRAMES = new Set(["D", "W", "M"]);
   const SECTOR_HINT = "Chỉ số ngành chỉ có khung Ngày, Tuần, Tháng";
 
-  // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt. Ichimoku dự phóng thôi bật sẵn (người dùng yêu cầu
-  // 23/12/2026): bật bằng nút Dự phóng 5/10/15/20/26 hoặc nhóm 1, 2, 4 (Trade, Cường độ, Tương quan). FORECAST_OFF: đã tắt nó ở các tab lưu từ trước chưa.
+  // Chỉ báo có sẵn khi người dùng chưa có lựa chọn đã lưu trong trình duyệt. Ichimoku thôi bật sẵn (người dùng yêu cầu 23/12/2026): bật
+  // bằng nhóm 1, 2, 4 (Trade, Cường độ, Tương quan) hoặc ƒx; dự phóng của nó chỉ bật bằng nút Dự phóng 5/10/15/20/26 (31/12/2026).
+  // FORECAST_OFF: đã tắt nó ở các tab lưu từ trước chưa.
   const FORECAST = "ichimoku-forecast";
   const DEFAULTS = [
     { type: "volume" }, // chỉ báo mặc định (builtin): luôn có, ẩn được nhưng không xóa
@@ -430,6 +431,13 @@
   // ?.: server chạy không debug giữ bản symbol.html cũ (chưa có nút) tới khi khởi động lại, còn JS luôn là bản mới; thiếu nút
   // mà gọi thẳng thì lỗi dừng cả phần khởi tạo phía sau (thanh nhóm chỉ báo, nút Giá, Ichimoku).
   $("forecast-gear")?.addEventListener("click", () => active.indicators.settings(FORECAST, { ahead: 10 }));
+  if (IndicatorGroups.offForecast()) $("forecast-drop").closest(".tb-pair").hidden = true; // admin tắt dự phóng của tài khoản (31/12/2026)
+
+  /* Dự phóng đang bật ở ô `cell`, null khi tắt. Các đường Ichimoku của nhóm hay của người dùng không tính là dự phóng (31/12/2026). */
+  const forecastOf = (cell) => {
+    const found = cell && cell.indicators.find(FORECAST);
+    return found && found.project ? found : null;
+  };
 
   /* ---------- Các nhóm chỉ báo ---------- */
 
@@ -462,7 +470,7 @@
 
   function syncForecast() {
     groups.sync();
-    const shown = active.indicators.find(FORECAST);
+    const shown = forecastOf(active);
     const ahead = shown ? shown.params.ahead : 0;
     for (const b of aheadButtons) {
       const on = Number(b.dataset.ahead) === ahead; // số không có nút (đặt trong Cài đặt): không nút nào sáng
@@ -662,8 +670,8 @@
   /* Trợ lý AI (assistant.js) đọc ô đang chọn để dựng ngữ cảnh: mã, khung, loại giá, nến, số liệu dự phóng (kèm phần Tổng hợp) nếu đang bật. */
   window.ChartPage = {
     get active() { return active; },
-    forecastRows: () => (active && active.indicators.find(FORECAST)?.rows) || [],
-    outlookRows: () => (active && active.indicators.find(FORECAST)?.card?.rows) || [], // phần Tổng hợp của dự phóng
+    forecastRows: () => forecastOf(active)?.rows || [],
+    outlookRows: () => forecastOf(active)?.card?.rows || [], // phần Tổng hợp của dự phóng
     get info() { return chartInfo; }, // thanh Thông tin nạp sau file này: đọc bản cuối, sau đó nghe sự kiện "chartinfo"
   };
 })();

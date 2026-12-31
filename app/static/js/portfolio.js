@@ -36,6 +36,7 @@
     pick: { items: [], at: -1, typed: false }, // ô chọn khách: typed = người dùng đã gõ, lọc theo chữ gõ
     levelRank: {}, levelInfo: {}, statusNames: {},
     filter: { list: [], id: null, res: null, asked: new Set(), conds: [], error: "", seq: 0 }, // bộ lọc đã lưu dùng cho trang này và kết quả từng mã
+    adding: null,         // id khách đang mở ô nhập tay mã đang giữ
     trade: null,          // ô ghi lệnh đang mở: { cid, side, account, symbol }
     tradeLogs: new Set(), // id khách đang mở Sổ lệnh
     sizeSeq: 0,           // gợi ý KL: bỏ kết quả của yêu cầu cũ
@@ -76,6 +77,8 @@
 
   /* ---------- Định dạng ---------- */
   const money = (v) => fmt.price(v, "VND");
+  const num1 = (v) => (isNum(v) ? v.toLocaleString("vi-VN", { maximumFractionDigits: 1 }) : "—");
+  const num2 = (v) => (isNum(v) ? v.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
   const qtyText = (v) => (isNum(v) ? v.toLocaleString("vi-VN") : "—");
   const pct1 = (v) => (isNum(v) ? (v > 0 ? "+" : "") + v.toLocaleString("vi-VN", { maximumFractionDigits: 1 }) + "%" : "—");
   const dateVn = (iso) => (iso ? iso.split("-").reverse().join("/") : "—");
@@ -251,6 +254,7 @@
       saveHash();
       renderClients();
       renderSummary();
+      renderSpread();
       renderRisk();
       renderTasks();
       runFilter();
@@ -269,17 +273,19 @@
     qty: (r) => r.qty, avg_cost: (r) => r.avg_cost, close: (r) => r.close, pnl_pct: (r) => r.pnl_pct, value: (r) => r.value,
     change_pct: (r) => r.change_pct, stop_distance_pct: (r) => r.stop_distance_pct, client_count: (r) => r.client_count,
     note: (r) => r.note || "", account: (r) => r.account || "", weight_pct: (r) => r.weight_pct, risk: (r) => r.risk,
+    strength: (r) => ((st.board.metrics || {})[r.symbol] || {}).strength,
   };
 
   function sortRows(rows, which) {
     const { key, dir } = st.sort[which] || { key: "symbol", dir: 1 };
-    const get = SORTERS[key] || SORTERS.symbol;
+    const get = which === "people" || which === "spread" ? (r) => r[key] : SORTERS[key] || SORTERS.symbol;
     return [...rows].sort((a, b) => {
       const x = get(a), y = get(b);
-      const xn = x == null || x === "", yn = y == null || y === "";
+      const xn = x == null || x === "" || x !== x, yn = y == null || y === "" || y !== y;
       if (xn !== yn) return xn ? 1 : -1; // ô trống luôn xuống cuối
       if (!xn && x !== y) return (x < y ? -1 : 1) * dir;
-      return a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0;
+      const p = a.symbol || a.code, q = b.symbol || b.code;
+      return p < q ? -1 : p > q ? 1 : 0;
     });
   }
 
@@ -296,45 +302,60 @@
     const cur = st.sort[which] || {};
     st.sort[which] = { key, dir: cur.key === key ? -cur.dir : 1 };
     saveJson(SORT_KEY, st.sort);
-    which === "clients" ? renderClientBody() : renderSummary();
+    ({ clients: renderClientBody, summary: renderSummary, people: renderSpread, spread: renderSpread })[which]();
   }
 
   /* ---------- Thẻ tiền, NAV, Heat (người dùng chốt 28/12/2026 theo ảnh mẫu bảng PMS/RMS) ---------- */
   /* Một thẻ: NAV lớn, dưới là Tiền / Sức mua / Tạm tính / Heat. edit = id khách: ô tiền, dư nợ sửa được (rời ô là lưu). */
-  function accountCard(v, edit = null, main = false) {
+  /* Ba tiểu khoản thành một bảng ba dòng (31/12/2026, người dùng muốn gọn hơn): trước là ba thẻ cao gấp đôi mà cùng các con số. */
+  function accountRow(v, edit = null, main = false) {
     const cashKey = v.kind === "thuong" ? "cash_normal" : v.kind === "margin" ? "cash_margin" : null;
     const cashInput = (key, value, label) =>
       `<input class="pf-cash" data-cash="${key}" data-cid="${edit}" value="${esc(vnNum.input(value, 0))}" inputmode="numeric" data-num="int"
         placeholder="Chưa nhập" aria-label="${label}" title="${label}, đồng. Sửa tay coi như nạp/rút tiền: không tính vào lãi lỗ">`;
     const cash = edit && cashKey ? cashInput(cashKey, v.cash, `Tiền ${v.name}`) : `<b>${v.cash_missing ? '<span class="muted">chưa nhập</span>' : moneyShort(v.cash)}</b>`;
-    const debt = v.kind === "margin" ? `<div class="pf-acc-row"><span>Dư nợ</span>${edit ? cashInput("margin_debt", v.debt, "Dư nợ margin") : `<b>${moneyShort(v.debt)}</b>`}</div>`
-      : v.kind == null && isNum(v.debt) && v.debt ? `<div class="pf-acc-row"><span>Dư nợ</span><b>${moneyShort(v.debt)}</b></div>` : "";
-    const heatCls = isNum(v.heat_pct) && st.board.limits && v.heat_pct > st.board.limits.heat_pct ? "pf-bad" : "";
-    return `<div class="pf-acc${main ? " main" : ""}">
-      <div class="pf-acc-top"><span class="pf-acc-name">${esc(v.name)}</span><span class="muted">${v.count} mã</span></div>
-      <div class="pf-acc-nav" title="NAV = tiền + giá trị cổ phiếu (giá đóng cửa trong kho) − dư nợ">${moneyShort(v.nav)}</div>
-      <div class="pf-acc-row"><span>Tiền</span>${cash}</div>${debt}
-      <div class="pf-acc-row"><span title="${v.kind === "margin" ? `NAV ÷ ${st.session.rules.margin_initial_pct}% ký quỹ ban đầu − giá trị cổ phiếu; công ty chứng khoán cho vay theo từng mã nên có thể thấp hơn` : "Tiền mặt tiểu khoản"}">Sức mua</span><b>${moneyShort(v.buying_power)}</b></div>
-      <div class="pf-acc-row"><span title="Lãi/lỗ chưa chốt của mã đang giữ (giá đóng cửa − giá vốn)">Tạm tính</span><b class="${changeClass(v.pnl)}">${signedShort(v.pnl)}</b></div>
-      <div class="pf-acc-row"><span title="Tổng tiền mất thêm nếu mọi mã về đúng giá cắt lỗ, % NAV">Heat</span><b class="${heatCls}">${pctPlain(v.heat_pct, 2)}</b></div>
-    </div>`;
+    const debt = v.kind === "margin" && edit ? cashInput("margin_debt", v.debt, "Dư nợ margin")
+      : v.kind !== "thuong" && isNum(v.debt) ? `<b>${moneyShort(v.debt)}</b>` : '<span class="muted">—</span>';
+    const cap = st.board.limits.heat_pct;
+    const over = isNum(v.heat_pct) && v.heat_pct > cap;
+    const power = v.kind === "margin" ? `NAV ÷ ${st.session.rules.margin_initial_pct}% ký quỹ ban đầu − giá trị cổ phiếu; công ty chứng khoán cho vay theo từng mã nên có thể thấp hơn`
+      : "Tiền mặt tiểu khoản";
+    return `<tr class="${main ? "main" : ""}">
+      <th scope="row">${esc(v.name)} <span class="muted">${v.count} mã</span></th>
+      <td class="num pf-acc-nav">${moneyShort(v.nav)}</td>
+      <td class="num">${cash}</td><td class="num">${debt}</td>
+      <td class="num" title="${main ? "" : power}">${moneyShort(v.buying_power)}</td>
+      <td class="num"><b class="${changeClass(v.pnl)}">${signedShort(v.pnl)}</b></td>
+      <td class="num pf-heat-cell${over ? " over" : ""}" title="Rủi ro chạm cắt lỗ ${moneyShort(v.risk)}${v.no_stop ? `; ${v.no_stop} mã chưa đặt cắt lỗ nên chưa tính` : ""}">
+        <b>${pctPlain(v.heat_pct, 2)}</b>${main ? ` <span class="muted">/ ${pctPlain(cap)}</span><span class="pf-heat-track" role="meter" aria-valuemin="0" aria-valuemax="${cap}"
+          aria-valuenow="${isNum(v.heat_pct) ? v.heat_pct : 0}" aria-label="Heat so với trần"><i style="width:${(isNum(v.heat_pct) ? Math.min(100, (v.heat_pct / cap) * 100) : 0).toFixed(1)}%"></i></span>` : ""}</td></tr>`;
   }
 
   function accountCards(total, views, edit = null) {
-    return `<div class="pf-accts">${accountCard(total, null, true)}${views.map((v) => accountCard(v, edit)).join("")}</div>`;
+    return `<div class="table-wrap pf-scroll pf-accts"><table class="grid pf-table"><thead><tr><th>Tài khoản</th>
+      <th class="num" title="NAV = tiền + giá trị cổ phiếu (giá đóng cửa trong kho) − dư nợ">NAV</th><th class="num">Tiền</th><th class="num">Dư nợ</th>
+      <th class="num">Sức mua</th><th class="num" title="Lãi/lỗ chưa chốt của mã đang giữ (giá đóng cửa − giá vốn)">Tạm tính</th>
+      <th class="num" title="Tổng tiền mất thêm nếu mọi mã về đúng giá cắt lỗ, % NAV, so với trần của khung hạn mức">Heat</th></tr></thead>
+      <tbody>${accountRow(total, null, true)}${views.map((v) => accountRow(v, edit)).join("")}</tbody></table></div>`;
   }
 
-  /* Thanh Heat: tổng rủi ro chạm cắt lỗ so với trần Heat của khung hạn mức. */
-  function heatBar(total) {
-    const cap = st.board.limits.heat_pct;
-    const heat = total.heat_pct;
-    const w = isNum(heat) ? Math.min(100, (heat / cap) * 100) : 0;
-    const over = isNum(heat) && heat > cap;
-    return `<div class="pf-heat${over ? " over" : ""}">
-      <div class="pf-heat-top"><span>Heat <b>${pctPlain(heat, 2)}</b> / trần ${pctPlain(cap)} NAV</span>
-        <span class="muted">rủi ro chạm cắt lỗ ${moneyShort(total.risk)}${total.no_stop ? ` · ${total.no_stop} mã chưa đặt cắt lỗ` : ""}</span></div>
-      <div class="pf-heat-track" role="meter" aria-valuemin="0" aria-valuemax="${cap}" aria-valuenow="${isNum(heat) ? heat : 0}"
-        aria-label="Heat so với trần"><i style="width:${w.toFixed(1)}%"></i></div></div>`;
+  /* Một dòng số phân hóa của khách (services/portfolio_spread.py). */
+  const SPREAD_TIPS = {
+    effective: "Số mã hiệu dụng: vốn chia không đều thì nhỏ hơn số mã thật. 5 mã mà một mã chiếm 80% thì chỉ bằng khoảng 1,5 mã chia đều",
+    beta: "Beta trên NAV: VN-Index đổi 1% thì NAV thường đổi chừng này %. Có tiền mặt thì thấp xuống, vay margin thì cao lên. Đo trên 120 phiên gần nhất",
+    vol: "Mức dao động của NAV quy về một năm nếu giữ đúng tỷ trọng này. Đo trên 120 phiên gần nhất",
+    gap: "Lãi/lỗ % của mã tốt nhất trừ mã xấu nhất: càng lớn danh mục càng phân hóa",
+    strength: "Sức mạnh giá 0–100: thứ hạng tăng giá 20 và 60 phiên so với mọi mã, 100 là khỏe nhất",
+    vs_index: "% thay đổi 60 phiên trừ % thay đổi của VN-Index, bình quân theo giá trị (điểm %)",
+  };
+  function spreadLine(s) {
+    if (!s) return "";
+    const it = (label, value, tip = "") => `<span title="${esc(tip)}">${label} <b>${value}</b></span>`;
+    return `<p class="pf-spread">${it("Lãi/lỗ", `<i class="${changeClass(s.pnl_pct)}">${pct1(s.pnl_pct)}</i>`, "Lãi/lỗ chưa chốt trên tổng giá vốn")}
+      ${s.gap == null ? "" : it("Phân hóa", `${pct1(s.best[1])} ${esc(s.best[0])} / ${pct1(s.worst[1])} ${esc(s.worst[0])}`, SPREAD_TIPS.gap)}
+      ${it("Mã hiệu dụng", `${num1(s.effective)}/${s.symbols}`, SPREAD_TIPS.effective)}
+      ${it("Beta", num2(s.beta), SPREAD_TIPS.beta)}${it("Biến động", pctPlain(s.vol), SPREAD_TIPS.vol)}
+      ${it("Sức mạnh", isNum(s.strength) ? Math.round(s.strength) : "—", SPREAD_TIPS.strength)}</p>`;
   }
 
   function warningList(list) {
@@ -378,7 +399,7 @@
 
   function signalCell(level, levelName, summary, key, extra = "") {
     return `<td class="pf-sig"><button type="button" class="pf-sig-btn" data-open="${esc(key)}" aria-expanded="${st.open.has(key)}">
-      ${levelChip(level, levelName)}<span class="pf-sum">${esc(summary || "")}</span>${extra}</button></td>`;
+      ${levelChip(level, levelName)}<span class="pf-sum" title="${esc(summary || "")}">${esc(summary || "")}</span>${extra}</button></td>`;
   }
 
   /* ---------- Tab Từng khách ---------- */
@@ -574,21 +595,19 @@
         `<input name="${name}" value="${esc(vnNum.input(value))}" placeholder="${ph}" class="pf-num" inputmode="${name === "qty" ? "numeric" : "decimal"}"
           data-num="${name === "qty" ? "int" : ""}" aria-label="${ph}">`;
       return `<tr class="pf-editing" data-pid="${p.id}">
-        <td>${symLink(p.symbol, p.ticker)}</td>
-        <td>${accountSelect("account", p.account)}</td>
+        <td>${symLink(p.symbol, p.ticker)}${accountSelect("account", p.account)}</td>
         <td class="num">${inp("qty", p.qty, "Khối lượng")}</td>
         <td class="num">${inp("avg_cost", p.avg_cost, "Giá vốn")}</td>
-        <td class="num">${money(p.close)}</td><td></td><td></td>
-        <td class="num">${inp("stop_loss", p.stop_loss, "Cắt lỗ")}</td><td></td>
-        <td class="num">${inp("take_profit", p.take_profit, "Chặn lãi")}</td>
-        <td colspan="2"><input name="note" value="${esc(p.note ?? "")}" maxlength="500" placeholder="Ghi chú" aria-label="Ghi chú" class="pf-wide"></td>
+        <td class="num">${money(p.close)}</td><td></td><td></td><td></td>
+        <td class="num">${inp("stop_loss", p.stop_loss, "Cắt lỗ")}${inp("take_profit", p.take_profit, "Chặn lãi")}</td><td></td>
+        <td><input name="note" value="${esc(p.note ?? "")}" maxlength="500" placeholder="Ghi chú" aria-label="Ghi chú" class="pf-wide"></td>
         <td class="pf-actions-cell"><button type="button" data-act="save" class="btn-primary" title="Sửa tay khối lượng coi như chuyển chứng khoán vào/ra (không tính lãi lỗ); mua bán thật thì dùng nút Mua, Bán">Lưu</button>
           <button type="button" data-act="cancel">Hủy</button></td></tr>`;
     }
     const pnl = isNum(p.pnl_pct) ? `<span class="${changeClass(p.pnl_pct)}">${pct1(p.pnl_pct)}</span>
       <small class="muted">${isNum(p.pnl) ? fmt.signed(p.pnl, "VND") : ""}</small>` : "—";
     const stop = isNum(p.stop_loss) ? `${money(p.stop_loss)}<small class="muted">${pct1(p.stop_distance_pct)}</small>` : '<span class="muted">—</span>';
-    const take = isNum(p.take_profit) ? `<span class="${p.take_profit_hit ? "pf-info" : ""}">${money(p.take_profit)}${p.take_profit_hit ? " ✓" : ""}</span>` : '<span class="muted">—</span>';
+    const take = isNum(p.take_profit) ? `<small class="${p.take_profit_hit ? "pf-info" : "muted"}" title="Giá chặn lãi">↑ ${money(p.take_profit)}${p.take_profit_hit ? " ✓" : ""}</small>` : "";
     const waiting = (p.pending || []).map((x) => `${qtyText(x.qty)} cp mua ${dateVn(x.date)} về ${x.ready}`).join("; ");
     const avail = isNum(p.available_qty) && p.available_qty !== p.qty
       ? `<small class="pf-warn" title="${esc(waiting)}">KD ${qtyText(p.available_qty)}</small>` : "";
@@ -598,18 +617,17 @@
       : p.qty ? '<span class="muted" title="Chưa đặt giá cắt lỗ: chưa đo được rủi ro">chưa đo</span>' : "—";
     const sig = st.board.signals[p.symbol];
     const rows = [`<tr data-pid="${p.id}">
-      <td>${symLink(p.symbol, p.ticker)}${p.sector ? `<small class="muted pf-name">${esc(p.sector)}</small>` : ""}</td>
-      <td><span class="pf-acct ${esc(p.account)}">${esc(p.account_name || accountName(p.account))}</span></td>
+      <td>${symLink(p.symbol, p.ticker)} <span class="pf-acct ${esc(p.account)}">${esc((p.account_name || accountName(p.account)).replace("TK ", ""))}</span>
+        ${p.sector ? `<small class="muted pf-name">${esc(p.sector)}</small>` : ""}</td>
       <td class="num">${qtyText(p.qty)}${avail}</td>
       <td class="num">${money(p.avg_cost)}</td>
       <td class="num">${money(p.close)}<small class="${changeClass(p.change_pct)}">${pct1(p.change_pct)}</small></td>
       <td class="num">${pnl}</td>
       <td class="num">${weight}</td>
-      <td class="num">${stop}</td>
+      <td class="num">${strengthCell(p.symbol)}</td>
+      <td class="num">${stop}${take}</td>
       <td class="num">${riskCell}</td>
-      <td class="num">${take}</td>
-      ${signalCell(p.level, p.level_name, p.summary, key)}
-      <td class="pf-note-cell">${esc(p.note || "")}</td>
+      ${signalCell(p.level, p.level_name, p.summary, key, p.note ? `<small class="muted">Ghi chú: ${esc(p.note)}</small>` : "")}
       <td class="pf-actions-cell"><div class="pf-act-grid"><button type="button" data-act="trade-buy" class="pf-buy" title="Ghi lệnh mua thêm ${esc(p.symbol)}">Mua</button>
         <button type="button" data-act="trade-sell" class="pf-sell" title="Ghi lệnh bán ${esc(p.symbol)}">Bán</button>
         <button type="button" data-act="edit" title="Sửa tay" aria-label="Sửa ${esc(p.symbol)}">✎</button>
@@ -622,7 +640,15 @@
     return rows.join("");
   }
 
-  const POS_COLS = 13;
+  const POS_COLS = 11;
+
+  /* Sức mạnh giá 0–100 kèm beta (rê chuột): nhìn dọc cột là thấy mã nào khỏe, mã nào yếu. */
+  function strengthCell(sym) {
+    const m = (st.board.metrics || {})[sym] || {};
+    if (!isNum(m.strength)) return '<span class="muted" title="Chưa có sức mạnh giá: đang tính, bấm Làm mới sau vài giây">—</span>';
+    return `<span class="${m.strength >= 70 ? "pf-ok" : m.strength <= 30 ? "pf-bad" : ""}" title="${esc(SPREAD_TIPS.strength)}">${m.strength}</span>
+      <small class="muted" title="Beta: VN-Index đổi 1% thì mã thường đổi chừng này %">β ${num2(m.beta)}</small>`;
+  }
 
   /* Khách đang chọn đứng đầu, sau đó mọi khách đã ghim (ưu tiên cao trước), mỗi khách một khung đầy đủ danh mục. */
   function renderClientBody() {
@@ -663,17 +689,19 @@
       <textarea class="pf-client-note" data-cid="${c.id}" rows="1" maxlength="2000" aria-label="Ghi chú về khách ${esc(c.code)}"
         placeholder="Ghi chú về khách (tự lưu khi rời ô)">${esc(c.note || "")}</textarea>
       ${accountCards(c.total, c.accounts, c.id)}
-      ${heatBar(c.total)}
+      ${spreadLine(c.spread)}
       ${warningList(c.warnings)}
       <div class="table-wrap pf-scroll"><table class="grid pf-table"><thead><tr>
-        ${th("clients", "symbol", "Mã")}${th("clients", "account", "TK")}${th("clients", "qty", "KL", true)}${th("clients", "avg_cost", "Giá vốn", true)}
+        ${th("clients", "symbol", "Mã")}${th("clients", "qty", "KL", true)}${th("clients", "avg_cost", "Giá vốn", true)}
         ${th("clients", "close", "Giá", true)}${th("clients", "pnl_pct", "Lãi/lỗ", true)}${th("clients", "weight_pct", "Tỷ trọng", true)}
-        ${th("clients", "stop_distance_pct", "Cắt lỗ", true)}${th("clients", "risk", "Rủi ro", true)}
-        <th class="num">Chặn lãi</th>${th("clients", "level", "Tín hiệu")}<th>Ghi chú</th><th></th>
+        ${th("clients", "strength", "SM", true)}${th("clients", "stop_distance_pct", "Cắt lỗ / Chặn lãi", true)}${th("clients", "risk", "Rủi ro", true)}
+        ${th("clients", "level", "Tín hiệu")}<th></th>
       </tr></thead><tbody>${rows.map(positionRow).join("") || `<tr><td colspan="${POS_COLS}" class="empty">Khách chưa có mã nào.</td></tr>`}</tbody></table></div>
-      ${st.trade && st.trade.cid === c.id ? tradeForm(c) : `<div class="pf-row pf-trade-open">
-        <button type="button" data-act="trade-new" class="pf-buy" title="Ghi lệnh mua bán thật: KL, giá vốn, tiền tự cập nhật; gợi ý khối lượng theo khung hạn mức">+ Ghi lệnh Mua / Bán</button></div>`}
-      <form class="pf-row pf-add-pos pf-pos-form" data-cid="${c.id}" autocomplete="off"
+      <div class="pf-row pf-trade-open">
+        ${st.trade && st.trade.cid === c.id ? "" : `<button type="button" data-act="trade-new" class="pf-buy" title="Ghi lệnh mua bán thật: KL, giá vốn, tiền tự cập nhật; gợi ý khối lượng theo khung hạn mức">+ Ghi lệnh Mua / Bán</button>`}
+        <button type="button" data-act="add-pos" aria-expanded="${st.adding === c.id}" title="Nhập tay mã khách đã có từ trước, không tính là lệnh mua">+ Nhập mã đang giữ</button></div>
+      ${st.trade && st.trade.cid === c.id ? tradeForm(c) : ""}
+      <form class="pf-row pf-add-pos pf-pos-form" data-cid="${c.id}" autocomplete="off"${st.adding === c.id ? "" : " hidden"}
         title="Nhập tay mã khách đã có từ trước (coi như chuyển chứng khoán vào, không tính lãi lỗ). Mua mới thì dùng Ghi lệnh">
         <input name="symbol" required maxlength="20" placeholder="Mã (FPT)" aria-label="Mã" class="pf-sym">
         ${accountSelect("account", "thuong")}
@@ -859,6 +887,11 @@
         st.trade = { cid: c.id, side: "mua", account: "thuong", symbol: "" };
         renderClientBody();
         focusTrade("symbol");
+      } else if (act === "add-pos") {
+        st.adding = st.adding === c.id ? null : c.id;
+        renderClientBody();
+        const el = $("pf-client-body").querySelector(`.pf-add-pos[data-cid="${c.id}"]:not([hidden]) [name="symbol"]`);
+        if (el) el.focus();
       } else if (act === "trade-buy" || act === "trade-sell") {
         const p = c.positions.find((x) => x.id === pid);
         st.trade = { cid: c.id, side: act === "trade-buy" ? "mua" : "ban", account: p.account, symbol: p.symbol };
@@ -1059,7 +1092,7 @@
     const body = $("pf-summary-body");
     const tot = st.board.totals;
     $("pf-summary-cards").innerHTML = st.board.clients.length
-      ? accountCards(tot.total, tot.accounts) + heatBar(tot.total) + warningList(tot.warnings) : "";
+      ? accountCards(tot.total, tot.accounts) + spreadLine(tot.spread) + warningList(tot.warnings) : "";
     const rows = sortRows(st.board.symbols, "summary");
     if (!rows.length) {
       body.innerHTML = '<p class="muted pf-empty">Chưa khách nào có mã.</p>';
@@ -1107,9 +1140,184 @@
     return rows.join("");
   }
 
+  /* ---------- Tab Phân hóa (người dùng yêu cầu 31/12/2026) ----------
+     Bảng trên: mỗi khách một dòng, so các khách với nhau. Bảng dưới: mỗi mã một dòng, so các mã với nhau và với VN-Index. */
+  const bar = (v, max) => { // vạch lệch trái (lỗ), phải (lãi) quanh giữa ô: nhìn dọc cột là thấy phân hóa
+    if (!isNum(v)) return "—";
+    const w = max ? Math.min(50, (Math.abs(v) / max) * 50) : 0;
+    return `<span class="pf-div" aria-hidden="true"><i class="${changeClass(v)}" style="${v < 0 ? "right" : "left"}:50%;width:${w.toFixed(1)}%"></i></span><span class="${changeClass(v)}">${pct1(v)}</span>`;
+  };
+  const maxAbs = (rows, key) => Math.max(0, ...rows.map((r) => (isNum(r[key]) ? Math.abs(r[key]) : 0)));
+  const smClass = (v) => (isNum(v) ? (v >= 70 ? "pf-ok" : v <= 30 ? "pf-bad" : "") : "muted");
+  const thTip = (which, key, label, tip) => th(which, key, label, true).replace("<th ", `<th title="${esc(tip)}" `);
+
+  function renderSpread() {
+    if (!st.board) return;
+    const b = st.board;
+    const people = b.clients.filter((c) => c.spread).map((c) => ({ ...c.spread, id: c.id, code: c.code, nav: c.total.nav, heat: c.total.heat_pct,
+      over: isNum(c.total.heat_pct) && c.total.heat_pct > b.limits.heat_pct }));
+    $("pf-spread-cards").innerHTML = spreadLine(b.totals.spread);
+    const pMax = maxAbs(people, "pnl_pct");
+    const row = (r) => `<tr><td><button type="button" class="pf-link" data-goto="${r.id}">${esc(r.code)}</button></td>
+      <td class="num">${moneyShort(r.nav)}</td><td class="num pf-bar-cell">${bar(r.pnl_pct, pMax)}</td>
+      <td class="num">${r.gap == null ? "—" : num1(r.gap)}${r.best ? `<small class="muted">${esc(r.best[0])} ${pct1(r.best[1])}${r.gap == null ? "" : ` / ${esc(r.worst[0])} ${pct1(r.worst[1])}`}</small>` : ""}</td>
+      <td class="num">${num1(r.effective)}<small class="muted">/ ${r.symbols} mã</small></td>
+      <td class="num">${pctPlain(r.cash_pct)}</td><td class="num">${r.debt_pct ? pctPlain(r.debt_pct) : "—"}</td>
+      <td class="num ${r.over ? "pf-bad" : ""}">${pctPlain(r.heat)}</td><td class="num">${num2(r.beta)}</td><td class="num">${pctPlain(r.vol)}</td>
+      <td class="num ${smClass(r.strength)}">${isNum(r.strength) ? Math.round(r.strength) : "—"}</td><td class="num ${changeClass(r.vs_index)}">${isNum(r.vs_index) ? pct1(r.vs_index).replace("%", "") : "—"}</td></tr>`;
+    $("pf-spread-clients").innerHTML = people.length ? `<div class="table-wrap pf-scroll"><table class="grid pf-table"><thead><tr>
+      ${th("people", "code", "Khách")}${th("people", "nav", "NAV", true)}${thTip("people", "pnl_pct", "Lãi/lỗ", "Lãi/lỗ chưa chốt trên tổng giá vốn")}
+      ${thTip("people", "gap", "Chênh tốt – xấu", SPREAD_TIPS.gap)}${thTip("people", "effective", "Mã hiệu dụng", SPREAD_TIPS.effective)}
+      ${thTip("people", "cash_pct", "Tiền", "Tiền trên tổng tiền và cổ phiếu")}${thTip("people", "debt_pct", "Nợ/NAV", "Dư nợ margin trên NAV")}
+      ${thTip("people", "heat", "Heat", "Tổng tiền mất thêm nếu mọi mã về giá cắt lỗ, % NAV")}${thTip("people", "beta", "Beta", SPREAD_TIPS.beta)}
+      ${thTip("people", "vol", "Biến động", SPREAD_TIPS.vol)}${thTip("people", "strength", "SM", SPREAD_TIPS.strength)}${thTip("people", "vs_index", "3T so VNI", SPREAD_TIPS.vs_index)}
+    </tr></thead><tbody>${sortRows(people, "people").map(row).join("")}</tbody></table></div>` : '<p class="muted pf-empty">Chưa khách nào giữ mã có giá.</p>';
+
+    const sel = $("pf-spread-scope");
+    const scope = b.clients.some((c) => String(c.id) === sel.value) ? sel.value : "all";
+    sel.innerHTML = '<option value="all">Mọi khách</option>' + b.clients.map((c) => `<option value="${c.id}">${esc(c.code)}</option>`).join("");
+    sel.value = scope;
+    const c = scope === "all" ? null : clientById(Number(scope));
+    const nav = (c ? c.total : b.totals.total).nav;
+    const rows = b.symbols.map((s) => {
+      const mine = b.clients.filter((x) => !c || x === c).flatMap((x) => x.positions.filter((p) => p.symbol === s.symbol && p.qty));
+      if (!mine.length) return null;
+      const sum = (key) => (mine.some((p) => isNum(p[key])) ? mine.reduce((t, p) => t + (p[key] || 0), 0) : null);
+      const pnl = sum("pnl"), value = sum("value");
+      const cost = mine.reduce((t, p) => t + (isNum(p.pnl) && isNum(p.value) ? p.value - p.pnl : 0), 0);
+      return { ...(b.metrics[s.symbol] || {}), symbol: s.symbol, ticker: s.ticker, sector: s.sector, pnl_pct: cost > 0 ? (pnl / cost) * 100 : null,
+        weight: nav > 0 && isNum(value) ? (value / nav) * 100 : null, contrib: nav > 0 && isNum(pnl) ? (pnl / nav) * 100 : null };
+    }).filter(Boolean);
+    const max = { pnl_pct: maxAbs(rows, "pnl_pct"), contrib: maxAbs(rows, "contrib"), vs_index: maxAbs(rows, "vs_index") };
+    $("pf-spread-symbols").innerHTML = rows.length ? `<div class="table-wrap pf-scroll"><table class="grid pf-table"><thead><tr>
+      ${th("spread", "symbol", "Mã")}${thTip("spread", "weight", "Tỷ trọng", "% NAV của phạm vi đang chọn")}${th("spread", "pnl_pct", "Lãi/lỗ", true)}
+      ${thTip("spread", "contrib", "Góp vào NAV", "Lãi/lỗ của mã bằng bao nhiêu % NAV: mã nào thật sự kéo, mã nào thật sự làm mất tiền")}
+      ${thTip("spread", "ret_short", "1 tháng", "% thay đổi 20 phiên")}${thTip("spread", "ret_long", "3 tháng", "% thay đổi 60 phiên")}
+      ${thTip("spread", "vs_index", "3T so VNI", "% thay đổi 60 phiên trừ % thay đổi của VN-Index (điểm %)")}
+      ${thTip("spread", "beta", "Beta", "VN-Index đổi 1% thì mã thường đổi chừng này %, đo 120 phiên gần nhất")}
+      ${thTip("spread", "vol", "Biến động", "Mức dao động quy về một năm, đo 120 phiên gần nhất")}${thTip("spread", "strength", "SM", SPREAD_TIPS.strength)}
+    </tr></thead><tbody>${sortRows(rows, "spread").map((r) => `<tr><td>${symLink(r.symbol, r.ticker)}${r.sector ? `<small class="muted pf-name">${esc(r.sector)}</small>` : ""}</td>
+      <td class="num">${pctPlain(r.weight)}</td><td class="num pf-bar-cell">${bar(r.pnl_pct, max.pnl_pct)}</td><td class="num pf-bar-cell">${bar(r.contrib, max.contrib)}</td>
+      <td class="num ${changeClass(r.ret_short)}">${pct1(r.ret_short)}</td><td class="num ${changeClass(r.ret_long)}">${pct1(r.ret_long)}</td>
+      <td class="num pf-bar-cell">${bar(r.vs_index, max.vs_index)}</td><td class="num">${num2(r.beta)}</td><td class="num">${pctPlain(r.vol)}</td>
+      <td class="num ${smClass(r.strength)}">${isNum(r.strength) ? r.strength : "—"}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted pf-empty">Chưa có mã nào đang giữ.</p>';
+  }
+
+  /* ---------- Nhập, xuất file (người dùng yêu cầu 31/12/2026) ----------
+     Máy chủ đọc file và so với danh mục (services/portfolio_io.py): lần gọi đầu chỉ xem trước, bấm Ghi mới lưu. */
+  const io = { name: "", file: "", seq: 0 };
+
+  async function onExport() {
+    const btn = $("pf-export");
+    btn.disabled = true;
+    try { // tải qua fetch để lỗi (hết phiên đăng nhập...) hiện trên trang thay vì mở trang JSON
+      const res = await fetch("/api/portfolio/export");
+      if (!res.ok) throw Object.assign(new Error(((await res.json().catch(() => null)) || {}).error || `Lỗi ${res.status}`), { status: res.status });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = (/filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "") || [])[1] || "danh-muc.xlsx";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (err) {
+      fail(err);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function openImport() {
+    Object.assign(io, { name: "", file: "" });
+    io.seq++;
+    $("pf-io-file").value = "";
+    $("pf-io-result").innerHTML = "";
+    $("pf-io-apply").disabled = true;
+    const cur = currentClient();
+    $("pf-io-client").innerHTML = '<option value="">(không gán)</option>' + st.board.clients.map((c) =>
+      `<option value="${esc(c.code)}"${c === cur ? " selected" : ""}>${esc(c.code)}</option>`).join("");
+    $("pf-io").showModal();
+  }
+
+  const importBody = (apply) => ({ name: io.name, file: io.file, mode: $("pf-io-mode").value, unit: Number($("pf-io-unit").value),
+    client: $("pf-io-client").value, apply });
+
+  async function previewImport() {
+    if (!io.file) return;
+    const seq = ++io.seq;
+    const box = $("pf-io-result");
+    $("pf-io-apply").disabled = true;
+    box.innerHTML = '<p class="muted">Đang đọc file…</p>';
+    try {
+      const r = await send("POST", "portfolio/import", importBody(false));
+      if (seq !== io.seq) return;
+      box.innerHTML = importHtml(r);
+      $("pf-io-apply").disabled = !r.can_apply;
+    } catch (err) {
+      if (seq === io.seq) box.innerHTML = `<p class="pf-bad">${esc(err.message)}</p>`;
+    }
+  }
+
+  function importHtml(r) {
+    const n = r.counts;
+    const say = [[n.clients_new, "khách mới"], [n.cash, "khách đổi tiền, ghi chú"], [n.add, "mã thêm"], [n.update, "mã sửa"], [n.delete, "mã xóa"], [n.same, "mã không đổi"]]
+      .filter(([k]) => k).map(([k, t]) => `<b class="${t === "mã xóa" ? "pf-bad" : ""}">${k}</b> ${t}`).join(" · ");
+    const val = (v) => (v == null ? "trống" : isNum(v) ? v.toLocaleString("vi-VN") : v);
+    const diff = (list) => list.map(([name, a, b]) => `${esc(name)}: ${a == null ? "" : `${esc(val(a))} → `}<b>${esc(val(b))}</b>`).join("; ");
+    const names = { add: ["Thêm", "pf-ok"], update: ["Sửa", "pf-warn"], delete: ["Xóa", "pf-bad"] };
+    const lines = r.clients.filter((c) => c.new || c.changes.length).map((c) =>
+      `<tr><td class="${c.new ? "pf-ok" : "pf-warn"}">${c.new ? "Khách mới" : "Sửa khách"}</td><td>${esc(c.code)}</td><td colspan="2">${diff(c.changes)}</td></tr>`)
+      .concat(r.rows.filter((x) => x.action !== "same").map((x) => `<tr><td class="${names[x.action][1]}">${names[x.action][0]}</td><td>${esc(x.code)}</td>
+        <td><b>${esc(x.symbol)}</b> <small class="muted">${esc(x.account_name)}</small></td><td>${diff(x.changes)}</td></tr>`));
+    const shown = lines.slice(0, 300);
+    return `${r.errors.length ? `<div class="pf-io-err"><b>${r.errors.length} lỗi, sửa file rồi chọn lại (chưa ghi gì):</b><ul class="pf-list">${r.errors.slice(0, 50).map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>` : ""}
+      ${say ? `<p>${say}</p>` : ""}${r.notes.map((t) => `<p class="muted">${esc(t)}</p>`).join("")}
+      ${shown.length ? `<div class="table-wrap pf-scroll"><table class="grid pf-table"><tbody>${shown.join("")}</tbody></table></div>` : ""}
+      ${lines.length > shown.length ? `<p class="muted">Còn ${lines.length - shown.length} dòng không hiện.</p>` : ""}`;
+  }
+
+  async function applyImport() {
+    const btn = $("pf-io-apply");
+    btn.disabled = true;
+    try {
+      const { counts: n } = await send("POST", "portfolio/import", importBody(true));
+      $("pf-io").close();
+      flashNote(`Đã ghi: ${n.clients_new} khách mới, ${n.add} mã thêm, ${n.update} mã sửa, ${n.delete} mã xóa.`);
+      await loadBoard();
+    } catch (err) {
+      $("pf-io-result").insertAdjacentHTML("afterbegin", `<p class="pf-bad">${esc(err.message)}</p>`);
+    }
+  }
+
+  function bindImport() {
+    $("pf-export").addEventListener("click", onExport);
+    $("pf-import").addEventListener("click", () => { if (st.board) openImport(); });
+    $("pf-io-close").addEventListener("click", () => $("pf-io").close());
+    $("pf-io-form").addEventListener("submit", (e) => e.preventDefault()); // Enter trong ô không đóng hộp
+    $("pf-io-apply").addEventListener("click", applyImport);
+    for (const id of ["pf-io-mode", "pf-io-unit", "pf-io-client"]) $(id).addEventListener("change", previewImport);
+    $("pf-io-file").addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        Object.assign(io, { name: f.name, file: String(reader.result).split(",")[1] || "" }); // bỏ phần "data:...;base64,"
+        previewImport();
+      };
+      reader.onerror = () => { $("pf-io-result").innerHTML = '<p class="pf-bad">Không đọc được file, chọn lại.</p>'; };
+      reader.readAsDataURL(f);
+    });
+    $("pf-spread-scope").addEventListener("change", renderSpread);
+    const tab = $("pf-tab-spread");
+    tab.addEventListener("click", (e) => {
+      const go = e.target.closest("[data-goto]");
+      if (!go) return onSortClick(e);
+      selectTab("clients");
+      showClient(Number(go.dataset.goto));
+    });
+    tab.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("th[data-sort]")) onSortClick(e); });
+  }
+
   /* ---------- Tab Rủi ro & hiệu suất (người dùng chốt 28/12/2026 theo ảnh mẫu bảng PMS/RMS) ---------- */
   const MONTHS = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12"];
-  const num2 = (v) => (isNum(v) ? v.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
 
   /* Phạm vi đang xem: null = mọi khách. Khách đã bị xóa thì về mọi khách. */
   function riskClient() {
@@ -1376,6 +1584,7 @@
     });
     $("pf-tab-clients").hidden = tab !== "clients";
     $("pf-tab-summary").hidden = tab !== "summary";
+    $("pf-tab-spread").hidden = tab !== "spread";
     $("pf-tab-risk").hidden = tab !== "risk";
     if (tab === "risk" && st.session && st.board) {
       renderRisk();
@@ -1391,7 +1600,7 @@
 
   function readHash() {
     const q = new URLSearchParams(location.hash.slice(1));
-    if (["summary", "risk"].includes(q.get("tab"))) st.tab = q.get("tab");
+    if (["summary", "spread", "risk"].includes(q.get("tab"))) st.tab = q.get("tab");
     if (Number(q.get("pham-vi"))) st.risk.scope = q.get("pham-vi");
     const id = Number(q.get("khach"));
     if (id) st.clientId = id;
@@ -1767,9 +1976,9 @@
     const groups = {};
     for (const m of ai.cfg.models || []) (groups[m.provider_name] = groups[m.provider_name] || []).push(m);
     sel.innerHTML = Object.entries(groups).map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((m) =>
-      `<option value="${esc(m.id)}" title="${esc(m.note || "")}">${esc(m.name)}</option>`).join("")}</optgroup>`).join("");
+      `<option value="${esc(m.id)}" title="${esc(m.problem || m.note || "")}">${m.problem ? "⚠ " : ""}${esc(m.name)}</option>`).join("")}</optgroup>`).join("");
     const saved = loadJson(AI_MODEL_KEY, null);
-    sel.value = (ai.cfg.models || []).some((m) => m.id === saved) ? saved : ai.cfg.default || "";
+    sel.value = (ai.cfg.models || []).some((m) => m.id === saved && !m.problem) ? saved : ai.cfg.default || "";
     const off = !ai.cfg.enabled;
     $("pf-ai-off").hidden = !off;
     $("pf-ai-off").textContent = ai.cfg.error ? `Không tải được trợ lý: ${ai.cfg.error}` :
@@ -1800,13 +2009,15 @@
 
   function aiMessageHtml(m) {
     if (m.role === "user") return `<div class="pf-ai-msg user">${esc(m.content)}</div>`;
-    if (m.status === "error") return `<div class="pf-ai-msg bot error"><b>Lỗi:</b> ${esc(m.error || "Có lỗi khi gọi mô hình")}</div>`;
+    if (m.status === "error") return `<div class="pf-ai-msg bot error"><b>Lỗi:</b> ${esc(m.error || "Có lỗi khi gọi mô hình")}
+      <button type="button" data-ai-retry="${m.id}" title="Gửi lại đúng câu hỏi này">Thử lại</button></div>`;
     const running = m.status === "running";
     const body = m.content ? AssistantCore.markdown(m.content) : '<p class="muted">Đang soạn…</p>';
     const unv = m.unverified || [];
     const meta = running ? '<div class="pf-ai-meta"><span class="pf-ai-typing">AI đang viết</span></div>' :
       `<div class="pf-ai-meta"><span class="pf-ai-tag">AI soạn</span><span>Bản nháp${m.model_name ? " · " + esc(m.model_name) : ""}</span>
         <button type="button" data-ai-copy="${m.id}"${unv.length ? ' disabled title="Có số chưa kiểm chứng: kiểm tra trước khi dùng"' : ' title="Chép câu trả lời"'}>Sao chép</button></div>
+        ${m.note ? `<p class="pf-ai-warn">${esc(m.note)}</p>` : ""}
         ${unv.length ? `<p class="pf-ai-warn">Số không có trong dữ liệu đã gửi (tô vàng): ${unv.map(esc).join(", ")}. Kiểm tra lại trước khi dùng.</p>` : ""}`;
     return `<div class="pf-ai-msg bot" data-mid="${m.id}"><div class="pf-ai-body">${body}</div>${meta}</div>`;
   }
@@ -1814,7 +2025,8 @@
   function renderAiLog() {
     const log = $("pf-ai-log");
     const c = ai.chat;
-    log.innerHTML = !c ? "" :
+    log.innerHTML = !c ? `<p class="muted pf-ai-empty">AI nhận tỷ trọng, lãi/lỗ %, tín hiệu, beta, sức mạnh giá và cảnh báo của phạm vi đang chọn.
+        Không nhận số tiền, khối lượng, giá vốn, ghi chú.</p>` :
       (c.context ? `<details class="pf-ai-ctx"><summary>Dữ liệu đã gửi cho AI</summary><pre>${esc(c.context)}</pre></details>` : "") +
       c.messages.map(aiMessageHtml).join("");
     if (c) for (const m of c.messages) if (m.unverified && m.unverified.length) markNumbers(log.querySelector(`[data-mid="${m.id}"] .pf-ai-body`), m.unverified);
@@ -1967,6 +2179,13 @@
       }
     });
     $("pf-ai-log").addEventListener("click", async (e) => {
+      const again = e.target.closest("[data-ai-retry]");
+      if (again && ai.chat) { // câu hỏi là tin của người dùng đứng ngay trước tin lỗi
+        const i = ai.chat.messages.findIndex((x) => String(x.id) === again.dataset.aiRetry);
+        const q = ai.chat.messages.slice(0, i).reverse().find((x) => x.role === "user");
+        if (q) askAi(q.content);
+        return;
+      }
       const b = e.target.closest("[data-ai-copy]");
       if (!b || b.disabled) return;
       const m = ai.chat && ai.chat.messages.find((x) => String(x.id) === b.dataset.aiCopy);
@@ -2109,5 +2328,6 @@
   readHash();
   bind();
   bindAi();
+  bindImport();
   start().catch(fail);
 })();

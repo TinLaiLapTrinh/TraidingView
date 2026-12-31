@@ -11,7 +11,7 @@ paths:
 
 - Không có module hay bundler: mỗi file là một `<script>`, dùng biến toàn cục, **thứ tự thẻ quyết định**.
 - Mọi trang: `common.js` → `realtime.js` → block `scripts` của trang.
-- `symbol.html`: lightweight-charts → `indicators/core.js` → các chỉ báo → `indicators/groups.js` → `chart-tabs.js` → `chart-indicators.js` → `chart-drawings.js` → `chart-cell.js` → `chart-layout.js` → `chart-groups.js` → `history-chart.js` → `symbol.js`.
+- `symbol.html`: lightweight-charts → `indicators/core.js` → các chỉ báo → `indicators/groups.js` → `chart-tabs.js` → `chart-indicators.js` → `chart-drawings.js` → `chart-background.js` → `chart-cell.js` → `chart-layout.js` → `chart-groups.js` → `history-chart.js` → `symbol.js`.
 - Server truyền cấu hình qua `window.REALTIME` (mọi trang) và `window.APP` (bảng giá, chi tiết mã).
 - Code của trang nằm trong IIFE, không tạo thêm biến toàn cục.
 
@@ -19,15 +19,16 @@ paths:
 
 - `common.js`: `esc`, `isNum`, `fmt`, `changeClass`, `api`, `showError`, `debounce`.
 - `realtime.js`: `Realtime`, `flashCell`.
-- `filter.js` và `groups.js` tự định nghĩa `esc`/`fmt` riêng (code cũ). File mới thì dùng bản chung.
+- `filter.js` tự định nghĩa `esc`/`fmt` riêng (code cũ). File mới thì dùng bản chung.
 
 ## Quy ước
 
 - Chuỗi đưa vào `innerHTML` phải qua `esc()`. Ticker trong URL phải qua `encodeURIComponent`.
+- Không đặt class, id bắt đầu bằng `ad-`, `ads-`, `banner-`, `sponsor-`: tiện ích chặn quảng cáo ẩn mất (trang Quản trị từng trống trơn, nay dùng `qt-`).
 - Gọi API bất đồng bộ: dùng biến `seq` để bỏ kết quả của yêu cầu cũ.
 - Tự làm mới hoặc giữ luồng thì kiểm tra `document.hidden`. Hiệu ứng chuyển động phải tôn trọng `prefers-reduced-motion`.
 - Số, ngày hiển thị kiểu `vi-VN`. Màu tăng/giảm/trần/sàn dùng class `up`, `down`, `flat`, `ceil`, `floor` và biến CSS ở `:root` trong `style.css`.
-- Đổi cấu trúc dữ liệu lưu trong localStorage thì đổi khóa hoặc đọc được bản cũ. Khóa đang dùng: `stockboard.indicators.v3`, `stockboard.priceScale`, `stockboard.rrg`, `stockboard.drawTools`, `stockboard.tabs.v1` (gồm cả cách chia ô của từng tab; `stockboard.layout.v1` là bản cũ, chỉ đọc để chuyển sang), `stockboard.views` (sessionStorage), `stockboard.infoPanel`, `stockboard.chartFull`, `stockboard.newsPanel` (bộ lọc mục Tin tức), `stockboard.drawings.v1.<mã>` (trang Lãi suất: `stockboard.drawings.v1@laisuat.<key>`). Chỉ báo và hình vẽ của đồ thị khác đồ thị đầu tiên có `@<id>` sau tên khóa: luôn ghép khóa bằng `ChartTabs.tabKey`.
+- Đổi cấu trúc dữ liệu lưu trong localStorage thì đổi khóa hoặc đọc được bản cũ. Khóa đang dùng: `stockboard.indicators.v3`, `stockboard.priceScale`, `stockboard.rrg`, `stockboard.drawTools`, `stockboard.tabs.v1` (gồm cả cách chia ô của từng tab; `stockboard.layout.v1` là bản cũ, chỉ đọc để chuyển sang), `stockboard.views` (sessionStorage), `stockboard.infoPanel`, `stockboard.chartFull`, `stockboard.newsPanel` (bộ lọc mục Tin tức), `stockboard.chartBg` (màu nền, lưới biểu đồ, riêng cho giao diện tối và sáng), `stockboard.drawings.v1.<mã>` (trang Lãi suất: `stockboard.drawings.v1@laisuat.<key>`). Chỉ báo và hình vẽ của đồ thị khác đồ thị đầu tiên có `@<id>` sau tên khóa: luôn ghép khóa bằng `ChartTabs.tabKey`.
 
 ## Biểu đồ nến
 
@@ -54,6 +55,8 @@ paths:
 - `compute` là hàm thuần, không đụng DOM (Node chạy test được). Mảng trả về dài bằng số nến, ô thiếu là `null`, giá trị đặt tại phiên tính. Dịch tới/lùi khai báo bằng `offset` của plot.
 - Đường mới phải có câu giải thích khi rê chuột: khai báo `note(p, ahead)` ở plot, hoặc `name` + `note` ở từng hình trong plot `draw`. Thiếu thì hiện `desc` của chỉ báo.
 - Thêm chỉ báo: tạo file → thêm `<script>` vào `symbol.html` → thêm tên vào `ALL` và viết test trong `tests/js/indicators.test.js`.
+- Trên web chỉ có một chỉ báo Ichimoku (31/12/2026): `ichimoku-forecast`; `ichimoku` có `mergedInto`, chỉ để tính. Phần vẽ mới thuộc dự phóng phải khai trong `forecastPlots` (tham số: `forecastParams`): chỉ vẽ khi `inst.project`, mà cờ này chỉ nút Dự phóng (`turn`) bật được.
+- Chỉ báo mới phải có mục `show.<id>` trong `CATALOG` của `permissions.py` để admin tắt riêng từng tài khoản (pytest báo nếu thiếu).
 - Ichimoku dự phóng có hai bản: `indicators/ichimoku-forecast.js` (web) và `ichimoku_forecast/mo_phong_backtest.py` (backtest). Sửa công thức dự phóng, mức cản của mây (`RESIST`), tầm dự báo (web: tham số `ahead`, mặc định 10; Python: `H`), khoảng cách vùng đích (web: `reachOf`; Python: `AWAY`, `FAR`), kịch bản giá (`OTHER`, `PULL`, `MOST`, `BLEND`, `ROWS`, `CROWDED`, `BAND_N`, `BAND_K`; các mốc đích), Kijun và mây mỏng đa khung, khe mây hay trendline thì sửa cả hai; bảng `TRUST` và số đo trong phụ lục của tài liệu công thức phải đo lại.
 - Khối lượng và 5 nhóm chỉ báo cũng có hai bản: `indicators/groups.js` (web) và `ITEMS`, `GROUPS` trong `mo_phong_backtest.py`. Sửa thì sửa cả hai, pytest sẽ báo nếu lệch. `js/groups.js` là trang Nhóm ngành, không liên quan.
 - Tắt một nhóm thì biểu đồ phải về như trước khi bật: chỉ báo người dùng tự thêm (`lent`) được trả lại, không bị gỡ.

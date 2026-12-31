@@ -38,7 +38,11 @@ STATUS_HINTS = {
 
 
 class LlmError(Exception):
-    """Gọi mô hình thất bại. Lời báo đã là tiếng Việt, hiện thẳng cho người dùng."""
+    """Gọi mô hình thất bại. Lời báo đã là tiếng Việt, hiện thẳng cho người dùng. status: mã HTTP nếu máy chủ của mô hình có trả lời."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 def _sse_data(lines):
@@ -133,7 +137,8 @@ class _Client:
             hint = STATUS_HINTS.get(resp.status_code)
             detail = _error_text(resp)
             resp.close()
-            raise LlmError(f"{self.name} báo lỗi {resp.status_code}" + (f" ({hint})" if hint else "") + (f": {detail}" if detail else ""))
+            raise LlmError(f"{self.name} báo lỗi {resp.status_code}" + (f" ({hint})" if hint else "") + (f": {detail}" if detail else ""),
+                           resp.status_code)
         return resp
 
     def _lines(self, resp):

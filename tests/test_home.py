@@ -533,7 +533,9 @@ def test_board_page_sorts_filters_and_pages():
     assert [r["symbol"] for r in asc["items"]] == ["ACB", "VCB", "BID"]
     row = desc["items"][1]
     assert row == {"ticker": "HOSE:ACB", "symbol": "ACB", "description": "ACB", "exchange": "HOSE", "price": 10000.0,
-                   "change_pct": 1.0, "change": 100.0, "volume": 1e6, "market_cap": 3e12, "group": "Ngân hàng", "currency": "VND"}
+                   "change_pct": 1.0, "change": 100.0, "volume": 1e6, "market_cap": 3e12, "group": "Ngân hàng", "currency": "VND",
+                   # các cột bảng điện; chưa khớp hoặc nguồn thiếu thì None
+                   "value": stocks[0]["match"], "ref": 9900.0, "ceiling": None, "floor": None, "high": None, "low": None}
     found = home.board_page(stocks, "change_pct", "desc", 1, 10, query=" c ")
     assert found["total"] == 2 and [r["symbol"] for r in found["items"]] == ["ACB", "VCB"]  # chữ gõ nằm trong mã
     page2 = home.board_page(stocks, "symbol", "asc", 2, 2)

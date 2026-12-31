@@ -6,6 +6,8 @@
  * - Quyền từng người: bản nháp st.draft là các ô đang tích; Lưu gửi cả danh sách ({set}, with_needs false) để lưu đúng như đang
  *   thấy. Tích một trang thì tự tích kèm nhóm API trang đó cần (needs của danh mục); bỏ tích thì không tự bỏ, vì trang khác có
  *   thể cần. Tài khoản chưa được cấp gì (chờ duyệt, bị từ chối): bản nháp bắt đầu từ các mục cấp sẵn, nút Duyệt cấp đúng bản nháp.
+ *   Khung "Hiển thị trên biểu đồ" (người dùng yêu cầu 31/12/2026) khác các khung kia: ai cũng có sẵn, bỏ tích là tắt chỉ báo hay
+ *   chức năng dự phóng đó của riêng người này; có nút bật hết, tắt hết riêng.
  * - Chức năng & quyền: công tắc chung từng mục, gửi ngay khi gạt; lỗi thì gạt lại như cũ.
  * - Token AI: /api/admin/usage theo 7, 30, 90 ngày.
  * Chữ từ server (tên, email, ghi chú) luôn qua esc() trước khi vào innerHTML. 401 (hết phiên) do js/settings-sync.js chuyển về
@@ -13,14 +15,14 @@
 (function () {
   "use strict";
 
-  const app = document.getElementById("ad-app");
+  const app = document.getElementById("qt-app");
   if (!app) return;
   const ME = Number(app.dataset.me);
   const AI_DEFAULT = Number(app.dataset.aiLimit);
   const $ = (sel, el = document) => el.querySelector(sel);
   const TABS = { users: "tai-khoan", catalog: "chuc-nang", usage: "token-ai" }; // tab <-> #hash: tải lại trang vẫn ở tab đó
   const STATUS_ORDER = ["pending", "active", "disabled", "denied"];
-  const KINDS = ["page", "api", "indicator"];
+  const KINDS = ["page", "api", "indicator", "show"];
   const FRESH = new Set(["pending", "denied"]); // chưa được cấp gì: bản nháp quyền bắt đầu từ các mục cấp sẵn
   const FLASH_MS = 3500;
   const wide = window.matchMedia("(min-width: 1100px)"); // khớp admin.css: từ đây bảng chi tiết đứng cạnh danh sách
@@ -80,7 +82,7 @@
   }
 
   function flash(text) {
-    const el = $("#ad-flash");
+    const el = $("#qt-flash");
     el.textContent = text;
     el.hidden = false;
     clearTimeout(flashTimer);
@@ -102,14 +104,14 @@
 
   /* Hộp xác nhận (thẻ <dialog> trong admin.html). Trả {note} khi đồng ý, null khi hủy. Việc nguy hiểm: con trỏ đặt sẵn ở Hủy. */
   function confirmBox({ title, text, ok = "Đồng ý", danger = false, note = false }) {
-    const dlg = $("#ad-confirm");
-    const okBtn = $("#ad-confirm-ok");
-    const input = $("#ad-confirm-note");
-    $("#ad-confirm-title").textContent = title;
-    $("#ad-confirm-text").textContent = text;
+    const dlg = $("#qt-confirm");
+    const okBtn = $("#qt-confirm-ok");
+    const input = $("#qt-confirm-note");
+    $("#qt-confirm-title").textContent = title;
+    $("#qt-confirm-text").textContent = text;
     okBtn.textContent = ok;
     okBtn.classList.toggle("btn-danger", danger);
-    $("#ad-confirm-note-wrap").hidden = !note;
+    $("#qt-confirm-note-wrap").hidden = !note;
     input.value = "";
     dlg.returnValue = "";
     dlg.showModal();
@@ -119,17 +121,17 @@
     });
   }
   // Enter trong ô lý do: form gửi bằng nút đầu tiên (Hủy), nên tự đóng với "ok"
-  $("#ad-confirm-note").addEventListener("keydown", (e) => {
+  $("#qt-confirm-note").addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      $("#ad-confirm").close("ok");
+      $("#qt-confirm").close("ok");
     }
   });
 
   /* ---------- Tab ---------- */
   function setTab(name, remember = true) {
     st.tab = name;
-    for (const btn of document.querySelectorAll(".ad-tabs [role=tab]")) {
+    for (const btn of document.querySelectorAll(".qt-tabs [role=tab]")) {
       const on = btn.dataset.tab === name;
       btn.classList.toggle("active", on);
       btn.setAttribute("aria-selected", String(on));
@@ -143,7 +145,7 @@
     else if (st.selected) loadDetail(st.selected); // công tắc chung có thể vừa đổi ở tab kia
   }
 
-  const tabList = $(".ad-tabs");
+  const tabList = $(".qt-tabs");
   tabList.addEventListener("click", (e) => {
     const btn = e.target.closest("[role=tab]");
     if (btn && btn.dataset.tab !== st.tab) setTab(btn.dataset.tab);
@@ -175,9 +177,9 @@
   function renderStatus() {
     const total = Object.values(st.counts).reduce((a, b) => a + b, 0);
     const chips = [...STATUS_ORDER.map((s) => [s, st.statuses[s] || s, st.counts[s] || 0]), ["all", "Tất cả", total]];
-    $("#ad-status").innerHTML = chips.map(([key, label, n]) => {
+    $("#qt-status").innerHTML = chips.map(([key, label, n]) => {
       const on = st.filter === key;
-      return `<button type="button" class="chip${on ? " active" : ""}" data-filter="${key}" aria-pressed="${on}">${esc(label)}<span class="ad-chip-n">${n}</span></button>`;
+      return `<button type="button" class="chip${on ? " active" : ""}" data-filter="${key}" aria-pressed="${on}">${esc(label)}<span class="qt-chip-n">${n}</span></button>`;
     }).join("");
   }
 
@@ -187,12 +189,12 @@
       && (!q || fold(`${u.email} ${u.name || ""}`).includes(q)));
   }
 
-  const statusBadge = (u) => `<span class="ad-badge st-${esc(u.status)}">${esc(u.status_name || u.status)}</span>`;
+  const statusBadge = (u) => `<span class="qt-badge st-${esc(u.status)}">${esc(u.status_name || u.status)}</span>`;
 
   function whoCell(u) {
-    const role = u.role === "admin" ? '<span class="ad-tag accent">Quản trị viên</span>' : "";
-    return `<span class="ad-who"><span class="ad-avatar" aria-hidden="true">${esc(initial(u))}</span><span class="ad-who-text">`
-      + `<span class="ad-who-name"><b>${esc(u.name || u.email)}</b>${role}</span>${u.name ? `<small class="muted">${esc(u.email)}</small>` : ""}</span></span>`;
+    const role = u.role === "admin" ? '<span class="qt-tag accent">Quản trị viên</span>' : "";
+    return `<span class="qt-who"><span class="qt-avatar" aria-hidden="true">${esc(initial(u))}</span><span class="qt-who-text">`
+      + `<span class="qt-who-name"><b>${esc(u.name || u.email)}</b>${role}</span>${u.name ? `<small class="muted">${esc(u.email)}</small>` : ""}</span></span>`;
   }
 
   function tokenCell(u) {
@@ -205,22 +207,22 @@
   function userRow(u) {
     const on = u.id === st.selected;
     const quick = u.status === "pending"
-      ? `<span class="ad-quick"><button type="button" class="btn-primary" data-act="quick-approve" data-id="${u.id}" title="Duyệt và cấp các mục cấp sẵn khi duyệt">Duyệt</button>`
+      ? `<span class="qt-quick"><button type="button" class="btn-primary" data-act="quick-approve" data-id="${u.id}" title="Duyệt và cấp các mục cấp sẵn khi duyệt">Duyệt</button>`
         + `<button type="button" data-act="quick-deny" data-id="${u.id}">Từ chối</button></span>`
       : "";
     return `<tr data-id="${u.id}" tabindex="0"${on ? ' class="selected" aria-current="true"' : ""}>`
       + `<td>${whoCell(u)}</td><td>${statusBadge(u)}</td><td>${when(u.created_at)}</td>`
       + `<td>${u.last_login_at ? when(u.last_login_at) : '<span class="muted">Chưa</span>'}</td>`
-      + `<td class="num">${tokenCell(u)}</td><td class="ad-quick-cell">${quick}</td></tr>`;
+      + `<td class="num">${tokenCell(u)}</td><td class="qt-quick-cell">${quick}</td></tr>`;
   }
 
   function renderUsers() {
     const list = visibleUsers();
-    const body = $("#ad-user-rows");
+    const body = $("#qt-user-rows");
     if (!list.length) {
       const why = !st.users.length ? "Chưa có tài khoản nào."
         : st.filter === "pending" && !st.q ? "Không có tài khoản nào chờ duyệt." : "Không có tài khoản nào khớp bộ lọc.";
-      body.innerHTML = `<tr class="ad-empty"><td colspan="6" class="empty">${why}</td></tr>`;
+      body.innerHTML = `<tr class="qt-empty"><td colspan="6" class="empty">${why}</td></tr>`;
       return;
     }
     body.innerHTML = list.map(userRow).join("");
@@ -230,7 +232,7 @@
   function renderPending() {
     const n = st.counts.pending || 0;
     const label = `${n} tài khoản chờ duyệt`;
-    const count = $("#ad-pending-count");
+    const count = $("#qt-pending-count");
     count.textContent = n;
     count.title = label;
     count.hidden = !n;
@@ -250,7 +252,7 @@
   }
 
   function markSelected() {
-    for (const tr of document.querySelectorAll("#ad-user-rows tr[data-id]")) {
+    for (const tr of document.querySelectorAll("#qt-user-rows tr[data-id]")) {
       const on = Number(tr.dataset.id) === st.selected;
       tr.classList.toggle("selected", on);
       if (on) tr.setAttribute("aria-current", "true");
@@ -263,19 +265,19 @@
     if (st.selected === id) await loadDetail(id);
   }
 
-  $("#ad-status").addEventListener("click", (e) => {
+  $("#qt-status").addEventListener("click", (e) => {
     const chip = e.target.closest("[data-filter]");
     if (!chip) return;
     st.filter = chip.dataset.filter;
     renderStatus();
     renderUsers();
   });
-  $("#ad-search").addEventListener("input", (e) => {
+  $("#qt-search").addEventListener("input", (e) => {
     st.q = e.target.value;
     renderUsers();
   });
 
-  const rows = $("#ad-user-rows");
+  const rows = $("#qt-user-rows");
   rows.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-act]");
     if (btn) return rowAction(btn);
@@ -309,10 +311,10 @@
 
   async function loadDetail(id) {
     const mine = ++detailSeq;
-    const box = $("#ad-detail");
-    if (!st.detail || st.detail.user.id !== id) box.innerHTML = '<p class="muted ad-loading">Đang tải…</p>';
+    const box = $("#qt-detail");
+    if (!st.detail || st.detail.user.id !== id) box.innerHTML = '<p class="muted qt-loading">Đang tải…</p>';
     box.hidden = false;
-    $("#ad-users").classList.add("open");
+    $("#qt-users").classList.add("open");
     box.setAttribute("aria-busy", "true");
     try {
       const data = await api(`admin/users/${id}`);
@@ -335,10 +337,10 @@
     st.selected = null;
     st.detail = null;
     st.draft = null;
-    const box = $("#ad-detail");
+    const box = $("#qt-detail");
     box.hidden = true;
     box.innerHTML = "";
-    $("#ad-users").classList.remove("open");
+    $("#qt-users").classList.remove("open");
     markSelected();
   }
 
@@ -356,18 +358,18 @@
     const u = d.user;
     const self = u.id === ME;
     const ways = [u.password ? "mật khẩu" : "", u.google ? "Google" : ""].filter(Boolean).join(", ");
-    $("#ad-detail").innerHTML = `
-      <header class="ad-dhead">
-        <span class="ad-avatar lg" aria-hidden="true">${esc(initial(u))}</span>
-        <div class="ad-dname">
+    $("#qt-detail").innerHTML = `
+      <header class="qt-dhead">
+        <span class="qt-avatar lg" aria-hidden="true">${esc(initial(u))}</span>
+        <div class="qt-dname">
           <h2>${esc(u.name || u.email)}</h2>
-          ${u.name ? `<div class="muted ad-email">${esc(u.email)}</div>` : ""}
-          <div class="ad-tags">${statusBadge(u)}<span class="ad-tag${u.role === "admin" ? " accent" : ""}">${esc(u.role_name)}</span>
+          ${u.name ? `<div class="muted qt-email">${esc(u.email)}</div>` : ""}
+          <div class="qt-tags">${statusBadge(u)}<span class="qt-tag${u.role === "admin" ? " accent" : ""}">${esc(u.role_name)}</span>
             <span class="muted">${ways ? `Đăng nhập bằng ${esc(ways)}` : "Chưa có cách đăng nhập"}</span></div>
         </div>
-        <button type="button" class="ad-x" data-act="close" aria-label="Đóng chi tiết" title="Đóng">×</button>
+        <button type="button" class="qt-x" data-act="close" aria-label="Đóng chi tiết" title="Đóng">×</button>
       </header>
-      ${self ? '<p class="ad-hint">Tài khoản của bạn: không tự khóa, tự xóa hay tự bỏ quyền quản trị được.</p>' : ""}
+      ${self ? '<p class="qt-hint">Tài khoản của bạn: không tự khóa, tự xóa hay tự bỏ quyền quản trị được.</p>' : ""}
       ${statusPart(u, self)}
       ${u.role === "admin" ? adminPerms() : permPart()}
       ${infoPart(u, self)}
@@ -379,29 +381,29 @@
 
   function statusPart(u, self) {
     const decided = u.approved_at ? ` · ${u.status === "denied" ? "Từ chối" : "Duyệt"} ${when(u.approved_at)}` : "";
-    const dates = `<p class="muted ad-small">Đăng ký ${when(u.created_at)}${decided} · Đăng nhập gần nhất ${u.last_login_at ? when(u.last_login_at) : "chưa có"}</p>`;
-    const note = u.note ? `<p class="ad-small"><span class="muted">Ghi chú:</span> ${esc(u.note)}</p>` : "";
+    const dates = `<p class="muted qt-small">Đăng ký ${when(u.created_at)}${decided} · Đăng nhập gần nhất ${u.last_login_at ? when(u.last_login_at) : "chưa có"}</p>`;
+    const note = u.note ? `<p class="qt-small"><span class="muted">Ghi chú:</span> ${esc(u.note)}</p>` : "";
     let act = "";
     if (!self) {
-      if (u.status === "pending") act = '<p class="ad-hint">Tài khoản đang chờ duyệt: tích các mục người này được dùng ở dưới rồi bấm <b>Duyệt tài khoản</b>.</p>';
-      else if (u.status === "denied") act = '<p class="ad-hint">Tài khoản đã bị từ chối. Muốn cho dùng thì tích quyền ở dưới rồi bấm <b>Duyệt tài khoản</b>.</p>';
-      else if (u.status === "active") act = '<div class="ad-row"><button type="button" class="ad-btn-danger" data-act="disable">Khóa tài khoản</button></div>';
-      else if (u.status === "disabled") act = '<div class="ad-row"><button type="button" class="btn-primary" data-act="enable">Mở khóa</button><span class="muted ad-small">Đăng nhập lại được, giữ các quyền cũ.</span></div>';
+      if (u.status === "pending") act = '<p class="qt-hint">Tài khoản đang chờ duyệt: tích các mục người này được dùng ở dưới rồi bấm <b>Duyệt tài khoản</b>.</p>';
+      else if (u.status === "denied") act = '<p class="qt-hint">Tài khoản đã bị từ chối. Muốn cho dùng thì tích quyền ở dưới rồi bấm <b>Duyệt tài khoản</b>.</p>';
+      else if (u.status === "active") act = '<div class="qt-row"><button type="button" class="qt-btn-danger" data-act="disable">Khóa tài khoản</button></div>';
+      else if (u.status === "disabled") act = '<div class="qt-row"><button type="button" class="btn-primary" data-act="enable">Mở khóa</button><span class="muted qt-small">Đăng nhập lại được, giữ các quyền cũ.</span></div>';
     }
     return dates + note + act;
   }
 
-  const adminPerms = () => '<section class="ad-sec"><h3>Quyền truy cập</h3><p class="muted ad-small">Quản trị viên dùng được mọi chức năng, mọi API và trang Quản trị.</p></section>';
+  const adminPerms = () => '<section class="qt-sec"><h3>Quyền truy cập</h3><p class="muted qt-small">Quản trị viên dùng được mọi chức năng, mọi API và trang Quản trị.</p></section>';
 
   function permItem(it) {
     const tags = [];
-    if (!it.grantable) tags.push('<span class="ad-tag">Chỉ quản trị viên</span>');
-    if (!it.enabled && it.grantable) tags.push('<span class="ad-tag warn" title="Công tắc chung đang tắt (tab Chức năng &amp; quyền): có cấp thì người dùng vẫn chưa dùng được">Đang tắt chung</span>');
-    if (it.core) tags.push('<span class="ad-tag">Lõi</span>');
+    if (!it.grantable) tags.push('<span class="qt-tag">Chỉ quản trị viên</span>');
+    if (!it.enabled && it.grantable) tags.push('<span class="qt-tag warn" title="Công tắc chung đang tắt (tab Chức năng &amp; quyền): có cấp thì người dùng vẫn chưa dùng được">Đang tắt chung</span>');
+    if (it.core) tags.push('<span class="qt-tag">Lõi</span>');
     const title = [it.key, it.note].filter(Boolean).join(" · ");
     const on = it.grantable && st.draft.has(it.key);
-    return `<label class="ad-perm${it.grantable ? "" : " locked"}" title="${esc(title)}"><input type="checkbox" data-key="${esc(it.key)}"${on ? " checked" : ""}${it.grantable ? "" : " disabled"}>`
-      + `<span class="ad-perm-text">${esc(it.label)}${tags.join("")}</span></label>`;
+    return `<label class="qt-perm${it.grantable ? "" : " locked"}" title="${esc(title)}"><input type="checkbox" data-key="${esc(it.key)}"${on ? " checked" : ""}${it.grantable ? "" : " disabled"}>`
+      + `<span class="qt-perm-text">${esc(it.label)}${tags.join("")}</span></label>`;
   }
 
   function permPart() {
@@ -411,26 +413,28 @@
     const groups = KINDS.map((kind) => {
       const list = items.filter((it) => it.kind === kind);
       if (!list.length) return "";
-      return `<fieldset class="ad-perm-group"><legend>${esc(list[0].section)}</legend><div class="ad-perm-grid">${list.map(permItem).join("")}</div></fieldset>`;
+      const tools = kind !== "show" ? "" : `<p class="muted qt-small qt-show-note">Ai cũng có sẵn; bỏ tích thì mục đó mất khỏi biểu đồ của riêng người này.
+        <button type="button" class="qt-link" data-act="show-all">Bật hết</button><button type="button" class="qt-link" data-act="show-none">Tắt hết</button></p>`;
+      return `<fieldset class="qt-perm-group kind-${kind}"><legend>${esc(list[0].section)}</legend>${tools}<div class="qt-perm-grid">${list.map(permItem).join("")}</div></fieldset>`;
     }).join("");
     const foot = fresh
-      ? `<button type="button" class="btn-primary" data-act="approve">Duyệt tài khoản</button>${status === "pending" ? '<button type="button" class="ad-btn-danger" data-act="deny">Từ chối</button>' : ""}`
+      ? `<button type="button" class="btn-primary" data-act="approve">Duyệt tài khoản</button>${status === "pending" ? '<button type="button" class="qt-btn-danger" data-act="deny">Từ chối</button>' : ""}`
       : '<button type="button" class="btn-primary" data-act="perm-save" disabled>Lưu quyền</button><button type="button" data-act="perm-reset" disabled>Hoàn tác</button>';
-    return `<section class="ad-sec" aria-labelledby="ad-perm-h">
-      <div class="ad-sec-head"><h3 id="ad-perm-h">${fresh ? "Quyền sẽ cấp khi duyệt" : "Quyền truy cập"}</h3>
-        <span class="ad-sec-tools"><button type="button" class="ad-link" data-act="perm-default">Theo mặc định</button><button type="button" class="ad-link" data-act="perm-all">Chọn hết</button><button type="button" class="ad-link" data-act="perm-none">Bỏ hết</button></span></div>
-      <p class="muted ad-small">Tích mục người này được dùng. Tích một trang thì nhóm API trang đó cần được tích kèm. Quyền có hiệu lực ngay; người dùng tải lại trang là thấy.</p>
+    return `<section class="qt-sec" aria-labelledby="qt-perm-h">
+      <div class="qt-sec-head"><h3 id="qt-perm-h">${fresh ? "Quyền sẽ cấp khi duyệt" : "Quyền truy cập"}</h3>
+        <span class="qt-sec-tools"><button type="button" class="qt-link" data-act="perm-default">Theo mặc định</button><button type="button" class="qt-link" data-act="perm-all">Chọn hết</button><button type="button" class="qt-link" data-act="perm-none">Bỏ hết</button></span></div>
+      <p class="muted qt-small">Tích mục người này được dùng. Tích một trang thì nhóm API trang đó cần được tích kèm. Quyền có hiệu lực ngay; người dùng tải lại trang là thấy.</p>
       ${groups}
-      <p class="ad-small ad-auto" id="ad-perm-auto" aria-live="polite" hidden></p>
-      <div class="ad-warn" id="ad-perm-warn" hidden></div>
-      <div class="ad-row">${foot}<span class="muted ad-small" id="ad-perm-state" aria-live="polite"></span></div>
+      <p class="qt-small qt-auto" id="qt-perm-auto" aria-live="polite" hidden></p>
+      <div class="qt-warn" id="qt-perm-warn" hidden></div>
+      <div class="qt-row">${foot}<span class="muted qt-small" id="qt-perm-state" aria-live="polite"></span></div>
     </section>`;
   }
 
   /* Trạng thái phần quyền: cảnh báo trang thiếu nhóm API, nút Lưu / Hoàn tác chỉ bật khi có thay đổi. */
   function updatePermState() {
-    const box = $("#ad-detail");
-    if (!st.detail || st.detail.user.role === "admin" || !$("#ad-perm-state", box)) return;
+    const box = $("#qt-detail");
+    if (!st.detail || st.detail.user.role === "admin" || !$("#qt-perm-state", box)) return;
     const byKey = new Map(st.detail.catalog.map((it) => [it.key, it]));
     const warn = [];
     for (const it of st.detail.catalog) {
@@ -438,7 +442,7 @@
       const miss = (it.needs || []).filter((k) => !st.draft.has(k)).map((k) => esc((byKey.get(k) || { label: k }).label));
       if (miss.length) warn.push(`Trang <b>${esc(it.label)}</b> cần nhóm API ${miss.join(", ")}: chưa tích thì trang mở ra không có dữ liệu.`);
     }
-    const w = $("#ad-perm-warn", box);
+    const w = $("#qt-perm-warn", box);
     w.innerHTML = warn.join("<br>");
     w.hidden = !warn.length;
     const fresh = freshAccount();
@@ -448,25 +452,25 @@
       const b = $(`[data-act="${act}"]`, box);
       if (b) b.disabled = !changed;
     }
-    $("#ad-perm-state", box).textContent = fresh ? `Sẽ cấp ${st.draft.size} mục`
+    $("#qt-perm-state", box).textContent = fresh ? `Sẽ cấp ${st.draft.size} mục`
       : changed ? "Có thay đổi chưa lưu" : `Đang có ${base.size} mục`;
   }
 
   function syncChecks() {
-    for (const box of document.querySelectorAll("#ad-detail input[data-key]")) box.checked = st.draft.has(box.dataset.key);
+    for (const box of document.querySelectorAll("#qt-detail input[data-key]")) box.checked = st.draft.has(box.dataset.key);
   }
 
   function setDraft(keys) {
     st.draft = keys;
     syncChecks();
-    $("#ad-perm-auto").hidden = true;
+    $("#qt-perm-auto").hidden = true;
     updatePermState();
   }
 
   function togglePerm(input) {
     const key = input.dataset.key;
     const items = st.detail.catalog;
-    const auto = $("#ad-perm-auto");
+    const auto = $("#qt-perm-auto");
     auto.hidden = true;
     if (!input.checked) {
       st.draft.delete(key);
@@ -489,19 +493,19 @@
     const mode = lim == null ? "default" : lim === 0 ? "off" : "custom";
     const opt = (value, text) => `<option value="${value}"${mode === value ? " selected" : ""}>${text}</option>`;
     const ai = u.role === "admin"
-      ? '<div class="ad-field"><span>Hạn mức trợ lý AI mỗi ngày</span><p class="ad-static">Không giới hạn (quản trị viên)</p></div>'
-      : `<div class="ad-field"><label for="ad-ai-mode">Hạn mức trợ lý AI mỗi ngày</label>
-          <div class="ad-inline"><select id="ad-ai-mode" name="ai_mode">${opt("default", `Mặc định (${num(AI_DEFAULT)} token)`)}${opt("custom", "Tự đặt")}${opt("off", "Không cho dùng")}</select>
+      ? '<div class="qt-field"><span>Hạn mức trợ lý AI mỗi ngày</span><p class="qt-static">Không giới hạn (quản trị viên)</p></div>'
+      : `<div class="qt-field"><label for="qt-ai-mode">Hạn mức trợ lý AI mỗi ngày</label>
+          <div class="qt-inline"><select id="qt-ai-mode" name="ai_mode">${opt("default", `Mặc định (${num(AI_DEFAULT)} token)`)}${opt("custom", "Tự đặt")}${opt("off", "Không cho dùng")}</select>
           <input name="ai_limit" aria-label="Số token mỗi ngày" inputmode="numeric" data-num="int" placeholder="Số token" autocomplete="off" value="${mode === "custom" ? vnNum.input(lim) : ""}"${mode === "custom" ? "" : " hidden"}></div>
           <small class="muted">Hôm nay đã dùng ${num((u.ai || {}).used)} token.</small></div>`;
     const role = (value, text) => `<option value="${value}"${u.role === value ? " selected" : ""}>${text}</option>`;
-    return `<section class="ad-sec" aria-labelledby="ad-info-h"><h3 id="ad-info-h">Thông tin tài khoản</h3>
-      <form id="ad-info" class="ad-form" novalidate>
-        <label class="ad-field"><span>Họ tên</span><input name="name" maxlength="100" value="${esc(u.name || "")}" autocomplete="off"></label>
-        <label class="ad-field"><span>Vai trò</span><select name="role"${self ? " disabled" : ""}>${role("client", "Người dùng")}${role("admin", "Quản trị viên")}</select></label>
+    return `<section class="qt-sec" aria-labelledby="qt-info-h"><h3 id="qt-info-h">Thông tin tài khoản</h3>
+      <form id="qt-info" class="qt-form" novalidate>
+        <label class="qt-field"><span>Họ tên</span><input name="name" maxlength="100" value="${esc(u.name || "")}" autocomplete="off"></label>
+        <label class="qt-field"><span>Vai trò</span><select name="role"${self ? " disabled" : ""}>${role("client", "Người dùng")}${role("admin", "Quản trị viên")}</select></label>
         ${ai}
-        <label class="ad-field wide"><span>Ghi chú (chỉ quản trị viên thấy)</span><input name="note" maxlength="255" value="${esc(u.note || "")}" autocomplete="off"></label>
-        <div class="ad-row wide"><button type="submit" class="btn-primary">Lưu thông tin</button></div>
+        <label class="qt-field wide"><span>Ghi chú (chỉ quản trị viên thấy)</span><input name="note" maxlength="255" value="${esc(u.note || "")}" autocomplete="off"></label>
+        <div class="qt-row wide"><button type="submit" class="btn-primary">Lưu thông tin</button></div>
       </form></section>`;
   }
 
@@ -517,18 +521,18 @@
   function sessionPart(list, self) {
     const items = list.map((s) => `<li><b>${esc(device(s.user_agent))}</b><span class="muted">${s.ip ? `${esc(s.ip)} · ` : ""}dùng gần nhất ${when(s.last_used_at || s.created_at)}</span></li>`).join("");
     const button = !self && list.length ? '<button type="button" data-act="logout">Đăng xuất mọi nơi</button>' : "";
-    return `<section class="ad-sec" aria-labelledby="ad-ses-h"><div class="ad-sec-head"><h3 id="ad-ses-h">Phiên đăng nhập (${list.length})</h3>${button}</div>
-      ${items ? `<ul class="ad-sessions">${items}</ul>` : '<p class="muted ad-small">Không có phiên nào đang mở.</p>'}</section>`;
+    return `<section class="qt-sec" aria-labelledby="qt-ses-h"><div class="qt-sec-head"><h3 id="qt-ses-h">Phiên đăng nhập (${list.length})</h3>${button}</div>
+      ${items ? `<ul class="qt-sessions">${items}</ul>` : '<p class="muted qt-small">Không có phiên nào đang mở.</p>'}</section>`;
   }
 
   function usagePart(list) {
     const body = list.map((r) => `<tr><td>${day(r.day)}</td><td class="num">${r.estimated ? '<span title="Ước tính: mô hình không báo số token">≈</span> ' : ""}${num(r.tokens)}</td><td class="num">${num(r.requests)}</td></tr>`).join("");
-    return `<section class="ad-sec" aria-labelledby="ad-use-h"><h3 id="ad-use-h">Trợ lý AI 7 ngày gần nhất</h3>
-      ${body ? `<table class="ad-mini"><thead><tr><th>Ngày</th><th class="num">Token</th><th class="num">Lượt hỏi</th></tr></thead><tbody>${body}</tbody></table>` : '<p class="muted ad-small">Chưa dùng trợ lý AI.</p>'}</section>`;
+    return `<section class="qt-sec" aria-labelledby="qt-use-h"><h3 id="qt-use-h">Trợ lý AI 7 ngày gần nhất</h3>
+      ${body ? `<table class="qt-mini"><thead><tr><th>Ngày</th><th class="num">Token</th><th class="num">Lượt hỏi</th></tr></thead><tbody>${body}</tbody></table>` : '<p class="muted qt-small">Chưa dùng trợ lý AI.</p>'}</section>`;
   }
 
-  const otherPart = () => `<section class="ad-sec" aria-labelledby="ad-other-h"><h3 id="ad-other-h">Khác</h3>
-    <div class="ad-row"><button type="button" data-act="clear-settings">Xóa cài đặt giao diện</button><button type="button" class="ad-btn-danger" data-act="delete">Xóa tài khoản</button></div></section>`;
+  const otherPart = () => `<section class="qt-sec" aria-labelledby="qt-other-h"><h3 id="qt-other-h">Khác</h3>
+    <div class="qt-row"><button type="button" data-act="clear-settings">Xóa cài đặt giao diện</button><button type="button" class="qt-btn-danger" data-act="delete">Xóa tài khoản</button></div></section>`;
 
   /* ---------- Việc trên một tài khoản ---------- */
   async function savePerms(u) {
@@ -650,7 +654,7 @@
     });
   }
 
-  const detail = $("#ad-detail");
+  const detail = $("#qt-detail");
   detail.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-act]");
     if (!btn || !st.detail) return;
@@ -660,6 +664,11 @@
       case "perm-default": return setDraft(defaultSet());
       case "perm-all": return setDraft(new Set(grantable().map((it) => it.key)));
       case "perm-none": return setDraft(new Set());
+      case "show-all": case "show-none": {
+        const keys = st.detail.catalog.filter((it) => it.kind === "show").map((it) => it.key);
+        const rest = [...st.draft].filter((k) => !keys.includes(k));
+        return setDraft(new Set(btn.dataset.act === "show-all" ? [...rest, ...keys] : rest));
+      }
       case "perm-reset": return setDraft(grantedSet());
       case "perm-save": return run(btn, () => savePerms(u));
       case "approve": return run(btn, () => approveWithDraft(u));
@@ -686,7 +695,7 @@
     return undefined;
   });
   detail.addEventListener("submit", (e) => {
-    if (e.target.id !== "ad-info") return;
+    if (e.target.id !== "qt-info") return;
     e.preventDefault();
     saveInfo(e.target).catch(fail);
   });
@@ -706,15 +715,15 @@
 
   function switchHtml(it, field, label) {
     const on = Boolean(it[field]);
-    return `<label class="ad-switch"><input type="checkbox" role="switch" data-key="${esc(it.key)}" data-field="${field}"${on ? " checked" : ""}${it.grantable ? "" : " disabled"} aria-label="${esc(label)}: ${esc(it.label)}">`
-      + `<span class="ad-switch-ui" aria-hidden="true"></span><span class="ad-switch-text">${on ? "Bật" : "Tắt"}</span></label>`;
+    return `<label class="qt-switch"><input type="checkbox" role="switch" data-key="${esc(it.key)}" data-field="${field}"${on ? " checked" : ""}${it.grantable ? "" : " disabled"} aria-label="${esc(label)}: ${esc(it.label)}">`
+      + `<span class="qt-switch-ui" aria-hidden="true"></span><span class="qt-switch-text">${on ? "Bật" : "Tắt"}</span></label>`;
   }
 
   function catRow(it) {
     const tags = [];
-    if (!it.grantable) tags.push('<span class="ad-tag">Chỉ quản trị viên</span>');
-    if (it.core) tags.push('<span class="ad-tag">Lõi</span>');
-    return `<tr data-key="${esc(it.key)}"><td><span class="ad-cat-name"><b>${esc(it.label)}</b>${tags.join("")}</span>`
+    if (!it.grantable) tags.push('<span class="qt-tag">Chỉ quản trị viên</span>');
+    if (it.core) tags.push('<span class="qt-tag">Lõi</span>');
+    return `<tr data-key="${esc(it.key)}"><td><span class="qt-cat-name"><b>${esc(it.label)}</b>${tags.join("")}</span>`
       + `<small class="muted">${esc(it.key)}${it.note ? ` · ${esc(it.note)}` : ""}</small></td>`
       + `<td>${switchHtml(it, "enabled", "Bật cho người dùng")}</td><td>${switchHtml(it, "default_grant", "Cấp sẵn khi duyệt")}</td>`
       + `<td class="num">${it.grantable ? num(it.clients) : "—"}</td></tr>`;
@@ -725,12 +734,12 @@
     for (const kind of KINDS) {
       const list = st.catalog.filter((it) => it.kind === kind);
       if (!list.length) continue;
-      out.push(`<tr class="ad-cat-sec"><th colspan="4" scope="colgroup">${esc(list[0].section)}</th></tr>`, ...list.map(catRow));
+      out.push(`<tr class="qt-cat-sec"><th colspan="4" scope="colgroup">${esc(list[0].section)}</th></tr>`, ...list.map(catRow));
     }
-    $("#ad-cat-rows").innerHTML = out.join("");
+    $("#qt-cat-rows").innerHTML = out.join("");
   }
 
-  $("#ad-cat-rows").addEventListener("change", async (e) => {
+  $("#qt-cat-rows").addEventListener("change", async (e) => {
     const input = e.target.closest("input[data-field]");
     if (!input) return;
     const { key, field } = input.dataset;
@@ -761,7 +770,7 @@
       fail(err);
     } finally {
       input.disabled = false;
-      const text = input.parentElement.querySelector(".ad-switch-text");
+      const text = input.parentElement.querySelector(".qt-switch-text");
       if (text) text.textContent = input.checked ? "Bật" : "Tắt";
     }
   });
@@ -781,21 +790,21 @@
   function renderUsage(list) {
     const tokens = list.reduce((a, r) => a + r.tokens, 0);
     const asks = list.reduce((a, r) => a + r.requests, 0);
-    $("#ad-usage-sum").textContent = list.length ? `Tổng ${num(tokens)} token, ${num(asks)} lượt hỏi trong ${st.days} ngày` : "";
-    const body = $("#ad-usage-rows");
+    $("#qt-usage-sum").textContent = list.length ? `Tổng ${num(tokens)} token, ${num(asks)} lượt hỏi trong ${st.days} ngày` : "";
+    const body = $("#qt-usage-rows");
     if (!list.length) {
-      body.innerHTML = `<tr class="ad-empty"><td colspan="4" class="empty">Chưa ai dùng trợ lý AI trong ${st.days} ngày qua.</td></tr>`;
+      body.innerHTML = `<tr class="qt-empty"><td colspan="4" class="empty">Chưa ai dùng trợ lý AI trong ${st.days} ngày qua.</td></tr>`;
       return;
     }
     body.innerHTML = list.map((r) => `<tr data-id="${r.user_id}" tabindex="0" title="Mở tài khoản này"><td>${day(r.day)}</td><td>${esc(r.email || `#${r.user_id}`)}</td>`
       + `<td class="num">${r.estimated ? '<span title="Ước tính: mô hình không báo số token">≈</span> ' : ""}${num(r.tokens)}</td><td class="num">${num(r.requests)}</td></tr>`).join("");
   }
 
-  $("#ad-days").addEventListener("click", (e) => {
+  $("#qt-days").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-days]");
     if (!btn) return;
     st.days = Number(btn.dataset.days);
-    for (const b of $("#ad-days").querySelectorAll("button")) {
+    for (const b of $("#qt-days").querySelectorAll("button")) {
       const on = b === btn;
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
@@ -812,11 +821,11 @@
     setTab("users");
     select(id);
   }
-  $("#ad-usage-rows").addEventListener("click", (e) => {
+  $("#qt-usage-rows").addEventListener("click", (e) => {
     const tr = e.target.closest("tr[data-id]");
     if (tr) openFromUsage(tr);
   });
-  $("#ad-usage-rows").addEventListener("keydown", (e) => {
+  $("#qt-usage-rows").addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr[data-id]")) {
       e.preventDefault();
       openFromUsage(e.target);

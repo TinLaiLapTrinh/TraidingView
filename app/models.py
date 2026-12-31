@@ -400,7 +400,8 @@ class User(db.Model):
 
 
 class UserPermission(db.Model):
-    """Một mục admin cấp cho một client: khóa trong services/permissions.CATALOG (page.news, api.news, ind.trade...)."""
+    """Một mục admin cấp cho một client: khóa trong services/permissions.CATALOG (page.news, api.news, ind.trade...).
+    Mục hiển thị (show.*) ai cũng có sẵn nên ghi ngược: dòng "off:show.rsi" là đã tắt."""
 
     __tablename__ = "user_permissions"
 

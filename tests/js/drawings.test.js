@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const JS = "../../app/static/js/";
 require(JS + "indicators/core.js");
 const { makeTimeAxis } = require(JS + "chart-indicators.js");
+const Background = require(JS + "chart-background.js");
 const { TOOLS, GROUPS, SOLO, ICONS, positionOf, regression, toIndex, toTime, roundPrice, magnetPrice, measure, positionStats, keepSides, simplify, rayEnd, offsetFromLine, insidePolygon, shapeOf, hitShape, overShape, readDrawings, readPrefs } = require(JS + "chart-drawings.js");
 
 // shapeOf ghi số bằng fmt của common.js (chỉ có trong trình duyệt).
@@ -413,4 +414,34 @@ test("Mỗi mục nhớ công cụ dùng gần nhất; chưa chọn hoặc bản
   assert.equal(saved.lines, "pitchfork");
   assert.equal(saved.fib, "fib"); // đường xu hướng không thuộc mục Fibonacci
   assert.equal(saved.notes, "text");
+});
+
+test("Kiểu nét: bản lưu cũ là nét liền, nét đứt / chấm đọc lại đúng, giá trị lạ thì bỏ", () => {
+  const line = { tool: "trend", points: [{ t: 1, p: 2 }, { t: 3, p: 4 }], color: "#ff0000", width: 2, res: "D" };
+  assert.equal("style" in readDrawings([line])[0], false);
+  assert.equal(readDrawings([{ ...line, style: "dashed" }])[0].style, "dashed");
+  assert.equal("style" in readDrawings([{ ...line, style: "solid" }])[0], false);
+  assert.equal("style" in readDrawings([{ ...line, style: "toString" }])[0], false);
+});
+
+test("Mỗi công cụ nhớ màu, độ dày, kiểu nét riêng; bản lưu sai thì bỏ riêng công cụ đó", () => {
+  const good = { color: "#ff0000", width: 3, style: "dotted" };
+  const { looks } = readPrefs({ looks: { trend: good, hline: { ...good, style: "x" }, vline: { color: "red", width: 2 }, lạ: good } }, true);
+  assert.deepEqual(looks, { trend: good, hline: { ...good, style: "solid" } });
+  assert.deepEqual(readPrefs(null, true).looks, {});
+});
+
+test("Màu nền biểu đồ: màu mẫu giữ nguyên, màu làm chữ khó đọc thì pha về mức đọc được", () => {
+  const { PRESETS, readable, paint, clean, luminance } = Background;
+  for (const [side, list] of Object.entries(PRESETS)) for (const [hex, name] of list) assert.equal(readable(hex, side === "light"), hex, name);
+  assert.ok(luminance(readable("#ffee00", false)) <= 0.06);
+  assert.ok(luminance(readable("#102030", true)) >= 0.75);
+  const base = { background: "#101010", label: "#101010", grid: "#202020", border: "#303030", text: "#eeeeee", legend: "rgba(1, 2, 3, 0.8)" };
+  assert.equal(paint(base, null, false, true), base); // chưa chọn gì: đúng màu giao diện
+  const off = paint(base, null, false, false);
+  assert.deepEqual([off.grid, off.background, off.border], ["#101010", "#101010", "#303030"]); // tắt lưới: trùng nền
+  const night = paint(base, "#0b1a2b", false, true);
+  assert.equal(night.background, "#0b1a2b");
+  for (const key of ["background", "label", "grid", "border", "text"]) assert.match(night[key], /^#[0-9a-f]{6}$/); // Lightweight Charts đọc thẳng
+  assert.deepEqual(clean({ dark: "red", light: "#FFFFFF", grid: 0 }), { dark: null, light: "#ffffff", grid: true });
 });

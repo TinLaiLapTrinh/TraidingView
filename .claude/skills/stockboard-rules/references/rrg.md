@@ -23,6 +23,12 @@ Các điểm này đã được chọn để sửa vấn đề cụ thể. Đừ
 - **Mã vào RRG là các mã đầu ngành theo vốn hóa** (`pick_members`, người dùng yêu cầu 23/12/2026): thanh khoản ≥ 1/5 `min_value`, vốn hóa ≥ `CAP_FLOOR` (300 tỷ); ngành chưa đủ `MIN_PER_SECTOR` (3) mã thì bù mã vốn hóa lớn nhất; tối đa `MAX_MEMBERS` (500). Khoảng 390 mã, 39 nhóm. Mã trống vốn hóa chỉ vào khi thanh khoản ≥ `min_value`, nên lấp vốn hóa bằng `refresh-fundamentals --caps-only`.
 - ETF không vào RRG. Nhóm cần ít nhất 2 mã. Mã thiếu vốn hóa lấy vốn hóa trung vị của nhóm khi tính trọng số.
 
+- **Trọng số và số đo dòng tiền** (người dùng yêu cầu 31/12/2026 "thêm trọng số để đo rõ hơn, nhìn rõ dòng tiền hơn"): `compute(weight=)` là `cap` (mặc định, vốn hóa) hoặc `value` (giá trị khớp): chỉ đổi cách trộn đường của ngành, trụ ngành luôn theo vốn hóa. `money_metrics` gắn vào mỗi điểm cuối `net_b` (giá trị phiên tăng trừ phiên giảm, tỷ/phiên), `value_b`, `share` (% tiền cả rổ), `share_shift` (điểm % so với nền), `flow_score` (−100..100, xếp hạng). Là suy từ nến ngày, KHÔNG phải lệnh mua chủ động; theo giá trị khớp cũng không báo trước tốt hơn (IC chênh dưới 0,01), giao diện không được nói ngược lại.
+
+## Ô tra cứu và ghim
+
+Gợi ý lấy từ `/api/rrg/members` (mọi mã, ngành trên RRG), khớp không dấu. Đang gõ: mọi mục khớp trên biểu đồ sáng lên. Chọn: ghim (`state.pin`, URL `focus`), chọn mã thì sang chế độ Cổ phiếu của ngành đó; `focus` gửi lên server để mã ngoài danh sách leader vẫn được vẽ. Bấm ✕ hoặc Esc bỏ ghim. Vòng tròn quanh mũi tên = độ lớn tiền ròng (xanh vào, đỏ ra), tắt được trong ⚙.
+
 ## Chu kỳ trên giao diện
 
 `PERIODS` trong `rrg.js`:
@@ -60,7 +66,7 @@ Thứ tự gán: ETF → danh sách chọn tay trong `GROUPS` → tên công ty 
 - Thứ tự trong `GROUPS` cũng là thứ tự hiển thị.
 - Đổi tên nhóm thì sửa `SECTOR_COLORS`. Link cũ dạng `/rrg?sector=Tên` và lựa chọn đã lưu trong trình duyệt sẽ không còn khớp.
 - Tên nhóm không được chứa dấu phẩy, vì tham số `sector` tách các ngành bằng dấu phẩy.
-- Trang Nhóm ngành tải theo trang: `/api/groups?offset=&limit=&q=` trả 6 nhóm mỗi lần (`PAGE_SIZE`), kèm `index` là mọi nhóm khớp để vẽ chip, và `next` là offset trang sau. `js/groups.js` tự gọi trang sau khi cuộn gần cuối. Bấm chip nhóm chưa tải thì tải dồn trong một lần gọi. Ô tìm kiếm lọc ở server. % của nhóm (`change_pct`, bình quân theo vốn hóa) tính ở server trên cả nhóm, nên không đổi khi lọc. Các trang cắt từ bảng đầy đủ mà `GroupBoard` giữ 10 phút.
+- Trang Nhóm ngành (người dùng yêu cầu hai tab 31/12/2026, `services/sector_board.py`, `js/groups.js`): tab **Phân nhóm** (`/api/groups/board`) xếp cột như bảng điện sstock.vn: % chỉ số ngành, sức mạnh 5 phiên, mỗi mã SM, giá, %, KL, nền đậm theo %; tab **Biểu đồ nhỏ** (`/api/groups/charts?span=2h|1d|1w|1m`): điểm, thay đổi so với phiên gần nhất, đường nhỏ. SM = thứ hạng lợi suất 20 và 60 phiên (0–100), công thức của mình vì sstock.vn không công bố. Điểm trong phiên dựng từ `weights_before` (đúng tỉ trọng tháng của `composite_candles`; đo 31/12/2026 trên 39 ngành × 25 phiên: lệch trung bình 0,002 điểm %, tối đa 0,013): đổi cách chia tỉ trọng ở `sector_index.py` thì sửa hàm này. Đường trong phiên chỉ dùng 12 mã nặng nhất mỗi ngành, ~350 lần gọi nến 5 phút VNDirect mỗi 4 phút và chỉ khi có người mở khung đó. `/api/groups` (theo trang) còn giữ nhưng trang không gọi nữa.
 
 ## Chỉ số nhóm ngành trên trang biểu đồ (`services/sector_index.py`)
 

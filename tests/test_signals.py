@@ -15,7 +15,7 @@ import pytest
 from app import create_app, db
 from app.config import Config
 from app.models import Candle, SignalEntry, SignalEvent, Symbol
-from app.services import ichimoku_tp, os_notify, signals
+from app.services import ichimoku_tp, os_notify, scan_lock, signals
 from app.services.saved_filters import SavedFilters
 from app.services.signals import (ADDON_SPEC, BUY_SPEC, MAX_ACTIVE, MAX_CLOSED, MAX_NEW_PER_SCAN, SignalBusy, SignalError,
                                   SignalService, stop_of)
@@ -147,8 +147,9 @@ def test_scan_adds_ichimoku_buy_with_strategy_stop_target_and_groups(svc, monkey
     assert summary["closed"] == [] and "blocked" not in summary
     assert calls[0]["spec"] is BUY_SPEC and calls[0]["live"] == "auto" and calls[0]["track"] == set()
     assert BUY_SPEC["conditions"][0] == {"id": "ichimoku_tp", "params": {"strategy": "any", "gate": "yes"}}
-    assert {c["spec"]["preset"] for c in calls[1:]} == {p for p, _ in signals.GROUP_PRESETS}
-    assert all(c["only"] == {"AAA", "BBB"} for c in calls[1:])
+    assert calls[1]["spec"] is signals.DRY_SPEC and calls[1]["only"] is None  # nguồn điểm mua thứ hai, lọc toàn thị trường
+    assert [c["spec"]["preset"] for c in calls[2:]] == [p for p, _ in signals.GROUP_PRESETS + signals.TESTED_PRESETS]
+    assert all(c["only"] == {"AAA", "BBB"} for c in calls[2:])
     e = by_ticker(svc)["HOSE:AAA"]
     assert (e["kind"], e["status"], e["price"], e["support"], e["resistance"]) == ("buy", "active", 25000, 23500, 27000)
     assert (e["strategy"], e["strategy_name"], e["atr"]) == ("dagger", "Mua tại dao găm", 1000)
@@ -175,6 +176,37 @@ def test_new_buys_sorted_by_groups_then_strategies_then_liquidity(svc, monkeypat
                            buy_item("HOSE:BBB", 1000, ("cloud", "dagger"), liquidity=50), buy_item("HOSE:AAA", 1000, liquidity=2)],
              groups={"group_west": ["HOSE:AAA"]})
     assert [a["ticker"] for a in svc.scan(now=SAT)["added"]] == ["HOSE:AAA", "HOSE:BBB", "HOSE:CCC", "HOSE:DDD"]
+
+
+def test_buys_matching_tested_filters_come_first(svc, monkeypatch):
+    fake_run(monkeypatch, [buy_item("HOSE:AAA", 1000, liquidity=100), buy_item("HOSE:BBB", 1000, liquidity=1),
+                           buy_item("HOSE:CCC", 1000, liquidity=2)],
+             groups={"group_west": ["HOSE:AAA"], "bt_leader": ["HOSE:BBB", "HOSE:CCC"], "bt_money": ["HOSE:BBB"]})
+    added = svc.scan(now=SAT)["added"]
+    assert [a["ticker"] for a in added] == ["HOSE:BBB", "HOSE:CCC", "HOSE:AAA"]
+    assert added[0]["note"].endswith("Đã backtest: Sát đỉnh, Tiền vào") and "Đã backtest" not in added[2]["note"]
+
+
+def test_dry_base_is_second_source_and_exits_below_ma20(svc, monkeypatch):
+    """Nền khô: thêm mã Ichimoku không báo, không thêm hai lần mã cả hai cùng báo; giá dưới MA20 thì bán hết."""
+    fake_run(monkeypatch, [buy_item("HOSE:AAA", 25000)])
+    base, dry = signals.filters.run, [buy_item("HOSE:AAA", 25000), {**buy_item("HOSE:BBB", 30000), "extra": {**plan(), "ichi": snap(30000, ())}}]
+
+    def run(spec, **kw):
+        out = base(spec, **kw)
+        return {**out, "items": dry, "count": 2} if spec is signals.DRY_SPEC else out
+
+    monkeypatch.setattr(signals.filters, "run", run)
+    summary = svc.scan(now=SAT)
+    assert sorted((a["ticker"], a["strategy"]) for a in summary["added"]) == [("HOSE:AAA", "cloud"), ("HOSE:BBB", "dry_base")]
+    assert summary["matched"] == 2
+    e = by_ticker(svc)["HOSE:BBB"]
+    assert (e["strategy_name"], e["stop"]) == ("Nền khô gần đỉnh", 28800) and "MA20" in e["exit_rule"]
+    row = signals.db.session.get(SignalEntry, e["id"])
+    assert svc._exit(row, 30500, {"ma20": 30000}) == (None, None)
+    assert svc._exit(row, 29900, {"ma20": 30000}) == ("removed", "Giá xuống dưới MA20 30.000, giá 29.900")
+    assert svc._exit(row, 30500, {"ma20": 30600})[0] == "target"  # còn lời: chốt lời hoàn toàn
+    assert svc._exit(row, 29900, None) == (None, None)  # xem giá realtime không có MA20: chỉ xét cắt lỗ, mục tiêu
 
 
 def test_buy_note_details():
@@ -693,10 +725,10 @@ def test_closed_rows_follow_price_after_close(svc):
 def test_signal_routes(app, monkeypatch):
     c = app.test_client()
     ov = c.get("/api/signals").get_json()
-    assert ov["entries"] == [] and len(ov["rules"]) == 5 and "Mua tại dao găm (rơi ≥ 5 ATR" in ov["rules"][0]
-    assert "Chikou thoáng" in ov["rules"][1] and "Cắt lỗ quanh 4% giá vốn" in ov["rules"][2] and "chạm là bán hết" in ov["rules"][3]
-    assert "Mục tiêu luôn đặt" in ov["rules"][2] and "cản cứng gần nhất" in ov["rules"][2]
-    assert "Luôn tự động: quét 15 phút" in ov["rules"][4] and "giá realtime chạm cắt lỗ" in ov["rules"][4]
+    assert ov["entries"] == [] and len(ov["rules"]) == 6 and "Mua tại dao găm (rơi ≥ 5 ATR" in ov["rules"][0]
+    assert "Chikou thoáng" in ov["rules"][1] and "Cắt lỗ quanh 4% giá vốn" in ov["rules"][3] and "chạm là bán hết" in ov["rules"][4]
+    assert "Mục tiêu luôn đặt" in ov["rules"][3] and "cản cứng gần nhất" in ov["rules"][3]
+    assert "Luôn tự động: quét 15 phút" in ov["rules"][5] and "giá realtime chạm cắt lỗ" in ov["rules"][5]
     assert "config" not in ov and ov["limits"]["max_closed"] == MAX_CLOSED and ov["state"]["running"] is False
     assert (ov["limits"]["scan_every"], ov["limits"]["stop_pct"], ov["limits"]["live"]) == (15, 4.0, False)
     # Không còn cấu hình, không quét tay (người dùng 26/12/2026: luôn tự động)
@@ -737,3 +769,49 @@ def test_signals_page_and_side_nav(app):
     page = c.get("/filter").get_data(as_text=True)
     assert 'href="/tin-hieu"' in page and 'id="signal-badge"' in page
     assert "signal-core.js" in page and "signal-watch.js" in page
+
+
+# ---------- Không trùng mã (31/12/2026: hai server quét cùng database, mã đổi sàn HNX -> HOSE) ----------
+def test_scan_deletes_double_written_entry_and_keeps_the_first(svc, monkeypatch):
+    fake_run(monkeypatch, tracks={"AAA": tracked(25000)})
+    first = add_entry("HOSE:AAA", price=24900, at=datetime(2026, 12, 24, 2, 0, 19), strategy="cloud", target=30000)
+    add_entry("HOSE:AAA", price=24900, at=datetime(2026, 12, 24, 2, 0, 26), strategy="cloud", target=30000)
+    assert [e["id"] for e in svc.entries()] == [first]  # trang không hiện mục trùng ngay cả khi chưa tới lượt quét
+    svc.scan(now=FRI)
+    assert [r.id for r in db.session.query(SignalEntry).all()] == [first]
+
+
+def test_duplicate_with_hand_edited_target_is_the_one_kept(svc):
+    add_entry("HOSE:AAA", at=datetime(2026, 12, 24, 2, 0, 19))
+    edited = add_entry("HOSE:AAA", at=datetime(2026, 12, 24, 2, 0, 26), target=120, target_manual=True)
+    assert [e["id"] for e in svc.entries()] == [edited]
+
+
+def test_rebuy_after_close_and_addon_are_not_duplicates(svc):
+    add_entry("HOSE:AAA", status="removed", at=datetime(2026, 12, 22, 3, 0), removed_at=datetime(2026, 12, 23, 3, 0))
+    add_entry("HOSE:AAA", at=datetime(2026, 12, 24, 3, 0))
+    add_entry("HOSE:AAA", at=datetime(2026, 12, 24, 4, 0), kind="add")
+    assert len(svc.entries()) == 3
+
+
+def test_symbol_moved_to_another_exchange_is_not_bought_again(svc, monkeypatch):
+    db.session.add(Symbol(ticker="HNX:NTP", symbol="NTP", exchange="HNX", type="stock", name="Nhựa", active=False))
+    db.session.add(Symbol(ticker="HOSE:NTP", symbol="NTP", exchange="HOSE", type="stock", name="Nhựa"))
+    db.session.commit()
+    add_entry("HNX:NTP", price=54600, strategy="cloud", target=60000)
+    fake_run(monkeypatch, [buy_item("HOSE:NTP", 54600)], tracks={"NTP": tracked(54700)})
+    assert svc.entries()[0]["ticker"] == "HOSE:NTP"  # link và giá realtime theo sàn mới
+    assert svc.scan(now=FRI)["added"] == []
+    assert [r.ticker for r in db.session.query(SignalEntry).all()] == ["HOSE:NTP"]
+
+
+def test_second_server_on_same_database_skips_the_scan(svc, monkeypatch):
+    fake_run(monkeypatch, [buy_item("HOSE:AAA", 25000)])
+    with scan_lock.exclusive("signals", os.path.dirname(svc.path)) as ok:
+        assert ok
+        with pytest.raises(SignalBusy):
+            svc.scan(now=FRI)
+    assert not svc.entries()
+    assert "error" not in svc.state()  # bỏ lượt không phải là lỗi
+    svc.scan(now=FRI)
+    assert len(svc.entries()) == 1

@@ -12,6 +12,11 @@
  * Server luôn trả đuôi dài nhất (TAIL_MAX điểm): thanh kéo độ dài đuôi và độ dày nét chỉ vẽ lại, không
  * mở lại luồng. Lọc nhóm ngành ở chế độ "Nhóm ngành" cũng chỉ vẽ lại; ở chế độ "Cổ phiếu" thì hỏi server
  * cổ phiếu của các ngành đã chọn.
+ *
+ * Dòng tiền (31/12/2026, người dùng muốn "nhìn thấy rõ dòng tiền hơn"): vòng tròn quanh mũi tên to theo giá trị khớp, xanh / đỏ theo
+ * điểm dòng tiền; cột phải xếp ngành theo điểm đó kèm thanh tiền ròng tỷ đồng mỗi phiên. Số do server tính (money_metrics, rrg.py).
+ *
+ * Ô tra cứu: đang gõ thì mọi ngành, mã khớp trên biểu đồ sáng lên; chọn một gợi ý thì ghim nó (pin) sáng hẳn cho tới khi bỏ ghim.
  */
 (function () {
   const chartEl = document.getElementById("rrg-chart");
@@ -22,7 +27,12 @@
   const tailIn = document.getElementById("rrg-tail");
   const tailOut = document.getElementById("rrg-tail-out");
   const widthBox = document.getElementById("rrg-width");
-  const periodSel = document.getElementById("rrg-period");
+  const periodBox = document.getElementById("rrg-period");
+  const qIn = document.getElementById("rrg-q");
+  const suggestEl = document.getElementById("rrg-suggest");
+  const pinEl = document.getElementById("rrg-pin");
+  const bubblesIn = document.getElementById("rrg-bubbles");
+  const weightIns = [...document.querySelectorAll('input[name="rrg-weight"]')];
   const strongEl = document.getElementById("rrg-strong");
   const leadersOnlyEl = document.getElementById("rrg-leaders-only");
   const statusEl = document.getElementById("rrg-status");
@@ -30,7 +40,6 @@
   const warnEl = document.getElementById("rrg-warn");
   const listEl = document.getElementById("rrg-list");
   const sideHead = document.getElementById("rrg-side-h");
-  const sideHint = document.getElementById("rrg-side-hint");
 
   const NS = "http://www.w3.org/2000/svg";
   const RETRY = 15000; // ms — luồng bị server từ chối (400/503): thử mở lại sau
@@ -99,19 +108,22 @@
   // ---------- Lựa chọn hiển thị nhớ trong trình duyệt ----------
   const PREFS_KEY = "stockboard.rrg";
   // hidden: ngành bỏ tích ở chế độ Nhóm ngành; leadersOnly: chế độ Cổ phiếu chỉ vẽ mã leader.
-  const prefs = { width: 2, hidden: new Set(), leadersOnly: false };
+  // bubbles: vòng tròn dòng tiền; weight: trọng số mã trong chỉ số ngành (cap: vốn hóa, value: giá trị khớp).
+  const prefs = { width: 2, hidden: new Set(), leadersOnly: false, bubbles: true, weight: "cap" };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
     if (isNum(saved.width)) prefs.width = Math.min(4, Math.max(1, Math.round(saved.width)));
     if (Array.isArray(saved.hidden)) prefs.hidden = new Set(saved.hidden.map(String));
     prefs.leadersOnly = saved.leadersOnly === true;
+    prefs.bubbles = saved.bubbles !== false;
+    if (saved.weight === "value") prefs.weight = "value";
   } catch (_) { /* không có localStorage hoặc dữ liệu hỏng */ }
 
   function savePrefs() {
     try {
       localStorage.setItem(
         PREFS_KEY,
-        JSON.stringify({ width: prefs.width, hidden: [...prefs.hidden], leadersOnly: prefs.leadersOnly })
+        JSON.stringify({ ...prefs, hidden: [...prefs.hidden] })
       );
     } catch (_) { /* bỏ qua */ }
   }
@@ -134,6 +146,8 @@
   let geo = []; // [{it, pts: [[px, py]], g, segs, dots, head, label}] của lần vẽ gần nhất — để dò chuột
   const labelPos = new Map(); // key -> vị trí nhãn lần trước (giữ nhãn đứng yên giữa các lần cập nhật)
   let hover = null; // {key} (một đuôi) hoặc {sector} (mọi đuôi của một ngành) đang làm nổi
+  let typed = null; // Set khóa đang khớp chữ gõ dở trong ô tra cứu: sáng lên ngay, chưa ghim
+  let members = null; // [{symbol, name, sector}] cho ô tra cứu, tải khi bấm vào ô lần đầu
   let pointer = null; // toạ độ chuột trong SVG; dò lại sau mỗi lần vẽ lại
   let lastWidth = 0;
 
@@ -148,6 +162,7 @@
       sectors, // các ngành xem cổ phiếu (chế độ Cổ phiếu)
       period: pick(q.get("period"), Object.keys(PERIODS), "1W"),
       tail: tail >= 1 && tail <= TAIL_MAX ? tail : 5,
+      pin: (q.get("focus") || "").trim() || null, // ngành hoặc mã đang ghim sáng
     };
   }
 
@@ -156,6 +171,7 @@
     if (state.view === "stock" && state.sectors.length) q.set("sector", state.sectors.join(","));
     if (state.period !== "1W") q.set("period", state.period);
     if (state.tail !== 5) q.set("tail", state.tail);
+    if (state.pin) q.set("focus", state.pin);
     const url = location.pathname + (q.toString() ? "?" + q : "");
     history[push ? "pushState" : "replaceState"](null, "", url);
   }
@@ -166,7 +182,13 @@
   function syncControls() {
     tailIn.value = state.tail;
     tailOut.textContent = tailText();
-    periodSel.value = state.period;
+    periodBox.querySelectorAll("[data-period]").forEach((b) => {
+      const on = b.dataset.period === state.period;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on);
+    });
+    bubblesIn.checked = prefs.bubbles;
+    weightIns.forEach((r) => { r.checked = r.value === prefs.weight; });
     widthBox.querySelectorAll("[data-w]").forEach((b) => {
       const on = Number(b.dataset.w) === prefs.width;
       b.classList.toggle("active", on);
@@ -189,14 +211,28 @@
     return [...list, ...extra.map((k) => ({ key: k, name: k, members: null }))];
   }
 
+  // Dòng tiền của từng ngành cho cột phải. Chế độ Cổ phiếu server không gửi điểm ngành: giữ số của lần xem Nhóm ngành gần nhất cùng chu kỳ.
+  const flowOf = new Map();
+  let flowKey = "";
+  function keepFlows() {
+    const key = `${state.period}|${prefs.weight}`;
+    if (key !== flowKey) {
+      flowOf.clear();
+      flowKey = key;
+    }
+    if (data && data.group === "sector") for (const it of data.items || []) flowOf.set(it.key, it);
+  }
+
   function renderSide() {
-    const sectors = sideSectors();
+    keepFlows();
+    const score = (s) => { const f = flowOf.get(s.key); return f && isNum(f.flow_score) ? f.flow_score : -Infinity; };
+    const sectors = sideSectors().sort((a, b) => score(b) - score(a));
     const stock = state.view === "stock";
-    sideHead.textContent = stock ? "Cổ phiếu của ngành" : "Nhóm ngành";
-    sideHint.textContent = stock
-      ? "Tích các ngành muốn xem cổ phiếu (mỗi ngành các mã vốn hóa lớn nhất, mang màu của ngành)."
-      : "Tích chọn nhóm ngành hiện trên biểu đồ và bảng.";
-    const sig = state.view + "|" + sectors.map((s) => `${s.key}:${s.members}`).join("|");
+    sideHead.textContent = stock ? "Chọn ngành xem cổ phiếu" : "Dòng tiền ngành";
+    const hasFlow = sectors.some((s) => flowOf.has(s.key)); // chưa có số dòng tiền thì cột bên phải là số mã
+    document.getElementById("rrg-side-unit").textContent = hasFlow ? "Ròng, tỷ/phiên" : "Số mã";
+    const most = Math.max(1, ...[...flowOf.values()].map((f) => Math.abs(f.net_b) || 0));
+    const sig = state.view + "|" + sectors.map((s) => { const f = flowOf.get(s.key) || {}; return `${s.key}:${s.members}:${f.net_b}:${f.flow_score}`; }).join("|");
     if (sig !== renderSide.sig) {
       // Chỉ dựng lại khi danh sách đổi, để không mất tiêu điểm bàn phím mỗi lần cập nhật giá.
       renderSide.sig = sig;
@@ -213,8 +249,20 @@
           sw.style.background = colorOf(s.key);
           sw.setAttribute("aria-hidden", "true");
           const name = span("rrg-lname", s.name);
-          const count = span("muted rrg-lcount", s.members == null ? "" : `${s.members} mã`);
+          const f = flowOf.get(s.key);
+          const count = span(`rrg-lcount ${f ? changeClass(f.net_b) : "muted"}`, f ? netText(f) : s.members == null ? "" : `${s.members} mã`);
           label.append(box, sw, name, count);
+          if (f && isNum(f.net_b)) {
+            // Thanh từ giữa ra: phải là tiền vào, trái là tiền ra; căn bậc hai để ngành nhỏ vẫn thấy được cạnh ngành lớn
+            const bar = span("rrg-lbar", "");
+            const fill = span(f.net_b >= 0 ? "in" : "out", "");
+            fill.style.width = `${(50 * Math.sqrt(Math.abs(f.net_b) / most)).toFixed(1)}%`;
+            bar.append(fill);
+            label.append(bar);
+          }
+          label.title = f
+            ? `${s.name}: ${s.members} mã · điểm dòng tiền ${f.flow_score} · ròng ${netText(f)} tỷ/phiên · tỷ trọng tiền ${shareText(f)}`
+            : `${s.name}: ${s.members ?? "—"} mã`;
           li.append(label);
           return li;
         })
@@ -251,21 +299,20 @@
         )
       );
       strongEl.replaceChildren(
-        line(sw, span("", `Leader ngành (tô tím, tối đa ${data.leader_max || 3} mã mỗi ngành, trong ngoặc là tỉ trọng trong ngành):`)),
-        ...rows,
-        line(span("muted", "Leader = mã của chính ngành, ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ, đủ thanh khoản "
-          + "và có dòng tiền xác nhận (tiền vào phiên tăng nhiều hơn phiên giảm, giá trị khớp cao hơn 20 phiên trước). "
-          + "Trụ ngành = các mã vốn hóa lớn nhất, cộng lại chiếm một nửa chỉ số ngành: kéo ngành và VNINDEX nhiều nhất. "
-          + "Leader là mã mạnh nhất ngành trong chu kỳ, không phải khuyến nghị mua."))
+        line(sw, span("", "Leader ngành "), span("muted", "(% là tỉ trọng trong ngành)")),
+        ...rows
       );
+      strongEl.title = "Leader: mã ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ, đủ thanh khoản và có dòng tiền xác nhận "
+        + `(tối đa ${data.leader_max || 3} mã mỗi ngành). Trụ ngành: các mã vốn hóa lớn nhất, cộng lại nửa chỉ số ngành. Không phải khuyến nghị mua.`;
     }
   }
 
   // ---------- Luồng dữ liệu realtime ----------
   function params() {
     const { tf, window } = PERIODS[state.period];
-    const p = { group: state.view, tf, tail: TAIL_MAX, window };
+    const p = { group: state.view, tf, tail: TAIL_MAX, window, weight: prefs.weight };
     if (state.view === "stock") Object.assign(p, { sector: state.sectors.join(","), limit: STOCK_LIMIT });
+    if (state.view === "stock" && state.pin) p.focus = state.pin;
     return p;
   }
 
@@ -325,7 +372,7 @@
     showError("");
     chartEl.classList.remove("loading");
     // Cùng một khung nhìn -> cập nhật giá: trượt điểm và nháy ô đổi giá trị.
-    const same = prev && ["group", "sector", "tf", "window"].every((k) => prev[k] === d[k]);
+    const same = prev && ["group", "sector", "tf", "window", "weight"].every((k) => prev[k] === d[k]);
     render(same ? prev : null);
   }
 
@@ -351,7 +398,7 @@
       // Chế độ Cổ phiếu: mã của các ngành đã tích, cộng 5 mã khỏe nhất thị trường (luôn hiện).
       .filter((it) =>
         stockView
-          ? state.sectors.includes(sectorOf(it)) && (!prefs.leadersOnly || !!it.leader_rank)
+          ? state.sectors.includes(sectorOf(it)) && (!prefs.leadersOnly || !!it.leader_rank || it.key === state.pin)
           : !prefs.hidden.has(it.key)
       )
       .map((it) => ({ ...it, points: it.points.slice(-state.tail) }));
@@ -363,6 +410,7 @@
     if (data) renderHeader(prev);
     drawChart(prev);
     drawTable(prev);
+    renderPin();
     if (pointer) hitTest(pointer.x, pointer.y);
     else highlight(hover);
   }
@@ -404,7 +452,7 @@
       strong,
       " ",
       span(changeClass(d.benchmark_change_pct), fmt.pct(d.benchmark_change_pct)),
-      span("muted", ` · phiên ${fmtDate(d.session)}${d.live ? " (giá realtime)" : ""}`)
+      span("muted", ` · ${fmtDate(d.session).slice(0, 5)}`)
     );
 
     const f = d.feed;
@@ -556,8 +604,10 @@
 
     // Các đuôi (màu của ngành): đoạn cũ nhạt dần; mỗi điểm gãy một chấm có viền màu nền để tách khỏi
     // đường và khỏi đuôi khác; chấm lớn (viền màu nền) cho điểm mới nhất.
+    const bubbles = el("g");
     const layer = el("g");
     const labels = el("g");
+    const biggest = Math.max(1, ...items.map((it) => it.value_b || 0));
     geo = [];
     // Mã khỏe nhất vẽ sau cùng để nằm trên các đuôi khác.
     const ordered = [...items].sort((a, b) => isStrong(a) - isStrong(b));
@@ -580,12 +630,22 @@
       const headEl = el("path", { class: "rrg-head" });
       g.append(...segs, ...dots, headEl);
       layer.append(g);
-      const gi = { it, pts, g, segs, dots, head: headEl, label: null };
+      let bubble = null;
+      if (prefs.bubbles && isNum(it.value_b) && isNum(it.flow_score)) {
+        // Diện tích tỉ lệ với giá trị khớp; đậm dần theo độ lớn của điểm dòng tiền
+        bubble = el("circle", {
+          class: `rrg-bubble ${it.flow_score >= 0 ? "in" : "out"}`,
+          r: (head * 0.55 + (stock ? 16 : 24) * Math.sqrt(it.value_b / biggest)).toFixed(1),
+          "fill-opacity": (0.06 + 0.34 * Math.min(1, Math.abs(it.flow_score) / 60)).toFixed(2),
+        });
+        bubbles.append(bubble);
+      }
+      const gi = { it, pts, g, segs, dots, head: headEl, label: null, bubble };
       setPts(gi, pts);
       geo.push(gi);
     }
 
-    svg.append(quads, axis, layer, labels);
+    svg.append(quads, axis, bubbles, layer, labels);
     if (!items.length) {
       let empty = "Chưa đủ dữ liệu để vẽ";
       if (state.view === "stock" && !state.sectors.length) empty = "Chọn ít nhất một ngành ở danh sách bên phải";
@@ -608,6 +668,9 @@
   const weightText = (it) => (isNum(weightOf(it)) ? `${fmt.num(weightOf(it), 1)}%` : "—");
   // Dòng tiền trong chu kỳ: (GTGD phiên tăng - phiên giảm) / tổng GTGD, và GTGD so với 20 phiên trước chu kỳ.
   const flowText = (it) => (isNum(it.flow_pct) ? `${it.flow_pct > 0 ? "+" : ""}${it.flow_pct}%` : "—");
+  const netText = (it) => (isNum(it.net_b) ? `${it.net_b > 0 ? "+" : ""}${fmt.num(it.net_b, Math.abs(it.net_b) < 10 ? 1 : 0)}` : "—");
+  const shareText = (it) =>
+    isNum(it.share) ? `${fmt.num(it.share, 1)}% (${it.share_shift > 0 ? "+" : ""}${fmt.num(it.share_shift, 1)})` : "—";
   const ratioText = (it) => (isNum(it.value_ratio) ? `×${fmt.num(it.value_ratio, 1)}` : "");
 
   // Điểm điều khiển Bézier của đoạn p1 -> p2 theo spline Catmull-Rom hướng tâm (alpha = 0,5): cong
@@ -647,6 +710,10 @@
       c.setAttribute("cy", pts[k][1]);
     });
     gi.head.setAttribute("d", arrowPath(pts));
+    if (gi.bubble) {
+      gi.bubble.setAttribute("cx", pts[n - 1][0]);
+      gi.bubble.setAttribute("cy", pts[n - 1][1]);
+    }
   }
 
   // Mũi tên tam giác cân nhọn tại điểm mới nhất, hướng theo đoạn cuối của đuôi. Đuôi một điểm
@@ -756,18 +823,21 @@
     }
   }
 
+  // Điểm dòng tiền kèm thanh từ giữa ra (phải: tiền vào, trái: tiền ra)
+  function scoreCell(it) {
+    if (!isNum(it.flow_score)) return "—";
+    const w = Math.min(50, Math.abs(it.flow_score) / 2);
+    return `<span class="${changeClass(it.flow_score)}">${it.flow_score > 0 ? "+" : ""}${it.flow_score}</span>` +
+      `<span class="rrg-lbar" aria-hidden="true"><span class="${it.flow_score >= 0 ? "in" : "out"}" style="width:${w}%"></span></span>`;
+  }
+
   function drawTable(prev) {
     const stock = state.view === "stock";
     document.getElementById("rrg-col-name").textContent = stock ? "Mã" : "Nhóm ngành";
-    const hint = document.getElementById("rrg-hint");
-    if (hint) {
-      hint.textContent = stock
-        ? "Bấm vào một mã để mở trang chi tiết; chọn “Nhóm ngành” để quay lại."
-        : "Bấm vào một ngành để xem cổ phiếu trong ngành.";
-    }
     const wcol = document.getElementById("rrg-col-weight");
+    wcol.textContent = stock ? "Tỷ trọng trong ngành" : "Tỷ trọng vốn hóa";
     wcol.title = stock
-      ? "Tỉ trọng của mã trong chỉ số ngành (theo vốn hóa, một mã tối đa 35%): mã lớn kéo ngành và VNINDEX nhiều hơn"
+      ? "Tỉ trọng của mã trong chỉ số ngành (một mã tối đa 35%): mã lớn kéo ngành nhiều hơn"
       : "Tỉ trọng vốn hóa của ngành trong các mã trên RRG: ngành càng lớn càng ảnh hưởng VNINDEX";
     const extra = document.getElementById("rrg-col-extra");
     extra.textContent = stock ? "Ngành · Công ty" : "Độ rộng";
@@ -779,7 +849,7 @@
       (a, b) => QUAD_ORDER.indexOf(a.quadrant) - QUAD_ORDER.indexOf(b.quadrant) || lastOf(b).x - lastOf(a).x
     );
     if (!items.length) {
-      rowsEl.innerHTML = `<tr><td colspan="8" class="empty">Không có dữ liệu</td></tr>`;
+      rowsEl.innerHTML = `<tr><td colspan="11" class="empty">Không có dữ liệu</td></tr>`;
       return;
     }
     const focused = rowsEl.contains(document.activeElement) ? document.activeElement.closest("tr[data-key]") : null;
@@ -808,8 +878,11 @@
           <td class="num" data-f="x">${num2(p.x)}</td>
           <td class="num" data-f="y">${num2(p.y)}</td>
           <td class="num ${toneOf(it)}" data-f="pct">${fmt.pct(it.change_pct)}</td>
+          <td class="num" title="Tiền nghiêng về phiên tăng ${esc(flowText(it))}, giá trị khớp ${esc(ratioText(it) || "—")} so với 20 phiên trước">${scoreCell(it)}</td>
+          <td class="num ${changeClass(it.net_b)}">${netText(it)}</td>
+          <td class="num">${isNum(it.value_b) ? fmt.num(it.value_b, it.value_b < 10 ? 1 : 0) : "—"} <span class="muted">${ratioText(it)}</span></td>
+          <td class="num">${isNum(it.share) ? `${fmt.num(it.share, stock ? 2 : 1)}% <span class="${changeClass(it.share_shift)}">${it.share_shift > 0 ? "+" : ""}${fmt.num(it.share_shift, stock ? 2 : 1)}</span>` : "—"}</td>
           <td class="num" title="${stock && isNum(it.market_weight) ? `${fmt.num(it.market_weight, 2)}% vốn hóa thị trường` : ""}">${weightText(it)}</td>
-          <td class="num" title="Giá trị khớp ${esc(ratioText(it) || "—")} so với 20 phiên trước chu kỳ"><span class="${changeClass(it.flow_pct)}">${flowText(it)}</span> <span class="muted">${ratioText(it)}</span></td>
           ${extraCell}
         </tr>`;
       })
@@ -835,15 +908,20 @@
   }
 
   // ---------- Tương tác ----------
-  // target: {key} làm nổi một đuôi, {sector} làm nổi mọi đuôi của một ngành, null = bỏ.
+  // target: {key} làm nổi một đuôi, {sector} làm nổi mọi đuôi của một ngành, null = bỏ. Không rê vào đâu thì làm nổi phần đang gõ ở ô
+  // tra cứu, rồi tới mục đang ghim.
+  const isPin = (it) => !!state.pin && it.key === state.pin;
   function highlight(target) {
     hover = target || null;
-    const match = (it) => !!hover && (hover.key ? it.key === hover.key : sectorOf(it) === hover.sector);
+    const match = (it) =>
+      hover ? (hover.key ? it.key === hover.key : sectorOf(it) === hover.sector) : typed ? typed.has(it.key) : isPin(it);
     let any = false;
     for (const gi of geo) {
       const on = match(gi.it);
       any = any || on;
       gi.g.classList.toggle("hl", on);
+      gi.g.classList.toggle("pinned", isPin(gi.it) || (!!typed && typed.has(gi.it.key)));
+      if (gi.bubble) gi.bubble.classList.toggle("dim", !on);
       if (gi.label) gi.label.classList.toggle("hl", on);
       if (on && gi.g.nextSibling) gi.g.parentNode.appendChild(gi.g); // đưa lên trên cùng
     }
@@ -851,7 +929,7 @@
     const keys = new Set(geo.filter((gi) => match(gi.it)).map((gi) => gi.it.key));
     for (const tr of rowsEl.children) tr.classList.toggle("hl", keys.has(tr.dataset.key));
     for (const li of listEl.children) {
-      li.classList.toggle("hl", !!hover && (hover.sector ? li.dataset.key === hover.sector : geo.some((gi) => match(gi.it) && sectorOf(gi.it) === li.dataset.key)));
+      li.classList.toggle("hl", (!hover && li.dataset.key === state.pin) || !!hover && (hover.sector ? li.dataset.key === hover.sector : geo.some((gi) => match(gi.it) && sectorOf(gi.it) === li.dataset.key)));
     }
     chartEl.style.cursor = hover && hover.key ? "pointer" : "";
   }
@@ -935,9 +1013,13 @@
         : head && isNum(it.market_weight)
           ? line(strongText(`${fmt.num(it.market_weight, 1)}%`), span("muted", " vốn hóa thị trường (các mã trên RRG)"))
           : null,
-      head && isNum(it.flow_pct)
-        ? line(span("muted", "Dòng tiền "), span(changeClass(it.flow_pct), flowText(it)),
-            span("muted", " · giá trị khớp "), strongText(ratioText(it)), span("muted", " so với 20 phiên trước"))
+      head && isNum(it.flow_score)
+        ? line(span("muted", "Dòng tiền "), span(changeClass(it.flow_score), `${it.flow_score > 0 ? "+" : ""}${it.flow_score} điểm`),
+            span("muted", " · ròng "), span(changeClass(it.net_b), `${netText(it)} tỷ/phiên`))
+        : null,
+      head && isNum(it.value_b)
+        ? line(span("muted", "Giá trị khớp "), strongText(`${fmt.num(it.value_b, it.value_b < 10 ? 1 : 0)} tỷ/phiên`), span("muted", ` ${ratioText(it)} 20 phiên trước · `),
+            strongText(shareText(it)), span("muted", " tổng tiền"))
         : null,
       line(strongText(num2(p.x)), span("muted", " RS-Ratio")),
       line(strongText(num2(p.y)), span("muted", " RS-Momentum")),
@@ -1079,9 +1161,169 @@
     }
     reload(true);
   });
-  periodSel.addEventListener("change", () => {
-    state.period = periodSel.value;
+  periodBox.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-period]");
+    if (!b || b.dataset.period === state.period) return;
+    state.period = b.dataset.period;
     reload(false);
+  });
+  bubblesIn.addEventListener("change", () => {
+    prefs.bubbles = bubblesIn.checked;
+    savePrefs();
+    redraw();
+  });
+  weightIns.forEach((r) => r.addEventListener("change", () => {
+    if (!r.checked) return;
+    prefs.weight = r.value;
+    savePrefs();
+    reload(false);
+  }));
+  // Bảng nổi (⚙, Cách đọc): bấm ra ngoài hoặc Esc thì đóng
+  const pops = document.querySelectorAll(".rrg-pop");
+  document.addEventListener("click", (e) => pops.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") pops.forEach((d) => { d.open = false; }); });
+
+  // ---------- Ô tra cứu ----------
+  const plain = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const SUGGEST_MAX = 10;
+  let options = []; // gợi ý đang hiện: [{key, name, sub, sector, stock}]
+  let picked = -1; // vị trí gợi ý đang chọn bằng phím mũi tên
+
+  async function loadMembers() {
+    if (members) return;
+    members = [];
+    try {
+      members = (await api("rrg/members")).items || [];
+      if (qIn.value.trim() && document.activeElement === qIn) suggest();
+    } catch (_) {
+      members = null; // lần bấm vào ô kế tiếp thử lại; vẫn tra được tên ngành
+    }
+  }
+
+  // Khớp đầu chữ được xếp trước: gõ "ng" ra Ngân hàng trước Hàng không
+  function matches(text) {
+    const q = plain(text);
+    if (!q) return [];
+    const rank = (name) => { const s = plain(name); return s.startsWith(q) ? 0 : s.split(" ").some((w) => w.startsWith(q)) || s.includes(" " + q) ? 1 : s.includes(q) ? 2 : 9; };
+    const out = [];
+    for (const s of (data && data.sectors) || []) {
+      const r = rank(s.name);
+      if (r < 9) out.push({ r, key: s.key, name: s.name, sub: `Ngành · ${s.members} mã`, sector: s.key, stock: false });
+    }
+    for (const m of members || []) {
+      const code = m.symbol.toLowerCase();
+      const r = code === q ? -1 : code.startsWith(q) ? 0.5 : q.length >= 3 && plain(m.name).includes(q) ? 3 : 9;
+      if (r < 9) out.push({ r, key: m.symbol, name: m.symbol, sub: `${m.name || ""} · ${m.sector}`, sector: m.sector, stock: true });
+    }
+    return out.sort((a, b) => a.r - b.r);
+  }
+
+  function suggest() {
+    const all = matches(qIn.value);
+    options = all.slice(0, SUGGEST_MAX);
+    picked = options.length ? 0 : -1;
+    typed = qIn.value.trim() ? new Set(all.filter((o) => o.r < 3).map((o) => o.key)) : null;
+    if (typed && !typed.size) typed = null;
+    const has = !!qIn.value.trim();
+    suggestEl.innerHTML = options.length
+      ? options.map((o, i) => `<li role="option" id="rrg-opt-${i}" data-i="${i}" aria-selected="${i === picked}"><span class="rrg-color" style="background:${colorOf(o.sector)}"></span>` +
+          `<b>${esc(o.name)}</b><span class="muted">${esc(o.sub)}</span></li>`).join("")
+      : `<li class="muted rrg-noopt">${members && members.length ? "Không có ngành hoặc mã nào khớp trên RRG" : "Đang tải danh sách mã…"}</li>`;
+    showSuggest(has);
+    highlight(null);
+  }
+
+  function showSuggest(on) {
+    suggestEl.hidden = !on;
+    qIn.setAttribute("aria-expanded", on);
+    if (on && picked >= 0) qIn.setAttribute("aria-activedescendant", `rrg-opt-${picked}`);
+    else qIn.removeAttribute("aria-activedescendant");
+  }
+
+  function movePick(step) {
+    if (!options.length) return;
+    picked = (picked + step + options.length) % options.length;
+    suggestEl.querySelectorAll("[role=option]").forEach((li, i) => {
+      li.setAttribute("aria-selected", i === picked);
+      if (i === picked) li.scrollIntoView({ block: "nearest" });
+    });
+    showSuggest(true);
+  }
+
+  function choose(o) {
+    qIn.value = "";
+    typed = null;
+    options = [];
+    showSuggest(false);
+    qIn.blur();
+    state.pin = o.key;
+    if (!o.stock) {
+      const back = state.view !== "sector";
+      state.view = "sector";
+      if (prefs.hidden.delete(o.key)) savePrefs(); // ngành đang bỏ tích thì hiện lại
+      if (back) return reload(true);
+      writeUrl(false);
+      return render(null);
+    }
+    const shown = state.view === "stock" && data && (data.items || []).some((it) => it.key === o.key) && state.sectors.includes(o.sector);
+    if (shown) {
+      writeUrl(false);
+      return render(null);
+    }
+    state.sectors = state.view === "stock" && !state.sectors.includes(o.sector) ? [...state.sectors, o.sector] : state.view === "stock" ? state.sectors : [o.sector];
+    state.view = "stock";
+    reload(true);
+  }
+
+  // Dải nhỏ trên biểu đồ: mục đang ghim kèm số chính, ✕ để bỏ ghim
+  function renderPin() {
+    pinEl.hidden = !state.pin;
+    if (!state.pin) return;
+    const it = viewOf(data).find((x) => x.key === state.pin);
+    const p = it && it.points[it.points.length - 1];
+    pinEl.innerHTML = `<b>${esc(state.pin)}</b>` + (it
+      ? `<span><span class="rrg-sw rrg-sw-${esc(it.quadrant)}"></span>${esc(QUAD[it.quadrant])}</span>` +
+        `<span class="muted">RS ${num2(p.x)} · đà ${num2(p.y)}</span><span class="${toneOf(it)}">${fmt.pct(it.change_pct)}</span>` +
+        `<span class="${changeClass(it.net_b)}">ròng ${netText(it)} tỷ/phiên</span>`
+      : `<span class="muted">${data && state.view === data.group ? "không có trong khung đang xem" : "đang tải…"}</span>`) +
+      `<button type="button" data-unpin aria-label="Bỏ ghim ${esc(state.pin)}" title="Bỏ ghim">✕</button>`;
+  }
+
+  function unpin() {
+    state.pin = null;
+    writeUrl(false);
+    renderPin();
+    highlight(null);
+  }
+
+  pinEl.addEventListener("click", (e) => { if (e.target.closest("[data-unpin]")) unpin(); });
+  qIn.addEventListener("focus", () => { loadMembers(); if (qIn.value.trim()) suggest(); });
+  qIn.addEventListener("input", suggest);
+  qIn.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      movePick(e.key === "ArrowDown" ? 1 : -1);
+    } else if (e.key === "Enter" && options[picked]) {
+      e.preventDefault();
+      choose(options[picked]);
+    } else if (e.key === "Escape") {
+      if (!qIn.value && state.pin) unpin();
+      qIn.value = "";
+      typed = null;
+      showSuggest(false);
+      highlight(null);
+    }
+  });
+  qIn.addEventListener("blur", () => setTimeout(() => { // chờ cú bấm vào gợi ý xử lý xong
+    showSuggest(false);
+    typed = null;
+    highlight(hover);
+  }, 150));
+  suggestEl.addEventListener("mousedown", (e) => {
+    const li = e.target.closest("[data-i]");
+    if (!li) return;
+    e.preventDefault(); // giữ tiêu điểm trong ô để sự kiện blur không đóng danh sách trước
+    choose(options[Number(li.dataset.i)]);
   });
   tailIn.addEventListener("input", () => {
     state.tail = Number(tailIn.value);

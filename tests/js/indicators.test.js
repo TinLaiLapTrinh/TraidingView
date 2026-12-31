@@ -256,7 +256,10 @@ test("Bản lưu trước khi Ichimoku, MA tách khung được: chúng vẫn n�
     assert.equal(readPlaces(read[0].places, "price").page, "over");
     assert.deepEqual(read.slice(1), list.slice(1));
   }
-  for (const version of [3, 4]) assert.deepEqual(readList({ version, list }), list); // từ bản 3: "own" là do người dùng chọn
+  for (const version of [3, 4]) { // từ bản 3: "own" là do người dùng chọn
+    const read = readList({ version, list });
+    assert.deepEqual([read[0].places, ...read.slice(1)], [places, ...list.slice(1)]);
+  }
   for (const bad of [null, 5, "x", {}, { list: 1 }]) assert.equal(readList(bad), null);
 });
 
@@ -323,6 +326,89 @@ test("Dự phóng chạy nền: các phần còn vẽ là plot có thật; bản
   assert.equal(group.priceOnly, undefined); // của nhóm: vẫn vẽ đủ
   assert.equal(rsi.priceOnly, undefined);
   assert.equal(readList({ version: 11, list: [own] })[0].priceOnly, undefined); // đã chuyển rồi thì để nguyên
+});
+
+test("Một chỉ báo Ichimoku: hộp ƒx chỉ còn một, bản lưu cũ có Ichimoku Trịnh Phát chuyển sang, không kèm dự phóng, vẫn vẽ như trước", () => {
+  const merged = Indicators.get("ichimoku-forecast");
+  assert.equal(Indicators.list().filter((d) => /ichimoku/i.test(d.name)).length, 1);
+  assert.equal(merged.name, "Ichimoku Trịnh Phát");
+  assert.deepEqual([Indicators.current("ichimoku"), Indicators.current("rsi"), Indicators.current("khong-co")], ["ichimoku-forecast", "rsi", "khong-co"]);
+  const [spec, rsi] = readList({ version: 12, list: [{ type: "ichimoku", params: { kijun: 20 }, styles: { chikou: { visible: false }, dg1: { color: "#123456" } } }, { type: "rsi" }] });
+  assert.deepEqual([spec.type, !!spec.project, !!spec.priceOnly, spec.params.kijun, "was" in spec, rsi.type], ["ichimoku-forecast", false, false, 20, false, "rsi"]);
+  const styles = mergeStyles(merged, {}, spec.styles);
+  assert.deepEqual([styles.chikou.visible, styles.dg1.color, styles.tenkan.visible, styles.thinClouds.visible, styles.zones.visible], [false, "#123456", true, false, false]);
+});
+
+test("Bản lưu trước bản 13: dự phóng người dùng tự bật thì vẫn chạy, do nhóm bật hoặc đang ẩn thì thôi; từ bản 13 để nguyên", () => {
+  const type = "ichimoku-forecast";
+  const project = (spec) => !!readList({ version: 12, list: [{ type, ...spec }] })[0].project;
+  assert.equal(project({ priceOnly: true }), true);
+  assert.equal(project({ priceOnly: true, hidden: true }), false);
+  assert.equal(project({ item: "ichimoku", lent: null }), false);
+  assert.equal(project({ item: "ichimoku", lent: "shown" }), true);
+  assert.equal(project({ item: "ichimoku", lent: "hidden" }), false);
+  const now = [{ type, priceOnly: true }, { type, project: true }];
+  assert.deepEqual(readList({ version: 13, list: now }), now);
+  // Cài đặt của nhóm đang tắt: cả loại cũ lẫn mới, không mục nào bị mất, không kèm dự phóng.
+  const { rest } = readGroups({ version: 12, groups: [], rest: { ichimoku: { type, params: { kijun: 20 }, item: "ichimoku", lent: null }, rsi: { type: "rsi" } } });
+  assert.deepEqual([rest.ichimoku.params.kijun, rest.ichimoku.project, rest.rsi.type], [20, false, "rsi"]);
+});
+
+test("Biểu đồ cũ có cả hai Ichimoku cùng bộ số thì chỉ giữ một bản, đủ đường; khác bộ số thì giữ cả hai", () => {
+  const type = "ichimoku-forecast";
+  const plain = { type: "ichimoku" };
+  const join = (...list) => readList({ version: 12, list });
+  // Dự phóng chạy nền + Ichimoku tự thêm: một bản, thôi chạy nền, vẫn dự phóng.
+  const both = join({ type, priceOnly: true, params: { ahead: 15 } }, plain);
+  assert.deepEqual([both.length, both[0].type, !!both[0].priceOnly, both[0].project, both[0].params.ahead], [1, type, false, true, 15]);
+  // Của nhóm: tắt nhóm thì Ichimoku người dùng tự thêm phải còn, nên bản giữ lại là bản mượn đang hiện.
+  const grouped = join(plain, { type, item: "ichimoku", lent: null });
+  assert.deepEqual([grouped.length, grouped[0].item, grouped[0].lent, !!grouped[0].project], [1, "ichimoku", "shown", false]);
+  // Một bản đang ẩn nhường bản đang hiện.
+  const hidden = join({ type, priceOnly: true, hidden: true }, plain);
+  assert.deepEqual([hidden.length, !!hidden[0].hidden, !!hidden[0].project, !!hidden[0].priceOnly], [1, false, false, false]);
+  const away = join({ type, priceOnly: true }, { ...plain, hidden: true });
+  assert.deepEqual([away.length, !!away[0].priceOnly, away[0].project], [1, true, true]);
+  assert.equal(join({ type, priceOnly: true }, { ...plain, params: { kijun: 20 } }).length, 2);
+});
+
+test("Dự phóng đang tắt: vẫn đủ đường Ichimoku, mây mỏng, vùng đỡ cản; không có đường, chú thích dự phóng, không hỏi dữ liệu AI, VNINDEX", () => {
+  const def = Indicators.get("ichimoku-forecast");
+  const candles = fakeCandles(300);
+  const params = Indicators.defaults(def);
+  const [on, out] = [{ res: "D" }, { res: "D", project: false }].map((ctx) => def.compute(candles, params, ctx));
+  for (const key of ["tenkan", "kijun", "senkouA", "senkouB", "chikou", "dg1", "dg2"]) assert.deepEqual(out[key], on[key], key);
+  for (const key of ["thinClouds", "zones", "trendlines", "gap"]) assert.equal(JSON.stringify(out[key]), JSON.stringify(on[key]), key);
+  assert.ok(on.forecast.lines.length && on.senkouAAhead);
+  assert.ok(!out.forecast.lines.length && !out.senkouAAhead && !out.pricePath && !out.aiPath && !out.drawnAhead && !out.past && !out.info.outlook);
+  const labels = (o) => def.legend(o).map((r) => r.label);
+  const [all, few] = [labels(on), labels(out)];
+  assert.ok(few.length && few.length < all.length && few.every((label) => all.includes(label)));
+  for (const label of ["Khe mây", "Kijun đa khung"]) assert.ok(few.includes(label), label);
+  assert.ok(!few.includes("Chạm vùng trước"));
+  // Khai báo phần dự phóng phải là phần vẽ, tham số có thật; mọi phần vẽ lúc chạy nền đều thuộc dự phóng.
+  for (const key of def.forecastPlots) assert.ok(def.plots.some((p) => p.key === key), key);
+  for (const key of def.forecastParams) assert.ok(def.params.some((p) => p.key === key), key);
+  for (const key of def.priceOnly) assert.ok(def.forecastPlots.includes(key), key);
+  assert.equal(def.compute(fakeCandles(12), params, { res: "D", project: false }).info, undefined); // mã mới niêm yết
+});
+
+test("Admin tắt hiển thị chỉ báo, dự phóng của một tài khoản: mất ở nhóm; nhóm không còn gì thì bỏ; admin và khi không đăng nhập thì không", () => {
+  const { offDef, offForecast, lockedItem, list, itemsOf } = IndicatorGroups;
+  const perms = [...GROUPS.map((g) => `ind.${g.id}`), "show.forecast", ...Indicators.list().map((d) => `show.${d.id}`)];
+  const as = (role, without, check) => {
+    globalThis.STOCKBOARD_USER = { role, perms: perms.filter((k) => !without.includes(k)) };
+    try { check(); } finally { delete globalThis.STOCKBOARD_USER; }
+  };
+  assert.deepEqual([offDef("rsi"), offForecast(), lockedItem("rsi")], [false, false, false]);
+  as("client", [], () => assert.deepEqual(list().map((g) => g.items), GROUPS.map((g) => g.items)));
+  as("client", ["show.rsi", "show.forecast"], () => {
+    assert.deepEqual([offDef("rsi"), offDef("mfi"), offForecast(), lockedItem("rsi"), lockedItem("mfi")], [true, false, true, true, false]);
+    assert.ok(!itemsOf(["trade"]).includes("rsi") && itemsOf(["trade"]).includes("ichimoku")); // tắt dự phóng không làm mất Ichimoku
+  });
+  as("client", ["show.ichimoku-forecast"], () => assert.ok(!itemsOf(["trade"]).includes("ichimoku") && !offForecast()));
+  as("client", ["show.psy", "show.ulcer", "show.bachtuoc"], () => assert.ok(!list().some((g) => g.id === "mood")));
+  as("admin", ["show.rsi", "show.forecast"], () => assert.deepEqual([offDef("rsi"), offForecast()], [false, false]));
 });
 
 test("Hai Ichimoku chung màu, độ đậm (Chikou đậm nhất); bản lưu trước bản 9 về màu, độ đậm mới một lần, Chikou dự phóng hiện lên", () => {
@@ -439,7 +525,7 @@ test("Độ đậm nhạt: mọi đường chỉnh được 4 mức, mặc đị
 /* ---------- Các chỉ báo còn lại trong docs/cong-thuc-chi-bao-ky-thuat.md ---------- */
 
 test("Khối lượng, Ichimoku dự phóng, MFI, Vortex + đủ 12 chỉ báo của tài liệu, mỗi chỉ báo có mô tả và nhãn tham số", () => {
-  assert.deepEqual(Indicators.list().map((d) => d.id), ALL);
+  assert.deepEqual(Indicators.list().map((d) => d.id), ALL.filter((id) => id !== "ichimoku")); // đã nhập vào ichimoku-forecast (31/12/2026)
   for (const d of Indicators.list()) {
     assert.ok(d.desc, `${d.id} thiếu desc`);
     for (const p of d.params) assert.ok(p.label && p.short, `${d.id}.${p.key} thiếu nhãn`);
@@ -1848,6 +1934,9 @@ test("Nhóm chỉ báo: bản lưu danh sách nhóm hỏng thì bỏ phần hỏ
   assert.deepEqual(got.items["ma#1"].params, { type: "SMA", period: 1000 }); // tham số kẹp trong giới hạn
   assert.deepEqual(got.items["ma#1"].colors, { ma: "#ABCDEF" });
   assert.deepEqual(got.groups, { trade: ["rsi", "ma#1"] }); // nhóm Khối lượng không sửa được
+  // Nhóm người dùng tự sửa có Ichimoku cũ: cùng tên mục, nay là chỉ báo Ichimoku chung.
+  const old = IndicatorGroups.readCustom({ items: { "ichimoku#1": { def: "ichimoku", params: { kijun: 20 } } }, groups: { west: ["ichimoku#1"] } });
+  assert.deepEqual([old.items["ichimoku#1"].def, old.items["ichimoku#1"].params.kijun, old.groups.west], ["ichimoku-forecast", 20, ["ichimoku#1"]]);
   assert.deepEqual(IndicatorGroups.readCustom(null), { groups: {}, items: {}, names: {}, made: [], seq: 0 });
   // Tên nhóm gốc đã đổi: bỏ khoảng trắng thừa, cắt 40 ký tự; Khối lượng, nhóm lạ, tên trống, tên trùng tên gốc thì bỏ.
   const names = IndicatorGroups.readCustom({

@@ -1,11 +1,11 @@
 /* Trang Hàng hóa: bảng giá hợp đồng tương lai theo nhóm (/api/commodities), lọc nhóm, tự làm mới khi tab đang hiện.
- * Nguồn TradingView trễ 10–20 phút tùy sàn (cột Giá lúc ghi giờ của giá và độ trễ), không phải realtime.
+ * Nguồn TradingView trễ 10–20 phút tùy sàn (giờ của giá và độ trễ ở title của tên mặt hàng), không phải realtime.
+ * Mỗi nhóm một thẻ, mỗi mặt hàng một dòng (người dùng yêu cầu gọn lại 31/12/2026): sàn, phiên, KL, OI nằm ở title.
  * Danh sách mặt hàng, đơn vị, cổ phiếu liên quan: services/commodities.py. */
 
 (function () {
   "use strict";
 
-  const COLS = 12;
   const VN_TZ = "Asia/Ho_Chi_Minh";
   // Trạng thái phiên của sàn gốc (current_session của TradingView) -> chữ hiện, lớp màu chấm.
   const SESSIONS = {
@@ -16,7 +16,7 @@
     holiday: ["Nghỉ lễ", "holiday"],
   };
   const $ = (id) => document.getElementById(id);
-  const rowsEl = $("cm-rows");
+  const boardEl = $("cm-board");
   const statusEl = $("cm-status");
   const groupsEl = $("cm-groups");
   const symbolUrl = (t) => "/symbol/" + encodeURIComponent(t);
@@ -31,61 +31,49 @@
     return v.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
-  const pctCell = (v) => `<td class="num ${changeClass(v)}">${fmt.pct(v)}</td>`;
+  const pctCell = (v, cls = "") => `<td class="${cls} ${changeClass(v)}">${fmt.pct(v)}</td>`;
 
   function rangeCell(it) {
-    if (!isNum(it.pos_52w)) return `<td class="muted">—</td>`;
-    const tip = `Thấp ${price(it.low_52w, it.digits)} – cao ${price(it.high_52w, it.digits)} trong 52 tuần`;
-    return `<td title="${esc(tip)}"><span class="cm-range">
+    if (!isNum(it.pos_52w)) return `<td class="muted cm-opt">—</td>`;
+    const tip = `${fmt.num(it.pos_52w, 0)}%: thấp ${price(it.low_52w, it.digits)} – cao ${price(it.high_52w, it.digits)} trong 52 tuần`;
+    return `<td class="cm-opt" title="${esc(tip)}"><span class="cm-range">
       <span class="cm-range-bar" aria-hidden="true"><i style="--p:${it.pos_52w / 100}"></i></span>
-      <span class="num">${fmt.num(it.pos_52w, 0)}%</span></span></td>`;
+      <span class="sr-only">${fmt.num(it.pos_52w, 0)}%</span></span></td>`;
   }
 
-  const dayVN = (ms) => new Date(ms).toLocaleDateString("vi-VN", { timeZone: VN_TZ });
-  const VN_PARTS = new Intl.DateTimeFormat("en-GB", {
-    timeZone: VN_TZ, hourCycle: "h23",
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
-  });
+  const clock = (ms) => new Date(ms).toLocaleString("vi-VN", { timeZone: VN_TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-  // Giờ VN của giá đang hiện (price_time, unix ms, đã trễ) và độ trễ của nguồn. Khác ngày hôm nay thì kèm ngày.
-  function timeCell(it) {
+  // Mọi thứ nói về độ tin cậy của giá gom vào một câu: sàn, phiên, giờ của giá (giờ VN), độ trễ, khối lượng, OI.
+  function about(it) {
     const m = it.delay_min;
-    const delay = isNum(m) ? (m === 0 ? "không trễ" : `trễ ${m} phút`) : "chưa rõ độ trễ";
-    if (!isNum(it.price_time)) return `<td class="num muted">—<div class="desc">${delay}</div></td>`;
-    const d = new Date(it.price_time);
-    const p = Object.fromEntries(VN_PARTS.formatToParts(d).map((x) => [x.type, x.value]));
-    const today = dayVN(it.price_time) === dayVN(Date.now());
-    const text = today ? `${p.hour}:${p.minute}:${p.second}` : `${p.day}/${p.month} ${p.hour}:${p.minute}`;
-    const full = `${p.hour}:${p.minute}:${p.second} ngày ${p.day}/${p.month}/${p.year}`;
-    return `<td class="num" title="Giá của thị trường lúc ${esc(full)} giờ Việt Nam">${esc(text)}<div class="desc">${delay}</div></td>`;
+    return [
+      `${it.exchange} · ${it.ticker}`,
+      (SESSIONS[it.session] || ["Chưa rõ phiên"])[0],
+      isNum(it.price_time) ? `giá lúc ${clock(it.price_time)} giờ Việt Nam` : "chưa rõ giờ của giá",
+      isNum(m) ? (m === 0 ? "không trễ" : `trễ ${m} phút`) : "chưa rõ độ trễ",
+      `KL ${fmt.num(it.volume, 0)} hợp đồng`,
+      `OI ${fmt.num(it.open_interest, 0)}`,
+    ].join(" · ");
   }
 
-  function sessionCell(s) {
-    const v = SESSIONS[s];
-    if (!v) return `<td class="muted">—</td>`;
-    return `<td><span class="cm-sess cm-sess-${v[1]}">${v[0]}</span></td>`;
-  }
-
+  // ▲ bên bán ra, ▼ bên mua làm nguyên liệu (role của services/commodities.py)
   function relatedCell(list) {
-    if (!list.length) return `<td class="muted">—</td>`;
-    const links = list.map((r) =>
-      `<a class="sym-link" href="${symbolUrl(r.ticker)}" target="_blank" rel="noopener" title="Mở biểu đồ ${esc(r.ticker)} ở tab mới">${esc(r.symbol)}</a>`);
-    return `<td class="cm-rel">${links.join("")}</td>`;
+    if (!list.length) return `<td></td>`;
+    const side = (role, mark, meaning) => {
+      const links = list.filter((r) => r.role === role).map((r) =>
+        `<a class="${isNum(r.change_pct) ? changeClass(r.change_pct) : ""}" href="${symbolUrl(r.ticker)}" target="_blank" rel="noopener" title="${esc(`${r.ticker} phiên này ${fmt.pct(r.change_pct)}. Mở biểu đồ ở tab mới`)}">${esc(r.symbol)}</a>`);
+      return links.length ? `<span class="cm-rel" title="${meaning}"><span class="cm-role">${mark}</span>${links.join("")}</span>` : "";
+    };
+    return `<td>${side("sells", "▲", "Bán ra mặt hàng này: giá tăng thường có lợi")}${side("buys", "▼", "Mua làm nguyên liệu: giá tăng là chi phí tăng")}</td>`;
   }
 
   function row(it) {
+    const [text, dot] = SESSIONS[it.session] || ["Chưa rõ phiên", ""];
     return `<tr>
-      <td><span class="sym">${esc(it.name)}</span><div class="desc">${esc(it.exchange)} · ${esc(it.ticker)}</div></td>
-      <td class="num ${changeClass(it.change_pct)}">${price(it.price, it.digits)}</td>
-      <td class="muted">${esc(it.unit)}</td>
-      ${pctCell(it.change_pct)}
-      ${pctCell(it.perf_w)}
-      ${pctCell(it.perf_1m)}
+      <td title="${esc(about(it))}"><span class="cm-name"><i class="cm-dot ${dot}"></i><span class="sr-only">${text}. </span>${esc(it.name)}</span></td>
+      <td><b class="${changeClass(it.change_pct)}">${price(it.price, it.digits)}</b> <small>${esc(it.unit)}</small></td>
+      ${pctCell(it.change_pct)}${pctCell(it.perf_w, "cm-opt")}${pctCell(it.perf_1m)}
       ${rangeCell(it)}
-      <td class="num">${fmt.num(it.volume, 0)}</td>
-      <td class="num">${fmt.num(it.open_interest, 0)}</td>
-      ${timeCell(it)}
-      ${sessionCell(it.session)}
       ${relatedCell(it.related)}
     </tr>`;
   }
@@ -100,9 +88,12 @@
 
   function render() {
     const shown = data.groups.filter((g) => !group || g.key === group);
-    rowsEl.innerHTML = shown.map((g) =>
-      `<tr class="cm-group"><th colspan="${COLS}" scope="colgroup">${esc(g.name)} <span class="muted">· ${g.items.length} mặt hàng</span></th></tr>`
-      + g.items.map(row).join("")).join("");
+    boardEl.innerHTML = shown.map((g) => `<section class="cm-card"><table>
+      <thead><tr><th scope="col">${esc(g.name)}</th><th scope="col">Giá</th><th scope="col" title="So với phiên trước">Ngày</th>
+        <th scope="col" class="cm-opt">1 tuần</th><th scope="col">1 tháng</th>
+        <th scope="col" class="cm-opt" title="Vị trí của giá trong khoảng thấp nhất – cao nhất 52 tuần (0% = đáy, 100% = đỉnh)">Vị trí 1 năm</th>
+        <th scope="col">Cổ phiếu liên quan</th></tr></thead>
+      <tbody>${g.items.map(row).join("")}</tbody></table></section>`).join("");
   }
 
   groupsEl.addEventListener("click", (e) => {
@@ -128,7 +119,8 @@
       render();
       const missing = d.missing.length ? ` · ${d.missing.length} mã TradingView không trả giá` : "";
       const now = new Date().toLocaleTimeString("vi-VN", { timeZone: VN_TZ, hour12: false });
-      statusEl.textContent = `Làm mới lúc ${now} · tự làm mới mỗi ${window.APP.refreshInterval} giây${missing}`;
+      statusEl.textContent = `Làm mới ${now}${missing}`;
+      statusEl.title = `Tự làm mới mỗi ${window.APP.refreshInterval} giây`;
     } catch (err) {
       if (mine !== seq) return;
       showError(`Không tải được giá hàng hóa: ${err.message}`);
@@ -136,7 +128,7 @@
         statusEl.textContent = "Làm mới lỗi, đang hiện số liệu lần trước";
       } else {
         statusEl.textContent = "";
-        rowsEl.innerHTML = `<tr><td class="empty" colspan="${COLS}">Không có dữ liệu</td></tr>`;
+        boardEl.innerHTML = `<p class="muted">Không có dữ liệu</p>`;
       }
     }
   }

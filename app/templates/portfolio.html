@@ -30,6 +30,9 @@
         <span class="muted">Bộ lọc</span>
         <select id="pf-saved-filter" aria-label="Bộ lọc đã lưu dùng cho trang này"><option value="">Không dùng</option></select>
       </label>
+      {# Nhập, xuất Excel (người dùng yêu cầu 31/12/2026): /api/portfolio/export, /api/portfolio/import #}
+      <button type="button" id="pf-import" title="Nhập khách, mã giữ, tiền từ file Excel hoặc CSV. Luôn xem trước rồi mới ghi">Nhập file</button>
+      <button type="button" id="pf-export" title="Tải mọi khách về một file Excel: tiền, mã giữ, sổ lệnh, NAV">Xuất Excel</button>
       <button type="button" id="pf-reload" title="Tính lại tín hiệu theo nến mới nhất trong kho">Làm mới</button>
       <button type="button" id="pf-logout" hidden>Đăng xuất</button>
     </div>
@@ -51,6 +54,7 @@
       <nav class="pf-tabs" role="tablist" aria-label="Danh mục">
         <button type="button" role="tab" id="pf-tab-clients-btn" data-tab="clients" aria-controls="pf-tab-clients" aria-selected="true" class="active">Từng khách</button>
         <button type="button" role="tab" id="pf-tab-summary-btn" data-tab="summary" aria-controls="pf-tab-summary" aria-selected="false">Tổng hợp</button>
+        <button type="button" role="tab" id="pf-tab-spread-btn" data-tab="spread" aria-controls="pf-tab-spread" aria-selected="false">Phân hóa</button>
         <button type="button" role="tab" id="pf-tab-risk-btn" data-tab="risk" aria-controls="pf-tab-risk" aria-selected="false">Rủi ro &amp; hiệu suất</button>
         <span class="pf-legend" id="pf-legend" aria-label="Chú thích tín hiệu"></span>
       </nav>
@@ -84,6 +88,18 @@
         <p class="muted pf-hint">Mỗi mã một dòng dù nhiều khách cùng giữ. Tỷ trọng tính trên NAV mọi khách. Bấm tiêu đề cột để sắp
           xếp, bấm ô tín hiệu để xem chi tiết. Ghi chú riêng tự lưu khi rời ô.</p>
         <div id="pf-summary-body"></div>
+      </section>
+
+      {# Tab Phân hóa (người dùng yêu cầu 31/12/2026: tham số đầu tư để thấy khách nào, mã nào khỏe yếu khác nhau). Số do máy chủ tính
+         ở services/portfolio_spread.py, có sẵn trong /api/portfolio/board. #}
+      <section id="pf-tab-spread" role="tabpanel" aria-labelledby="pf-tab-spread-btn" hidden>
+        <div id="pf-spread-cards"></div>
+        <div id="pf-spread-clients"></div>
+        <div class="pf-risk-bar">
+          <h3 id="pf-spread-h">Từng mã</h3>
+          <label class="pf-risk-scope">Phạm vi <select id="pf-spread-scope" aria-label="Phạm vi: mọi khách hoặc một khách"></select></label>
+        </div>
+        <div id="pf-spread-symbols"></div>
       </section>
 
       {# Tab Rủi ro & hiệu suất (người dùng chốt 28/12/2026 theo ảnh mẫu bảng PMS/RMS). Số do máy chủ tính
@@ -161,6 +177,27 @@
     </aside>
     </div>
   </div>
+
+  <dialog id="pf-io" class="pf-io" aria-labelledby="pf-io-h">
+    <form id="pf-io-form" method="dialog">
+      <header class="pf-head"><h2 id="pf-io-h">Nhập file danh mục</h2>
+        <button type="button" id="pf-io-close" aria-label="Đóng">✕</button></header>
+      <div class="pf-row">
+        <input type="file" id="pf-io-file" accept=".xlsx,.csv,.txt" aria-label="File Excel hoặc CSV" class="pf-grow">
+        <a href="/api/portfolio/export?template=1" download>Tải file mẫu</a>
+      </div>
+      <div class="pf-io-opts">
+        <label>Mã đang có <select id="pf-io-mode">
+          <option value="merge">Gộp: chỉ thêm, sửa mã có trong file</option>
+          <option value="replace">Thay: xóa mã của khách mà file không có</option></select></label>
+        <label>Đơn vị giá <select id="pf-io-unit"><option value="1">Đồng (24.300)</option><option value="1000">Nghìn đồng (24,3)</option></select></label>
+        <label>File không có cột Mã khách thì gán cho <select id="pf-io-client"></select></label>
+      </div>
+      <div id="pf-io-result" class="pf-io-result" aria-live="polite"></div>
+      <footer class="pf-row"><span class="muted pf-hint pf-grow">Ô trống giữ số cũ. Phần NAV chênh ghi là nạp/rút, không tính lãi lỗ.</span>
+        <button type="button" id="pf-io-apply" class="btn-primary" disabled>Ghi vào danh mục</button></footer>
+    </form>
+  </dialog>
 </div>
 {% endblock %}
 

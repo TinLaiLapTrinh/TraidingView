@@ -30,7 +30,7 @@ from .. import db
 from ..models import Candle, Fundamental, Symbol
 from . import price_action, store
 from .cache import Refresher
-from .filter_criteria import CRITERIA, PRESET_IDS, Series, rs_score, sector_medians, vn
+from .filter_criteria import CRITERIA, PRESET_IDS, PRESETS, SELL_PRESETS, TESTED, Series, backtest_of, rs_score, sector_medians, vn
 from .history import HistoryError
 from .vps import VpsError
 
@@ -561,3 +561,21 @@ def run(raw_spec, live="auto", now=None, live_max_age=LIVE_TTL, track=(), only=N
         "store_time": store_time, "live": live_info, "warnings": warnings,
         "elapsed_ms": round((time.monotonic() - started) * 1000),
     }
+
+
+def symbol_presets(symbol):
+    """Một mã (dạng FPT) so với mọi bộ lọc mẫu, trên nến cuối ngày của kho: bốn bộ đã backtest kèm từng điều kiện, các mẫu khác chỉ kê
+    mẫu đang đạt. ValueError nếu kho không có nến của mã."""
+    tested, others, last = [], [], None
+    for p in PRESETS:
+        got = run({"preset": p["id"]}, live=False, only={symbol}, track={symbol})["tracked"].get(symbol)
+        if got is None:
+            raise ValueError(f"Kho chưa có nến của mã {symbol}")
+        last = got["time"]
+        head = {"id": p["id"], "name": p["name"], "backtest": backtest_of(p["id"])}
+        if p["category"] == TESTED:
+            tested.append({**head, "passed": got["passed"], "met": got["score"], "checks": [{"ok": bool(c["ok"]), "text": c["text"]} for c in got["checks"]]})
+        elif got["passed"] and p["id"] not in SELL_PRESETS:
+            others.append(head)
+    day = datetime.fromtimestamp(last, timezone.utc)
+    return {"symbol": symbol, "tested": tested, "others": others, "basis": f"Xét trên nến phiên {day:%d/%m/%Y}."}

@@ -2552,6 +2552,28 @@ def _liquid(min_value):
 
 
 PRESETS = [
+    # ---- Đã backtest (31/12/2026): chọn bằng số liệu 2018–2022, kiểm lại trên 2023–2026 (loc_backtest/, docs/bo-loc-va-tin-hieu.md mục 7).
+    # Trang Tín hiệu dùng bốn bộ này (signals.py: TESTED_PRESETS). Đổi điều kiện thì phải đo lại và sửa BACKTEST bên dưới.
+    {"id": "bt_dry_base", "category": "Đã backtest", "name": "Nền khô gần đỉnh",
+     "desc": "Dải Bollinger co hẹp nhất 60 phiên, KL TB5 ≤ 0,7 TB20, cách đỉnh 52 tuần không quá 15%, GTGD ≥ 3 tỷ. Ít mã, đều nhất.",
+     "spec": {"logic": "all", "conditions": [
+         {"id": "bb_squeeze", "params": {"n": 60}}, {"id": "volume_dry", "params": {"short": 5, "long": 20, "max": 0.7}},
+         {"id": "near_high", "params": {"n": 250, "within": 15}}, _liquid(3)]}},
+    {"id": "bt_leader", "category": "Đã backtest", "name": "Sát đỉnh 52 tuần, ít giật",
+     "desc": "Cách đỉnh 52 tuần không quá 5%, ATR ≤ 4,5% giá, SuperTrend (10, 3) tăng, GTGD ≥ 3 tỷ.",
+     "spec": {"logic": "all", "conditions": [
+         {"id": "near_high", "params": {"n": 250, "within": 5}}, {"id": "atr_pct", "params": {"min": 0, "max": 4.5}},
+         {"id": "supertrend", "params": {"state": "up"}}, _liquid(3)]}},
+    {"id": "bt_money", "category": "Đã backtest", "name": "Tiền vào, trên hai dao găm",
+     "desc": "GTGD 5 phiên ≥ 1,3 lần trước đó, giá trên cả hai dao găm, ATR ≤ 4,5% giá, GTGD ≥ 3 tỷ.",
+     "spec": {"logic": "all", "conditions": [
+         {"id": "value_ratio", "params": {"n": 5, "base": 20, "min": 1.3}}, {"id": "dagger"},
+         {"id": "atr_pct", "params": {"min": 0, "max": 4.5}}, _liquid(3)]}},
+    {"id": "bt_band", "category": "Đã backtest", "name": "Mạnh hơn VN-Index, dải BB mở",
+     "desc": "60 phiên tăng hơn VN-Index, dải Bollinger đang mở rộng theo hướng lên, ATR ≤ 4,5% giá, GTGD ≥ 3 tỷ.",
+     "spec": {"logic": "all", "conditions": [
+         {"id": "rs_index", "params": {"n": 60, "min": 0}}, {"id": "bb_expand"},
+         {"id": "atr_pct", "params": {"min": 0, "max": 4.5}}, _liquid(3)]}},
     # ---- Kỹ thuật
     {"id": "breakout_volume", "category": "Kỹ thuật", "name": "Vượt đỉnh 20 phiên kèm khối lượng",
      "desc": "Đóng cửa phá đỉnh 20 phiên, KL ≥ 1,5 lần TB20, GTGD TB20 ≥ 3 tỷ.",
@@ -2714,6 +2736,52 @@ PRESETS = [
 ]
 
 PRESET_IDS = {p["id"]: p for p in PRESETS}
+TESTED = "Đã backtest"  # tên nhóm của bốn mẫu trang Tín hiệu dùng
+SELL_PRESETS = frozenset({"itp_exit"})  # mẫu tìm mã xấu: không tính là "đang đạt bộ lọc" của một mã
+
+# Kết quả đo trên quá khứ của từng mẫu (loc_backtest/danh_gia.py bang, đo 31/12/2026): mẫu -> (2018–2022, 2023–2026), mỗi giai đoạn là (số
+# lệnh, % lệnh lời, lãi bình quân mỗi lệnh sau phí 0,35%, tổng lời ÷ tổng lỗ, hơn mua mọi mã cùng ngày bao nhiêu điểm %). Mua giá mở cửa phiên sau,
+# bán khi đóng cửa lỗ 4% hoặc dưới MA20, giữ tối đa 60 phiên, GTGD ≥ 3 tỷ. Khóa "" là mua mọi mã. Mẫu có điều kiện cơ bản, khối ngoại, giá trong
+# phiên không có ở đây vì kho không lưu số quá khứ. market_panic_dagger dồn vào vài đợt hoảng loạn nên số đẹp mà ít ý nghĩa.
+BACKTEST_PERIODS = ("2018–2022", "2023–2026")
+BACKTEST = {
+    "": ((38268, 41, 0.28, 1.1, -0.43), (37779, 37, -0.25, 0.88, -0.06)),
+    "bt_dry_base": ((857, 36, 2.56, 2.29, 1.06), (691, 35, 1.09, 1.66, 1.12)),
+    "bt_leader": ((3002, 38, 3.48, 2.24, 1.19), (2659, 31, 0.17, 1.06, 0.53)),
+    "bt_money": ((4526, 36, 2.51, 1.84, 0.51), (4744, 33, 0.33, 1.11, 0.26)),
+    "bt_band": ((2904, 37, 3.16, 1.96, 1.02), (2965, 32, 0.25, 1.07, 0.17)),
+    "breakout_volume": ((4602, 34, 2.07, 1.52, 0.02), (4063, 28, -0.44, 0.89, -0.4)),
+    "golden_cross": ((901, 35, 1.98, 1.64, 0.86), (1288, 34, -0.02, 0.99, -0.29)),
+    "rsi_rebound": ((3756, 40, -0.73, 0.79, -0.95), (2849, 42, -0.37, 0.82, -0.45)),
+    "macd_early": ((4992, 34, 1.22, 1.42, -0.33), (5382, 29, -0.15, 0.94, 0.02)),
+    "strong_uptrend": ((4289, 34, 2.85, 1.76, 0.93), (3933, 30, 0.17, 1.05, 0.12)),
+    "ichimoku_break": ((2725, 34, 1.89, 1.58, 0.18), (2578, 28, -0.23, 0.93, 0.01)),
+    "tight_base": ((1313, 35, 1.95, 1.84, 0.6), (1218, 34, 0.83, 1.47, 0.36)),
+    "pa_break": ((5800, 34, 2.11, 1.58, 0.01), (5483, 27, -0.49, 0.86, -0.46)),
+    "pa_spring": ((14959, 39, -0.6, 0.8, -0.86), (14312, 39, -0.36, 0.81, -0.11)),
+    "itp_buy": ((4344, 36, 1.6, 1.52, -0.2), (3883, 34, 0.53, 1.19, 0.48)),
+    "itp_steps_bull": ((5425, 35, 2.78, 1.81, 0.68), (4839, 31, 0.12, 1.04, 0.13)),
+    "itp_hotel_buy": ((1341, 37, 1.08, 1.29, -0.33), (836, 36, 0.1, 1.03, 0.27)),
+    "itp_swords_soon": ((3815, 37, 1.14, 1.39, 0.17), (4098, 33, -0.18, 0.93, 0.01)),
+    "itp_weekly_daily": ((2560, 34, 2.04, 1.63, 0.15), (1899, 32, 0.05, 1.02, 0.46)),
+    "mood_reversal": ((2626, 37, 0.15, 1.04, -1.07), (2078, 35, -0.43, 0.81, -0.39)),
+    "market_panic_dagger": ((682, 33, -0.37, 0.89, -0.72), (443, 56, 3.85, 4.16, -0.04)),
+    "fib_golden_bounce": ((9466, 38, 0.62, 1.22, -0.53), (9585, 34, -0.42, 0.83, -0.19)),
+    "group_trade": ((13972, 35, 1.63, 1.55, 0.09), (13998, 29, -0.11, 0.96, 0.06)),
+    "group_strength": ((5029, 35, 2.88, 1.8, 0.73), (4472, 30, -0.04, 0.99, -0.05)),
+    "group_mood": ((8983, 44, -0.31, 0.91, -0.7), (6816, 44, -0.3, 0.86, -0.25)),
+    "group_relation": ((19890, 40, 1.26, 1.46, -0.06), (19430, 34, -0.09, 0.96, 0.08)),
+    "group_west": ((5318, 35, 2.75, 1.82, 0.65), (4556, 29, -0.34, 0.9, -0.06)),
+    "group_market": ((16432, 35, 1.43, 1.51, 0.05), (17096, 30, -0.13, 0.95, 0.03)),
+    "money_in": ((16365, 38, 1.16, 1.4, -0.11), (15207, 32, -0.16, 0.94, 0.03)),
+    "big_money": ((4702, 34, 2.02, 1.51, 0.11), (3767, 28, -0.4, 0.9, -0.18)),
+}
+
+
+def backtest_of(preset_id):
+    """[{period, trades, win, avg, pf, excess}] của một mẫu cho giao diện, None nếu chưa đo được."""
+    got = BACKTEST.get(preset_id)
+    return got and [dict(zip(("period", "trades", "win", "avg", "pf", "excess"), (name, *row))) for name, row in zip(BACKTEST_PERIODS, got)]
 
 # Chỉ báo của biểu đồ (id đăng ký trong static/js/indicators/) mà mỗi tiêu chí đọc, và tham số chỉ báo -> tham số tiêu chí.
 # Trang Bộ lọc dựng tab "Nhóm chỉ báo" theo đúng các nhóm người dùng cài trên biểu đồ (indicators/groups.js, kể cả nhóm tự tạo):
@@ -2729,6 +2797,7 @@ INDICATORS = {
     "ichimoku-forecast": {"ichimoku": {"tenkan": "tenkan", "kijun": "kijun"}, "dagger": {}, "ichimoku_tp": {}, "itp_sell": {},
                           "itp_steps": {}, "itp_trend": {}, "itp_state": {}, "itp_chikou": {}, "itp_level": {}, "itp_hotel": {},
                           "itp_timing": {}, "itp_weekly": {}, "entry_dagger": {}},
+    # Chỉ báo cũ, đã nhập vào ichimoku-forecast (31/12/2026): chỉ còn trong nhóm người dùng tự sửa trước đó.
     "ichimoku": {"ichimoku": {"tenkan": "tenkan", "kijun": "kijun"}, "dagger": {}, "itp_trend": {}, "itp_state": {}, "itp_chikou": {},
                  "itp_hotel": {}, "itp_timing": {}},
     "rsi": {"rsi_range": _P, "rsi_cross": _P, "divergence": {}},
@@ -2759,7 +2828,7 @@ def public_catalog():
     return {
         "groups": GROUPS,
         "criteria": [{k: v for k, v in c.items() if k not in ("test", "bars")} for c in CRITERIA.values()],
-        "presets": PRESETS,
+        "presets": [{**p, "backtest": backtest_of(p["id"])} for p in PRESETS],
         # Danh sách [[id tiêu chí, {tham số chỉ báo: tham số tiêu chí}], ...] để giữ thứ tự (jsonify sắp khóa theo chữ cái)
         "indicators": {d: [[cid, m] for cid, m in crits.items()] for d, crits in INDICATORS.items()},
     }

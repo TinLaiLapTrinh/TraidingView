@@ -41,6 +41,13 @@ MODELS = [
 ]
 PROVIDERS = {"nvidia": "NVIDIA", "gemini": "Google Gemini"}
 
+# Model gọi lỗi thì thử lần lượt các model này, nhanh trước. Có vì ngày 31/12/2026 khóa NVIDIA bị từ chối (403) ở mọi model trong
+# khi NVIDIA là mặc định: mọi câu hỏi đều báo lỗi dù khóa Gemini vẫn dùng được. Không có nemotron-3-ultra: chờ 3–4 phút.
+FALLBACKS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "nvidia/nemotron-3.5-super-vl-120b-a12b", "gemini-3.8-flash")
+MAX_TRIES = 3  # model gọi tối đa cho một câu hỏi, tính cả model người dùng chọn
+REJECTED = (401, 403, 404)  # khóa sai, không có quyền, model không còn: hỏi lại ngay cũng thế
+REJECTED_WAIT, BUSY_WAIT = 1800, 60  # giây ghi nhớ model đang lỗi: bị từ chối, và lỗi tạm thời (quá tải, hết hạn mức, mạng)
+
 MAX_RUNNING = 3  # câu trả lời chạy cùng lúc cho cả app: gói miễn phí giới hạn tốc độ gọi, bấm dồn thì báo bận thay vì xếp hàng
 JOB_KEEP = 600  # giây giữ câu trả lời đã xong trong bộ nhớ cho trang đang theo dõi; sau đó đọc từ database
 HISTORY_TURNS = 12  # số tin gần nhất gửi lại cho mô hình ở câu hỏi tiếp theo (cộng câu đầu có ngữ cảnh)
@@ -164,6 +171,7 @@ class _Job:
         self.final = ""  # nội dung đã lưu vào database khi xong
         self.status = "running"
         self.error = None
+        self.note = None  # đã đổi sang model dự phòng: model nào, vì sao
         self.version = 0
         self.ended = None  # time.monotonic() lúc xong
         self._cond = threading.Condition()
@@ -667,6 +675,8 @@ def message_dict(m, live=None):
     }
     if live is not None and live.status == "running":
         d["content"] = live.text
+    if live is not None and live.note:  # đã phải đổi model: chỉ nhớ trong JOB_KEEP giây, model thật nằm ở cột model
+        d["note"] = live.note
     return d
 
 
@@ -697,23 +707,45 @@ class AssistantService:
         self.max_tokens = max_tokens
         self.max_running = max_running
         self._jobs = {}  # id tin trả lời -> _Job
+        self._problems = {}  # id model -> (hết hạn theo time.monotonic, lời báo lỗi gần nhất)
         self._lock = threading.Lock()
 
     # ----- Model -----
 
     def models(self):
         return [
-            {k: v for k, v in m.items() if k != "params"} | {"provider_name": PROVIDERS[m["provider"]]}
+            {k: v for k, v in m.items() if k != "params"} | {"provider_name": PROVIDERS[m["provider"]], "problem": self.problem(m["id"])}
             for m in MODELS if m["provider"] in self._clients
         ]
+
+    def problem(self, model_id):
+        """Lời báo lỗi gần nhất của model nếu còn hạn ghi nhớ, không thì None. Trang đánh dấu model này trong ô chọn."""
+        with self._lock:
+            hit = self._problems.get(model_id)
+        return hit[1] if hit and hit[0] > time.monotonic() else None
+
+    def _remember(self, model_id, exc):
+        with self._lock:
+            if exc is None:
+                self._problems.pop(model_id, None)
+            else:
+                wait = REJECTED_WAIT if exc.status in REJECTED else BUSY_WAIT
+                self._problems[model_id] = (time.monotonic() + wait, str(exc)[:300])
+
+    def _attempts(self, entry):
+        """Các model sẽ thử cho một câu hỏi: model đã chọn trước, rồi model dự phòng còn khóa và chưa lỗi."""
+        spare = [m for i in FALLBACKS for m in MODELS
+                 if m["id"] == i != entry["id"] and m["provider"] in self._clients and not self.problem(i)]
+        return [entry, *spare][:MAX_TRIES]
 
     @property
     def enabled(self):
         return bool(self._clients)
 
     def default_model(self):
-        ids = [m["id"] for m in self.models()]
-        return self._default if self._default in ids else (ids[0] if ids else None)
+        models = self.models()
+        ids = [m["id"] for m in models if not m["problem"]] or [m["id"] for m in models]
+        return self._default if self._default in ids else next((i for i in (*FALLBACKS, *ids) if i in ids), None)
 
     def public(self):
         """Cấu hình cho trang (window.ASSISTANT)."""
@@ -760,20 +792,40 @@ class AssistantService:
 
     def _launch(self, job, entry, messages, system=None, owner=None):
         app = current_app._get_current_object()
-        client = self._clients[entry["provider"]]
         threading.Thread(
-            target=self._run, args=(app, job, client, entry, messages, system or SYSTEM_PROMPT, owner), daemon=True,
+            target=self._run, args=(app, job, entry, messages, system or SYSTEM_PROMPT, owner), daemon=True,
             name=f"assistant-{job.message_id}",
         ).start()
 
-    def _run(self, app, job, client, entry, messages, system=SYSTEM_PROMPT, owner=None):
+    def _answer(self, job, entry, messages, system, usage):
+        """Gọi model đã chọn, lỗi khi chưa viết chữ nào thì thử model dự phòng (đã có chữ mà đổi model thì câu trả lời bị ghép từ
+        hai nơi). Trả model đã trả lời; hết model thì LlmError của model người dùng chọn. Đổi model luôn ghi vào job.note."""
+        first = None
+        for m in self._attempts(entry):
+            try:
+                for chunk in self._clients[m["provider"]].stream(m["id"], system, messages, max_tokens=self.max_tokens,
+                                                                 extra=m.get("params"), usage=usage):
+                    job.add(chunk)
+                if not job.text.strip():
+                    raise LlmError("Mô hình không trả về chữ nào. Thử lại hoặc chọn model khác.")
+            except LlmError as exc:
+                self._remember(m["id"], exc)
+                first = first or exc
+                if job.text.strip():
+                    raise
+                log.warning("Trợ lý: %s lỗi: %s", m["id"], exc)
+                continue
+            self._remember(m["id"], None)
+            if first is not None:
+                job.note = f"{entry['name']} không trả lời được nên {m['name']} trả lời thay. {str(first)[:200]}"
+            return m
+        raise first
+
+    def _run(self, app, job, entry, messages, system=SYSTEM_PROMPT, owner=None):
         usage = {}  # mô hình báo số token thì điền vào (llm.py); không báo thì ước tính theo số ký tự (ai_quota)
+        used = entry
         try:
-            for chunk in client.stream(entry["id"], system, messages, max_tokens=self.max_tokens, extra=entry.get("params"),
-                                       usage=usage):
-                job.add(chunk)
-            if not job.text.strip():
-                raise LlmError("Mô hình không trả về chữ nào. Thử lại hoặc chọn model khác.")
+            used = self._answer(job, entry, messages, system, usage)
             status, error = "done", None
         except LlmError as exc:
             status, error = "error", str(exc)[:500]
@@ -785,7 +837,7 @@ class AssistantService:
             try:
                 msg = db.session.get(AssistantMessage, job.message_id)
                 if msg is not None:
-                    msg.content, msg.status, msg.error = final, status, error
+                    msg.content, msg.status, msg.error, msg.model = final, status, error, used["id"]
                     msg.finished_at = datetime.now(timezone.utc)
                     chat = db.session.get(AssistantChat, msg.chat_id)
                     if chat is not None:

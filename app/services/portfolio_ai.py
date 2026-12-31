@@ -42,6 +42,7 @@ SỐ LIỆU
 - Phần mềm tính, bạn chỉ giải thích. Chỉ dùng số trong NGỮ CẢNH và trong lời dặn này. Không tự tính lại tỷ trọng, lãi lỗ, tín hiệu; không bịa số. Số nào thiếu thì ghi "chưa có dữ liệu". Thấy hai số mâu thuẫn thì nói rõ, không tự chọn.
 - NGỮ CẢNH cố ý không có số tiền, khối lượng, giá vốn, ghi chú hay thông tin nhận diện khách: đừng đoán hay hỏi các thứ đó. Tỷ trọng tính trên NAV của khách (tiền + cổ phiếu − dư nợ margin). Khách chưa nhập tiền thì NAV chỉ gồm cổ phiếu, NGỮ CẢNH có ghi.
 - Heat = tổng số tiền mất thêm nếu mọi mã về đúng giá cắt lỗ, tính bằng % NAV. Mã chưa đặt giá cắt lỗ chưa được tính vào Heat.
+- Phân hóa: beta là mức thường đổi khi VN-Index đổi 1%; số mã hiệu dụng nhỏ hơn nhiều so với số mã nghĩa là vốn dồn vào ít mã; sức mạnh giá 0–100 là thứ hạng tăng giá so với cả thị trường. Đều là số đo quá khứ, không phải dự báo.
 - Trang chưa có hồ sơ rủi ro, giới hạn lỗ, tỷ trọng mục tiêu. Cần tới thì ghi "chưa có dữ liệu" và gợi ý người tư vấn hỏi khách.
 - Phần THỊ TRƯỜNG lấy từ trang chủ StockBoard: số phiên, kịch bản theo quy tắc, đồng hồ tâm lý 0–100. Kịch bản và đồng hồ không phải tín hiệu mua bán.
 
@@ -184,7 +185,22 @@ def _signal_detail(sym, sig):
     return lines
 
 
-def _client_block(c, signals, sectors, detail):
+def _spread_line(s):
+    """Tham số phân hóa của một khách hoặc mọi khách (portfolio_spread.book): chỉ %, hệ số và tên mã, không có tiền."""
+    if not s:
+        return "Phân hóa: chưa có dữ liệu."
+    parts = [f"{s['symbols']} mã, tương đương {_vn(s['effective'])} mã chia đều",
+             *([f"3 mã lớn nhất chiếm {_pct(s['top3_pct'])} cổ phiếu"] if s["symbols"] > 3 else []),  # tới 3 mã thì luôn là 100%
+             f"lãi/lỗ chung {_pct(s['pnl_pct'], True)}", f"{s['winners']}/{s['measured']} mã đang lãi"]
+    if s.get("gap") is not None:
+        parts.append(f"tốt nhất {s['best'][0]} {_pct(s['best'][1], True)}, xấu nhất {s['worst'][0]} {_pct(s['worst'][1], True)}, "
+                     f"chênh {_vn(s['gap'])} điểm %")
+    parts += [f"beta trên NAV {_vn(s['beta'], 2)}", f"biến động {_pct(s['vol'])} một năm", f"sức mạnh giá bình quân {_vn(s['strength'], 0)}/100",
+              f"3 tháng so với VNINDEX {_vn(s['vs_index'], 1, True)} điểm %"]
+    return "Phân hóa: " + "; ".join(parts) + "."
+
+
+def _client_block(c, signals, sectors, detail, metrics=None):
     pos = c["positions"]
     warnings = _client_warnings(c)
     total = c.get("total") or {}
@@ -202,6 +218,12 @@ def _client_block(c, signals, sectors, detail):
     by_sector = [s for s in c.get("sectors") or [] if s.get("pct") is not None]
     if by_sector:
         lines.append("Tỷ trọng theo ngành (% NAV): " + "; ".join(f"{s['name']} {_pct(s['pct'])}" for s in by_sector))
+    lines.append(_spread_line(c.get("spread")))
+    for p in sorted({p["symbol"] for p in pos}):
+        m = (metrics or {}).get(p)
+        if m:
+            lines.append(f"- {p}: beta {_vn(m['beta'], 2)}, biến động {_pct(m['vol'])} một năm, sức mạnh giá {_vn(m['strength'], 0)}/100, "
+                         f"1 tháng {_pct(m['ret_short'], True)}, 3 tháng {_pct(m['ret_long'], True)} (so với VNINDEX {_vn(m['vs_index'], 1, True)} điểm %)")
     lines.append("Cảnh báo: " + ("; ".join(warnings) if warnings else "không có"))
     if detail:
         lines.append("Chi tiết tín hiệu từng mã:")
@@ -224,13 +246,16 @@ def _all_block(board, sectors):
                                                                 if x[0] in R.LEVEL_NAMES else 99)) or "chưa có")]
     ordered = sorted(held, key=lambda c: (_urgency(c), c["code"]))
     shown = ordered[:R.AI_MAX_CLIENTS]
-    lines += ["", "Khách (gấp trước):", "| Khách | Số mã | Heat | Mã lớn nhất (% NAV) | Mã xấu | Cảnh báo |", "|---|---|---|---|---|---|"]
+    lines += ["", "Khách (gấp trước):", "| Khách | Số mã | Heat | Mã lớn nhất (% NAV) | Lãi/lỗ | Beta | Số mã hiệu dụng | Mã xấu | Cảnh báo |",
+              "|---|---|---|---|---|---|---|---|---|"]
     for c in shown:
         warnings = _client_warnings(c)
+        sp = c.get("spread") or {}
         top = max(c["positions"], key=lambda p: p.get("weight_pct") or 0)
         bad = [f"{p['symbol']} ({p.get('level_name')})" for p in c["positions"] if p.get("level") in BAD_LEVELS]
         lines.append(f"| {c['code']} | {len(c['positions'])} | {_pct((c.get('total') or {}).get('heat_pct'))} | "
-                     f"{top['symbol']} {_pct(top.get('weight_pct'))} | {', '.join(bad) or 'không'} | "
+                     f"{top['symbol']} {_pct(top.get('weight_pct'))} | {_pct(sp.get('pnl_pct'), True)} | {_vn(sp.get('beta'), 2)} | "
+                     f"{_vn(sp.get('effective'))} | {', '.join(bad) or 'không'} | "
                      f"{'; '.join(warnings[:4]) or 'không'}{' …' if len(warnings) > 4 else ''} |")
     if len(ordered) > len(shown):
         lines.append(f"(Còn {len(ordered) - len(shown)} khách không in vì giới hạn độ dài.)")
@@ -242,7 +267,7 @@ def _all_block(board, sectors):
     grand = totals.get("total") or {}
     rows = sorted(symbols, key=lambda s: -(s.get("weight_pct") or 0))
     lines += ["", f"Mọi khách cộng lại: {_money_mix(grand)}. Heat {_pct(grand.get('heat_pct'))} NAV.",
-              "Mã trong toàn bộ danh mục (tỷ trọng lớn trước, % NAV mọi khách):",
+              _spread_line(totals.get("spread")), "Mã trong toàn bộ danh mục (tỷ trọng lớn trước, % NAV mọi khách):",
               "| Mã | Ngành | Số khách giữ | Tỷ trọng toàn bộ | Lãi/lỗ bình quân | Tín hiệu | Tóm tắt |", "|---|---|---|---|---|---|---|"]
     for s in rows[:R.AI_MAX_SYMBOLS]:
         lines.append(f"| {s['symbol']} | {sectors.get(s['symbol']) or '—'} | {s.get('client_count')} | {_pct(s.get('weight_pct'))} | "
@@ -320,7 +345,7 @@ def build_context(board, scope=None, story=None, mood=None, market_notes=(), now
         c = next((x for x in clients if x["id"] == scope), None)
         if c is None:
             raise ValueError("Không có khách này")
-        body = _client_block(c, board.get("signals") or {}, sectors, detail=True)
+        body = _client_block(c, board.get("signals") or {}, sectors, detail=True, metrics=board.get("metrics"))
     return "\n".join(head + market_lines(story, mood, market_notes) + [""] + body)
 
 

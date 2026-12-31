@@ -495,3 +495,42 @@ def test_system_prompt_carries_wyckoff_rules(app):
     assert "PHƯƠNG PHÁP PRICE ACTION" in system and "không có thiết lập" in system and "KHÔNG tự nó là tín hiệu đảo chiều" in system
     assert "TỔNG HỢP HƯỚNG GIÁ" in system and "đúng chiều khoảng 50%" in system
     assert "không phải lệnh" in system and "không ra lệnh mua hay bán" in system
+
+
+# ---------- Model dự phòng (31/12/2026: khóa NVIDIA bị 403, mọi câu hỏi đều lỗi) ----------
+
+class RejectedLlm(FakeLlm):
+    def __init__(self, status=403, chunks=()):
+        super().__init__(chunks=chunks)
+        self.status = status
+
+    def stream(self, *args, **kwargs):
+        yield from super().stream(*args, **kwargs)
+        raise LlmError(f"NVIDIA báo lỗi {self.status}", self.status)
+
+
+def test_rejected_model_falls_back_and_says_so(app):
+    nvidia, gemini = RejectedLlm(), FakeLlm()
+    svc = use(app, nvidia=nvidia, gemini=gemini)
+    c = app.test_client()
+    chat = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW}).get_json()
+    done = wait_done(c, chat["messages"][1]["id"])
+    assert done["status"] == "done" and done["model"] == "gemini-3.5-flash-lite"  # ghi model thật đã trả lời
+    assert "Nemotron 3.5 Super 120B không trả lời được" in done["note"] and "403" in done["note"]
+    public = svc.public()
+    assert public["default"] == "gemini-3.5-flash-lite"  # model mặc định đang lỗi thì không mời chọn nữa
+    assert {m["id"]: bool(m["problem"]) for m in public["models"]}["nvidia/nemotron-3.5-super-vl-120b-a12b"]
+
+
+def test_no_fallback_after_text_and_first_error_kept(app):
+    nvidia, gemini = RejectedLlm(500, chunks=("Đang viết dở",)), FakeLlm()
+    use(app, nvidia=nvidia, gemini=gemini)
+    c = app.test_client()
+    chat = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW}).get_json()
+    done = wait_done(c, chat["messages"][1]["id"])
+    assert done["status"] == "error" and done["content"] == "Đang viết dở" and not gemini.calls
+
+    use(app, nvidia=RejectedLlm(403), gemini=RejectedLlm(429))  # mọi model lỗi: báo lỗi của model đã chọn
+    chat = c.post("/api/assistant/chats", json={"ticker": "HOSE:FPT", "view": VIEW}).get_json()
+    done = wait_done(c, chat["messages"][1]["id"])
+    assert done["status"] == "error" and "403" in done["error"]

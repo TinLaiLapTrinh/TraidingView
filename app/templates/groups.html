@@ -3,39 +3,61 @@
 
 {% block content %}
 {% from "_skeleton.html" import cards %}
-{# Đồ thị chung: chỉ số chính thức của sở (services/market_index.py), mở ở tab mới như nút đồ thị của từng nhóm ngành #}
-<section class="filter-panel idx-panel" aria-labelledby="idx-h">
-  <h2 class="filter-h" id="idx-h">Chỉ số thị trường <span class="muted">· đồ thị chung</span></h2>
-  {% for category, items in market_indexes %}
-  <div class="idx-row">
-    <span class="idx-cat muted">{{ category }}</span>
-    <div class="chips">
-      {% for ix in items %}
-      <a class="chip" href="{{ url_for('pages.symbol', ticker=ix.ticker) }}" target="_blank" rel="noopener"
-         title="{{ ix.desc }} ({{ ix.ticker }}). Mở đồ thị ở tab mới">{{ ix.name }}</a>
-      {% endfor %}
-    </div>
+{# Hai tab (người dùng yêu cầu 31/12/2026): Phân nhóm xếp cột như bảng điện sstock.vn, Biểu đồ nhỏ. Dữ liệu: services/sector_board.py #}
+<h1 class="sr-only">Nhóm ngành</h1>
+<div class="gp-bar">
+  <div class="gp-tabs" role="tablist" aria-label="Cách xem nhóm ngành">
+    <button type="button" class="chip" role="tab" id="gp-tab-board" data-tab="board" aria-controls="gp-panel-board">Phân nhóm</button>
+    <button type="button" class="chip" role="tab" id="gp-tab-charts" data-tab="charts" aria-controls="gp-panel-charts">Biểu đồ nhỏ</button>
   </div>
-  {% endfor %}
-  <p class="idx-note muted">Gõ tên chỉ số ở ô tìm mã cũng được: VN30, mid cap, vốn hóa nhỏ, HNX30… Gõ "chỉ số" để xem cả danh sách.</p>
-</section>
-
-<section class="filter-panel">
-  <h2 class="filter-h">Toàn bộ mã theo nhóm ngành</h2>
-  <div class="toolbar groups-toolbar">
-    <div class="field grow">
-      <label for="g-filter">Tìm mã hoặc tên</label>
-      <input id="g-filter" type="search" placeholder="Ví dụ: VIC, ngân hàng, cảng" autocomplete="off">
-    </div>
-    <div class="status muted" id="g-status" aria-live="polite">Đang tải…</div>
+  <input type="search" id="gp-q" placeholder="Tìm ngành, mã" autocomplete="off" aria-label="Tìm ngành hoặc mã">
+  <div class="gp-tools" data-for="board">
+    <label>Xếp <select id="gp-sort">
+      <option value="change_pct">% thay đổi</option>
+      <option value="strength">Sức mạnh</option>
+      <option value="market_cap">Vốn hóa</option>
+      <option value="value">Giá trị khớp</option>
+    </select></label>
+    <label title="Mặc định ẩn mã khớp bình quân 20 phiên dưới 1 tỷ đồng"><input type="checkbox" id="gp-all"> Cả mã ít giao dịch</label>
   </div>
-  <div class="chips" id="g-chips"></div>
-</section>
+  <div class="gp-tools" data-for="charts" hidden>
+    <div class="seg-chips" id="gp-spans" role="group" aria-label="Khoảng thời gian">
+      <button type="button" class="chip" data-span="2h" title="2,5 giờ giao dịch gần nhất">2,5h</button>
+      <button type="button" class="chip" data-span="1d" title="Phiên gần nhất, nến 5 phút">1D</button>
+      <button type="button" class="chip" data-span="1w" title="5 phiên, nến giờ">1W</button>
+      <button type="button" class="chip" data-span="1m" title="22 phiên, nến ngày">1M</button>
+    </div>
+    <label>Xếp <select id="gp-order">
+      <option value="">Theo nhóm</option>
+      <option value="desc">Tăng nhiều nhất</option>
+      <option value="asc">Giảm nhiều nhất</option>
+    </select></label>
+  </div>
+  <span class="status muted" id="gp-status" aria-live="polite">Đang tải…</span>
+</div>
 
-<div id="g-error" class="alert" hidden></div>
+<div id="gp-error" class="alert" hidden></div>
 
-<div class="groups-grid" id="g-grid">{{ cards(4) }}</div>
-<div class="groups-more muted" id="g-more" aria-live="polite" hidden></div>
+<div id="gp-panel-board" role="tabpanel" aria-labelledby="gp-tab-board"><div class="gp-board" id="gp-board">{{ cards(4) }}</div></div>
+
+<div id="gp-panel-charts" role="tabpanel" aria-labelledby="gp-tab-charts" hidden>
+  <div id="gp-charts">{{ cards(4) }}</div>
+  {# Mọi chỉ số chính thức của sở (services/market_index.py): mở đồ thị lớn ở tab mới #}
+  <details class="gp-more-idx">
+    <summary>Mở đồ thị lớn của chỉ số khác</summary>
+    {% for category, items in market_indexes %}
+    <div class="idx-row">
+      <span class="idx-cat muted">{{ category }}</span>
+      <div class="chips">
+        {% for ix in items %}
+        <a class="chip" href="{{ url_for('pages.symbol', ticker=ix.ticker) }}" target="_blank" rel="noopener"
+           title="{{ ix.desc }} ({{ ix.ticker }}). Mở đồ thị ở tab mới">{{ ix.name }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </details>
+</div>
 {% endblock %}
 
 {% block scripts %}

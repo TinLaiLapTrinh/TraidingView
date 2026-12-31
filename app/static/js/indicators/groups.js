@@ -13,7 +13,7 @@
  *           tone: cột tô theo độ cao, cột cao nhất của mỗi sóng đậm nhất, càng thấp càng nhạt (xem toneColor, wavePeaks trong chart-indicators.js);
  *           same: tham số phải trùng thì mới coi chỉ báo người dùng tự thêm là chính mục này (MA 50 không phải MA 200)
  *   GROUPS  items: các mục của nhóm; một mục có ở nhiều nhóm thì chỉ vẽ một lần, chung một cài đặt
- *   PARTS   các phần của Ichimoku dự phóng, ẩn hiện từng phần ở ⚙ của nhóm; keys: tên plot
+ *   PARTS   các phần của Ichimoku, ẩn hiện từng phần ở ⚙ của nhóm; keys: tên plot
  */
 
 (function (root) {
@@ -113,7 +113,8 @@
     if (!value || typeof value !== "object") return out;
     const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
     for (const [key, saved] of Object.entries(obj(value.items))) {
-      const { def, params, colors } = obj(saved);
+      const { def: old, params, colors } = obj(saved);
+      const def = typeof old === "string" ? root.Indicators.current(old) : old; // chỉ báo đã nhập vào chỉ báo khác (Ichimoku, 31/12/2026)
       if (!CUSTOM_RE.test(key) || typeof def !== "string" || !root.Indicators.get(def) || root.Indicators.get(def).builtin) continue;
       out.items[key] = makeItem(def, obj(params), Object.fromEntries(Object.entries(obj(colors)).filter(([, c]) => HEX.test(c))));
     }
@@ -179,7 +180,19 @@
     return !(user.perms || []).includes(`ind.${id}`);
   }
 
+  /* ---------- Tắt hiển thị từng chỉ báo, tắt dự phóng (người dùng yêu cầu 31/12/2026) ----------
+   * Khác quyền theo nhóm ở trên: mặc định ai cũng thấy, admin tắt riêng từng tài khoản (khóa show.<id chỉ báo>, show.forecast). Tắt thì
+   * chỉ báo mất ở mọi nơi trên biểu đồ: hộp ƒx, nhóm, "Thêm vào nhóm", biểu đồ đã lưu. */
+  const off = (key) => {
+    const user = root.STOCKBOARD_USER;
+    return !!user && user.role !== "admin" && !(user.perms || []).includes(key);
+  };
+  const offDef = (id) => off(`show.${id}`);
+  const offForecast = () => off("show.forecast");
+
   function lockedItem(key) {
+    const own = item(key);
+    if (own && offDef(own.def)) return true;
     if (!Object.hasOwn(ITEMS, key)) return false; // mục tự thêm (ma#1): không thuộc nhóm gốc nào
     const homes = GROUPS.filter((g) => g.items.includes(key));
     return homes.length > 0 && homes.every((g) => blocked(g.id));
@@ -188,7 +201,11 @@
   const strip = (g) => (g.items.some(lockedItem) ? { ...g, items: g.items.filter((k) => !lockedItem(k)) } : g);
 
   /* Mọi nhóm theo thứ tự trên hàng nút: các nhóm gốc, rồi nhóm người dùng tự tạo (bỏ nhóm, mục tài khoản chưa được cấp). */
-  const list = () => [...GROUPS.filter((g) => !blocked(g.id)).map((g) => strip(groupOf(g.id))), ...state().made.map((g) => strip({ ...g }))];
+  const list = () =>
+    [...GROUPS.filter((g) => !blocked(g.id)).map((g) => groupOf(g.id)), ...state().made.map((g) => ({ ...g }))]
+      .map((g) => [g, strip(g)])
+      .filter(([g, left]) => left.items.length || !g.items.length) // mọi chỉ báo của nhóm đều bị tắt: bỏ cả nhóm
+      .map(([, left]) => left);
 
   /* Các mục của những nhóm này, không trùng, theo thứ tự nhóm. */
   const itemsOf = (ids) => [...new Set(list().filter((g) => ids.includes(g.id)).flatMap((g) => g.items))];
@@ -301,7 +318,7 @@
   root.IndicatorGroups = {
     TONES, ITEMS, GROUPS, PARTS, PAIRS, CUSTOM_KEY, CHANGE, MADE_RE,
     item, groupOf, list, itemsOf, members, editable, edited, isMade, fits, add, remove, restore, createGroup, renameGroup, deleteGroup, reload, readCustom,
-    blocked, lockedItem,
+    blocked, lockedItem, offDef, offForecast,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.IndicatorGroups;
 })(globalThis);

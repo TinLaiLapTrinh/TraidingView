@@ -28,7 +28,6 @@ SCRIPT_ERROR = re.compile(r"is not defined|is not a function|is not iterable|Can
 
 # Lỗi đã biết (đo 28/12/2026), chưa sửa: sửa xong thì xóa khỏi đây để test canh lại.
 WIDE_ON_PHONE = {
-    "/nhom-nganh": "bảng trong thẻ nhóm rộng hơn màn 42px",
     "/lai-suat": "nguồn sập thì câu báo lỗi có địa chỉ dài, không xuống dòng",
     "/quan-ly-danh-muc": "ô tra cứu rộng hơn màn 2px",
 }
@@ -242,6 +241,68 @@ def test_add_and_remove_an_indicator(page):
     expect(item).not_to_contain_text("Đang bật")
 
 
+ICHIMOKU = """() => {
+  const f = window.ChartPage.active.indicators.find("ichimoku-forecast");
+  return f && [f.quiet ? "nền" : "đủ đường", f.project ? f.params.ahead : 0];
+}"""
+
+
+def test_forecast_lines_only_come_from_the_forecast_menu(page):
+    """Một chỉ báo Ichimoku (31/12/2026): nhóm, ƒx chỉ bật các đường Ichimoku; dự phóng chỉ bật, tắt ở nút Dự phóng."""
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/forecast/ai/" in r.url else None)
+    page.goto("/symbol/HOSE:FPT")
+    page.wait_for_function("window.ChartPage.active.candles.length === 300")
+    state = lambda: page.evaluate(ICHIMOKU)  # noqa: E731
+    click = lambda sel: page.evaluate("(s) => document.querySelector(s).click()", sel)  # noqa: E731
+    trade, ahead10, off = '#study-groups [data-group="trade"]', '#ahead-group [data-ahead="10"]', '#ahead-group [data-ahead="0"]'
+    assert state() is None
+
+    click(trade)
+    assert state() == ["đủ đường", 0] and page.evaluate("window.ChartPage.forecastRows()") == [] and not asked
+    expect(page.locator(off)).to_have_class(re.compile("active"))
+    click(ahead10)
+    assert state() == ["đủ đường", 10] and page.evaluate("window.ChartPage.forecastRows().length") > 3
+    click(off)
+    assert state() == ["đủ đường", 0]  # tắt dự phóng, Ichimoku của nhóm vẫn còn
+    click(trade)
+    assert state() is None  # tắt nhóm: về như trước khi bật
+
+    click(ahead10)
+    assert state() == ["nền", 10]  # chỉ có đường giá, các đường Ichimoku chạy nền
+    click(trade)
+    assert state() == ["đủ đường", 10]
+    click(trade)
+    assert state() == ["nền", 10]
+
+    # ƒx: Thêm lúc đang chạy nền thì hiện các đường của chính bản đó, không vẽ bản thứ hai
+    page.locator("#ind-picker-btn").click()
+    item = page.locator('dialog.ind-picker[open] .ip-item[data-id="ichimoku-forecast"]')
+    expect(item).not_to_contain_text("Đang bật")
+    item.get_by_role("button", name="Thêm").click()
+    expect(item).to_contain_text("Đang bật 1")
+    assert state() == ["đủ đường", 10]
+    page.keyboard.press("Escape")
+    click(off)
+    page.reload()
+    page.wait_for_function("window.ChartPage.active.candles.length === 300")
+    assert state() == ["đủ đường", 0]  # mở lại vẫn nhớ
+
+
+def test_old_saved_chart_with_both_ichimoku_shows_one(page):
+    page.goto("/symbol/HOSE:FPT")
+    page.wait_for_function("window.ChartPage.active.candles.length === 300")
+    page.evaluate("""() => localStorage.setItem("stockboard.indicators.v3", JSON.stringify({
+      version: 12, list: [{ type: "volume" }, { type: "ichimoku" }, { type: "ichimoku-forecast", priceOnly: true, params: { ahead: 15 } }],
+    }))""")
+    page.reload()
+    page.wait_for_function("window.ChartPage.active.candles.length === 300")
+    assert page.evaluate(ICHIMOKU) == ["đủ đường", 15]
+    page.evaluate("document.querySelector('#ahead-group [data-ahead=\"5\"]').click()")
+    saved = page.evaluate('JSON.parse(localStorage.getItem("stockboard.indicators.v3"))')
+    assert [s["type"] for s in saved["list"]] == ["volume", "ichimoku-forecast"] and saved["version"] == 13
+
+
 def test_unknown_symbol_says_so(page):
     page.goto("/symbol/HOSE:ZZZ")
     expect(page.locator("#error")).to_contain_text("Không tìm thấy mã HOSE:ZZZ")
@@ -301,6 +362,7 @@ def test_add_a_client_with_a_position(page):
     page.locator("#pf-client-code").fill("KH001")
     page.locator('#pf-client-form button[type="submit"]').click()
     box = page.locator(".pf-cbox", has=page.get_by_role("heading", name="KH001"))
+    box.locator('[data-act="add-pos"]').click()  # ô nhập mã chỉ mở khi cần
     form = box.locator("form.pf-add-pos")
     form.locator('[name="symbol"]').fill("FPT")
     form.locator('[name="qty"]').press_sequentially("1000")

@@ -6,6 +6,7 @@ from app import create_app, db
 from app.config import Config
 from app.models import Symbol
 from app.services import commodities as cm
+from app.services.history import HistoryError
 from app.services.tradingview import FUTURES_CACHE_TTL, FUTURES_FIELDS, TradingViewClient, TradingViewError
 
 # Cột theo thứ tự FUTURES_FIELDS. Giá, KL, OI, 1 tuần, 1 tháng, 52 tuần, pricescale, update_mode, giờ của giá, phiên
@@ -87,6 +88,7 @@ def test_items_are_unique_and_in_known_groups():
     assert len({it.key for it in cm.ITEMS}) == len(cm.ITEMS)
     assert len(set(cm.TICKERS)) == len(cm.ITEMS)
     assert all(it.group in keys for it in cm.ITEMS)
+    assert all(not set(it.sells) & set(it.buys) for it in cm.ITEMS)  # một mã chỉ ở một phía của mỗi mặt hàng
 
 
 def test_board_drops_unknown_session_value():
@@ -113,7 +115,7 @@ def test_board_keeps_every_item_and_lists_missing():
     assert (rubber["exchange"], rubber["delay_min"], rubber["digits"]) == ("OSE", 20, 1)
     assert (rubber["price_time"], rubber["session"]) == (1798161208000, "market")
     # PHR, DPR không có trong bảng symbols: bỏ, không đoán sàn
-    assert rubber["related"] == [{"symbol": "GVR", "ticker": "HOSE:GVR"}]
+    assert rubber["related"] == [{"symbol": "GVR", "ticker": "HOSE:GVR", "role": "sells", "change_pct": None}]
 
     corn = items["ngo"]  # TradingView không trả dòng: vẫn có trên bảng, số là None
     assert corn["price"] is None and corn["pos_52w"] is None and corn["delay_min"] is None
@@ -134,6 +136,15 @@ class FakeTV:
         return TradingViewClient._parse_rows(RAW, FUTURES_FIELDS)
 
 
+class FakeHome:
+    fail = False
+
+    def session_stocks(self):
+        if self.fail:
+            raise HistoryError("VNDirect lỗi")
+        return "2026-12-31", [{"symbol": "PVS", "pct": 1.2345}]
+
+
 @pytest.fixture
 def app(tmp_path):
     cfg = type("TestConfig", (Config,), {
@@ -150,6 +161,7 @@ def app(tmp_path):
             ex, sym = ticker.split(":")
             db.session.add(Symbol(ticker=ticker, symbol=sym, exchange=ex, type="stock", name=sym, active=active))
         db.session.commit()
+    app.extensions["home"] = FakeHome()
     return app
 
 
@@ -164,8 +176,16 @@ def test_api_commodities_builds_board_with_related_tickers(app):
     assert fake.asked == cm.TICKERS
     items = {it["key"]: it for g in body["groups"] for it in g["items"]}
     assert items["bac"]["price"] == 42.753
-    assert items["wti"]["related"] == [{"symbol": "PVS", "ticker": "HOSE:PVS"}]
-    assert items["cao-su-rss3"]["related"] == [{"symbol": "GVR", "ticker": "HOSE:GVR"}]  # DPR đã hủy niêm yết
+    assert items["wti"]["related"] == [{"symbol": "PVS", "ticker": "HOSE:PVS", "role": "sells", "change_pct": 1.23}]
+    gvr = {"symbol": "GVR", "ticker": "HOSE:GVR", "role": "sells", "change_pct": None}
+    assert items["cao-su-rss3"]["related"] == [gvr]  # DPR đã hủy niêm yết
+
+    FakeHome.fail, before = True, FakeHome.fail
+    try:  # VNDirect lỗi: bảng vẫn hiện, chỉ mất % cạnh mã
+        items = {it["key"]: it for g in app.test_client().get("/api/commodities").get_json()["groups"] for it in g["items"]}
+    finally:
+        FakeHome.fail = before
+    assert items["wti"]["price"] is None and items["wti"]["related"][0]["change_pct"] is None
 
 
 def test_api_commodities_reports_tradingview_error_as_502(app):

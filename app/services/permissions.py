@@ -12,7 +12,12 @@ Thêm mục: thêm một dòng vào CATALOG, kèm `endpoints` (tên endpoint Fla
 không cần migration. Endpoint không thuộc mục nào thì client bị chặn (mặc định từ chối); tests/test_auth.py kiểm mọi endpoint đều
 đã xếp chỗ. Một endpoint khớp mục đầu tiên theo thứ tự CATALOG.
 
-Nhóm chỉ báo tính ở trình duyệt từ nến: "chặn" ở đây là ẩn nhóm trên biểu đồ (js/indicators/groups.js đọc window.STOCKBOARD_USER),
+Mục hiển thị (kind "show", người dùng yêu cầu 31/12/2026: tắt riêng từng chỉ báo hay chức năng dự phóng của một tài khoản) ngược với các
+mục khác: mặc định ai cũng có, admin TẮT thì mới mất, nên thêm mục này không làm tài khoản đang có mất chỉ báo nào. Bảng user_permissions
+chỉ ghi lần tắt, khóa có OFF đứng trước ("off:show.rsi"); mọi hàm ở đây nhận và trả khóa thường, như thể đang bật là được cấp.
+Tắt show.forecast thì đóng luôn nhóm API đường Dự đoán AI (api.forecast).
+
+Nhóm chỉ báo và mục hiển thị tính ở trình duyệt từ nến: "chặn" ở đây là ẩn nhóm trên biểu đồ (js/indicators/groups.js đọc window.STOCKBOARD_USER),
 không ngăn được người tự sửa JavaScript. Muốn chặn hẳn dữ liệu thì tắt nhóm API Nến (api.history).
 """
 
@@ -25,7 +30,8 @@ from sqlalchemy import delete, func, select
 from .. import db
 from ..models import PermissionSetting, User, UserPermission
 
-SECTIONS = {"page": "Chức năng (trang)", "api": "Nhóm API", "indicator": "Nhóm chỉ báo biểu đồ"}
+SECTIONS = {"page": "Chức năng (trang)", "api": "Nhóm API", "indicator": "Nhóm chỉ báo biểu đồ",
+            "show": "Hiển thị trên biểu đồ: dự phóng và từng chỉ báo"}
 ADMIN_ONLY_NOTE = "Chỉ quản trị viên"
 
 # Endpoint không cần đăng nhập: trang và API đăng nhập, đăng ký, Google, file tĩnh.
@@ -72,8 +78,8 @@ CATALOG = [
     {"key": "api.signals_edit", "kind": "api", "label": "Tín hiệu: sửa ghi chú, mục tiêu, xóa mục",
      "endpoints": ["api.signals_remove", "api.signals_note", "api.signals_target"], "grantable": False,
      "note": "Danh sách Tín hiệu dùng chung, mục tiêu quyết định lúc chốt lời: chỉ quản trị viên sửa"},
-    {"key": "api.groups", "kind": "api", "label": "Nhóm ngành", "endpoints": ["api.groups_list"]},
-    {"key": "api.rrg", "kind": "api", "label": "RRG ngành", "endpoints": ["api.rrg", "api.rrg_stream"]},
+    {"key": "api.groups", "kind": "api", "label": "Nhóm ngành", "endpoints": ["api.groups_list", "api.groups_board", "api.groups_charts"]},
+    {"key": "api.rrg", "kind": "api", "label": "RRG ngành", "endpoints": ["api.rrg", "api.rrg_stream", "api.rrg_members"]},
     {"key": "api.commodities", "kind": "api", "label": "Hàng hóa", "endpoints": ["api.commodities"]},
     {"key": "api.rates", "kind": "api", "label": "Lãi suất và tỷ giá", "endpoints": ["api.rates", "api.rate_*"]},
     {"key": "api.news", "kind": "api", "label": "Tin tức", "endpoints": ["api.news_*"]},
@@ -89,9 +95,20 @@ CATALOG = [
     {"key": "ind.relation", "kind": "indicator", "label": "Nhóm 4: Tương quan"},
     {"key": "ind.west", "kind": "indicator", "label": "Nhóm 5: Phương tây"},
     {"key": "ind.market", "kind": "indicator", "label": "Nhóm 6: Thị trường"},
+
+    # ----- Hiển thị trên biểu đồ: có sẵn, tắt được riêng từng tài khoản (show.<id chỉ báo> trong js/indicators/) -----
+    {"key": "show.forecast", "kind": "show", "label": "Dự phóng", "default": True,
+     "note": "Nút Dự phóng: đường Dự đoán AI, đường Ichimoku dự phóng, ô Tổng hợp. Các đường Ichimoku thường không bị ảnh hưởng"},
+    *({"key": f"show.{i}", "kind": "show", "label": name, "default": True} for i, name in (
+        ("ichimoku-forecast", "Ichimoku Trịnh Phát"), ("volume", "Khối lượng"), ("ma", "Moving Average"), ("rsi", "RSI"),
+        ("mfi", "MFI"), ("macd", "MACD"), ("bollinger", "Bollinger Bands"), ("vpvr", "VPVR"), ("dmi", "DMI"), ("aroon", "Aroon"),
+        ("supertrend", "SuperTrend"), ("rvgi", "RVGI"), ("vortex", "Vortex"), ("correlation", "Tương quan"),
+        ("fibonacci", "Fibonacci"), ("psy", "Psychological Line"), ("ulcer", "Ulcer Index"), ("bachtuoc", "Bạch tuộc"))),
 ]
 BY_KEY = {e["key"]: e for e in CATALOG}
 ALL_KEYS = frozenset(BY_KEY)
+SHOWN = frozenset(k for k, e in BY_KEY.items() if e["kind"] == "show")  # mục có sẵn, bảng chỉ ghi lần tắt
+OFF = "off:"
 CACHE_SECONDS = 5  # quyền đọc lại từ database sau chừng này giây; admin sửa thì xóa ngay (cùng tiến trình)
 
 _cache, _cache_lock = {}, threading.Lock()
@@ -138,8 +155,15 @@ def _switches():
 
 
 def granted(user_id):
-    """Khóa đã cấp cho user (chưa xét công tắc chung, grantable)."""
-    return {p for p in db.session.scalars(select(UserPermission.perm).where(UserPermission.user_id == user_id))}
+    """Khóa đã cấp cho user (chưa xét công tắc chung, grantable), gồm các mục hiển thị chưa bị tắt."""
+    rows = set(db.session.scalars(select(UserPermission.perm).where(UserPermission.user_id == user_id)))
+    return {p for p in rows if not p.startswith(OFF)} | {k for k in SHOWN if OFF + k not in rows}
+
+
+def _rows(keys):
+    """Khóa ghi vào user_permissions để user có đúng `keys`: mục thường ghi khi cấp, mục hiển thị ghi khi tắt."""
+    keys = set(keys)
+    return sorted(keys - SHOWN) + sorted(OFF + k for k in SHOWN - keys)
 
 
 def allowed_keys(user):
@@ -153,6 +177,8 @@ def allowed_keys(user):
             return hit[1]
     switches = _switches()
     keys = frozenset(k for k in granted(user.id) if k in BY_KEY and grantable(k) and switches[k][0])
+    if "show.forecast" not in keys:
+        keys -= {"api.forecast"}
     with _cache_lock:
         _cache[user.id] = (now + CACHE_SECONDS, keys)
     return keys
@@ -216,39 +242,39 @@ def grant(user, keys, admin, needs=True):
     keys = _check_keys(keys)
     if needs:
         keys = with_needs(keys)
-    have = granted(user.id)
-    for k in keys:
-        if k not in have:
-            db.session.add(UserPermission(user_id=user.id, perm=k, granted_by=admin.id))
+    _save(user, granted(user.id) | set(keys), admin)
+
+
+def _save(user, keys, admin):
+    """Ghi để user có đúng `keys`; mục không đổi giữ nguyên dòng cũ (ai cấp, lúc nào)."""
+    want = _rows(keys)
+    old = set(db.session.scalars(select(UserPermission.perm).where(UserPermission.user_id == user.id)))
+    gone = old - set(want)
+    if gone:
+        db.session.execute(delete(UserPermission).where(UserPermission.user_id == user.id, UserPermission.perm.in_(gone)))
+    db.session.add_all(UserPermission(user_id=user.id, perm=k, granted_by=admin.id) for k in want if k not in old)
     db.session.commit()
     forget(user.id)
 
 
-def revoke(user, keys):
+def revoke(user, keys, admin):
     if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
         raise ValueError("Danh sách mục phải là mảng chuỗi khóa")
-    if keys:
-        db.session.execute(delete(UserPermission).where(UserPermission.user_id == user.id, UserPermission.perm.in_(keys)))
-        db.session.commit()
-    forget(user.id)
+    _save(user, granted(user.id) - set(keys), admin)
 
 
 def set_grants(user, keys, admin, needs=False):
-    """Thay cả danh sách mục của user bằng keys."""
+    """Thay cả danh sách mục của user bằng keys; mục hiển thị không có trong keys là tắt."""
     keys = _check_keys(keys)
     if needs:
         keys = with_needs(keys)
-    db.session.execute(delete(UserPermission).where(UserPermission.user_id == user.id))
-    db.session.add_all(UserPermission(user_id=user.id, perm=k, granted_by=admin.id) for k in keys)
-    db.session.commit()
-    forget(user.id)
+    _save(user, keys, admin)
 
 
 def grant_defaults(user, admin):
-    """Cấp các mục có default_grant (lúc duyệt tài khoản lần đầu)."""
+    """Cấp các mục có default_grant (lúc duyệt tài khoản lần đầu); mục hiển thị bỏ cấp sẵn thì tắt ở tài khoản mới."""
     keys = [k for k, (_, default) in _switches().items() if default and grantable(k)]
-    if keys:
-        grant(user, keys, admin, needs=False)
+    _save(user, (granted(user.id) - SHOWN) | set(keys), admin)
     return keys
 
 
@@ -282,6 +308,8 @@ def catalog(user=None):
         select(UserPermission.perm, func.count()).join(User, User.id == UserPermission.user_id)
         .where(User.role == "client").group_by(UserPermission.perm)
     ).all())
+    clients = db.session.scalar(select(func.count()).select_from(User).where(User.role == "client"))
+    counts.update({k: clients - counts.get(OFF + k, 0) for k in SHOWN})
     have = granted(user.id) if user is not None else set()
     out = []
     for entry in CATALOG:

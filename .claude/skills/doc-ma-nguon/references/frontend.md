@@ -7,8 +7,8 @@
 | URL | Template | JS | API |
 |---|---|---|---|
 | `/` | `index.html` | `screener.js` | `/api/markets`, `/api/screener`, `/api/stream` |
-| `/nhom-nganh` | `groups.html` | `groups.js` | `/api/groups` |
-| `/filter` | `filter.html` | `filter.js` | `/api/filter` |
+| `/nhom-nganh` | `groups.html` | `groups.js` (hai tab: Phân nhóm, Biểu đồ nhỏ) | `/api/groups/board`, `/api/groups/charts` |
+| `/filter` | `filter.html` | `filter.js` | `/api/filter/catalog`, `/api/filter/run`, `/api/filters/saved` |
 | `/rrg` | `rrg.html` | `rrg.js` | `/api/rrg/stream`, `/api/rrg` (dự phòng) |
 | `/tin-tuc` | `news.html` | `news-core.js`, `news.js` | `/api/news`, `APP.pageSize` tin mỗi trang (`news.PAGE_SIZE`), thanh số trang dựng bằng `NewsCore.pageList`; lọc mã cổ phiếu (ô `#nw-symbol`, gửi `symbol`: tin theo mã như mục Tin tức trang biểu đồ; nhóm nguồn VNDirect `#nw-filing` trong ô Nguồn chỉ bật khi có mã), nguồn (ô chọn), nhóm ngành (ô gõ có danh sách), chữ, trang trên URL (`?ma`, `?nguon`, `?nhom`, `?q`, `?trang`); trang 1 tự làm mới theo `APP.refreshInterval`; mục "Tin tức" ở cuối danh mục thanh bên trái, dưới "Quản lý danh mục" (đáy thanh là `.side-nav-account`: ô tài khoản) |
 | `/symbol/<ticker>` | `symbol.html` | `symbol.js`, `history-chart.js`, `chart-cell.js`, `chart-layout.js`, `chart-tabs.js`, `chart-indicators.js`, `chart-drawings.js`, `indicators/*.js` | `/api/symbol`, `/api/history`, `/api/stream` |
@@ -33,9 +33,9 @@ Client mở trang chưa được cấp thì thấy `forbidden.html` (403, kế t
 
 ## Từng trang
 
-- `screener.js`: trạng thái bảng nằm trên URL; `shown` nhớ các dòng đang hiện để `applyQuote` đè giá realtime lên.
+- `screener.js`: trạng thái bảng nằm trên URL; thị trường Việt Nam có thêm cột bảng điện `.vn` (TC, trần, sàn, GT khớp, cao, thấp), ẩn trên điện thoại; `shown` nhớ các dòng đang hiện để `applyQuote` đè giá realtime lên.
 - `symbol.js`: đầu trang và bảng thông số; `mountChart` nhúng widget TradingView cho sàn nước ngoài; nghe `symbolchange` để sang mã mới.
-- `filter.js`, `groups.js`: gọi API một lần rồi vẽ bảng; tự có `esc`/`fmt` riêng.
+- `filter.js`: gọi API một lần rồi vẽ bảng; tự có `esc`/`fmt` riêng.
 - Trang chủ (`home.html`, `home.js`, `css/home.css`): `window.HomeBlocks` là số liệu các khối đã tải. Bố cục (29/12/2026): dải số gộp bảng theo sàn (VN-Index, VN30 kèm ô vuông Basis VN30F1M − VN30 xanh/đỏ, UPCoM, toàn thị trường; mỗi ô có thanh tăng/giảm, khớp, thỏa thuận, ngoại), đồ thị trong ngày + đồ thị Thanh khoản (`liquidity`: khối lượng cộng dồn phiên này, phiên trước, TB 5 phiên; triệu CP), bản đồ cả khổ (cỡ ô: vốn hóa, giá trị khớp, khối ngoại, tự doanh từ `board.flows`; số ròng HOSE ở đầu bản đồ; các nhóm ngành cách nhau 3 px), tâm lý 4 đồng hồ một hàng, Nhóm ngành dạng cột (`barScale`, đổi thước đo giá / tỷ trọng / dòng tiền / khối ngoại) cạnh mã ảnh hưởng và Danh sách nhanh, dòng tiền + Lịch sự kiện, Nặng đến đâu (cột khối ngoại, tự doanh ròng 10 phiên: xanh lên, đỏ xuống, `netBars`), thế giới cuối trang (3 ô bảng riêng + dải tiền tệ, hàng hóa). Bảng `.hm-table` kẻ dọc giữa các cột và tô xen kẽ hàng. Mỗi khối có chấm `.hm-dot[data-src=<khối>]`: xanh lá số mới (nhấp nháy trong phiên), vàng nguồn lỗi, đỏ mất kết nối (`setDot`, `window.HomeStatus`, `window.HomeDot`); Lịch sự kiện không có chấm. Trong phiên hỏi lại 10–15 giây (story, market 10; board, chart 15; depth 60). `block(..., {lazy})` chỉ tải khi cuộn gần (thế giới); bảng Theo dõi và Hàng hóa người dùng bỏ khỏi trang chủ 29/12/2026; `window.HomeReveal` hiện dần lần đầu. Nút xuất ảnh nằm ở block `topbar_actions` của `base.html`. Nhận định và mốc phiên tới chỉ có trong ảnh.
   - `home-mood.js`: `MoodCore` (hàm thuần: `dial` đồng hồ nửa vòng 0–100, `moved` điểm đổi so với phiên trước, `spanOf`, `zoneOf`, `COLORS`) và phần trang: 4 đồng hồ kim chỉ `score` của từng chỉ số (28/12/2026 thay thanh nhiệt; PSY, Ulcer ở chú thích khi rê chuột, bỏ thành phần tham khảo; `swing` quay kim từ chỗ cũ; hình dạng nằm hết trong `dial`, màu cung, vạch phiên trước ở `--dial-*` của `home.css`, toàn màu đặc), biểu đồ dòng tiền (Lightweight Charts); `/api/home/mood`, `/api/home/flow`; khung lưu ở `stockboard.moodFrame`.
   - `home-report.js`: nút "Xuất ảnh bản tin" → ảnh "BẢN TIN VNINDEX TRONG NGÀY dd/mm/yyyy" (chỉ thị trường cơ sở, Basis là mục phụ, số trong phiên). `collect` hỏi lại `/api/home/story|market|board|depth|liquidity` cùng lúc, hỏi lại tối đa `SYNC_TRIES` lần khi giờ bảng theo sàn và giờ khối board lệch nhau; thêm mood, nến 5 phút VN-Index trong ngày, lịch, `/api/news`. `ReportCore.analyze` (hàm thuần) ra brief: `heading`, `title`, `kpis`, `day`, `impact` (bướm + thác `flow`), `sectors` (`rows`: mọi ngành từ 1% giá trị khớp, kèm số mã tăng/giảm; `rise`, `fall`, `max`), `flow` (nguyên khối `liquidity` của server, lệch phiên thì bỏ), `foreign` (`flows` 10 phiên ghép ngày bằng `alignFlows`), `basis`, `mood` (`gauges`: điểm ngắn hạn 4 chỉ số), `news`, `next` (`levels`: tối đa 3 kháng cự, 3 hỗ trợ có căn cứ MA, đỉnh đáy), `end` {`verdict`, `highlights`, `actions`}. Mọi số chung là toàn thị trường (`market.total`). Quy tắc nhất quán: một thời điểm cho cả ảnh (nến cắt theo giờ ô VN-Index, điểm cuối đồ thị là giá ô số), điểm tác động 2 số lẻ và số thứ hai suy từ số đã làm tròn, Basis lệch phút với bảng chỉ số thì ghi giờ nến; không suy ra tiền rút khỏi ngành từ tỷ trọng. `buildHtml` dựng 1080 px, mục 01–09 (người dùng chốt 29/12/2026: Diễn biến, Thanh khoản và dòng tiền, Độ rộng và các chỉ số, Tác động, Nhóm ngành, Khối ngoại và tự doanh, Tâm lý 4 đồng hồ một hàng bằng `MoodCore.dial`, Tin, Mốc) + Phụ (Basis chỉ con số) + Kết luận 3 phần, vẽ `dayChart`, `donut`, `paceChart`, `impactSvg`, `waterfall`, `netBars`; bản đồ nhiệt theo mã người dùng bỏ 28/12/2026, chỉ còn trên trang; ra PNG ngay trong trình duyệt (iframe → SVG foreignObject → canvas). Logo KIS góc phải, phông nhúng data URL; ảnh không ghi nguồn (`brief.source` vẫn giữ). Test: `tests/js/home-report.test.js` (dữ liệu `home-report.fixture.js`).
@@ -122,6 +122,11 @@ Chia màn hình của tab đang mở thành ô: kiểu chia, đồ thị nào �
 
 Danh sách nhóm `#study-groups` (trong nút thả xuống `#group-drop`, dấu ✓ = đang bật, không có nhóm Khối lượng), chữ trên nút `#group-label`, một nút ⚙ chung `#group-gear` mở bảng `#study-set` của nhóm bấm gần nhất (`target`, `recent`), cho ô đang chọn: `sync` (gọi từ `syncForecast` mỗi khi chỉ báo đổi, kể cả mỗi lệnh khớp), `drawPanel` (chỉ dựng lại khi cài đặt đổi), `tableRows` (bảng tương quan), `close` (Esc).
 
+### `chart-background.js`, `signal-panel.js`
+
+- `chart-background.js`: nút bảng màu trên thanh công cụ; ghi đè `Theme.chart` rồi bắn `themechange`. Hàm thuần `readable`, `paint`, `clean` có test trong `tests/js/drawings.test.js`.
+- `signal-panel.js`: mục Tín hiệu (`/api/signals`, `/api/filter/symbol/<ticker>`) và Hàng hóa (`/api/commodities`) của thanh bên phải; `stock-panel.js` chỉ dựng khung `#sp-extra`.
+
 ### `chart-drawings.js`
 
 Thanh công cụ vẽ bên trái biểu đồ. Nút nằm trong `symbol.html` (`#draw-bar`), JS gắn theo `data-tool`, `data-act`.
@@ -129,7 +134,7 @@ Thanh công cụ vẽ bên trái biểu đồ. Nút nằm trong `symbol.html` (`
 1. `TOOLS`: số điểm phải bấm, số điểm được lưu, câu gợi ý. Thêm công cụ: khai báo ở đây, thêm nhánh trong `shapeOf`, thêm nút.
 2. `toIndex` / `toTime`: thời điểm ↔ số thứ tự nến. Hình vẽ ở khung này phải rơi đúng nến ở khung khác, kể cả nến tương lai và điểm trước nến đầu.
 3. `shapeOf`: hình → nét, ô tô, chữ, chấm kéo; dùng chung cho `drawShape` (vẽ) và `hitShape` (dò chuột). Ruột khung tô màu không bắt chuột.
-4. `create`: một primitive vẽ mọi hình; `change` chụp để hoàn tác rồi lưu; `sync` đồng bộ nút, gợi ý, thanh sửa hình.
+4. `create`: một primitive vẽ mọi hình; `change` chụp (`snap`) để hoàn tác, làm lại rồi lưu; `style` của hình là kiểu nét (`DASHES`), `prefs.looks` nhớ màu, nét theo từng công cụ; `sync` đồng bộ nút, gợi ý, thanh sửa hình.
 5. Chuột: `onDown` chạy ở pha capture, đặt `eaten`; `mousedown`/`touchstart` bị chặn khi `eaten` để thư viện không kéo biểu đồ.
 
 ### `rrg.js`
@@ -156,8 +161,8 @@ Cột "Vẽ ở" là chỗ mặc định; người dùng đổi được cho m�
 | File | Chỉ báo | Vẽ ở | Đặc biệt |
 |---|---|---|---|
 | `volume.js` | Khối lượng | pane riêng | mặc định, ghim dưới cùng, không xóa được; MA 20 hiện sẵn, số luôn hiện trên chú thích (`pinValues`) |
-| `ichimoku.js` | Ichimoku Trịnh Phát | trên giá | 9-17-26-26-26, DG 65/129; mẫu cho `offset` và mây |
-| `ichimoku-forecast.js` | Ichimoku dự phóng | trên giá | dùng lại `ichimoku.js` nên phải nạp sau nó; gọi `bollinger.js` lúc tính; mẫu cho kiểu vẽ `draw`; xem bên dưới |
+| `ichimoku.js` | (đã nhập vào `ichimoku-forecast`, `mergedInto`) | không tự vẽ | phần tính chung; 9-17-26-26-26, DG 65/129; mẫu cho `offset` và mây |
+| `ichimoku-forecast.js` | Ichimoku Trịnh Phát (chỉ báo Ichimoku duy nhất, kèm phần dự phóng bật ở nút Dự phóng) | trên giá | dùng lại `ichimoku.js` nên phải nạp sau nó; gọi `bollinger.js` lúc tính; mẫu cho kiểu vẽ `draw`; xem bên dưới |
 | `ma.js` | SMA, EMA, WMA, RMA | trên giá | mẫu đơn giản nhất |
 | `rsi.js` | RSI | pane riêng | |
 | `macd.js` | MACD | pane riêng | mẫu nhiều đường + histogram |
@@ -170,7 +175,7 @@ Cột "Vẽ ở" là chỗ mặc định; người dùng đổi được cho m�
 | `correlation.js` | Correlation | pane riêng | cần dữ liệu mã khác (`needs`, `ctx.closes`) |
 | `fibonacci.js` | Fibonacci | trên giá | tự tìm sóng A, B, C |
 
-Quyền nhóm chỉ báo (khi bật đăng nhập): `groups.js` có `blocked(id)` (client chưa được cấp `ind.<id>`) và `lockedItem(key)` (mục gốc chỉ thuộc nhóm bị khóa). `list()` bỏ nhóm và mục bị khóa; `chart-indicators.js` không dựng lại chúng từ bản lưu (chỉ báo `lent` người dùng tự thêm vẫn giữ). Chỉ chặn trên giao diện: chỉ báo thêm lẻ từ ô tìm chỉ báo không bị chặn.
+Quyền nhóm chỉ báo (khi bật đăng nhập): `groups.js` có `blocked(id)` (client chưa được cấp `ind.<id>`) và `lockedItem(key)` (mục gốc chỉ thuộc nhóm bị khóa). `list()` bỏ nhóm và mục bị khóa; `chart-indicators.js` không dựng lại chúng từ bản lưu (chỉ báo `lent` người dùng tự thêm vẫn giữ). Chỉ chặn trên giao diện: chỉ báo thêm lẻ từ ô tìm chỉ báo không bị chặn. `offDef(id)`, `offForecast()`: admin tắt hiển thị riêng một chỉ báo (`show.<id>`) hay cả dự phóng (`show.forecast`); chỉ báo bị tắt mất khỏi ƒx, nhóm, biểu đồ đã lưu, nhưng `addSaved` giữ nó ở `parked`, `rest` để bật lại là có như cũ.
 
 ### `ichimoku-forecast.js`
 

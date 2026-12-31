@@ -128,6 +128,18 @@ def test_catalog_every_criterion_and_preset_is_valid():
     assert groups == {"technical", "fundamental", "flow"}
 
 
+def test_tested_presets_carry_measured_results():
+    """Bộ lọc nhóm "Đã backtest" và trang Tín hiệu phải có số đo ở cả hai giai đoạn, lời sau phí và hơn mua mọi mã cùng ngày."""
+    from app.services.signals import TESTED_PRESETS
+    shown = {p["id"]: p["backtest"] for p in public_catalog()["presets"]}
+    tested = [p["id"] for p in PRESETS if p["category"] == "Đã backtest"]
+    assert tested == [p for p, _ in TESTED_PRESETS]
+    for pid in tested:
+        assert [r["period"] for r in shown[pid]] == ["2018–2022", "2023–2026"]
+        assert all(r["avg"] > 0 and r["excess"] > 0 and r["pf"] > 1 and r["trades"] >= 500 for r in shown[pid]), pid
+    assert shown["quality"] is None and shown["foreign_buy"] is None  # cơ bản, khối ngoại: không đo được
+
+
 def test_normalize_spec_errors_and_clamping():
     with pytest.raises(ValueError, match="Tiêu chí không có"):
         filters.normalize_spec({"conditions": [{"id": "khong_co"}]})
@@ -396,6 +408,12 @@ def test_filter_routes(app):
     legacy = c.get("/api/filter?type=price_cross_sma&period=20&direction=up")
     assert legacy.status_code == 200 and "items" in legacy.get_json()
     assert c.get("/api/filter?type=khac").status_code == 400
+    one = c.get("/api/filter/symbol/HOSE:AAA").get_json()  # mục Tín hiệu của trang biểu đồ
+    assert [p["id"] for p in one["tested"]] == ["bt_dry_base", "bt_leader", "bt_money", "bt_band"]
+    assert all(len(p["checks"]) >= 4 and p["passed"] == all(ch["ok"] for ch in p["checks"]) for p in one["tested"])
+    assert "breakout_volume" in [p["id"] for p in one["others"]] and "itp_exit" not in [p["id"] for p in one["others"]]
+    assert one["basis"].startswith("Xét trên nến phiên")
+    assert c.get("/api/filter/symbol/HOSE:ZZZ").status_code == 400  # kho không có mã này
     assert c.get("/filter").status_code == 200
 
 

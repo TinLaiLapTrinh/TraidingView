@@ -24,7 +24,9 @@
  *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX); hint: câu giải thích ở bảng cài đặt chia mục
  *   sections  [{ title, note, params: [key], plots: [key], table() }] – cài đặt chia tab thành bảng (Ichimoku dự phóng):
  *             mỗi tab một bảng tham số (khoảng, mặc định, hint) rồi phần Hiển thị; table() → { head, rows, notes } là bảng chỉ đọc.
- *             Tham số, plot không nằm trong tab nào thì vào tab đầu
+ *             Tham số, plot không nằm trong tab nào thì vào tab đầu. forecast: true – tab chỉ có khi dự phóng đang bật
+ *   mergedInto id chỉ báo mà chỉ báo này đã nhập vào: không còn trong danh sách để chọn, chỉ giữ phần tính
+ *   forecastPlots, forecastParams  phần vẽ, tham số của dự phóng: chỉ có tác dụng khi bật ở nút Dự phóng (Ichimoku)
  *   plots     [{ key, label, type, color, color2, names, alpha, width, weight, offset(p), gaps, upper, lower,
  *                colorBy, split(p), dots, bare, visible, reach(p) }]
  *             names: [tên màu chính, tên màu thứ hai] hiện ở hộp chỉnh màu (VPVR: mua, bán)
@@ -276,8 +278,14 @@
       return defs.get(id);
     },
 
+    /* Các chỉ báo người dùng chọn được; bỏ chỉ báo đã nhập vào chỉ báo khác (def.mergedInto: vẫn tính được qua get, compute). */
     list() {
-      return [...defs.values()];
+      return [...defs.values()].filter((d) => !d.mergedInto);
+    },
+
+    /* Id đang dùng của một chỉ báo trong bản lưu cũ: chỉ báo đã nhập vào chỉ báo khác thì là chỉ báo kia. */
+    current(id) {
+      return defs.get(id)?.mergedInto || id;
     },
 
     /* Tham số mặc định của một chỉ báo, có thể đè bằng overrides (đã kiểm tra hợp lệ). */

@@ -38,6 +38,11 @@ Dữ liệu:
 - Mỗi điểm cuối kèm tỉ trọng (market_weight: % vốn hóa các mã trên RRG; mã có thêm weight: % trong chỉ số ngành) và dòng
   tiền trong chu kỳ (flow_pct, value_ratio: xem money_flow), tính trên nến ngày đã đóng cửa trong kho. Leader của ngành
   cần dòng tiền xác nhận (_pick_leaders).
+- Dòng tiền đo bằng tiền (money_metrics, 31/12/2026, người dùng muốn "nhìn thấy rõ dòng tiền hơn"): giá trị khớp và tiền ròng tỷ
+  đồng mỗi phiên, tỉ trọng trong tổng giá trị khớp của các mã trên RRG so với 20 phiên trước chu kỳ, và điểm dòng tiền −100..100.
+  Đây là số mô tả tiền ĐANG ở đâu, không phải dự báo: đo 23/12/2026, dòng tiền cấp ngành không báo trước ngành nào sẽ vượt.
+- Trọng số chỉ số ngành (weight): "cap" theo vốn hóa (mặc định, như VNINDEX) hoặc "value" theo giá trị khớp 20 phiên (mã nào có
+  nhiều tiền giao dịch thì kéo điểm của ngành nhiều hơn). Cả hai đều chặn WEIGHT_CAP mỗi mã.
 """
 
 import bisect
@@ -55,6 +60,7 @@ from .cache import Refresher
 
 BENCHMARK = "VNINDEX"
 QUADRANTS = ("leading", "weakening", "lagging", "improving")
+WEIGHTS = ("cap", "value")  # trọng số mã trong chỉ số ngành: vốn hóa, giá trị khớp
 TIMEFRAMES = ("H", "D", "W")  # H: nến giờ (5 nến/phiên), D: ngày, W: tuần
 HOURLY_DAYS = 30  # số ngày lịch nến giờ lấy về (~100 nến) — đủ cho chu kỳ 5 + đuôi 20
 RETRY_SECONDS = 60  # nạp lại ngầm bị lỗi nguồn: giữ bản cũ, chừng này giây sau mới thử lại (không hỏi dồn mỗi request)
@@ -287,6 +293,39 @@ def money_flow(parts):
     if not total or not base:
         return None, None
     return (sum(p[0] for p in parts) - sum(p[1] for p in parts)) / total, sum(p[2] / p[3] for p in parts) / base
+
+
+def money_metrics(parts, market):
+    """Dòng tiền tính bằng tiền của một mã hay một ngành. parts: [flow_parts] của các mã trong đó; market: (tổng giá trị khớp bình quân
+    phiên trong chu kỳ, của FLOW_BASE phiên trước) của mọi mã trên RRG, xem market_value. Trả dict:
+      value_b    giá trị khớp bình quân phiên trong chu kỳ, tỷ đồng
+      net_b      tiền ròng bình quân phiên, tỷ đồng: giá trị khớp phiên tăng − phiên giảm
+      share      % tổng giá trị khớp của các mã trên RRG; share_shift: thay đổi so với FLOW_BASE phiên trước (điểm %): dương là tiền
+                 đang dồn về đây dù cả thị trường nhiều hay ít tiền
+      flow_score −100..100 = 100 × dòng tiền × căn bậc hai(giá trị khớp so với trước), kẹp trong khoảng: cùng nghiêng về phiên tăng thì
+                 chỗ nào tiền vào nhiều hơn thường lệ được điểm cao hơn. Căn bậc hai để một phiên thỏa sức không lấn át chiều tiền.
+    Thiếu số liệu thì {}."""
+    flow, ratio = money_flow(parts)
+    if flow is None:
+        return {}
+    parts = [p for p in parts if p]
+    value = sum(p[2] / p[3] for p in parts)
+    out = {
+        "value_b": round(value / 1e9, 1), "net_b": round(sum((p[0] - p[1]) / p[3] for p in parts) / 1e9, 1),
+        "flow_score": round(100 * max(-1.0, min(1.0, flow * math.sqrt(ratio)))),
+    }
+    now, before = market
+    if now and before:
+        share = 100 * value / now
+        out["share"] = round(share, 2)
+        out["share_shift"] = round(share - 100 * sum(p[4] for p in parts) / before, 2)
+    return out
+
+
+def market_value(parts):
+    """(giá trị khớp bình quân phiên trong chu kỳ, của FLOW_BASE phiên trước) cộng mọi mã: mẫu số của share trong money_metrics."""
+    parts = [p for p in parts if p]
+    return sum(p[2] / p[3] for p in parts), sum(p[4] for p in parts)
 
 
 def pillars_of(weights, caps=None, share=PILLAR_SHARE):
@@ -537,6 +576,14 @@ class RrgService:
             self._hbench = (time.monotonic() + 120, times, closes)
         return times, closes
 
+    def hourly(self, symbols):
+        """Nến giờ {mã: {time: close}} cho trang Nhóm ngành: dùng chung bản đang giữ với RRG, khỏi gọi VNDirect hai lần."""
+        return self._hourly_closes(symbols)
+
+    def hourly_ready(self, symbols):
+        """Mọi mã này đã có nến giờ chưa (chưa thì hourly() phải gọi mạng, mất vài giây)."""
+        return all(s in self._hourly for s in symbols)
+
     def _hourly_closes(self, symbols):
         """{mã: {time: close}} nến giờ, lấy song song từ nguồn lịch sử; giữ vài phút mỗi mã. Mã chưa từng lấy thì chờ lấy;
         mã đã có mà hết hạn thì trả bản cũ và lấy lại ngầm (trong phiên, giờ đang chạy đã có giá realtime VPS đè lên)."""
@@ -578,9 +625,7 @@ class RrgService:
         with self._lock:
             b_times, _ = self._benchmark()
             base = self._load_base(b_times[0])
-            uni = base["universe"]
-            members = pick_members({s: uni[s] for s in uni if s in base["closes"]}, base["liquidity"],
-                                   self.min_value / 5, self.min_value)
+            members = self._members_of(base)
             self._benchmark_hourly()
             self._hourly_closes(members)
 
@@ -595,19 +640,32 @@ class RrgService:
             self._feed.ensure_running(self._base[1]["watch"])
 
     # ----- tính -----
-    def compute(self, group="sector", sector=None, tf="D", window=14, tail=10, limit=20):
-        """sector: một hoặc nhiều nhóm ngành cách nhau dấu phẩy (group=stock: cổ phiếu của các ngành đó)."""
+    def members(self):
+        """Danh sách tra cứu của ô tìm trên trang: [{symbol, name, sector}] mọi mã đang có trên RRG, mã vốn hóa lớn trước."""
+        base = self._load_base(self._benchmark()[0][0])
+        uni = base["universe"]
+        syms = self._members_of(base)
+        return [{"symbol": s, "name": uni[s]["name"], "sector": uni[s]["sector"]}
+                for s in sorted(syms, key=lambda s: (-(uni[s]["cap"] or 0), s))]
+
+    def _members_of(self, base):
+        uni = base["universe"]
+        return pick_members({s: uni[s] for s in uni if s in base["closes"]}, base["liquidity"], self.min_value / 5, self.min_value)
+
+    def compute(self, group="sector", sector=None, tf="D", window=14, tail=10, limit=20, weight="cap", focus=None):
+        """sector: một hoặc nhiều nhóm ngành cách nhau dấu phẩy (group=stock: cổ phiếu của các ngành đó).
+        weight: trọng số trong chỉ số ngành (WEIGHTS). focus: mã đang tra cứu, luôn được trả về dù nằm ngoài `limit` mã lớn nhất."""
         sector = ",".join(dict.fromkeys(x.strip() for x in (sector or "").split(",") if x.strip())) or None
-        key = (group, sector, tf, window, tail, limit)
+        key = (group, sector, tf, window, tail, limit, weight, focus)
         with self._lock:
             hit = self._results.get(key)
             if hit and hit[0] > time.monotonic():
                 return hit[1]
-            result = self._compute(group, sector, tf, window, tail, limit)
+            result = self._compute(group, sector, tf, window, tail, limit, weight, focus)
             self._results[key] = (time.monotonic() + self._result_ttl, result)
             return result
 
-    def _intraday_points(self, items, sectors, uni, daily, b_times, b_closes, members, live, live_prices, window, tail, quotes):
+    def _intraday_points(self, items, sectors, uni, daily, b_times, b_closes, members, live, live_prices, window, tail, quotes, sector_weights, weight):
         """{key: [điểm]} — RRG theo nến ngày nhưng lấy mẫu mỗi giờ: tại giờ h của phiên j, giá đóng cửa
         phiên j được thay bằng giá phiên trước × (1 + % trong phiên lúc h). % trong phiên so với nến giờ cuối
         của phiên trước (cùng nguồn, cùng hệ số điều chỉnh với nến giờ); phiên hiện tại có tham chiếu VPS
@@ -649,10 +707,10 @@ class RrgService:
             key = it["key"]
             prices = it["prices"]
             syms = [key] if "ticker" in it else sectors.get(it["sector"], [])
-            weights = self._weights(syms, uni)
+            weights = {key: 1.0} if "ticker" in it else sector_weights[it["sector"]]
             pts = []
             for k, h, j in slots:
-                ck = (key, window, h, bool(quotes) and j == last_day)  # có tham chiếu VPS thì giờ trong phiên tính lại
+                ck = (key, window, weight, h, bool(quotes) and j == last_day)  # có tham chiếu VPS thì giờ trong phiên tính lại
                 if h not in recent and ck in cache:
                     p = cache[ck]
                 else:
@@ -713,7 +771,7 @@ class RrgService:
             "lead": lead, "lead_share": round(100 * abs(contrib[lead]) / mass) if mass else None,
         }
 
-    def _pick_leaders(self, items, known, sectors, uni, series, idx, window, per, liq, sx, sy, weights, flows):
+    def _pick_leaders(self, items, known, sectors, uni, series, idx, window, per, liq, sx, sy, weights, flows, focus=None):
         """Chọn leader của TỪNG ngành, chỉ trong các mã của ngành đó, rồi lọc mã hiển thị.
 
         Leader của ngành = mã thỏa đồng thời:
@@ -757,7 +815,7 @@ class RrgService:
             for r, sym in enumerate(ranked, 1):
                 by_key[sym]["leader_rank"] = r
             shown = sorted(syms, key=lambda s: -(uni[s]["cap"] or 0))[:per]
-            keep += shown + [s for s in ranked if s not in shown]
+            keep += shown + [s for s in dict.fromkeys(ranked + [focus]) if s in syms and s not in shown]
         return [by_key[s] for s in keep], leaders
 
     @staticmethod
@@ -802,11 +860,13 @@ class RrgService:
             "prices": series[sym], "daily": daily[sym],
         }
 
-    def _compute(self, group, sector, tf, window, tail, limit):
+    def _compute(self, group, sector, tf, window, tail, limit, weight="cap", focus=None):
         if group not in ("sector", "stock"):
             raise ValueError("group phải là sector hoặc stock")
         if tf not in TIMEFRAMES:
             raise ValueError("tf phải là H (giờ), D (ngày) hoặc W (tuần)")
+        if weight not in WEIGHTS:
+            raise ValueError("weight phải là cap (vốn hóa) hoặc value (giá trị khớp)")
         if group == "stock" and not sector:
             raise ValueError("group=stock cần tham số sector")
         picked = sector.split(",") if sector else []
@@ -842,7 +902,7 @@ class RrgService:
         # Các mã đầu ngành theo vốn hóa, đủ thanh khoản (pick_members).
         uni = base["universe"]
         liq = base["liquidity"]
-        members = pick_members({s: uni[s] for s in uni if s in base["closes"]}, liq, self.min_value / 5, self.min_value)
+        members = self._members_of(base)
         series, tones, unknown = {}, {}, set()
         before_t = b_times[-2]
         for sym in members:
@@ -895,7 +955,8 @@ class RrgService:
                     del sectors[sec]
             b_times, b_closes = h_times, h_closes
 
-        sector_weights = {sec: capped_weights({s: caps[s] for s in syms}) for sec, syms in sectors.items()}
+        mass = caps if weight == "cap" else {s: liq.get(s, 0) for s in caps}
+        sector_weights = {sec: capped_weights({s: mass[s] for s in syms}) for sec, syms in sectors.items()}
         items = []
         if group == "sector":
             for sec, syms in sectors.items():
@@ -934,10 +995,13 @@ class RrgService:
         # Dòng tiền trong chu kỳ (nến ngày đã đóng cửa trong kho) và tỉ trọng vốn hóa: mã lớn kéo chỉ số nhiều hơn.
         start = times[-1 - window] if len(times) > window else times[0]
         parts = self._flows(base, [s for syms in sectors.values() for s in syms], start, times[-1])
+        market = market_value(parts.values())
         cap_total = sum(caps[s] for syms in sectors.values() for s in syms) or 1.0
         for it in items:
             syms = sectors[it["key"]] if group == "sector" else [it["key"]]
-            flow, ratio = money_flow([parts.get(s) for s in syms])
+            own = [parts.get(s) for s in syms]
+            flow, ratio = money_flow(own)
+            it.update(money_metrics(own, market))
             it["flow_pct"] = round(100 * flow) if flow is not None else None
             it["value_ratio"] = round(ratio, 2) if ratio is not None else None
             it["market_weight"] = round(100 * sum(caps[s] for s in syms) / cap_total, 2)
@@ -948,10 +1012,11 @@ class RrgService:
         if group == "stock":
             flows = {s: money_flow([parts.get(s)]) for s in parts}
             items, leaders = self._pick_leaders(
-                items, known, sectors, uni, series, idx, window, per, liq, sx, sy, sector_weights, flows
+                items, known, sectors, uni, series, idx, window, per, liq, sx, sy, sector_weights, flows, focus
             )
             # Leader là mã mạnh nhất ngành; trụ là các mã vốn hóa lớn nhất, kéo ngành và VNINDEX nhiều nhất (pillars_of).
-            pillars = {sec: pillars_of(sector_weights[sec], caps) for sec in known}
+            # Trụ luôn xét theo vốn hóa dù chỉ số ngành đang gia quyền theo giá trị khớp
+            pillars = {sec: pillars_of(capped_weights({s: caps[s] for s in sectors[sec]}), caps) for sec in known}
             for it in items:
                 if it["key"] in pillars.get(it["sector"], ()):
                     it["pillar"] = True
@@ -962,7 +1027,8 @@ class RrgService:
         if tf == "D":
             try:
                 ipoints = self._intraday_points(
-                    items, sectors, uni, daily, b_times, b_closes, members, live, live_prices, window, tail, quotes
+                    items, sectors, uni, daily, b_times, b_closes, members, live, live_prices, window, tail, quotes,
+                    sector_weights, weight
                 )
             except RrgError:
                 ipoints = {}  # thiếu nến giờ: quay về một điểm mỗi phiên
@@ -1009,6 +1075,7 @@ class RrgService:
             "sector": sector,
             "tf": tf,
             "window": window,
+            "weight": weight,
             "tail": tail,
             "session": session,
             "benchmark_value": bench_value,

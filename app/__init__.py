@@ -205,6 +205,10 @@ def create_app(config_object="app.config.Config"):
     from .services.home import HomeService
 
     app.extensions["home"] = HomeService(app.extensions["tradingview"], app.extensions["history"], app.instance_path)
+    from .services.sector_board import SectorBoard
+
+    # Hai tab của trang Nhóm ngành: dùng chung giá phiên của trang chủ và nến giờ của RRG
+    app.extensions["sector_board"] = SectorBoard(app.extensions["history"], app.extensions["home"], app.extensions["rrg"])
 
     # Trang chủ: đồng hồ tâm lý thị trường, dòng tiền theo nhóm vốn hóa (đọc kho khi có người mở hoặc lúc warm_up).
     # Thanh Thông tin trang biểu đồ: BCTC 5 quý, điểm doanh nghiệp và báo cáo PDF. Chỉ tạo đối tượng, chưa gọi mạng.

@@ -546,7 +546,7 @@
       return `${avatar}<div class="ai-bubble typing"><span class="dots"><i></i><i></i><i></i></span><span class="ai-phase">${esc(phaseText(m))}</span></div>`;
     }
     const meta = m.status === "done"
-      ? `<div class="ai-meta">${esc(m.model_name || "")}${m.finished_at && m.created_at ? ` · ${seconds(m.finished_at - m.created_at)} giây` : ""}</div>`
+      ? `<div class="ai-meta">${esc(m.model_name || "")}${m.finished_at && m.created_at ? ` · ${seconds(m.finished_at - m.created_at)} giây` : ""}${m.note ? `<br>${esc(m.note)}` : ""}</div>`
       : "";
     return `${avatar}<div class="ai-bubble md${m.status === "running" ? " live" : ""}">${Core.markdown(text)}</div>${meta}`;
   }

@@ -34,6 +34,7 @@ from ..models import Candle, Client, ClientNavSnapshot, ClientPosition, ClientTr
 from . import portfolio as pf
 from . import portfolio_risk as risk
 from . import portfolio_rules as R
+from . import portfolio_spread as spread
 from . import store
 from .history import HistoryError
 
@@ -713,6 +714,20 @@ def regime(lim=None, now=None):
     return risk.regime(pf.technical(candles), lim)
 
 
+# ---------- Phân hóa (services/portfolio_spread.py) ----------
+
+def _spread_metrics(candles, now=None):
+    """({mã: tham số đầu tư}, {mã: [(thời điểm, giá)]}). VNINDEX lỗi thì thiếu beta và so với VNINDEX, các số khác vẫn có."""
+    closes = {s: [(c["time"], c["close"]) for c in rows] for s, rows in candles.items()}
+    try:
+        index = [(c["time"], c["close"]) for c in _index_candles((int(now or time.time()) // DAY - R.HISTORY_DAYS) * DAY)]
+    except HistoryError:
+        index = None  # lý do đã hiện ở dòng Chế độ thị trường (regime)
+    board = current_app.extensions.get("sector_board")
+    strength = board.strength_now() if board and closes else {}
+    return {s: spread.symbol_metrics(cs, index, strength.get(s)) for s, cs in closes.items()}, closes
+
+
 # ---------- Bảng tổng ----------
 
 def _client_book(c, quotes=None):
@@ -766,6 +781,7 @@ def board(now=None):
     candles = _candles(symbols, now)
     meta = _symbol_rows(symbols)
     techs = {sym: pf.technical(candles[sym]) for sym in symbols}
+    metrics, closes = _spread_metrics(candles, now)
 
     dates = [t["date"] for t in techs.values() if t["date"]]
     data_date = max(dates) if dates else None
@@ -815,6 +831,7 @@ def board(now=None):
         values = [r["value"] for r in rows if r["value"] is not None]
         out_clients.append({**client_public(c), "positions": rows, "level_counts": counts,
                             "value": sum(values) if values else None, "accounts": views, "total": total, "sectors": sectors,
+                            "spread": spread.book(rows, total, metrics, closes),
                             "warnings": risk.warnings(total, rows, sectors, lim), "trades": trades.get(c.id, []),
                             "trade_stats": risk.trade_stats(realized.get(c.id, []))})
         all_rows += [{**r, "client_code": c.code} for r in rows]
@@ -828,6 +845,7 @@ def board(now=None):
     all_sectors = risk.sector_table(all_rows, grand["nav"], lim)
     totals = {"accounts": [risk.merge_views(kind_views[k], R.ACCOUNT_NAMES[k]) | {"kind": k} for k, _ in R.ACCOUNTS],
               "total": grand, "sectors": all_sectors, "warnings": risk.warnings(grand, all_rows, all_sectors, lim),
+              "spread": spread.book(all_rows, grand, metrics, closes),
               "clients": len(clients), "trade_stats": risk.trade_stats([x for v in realized.values() for x in v])}
 
     agg_rows = [{"client_id": r["client_id"], "client_code": codes.get(r["client_id"], "?"), "symbol": r["symbol"],
@@ -844,7 +862,7 @@ def board(now=None):
                  risk=round(sum(risks)) if risks else None,
                  no_stop=[r["client_code"] for r in rows if r.get("qty") and r["stop_loss"] is None],
                  over_cap=any(r["over_cap"] for r in rows))
-    return {"data_date": data_date, "clients": out_clients, "symbols": summary, "signals": techs, "limits": lim,
+    return {"data_date": data_date, "clients": out_clients, "symbols": summary, "signals": techs, "metrics": metrics, "limits": lim,
             "regime": regime(lim, now), "totals": totals}
 
 
