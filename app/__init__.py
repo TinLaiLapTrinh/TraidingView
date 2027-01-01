@@ -205,6 +205,23 @@ def create_app(config_object="app.config.Config"):
     from .services.home import HomeService
 
     app.extensions["home"] = HomeService(app.extensions["tradingview"], app.extensions["history"], app.instance_path)
+    # Trang Bảng giá kiểu bảng điện: SSI iBoard (cổ phiếu, ETF, chứng quyền, lô lẻ), VPS (phái sinh, trái phiếu, dự phòng). Chỉ tạo đối tượng.
+    from .services.board import BoardError, BoardService
+    from .services.ssi import SsiClient
+
+    app.extensions["board"] = BoardService(SsiClient(timeout=app.config["REQUEST_TIMEOUT"]), feed, app.extensions["home"])
+
+    # Trang Hàng hóa: TradingView (thế giới), Simplize (giá trong nước theo ngày), SJC (vàng miếng). Chỉ tạo client.
+    from .services.commodities import CommodityService
+    from .services.simplize import SimplizeClient
+    from .services.sjc import SjcClient
+
+    app.extensions["commodities"] = CommodityService(
+        app.extensions["tradingview"],
+        SimplizeClient(timeout=app.config["REQUEST_TIMEOUT"]),
+        SjcClient(timeout=app.config["REQUEST_TIMEOUT"]),
+    )
+
     from .services.sector_board import SectorBoard
 
     # Hai tab của trang Nhóm ngành: dùng chung giá phiên của trang chủ và nến giờ của RRG
@@ -291,6 +308,7 @@ def create_app(config_object="app.config.Config"):
     @app.errorhandler(CafefError)
     @app.errorhandler(BankReportsError)
     @app.errorhandler(NewsError)
+    @app.errorhandler(BoardError)
     @app.errorhandler(HistoryError)
     @app.errorhandler(DnseError)  # nến chỉ số chỉ có ở DNSE (VNXALLSHARE, VN50GROWTH): DNSE lỗi thì báo, không lùi nguồn khác
     def handle_upstream_error(exc):

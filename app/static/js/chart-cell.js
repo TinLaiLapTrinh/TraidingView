@@ -11,8 +11,6 @@
 
   const LW = root.LightweightCharts;
 
-  const UP = "#26a69a";
-  const DOWN = "#ef5350";
   const VN_OFFSET = 7 * 3600; // nến phút/giờ là UTC; cộng 7h để trục thời gian hiện giờ Việt Nam
   const VISIBLE_BARS = 250; // số nến hiển thị ban đầu, kéo/zoom để xem xa hơn
   const LEAST_BARS = 60;
@@ -21,7 +19,7 @@
   const AXIS_WHEEL_STEP = 1.1; // mỗi nấc lăn trên trục giá co giãn 10% khoảng giá, bằng nhịp thư viện co giãn trục thời gian
   // Cột giá gọn (người dùng yêu cầu 22/12/2026): chữ trục nhỏ hơn mặc định 12px của thư viện, và giá cổ phiếu (đồng, bước giá ≥ 10)
   // không ghi phần lẻ. Thư viện đo độ rộng trục bằng một nhãn có thêm phần lẻ, nên ",11" cũng làm cột giá rộng ra. Chỉ số giữ 2 số lẻ.
-  const AXIS_FONT = 11;
+  // Cỡ chữ trục ở chart-display.js (⚙ Hiển thị, mặc định 11).
   const STOCK_DIGITS = 0;
   const INDEX_DIGITS = 2;
   const priceFormatOf = (digits) => ({ type: "custom", formatter: (p) => fmt.num(p, digits), minMove: 1 / 10 ** digits });
@@ -109,46 +107,107 @@
     let pinned = null; // đường dọc đang khóa ở thời điểm này (như trục đang hiện); null = không khóa, xem pin()
     let priceDigits = INDEX_DIGITS; // số lẻ trên trục giá, theo loại mã của lần tải gần nhất
 
-    const changed = () => onChange(cell);
+    const changed = () => { placeMark(); onChange(cell); };
 
     /* ---------- Khởi tạo biểu đồ ---------- */
-    // Nền, lưới, chữ trục theo giao diện sáng / tối (Theme trong common.js); đổi giao diện thì tô lại (themechange ở dưới).
+    // Nền, lưới, chữ trục theo giao diện sáng / tối (Theme trong common.js) và ⚙ Hiển thị (chart-display.js); đổi giao diện thì tô lại (themechange ở dưới).
     const colors = () => {
-      const c = Theme.chart;
-      return {
-        layout: { background: { type: LW.ColorType.Solid, color: c.background }, textColor: c.text, panes: { separatorColor: c.border } },
-        grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
-        rightPriceScale: { borderColor: c.border },
-        timeScale: { borderColor: c.border },
-      };
+      return ChartDisplay.chart(ChartDisplay.now(), Theme.chart, Theme.light, { gridOn: ChartBackground.gridOn(), free: pinned === null });
     };
+    const marginsOf = (d) => ({ top: d.top / 100, bottom: d.bottom / 100 });
     const look = colors();
     const chart = LW.createChart(surface, {
       autoSize: true,
-      layout: { ...look.layout, fontSize: AXIS_FONT },
-      grid: look.grid,
-      rightPriceScale: { ...look.rightPriceScale, scaleMargins: { top: 0.08, bottom: 0.08 } },
-      timeScale: { ...look.timeScale, timeVisible: false, secondsVisible: false, rightOffset: 5 },
-      crosshair: { mode: LW.CrosshairMode.Normal },
+      ...look,
+      rightPriceScale: { ...look.rightPriceScale, scaleMargins: marginsOf(ChartDisplay.now()), mode: ChartDisplay.now().mode },
+      timeScale: { ...look.timeScale, timeVisible: false, secondsVisible: false, rightOffset: ChartDisplay.now().right },
       // Không đặt localization.priceFormatter: nó đè lên định dạng riêng của mọi series (trục Khối lượng
       // sẽ hiện 40.000.000 thay vì 40 M). Mỗi series tự định dạng số kiểu Việt Nam qua priceFormat.
       localization: { locale: "vi-VN" },
     });
 
     const candleSeries = chart.addSeries(LW.CandlestickSeries, {
-      upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN,
+      ...ChartDisplay.price(ChartDisplay.now()).candle,
       priceFormat: priceFormatOf(priceDigits),
     });
+
+    /* Kiểu vẽ khác nến (thanh, đường, vùng: ⚙ Hiển thị) là một series thêm nằm ngay trên series nến đang trong suốt. Không thay hẳn
+     * series nến: chỉ báo, hình vẽ bám vào nó. Chỉ series nến tham gia co giãn thang giá, nên đổi kiểu thì thang đứng yên. */
+    let other = null; // { kind, series }
+    const SERIES = { bar: LW.BarSeries, line: LW.LineSeries, area: LW.AreaSeries };
+    const barOf = (c) => ({ time: timeOf(c), open: c.open, high: c.high, low: c.low, close: c.close });
+    const otherOf = (c) => (other.kind === "bar" ? barOf(c) : { time: timeOf(c), value: c.close });
+    let rising = true; // nến cuối tăng hay giảm: màu nhãn giá khi nến rỗng
+
+    function dressPrice() {
+      const look = ChartDisplay.price(ChartDisplay.now(), { name: ticker.split(":").pop(), rising });
+      candleSeries.applyOptions(look.candle);
+      const kind = look.other && look.other.kind;
+      if (other && other.kind !== kind) {
+        chart.removeSeries(other.series);
+        other = null;
+      }
+      if (!kind) return;
+      if (other) return other.series.applyOptions(look.other.options);
+      other = { kind, series: chart.addSeries(SERIES[kind], { ...look.other.options, priceFormat: priceFormatOf(priceDigits), autoscaleInfoProvider: () => null }) };
+      other.series.setSeriesOrder(candleSeries.seriesOrder() + 1);
+      other.series.setData(state.candles.map(otherOf));
+    }
+
+    function toneLast() {
+      const c = state.candles[state.candles.length - 1];
+      if (!c || rising === c.close >= c.open) return;
+      rising = !rising;
+      if (ChartDisplay.now().kind === "hollow") dressPrice();
+    }
+
+    /* Giá cao nhất, thấp nhất của đoạn đang thấy: gom mỗi khung hình một lần vì kéo biểu đồ gọi liên tục. */
+    let ends = null;
+    let endsWaiting = false;
+    function placeEnds() {
+      if (endsWaiting || (!ends && !ChartDisplay.now().extremes)) return;
+      endsWaiting = true;
+      requestAnimationFrame(() => {
+        endsWaiting = false;
+        const range = ChartDisplay.now().extremes && chart.timeScale().getVisibleLogicalRange();
+        const seen = range ? state.candles.slice(Math.max(0, Math.ceil(range.from)), Math.max(0, Math.floor(range.to) + 1)) : [];
+        if (!seen.length) {
+          if (ends) ends.forEach((line) => candleSeries.removePriceLine(line));
+          ends = null;
+          return;
+        }
+        const at = [seen.reduce((m, c) => Math.max(m, c.high), -Infinity), seen.reduce((m, c) => Math.min(m, c.low), Infinity)];
+        const color = ChartDisplay.inkOf(ChartDisplay.now(), "text", Theme.chart, Theme.light);
+        if (!ends) ends = ["Cao", "Thấp"].map((title, k) => candleSeries.createPriceLine({ price: at[k], title, color, lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: true }));
+        ends.forEach((line, k) => line.applyOptions({ price: at[k], color }));
+      });
+    }
+    chart.timeScale().subscribeVisibleLogicalRangeChange(placeEnds);
+
+    /* Tên mã in chìm giữa khung giá. */
+    let mark = null;
+    let markKey = "";
+    function placeMark() {
+      const d = ChartDisplay.now();
+      const text = d.mark && ticker ? `${ticker.split(":").pop()} · ${resLabel(state.res)}` : "";
+      const ink = Theme.light ? "0, 0, 0" : "255, 255, 255";
+      const key = text && [text, ink, d.markSize, d.markInk].join("|");
+      if (key === markKey) return;
+      markKey = key;
+      const options = { horzAlign: "center", vertAlign: "center", lines: text ? [{ text, color: `rgba(${ink}, ${d.markInk / 100})`, fontSize: d.markSize }] : [] };
+      if (mark) mark.applyOptions(options);
+      else mark = LW.createTextWatermark(chart.panes()[0], options);
+    }
 
     // Chấm nhấp nháy ở giá cuối mỗi lần có lệnh khớp (như TradingView): một series đường chỉ có đúng
     // một điểm (nến cuối), chỉ để lấy hiệu ứng; không tham gia co giãn thang giá. lineVisible: false vì thư viện vẽ
     // một điểm thành vạch ngang ngắn: vạch xanh nằm dưới nến đỏ cuối (25/12/2026). Hiệu ứng không phụ thuộc nét đường.
     const pulse = REALTIME
       ? chart.addSeries(LW.LineSeries, {
-          color: UP,
+          color: ChartDisplay.now().up,
           lineWidth: 2,
           lineVisible: false,
-          lastPriceAnimation: REDUCED_MOTION ? LW.LastPriceAnimationMode.Disabled : LW.LastPriceAnimationMode.OnDataUpdate,
+          lastPriceAnimation: REDUCED_MOTION || !ChartDisplay.now().pulse ? LW.LastPriceAnimationMode.Disabled : LW.LastPriceAnimationMode.OnDataUpdate,
           priceLineVisible: false,
           lastValueVisible: false,
           crosshairMarkerVisible: false,
@@ -196,8 +255,8 @@
       const mode = state.adjustable ? (state.adjusted ? " · điều chỉnh" : " · gốc") : "";
       legendEl.innerHTML =
         `<span class="lg-name">${esc(ticker)} · ${tf}${mode}</span>` +
-        ` O ${v(c.open)} H ${v(c.high)} L ${v(c.low)} C ${v(c.close, "c")}` +
-        ` <span class="${cls}">${diff > 0 ? "+" : ""}${fmt.num(diff, 2)} (${fmt.pct((diff / base) * 100)})</span>` +
+        `<span class="lg-ohlc"> O ${v(c.open)} H ${v(c.high)} L ${v(c.low)} C ${v(c.close, "c")}</span>` +
+        ` <span class="lg-diff ${cls}">${diff > 0 ? "+" : ""}${fmt.num(diff, 2)} (${fmt.pct((diff / base) * 100)})</span>` +
         (live && i === state.candles.length - 1 ? liveTag() : "");
       indicators.updateLegend(time !== undefined ? time : timeOf(c));
     }
@@ -263,6 +322,7 @@
       },
       trendlines,
       priceDigits: () => priceDigits,
+      snapPrice: (v) => ChartIndicators.snapTo(v, ticker, priceDigits > 0),
       onChange() {
         refreshLegend();
         if (tabId) onIndicators(cell);
@@ -354,7 +414,8 @@
     function pin(t) {
       pinned = t === null || t === undefined ? null : t;
       const free = pinned === null;
-      chart.applyOptions({ crosshair: { vertLine: { visible: free, labelVisible: free } } });
+      const { crossV, crossTime } = ChartDisplay.now();
+      chart.applyOptions({ crosshair: { vertLine: { visible: free && crossV, labelVisible: free && crossTime } } });
       placePin();
       refreshLegend();
     }
@@ -417,8 +478,9 @@
     /* Về các phiên gần nhất (chừa chỗ cho phần chỉ báo vẽ tới trước như mây Ichimoku) và vừa thang giá. */
     function resetView() {
       const n = state.candles.length;
-      const ahead = indicators.futureBars() + 5;
-      const past = Math.min(VISIBLE_BARS, Math.max(LEAST_BARS, Math.round(surface.clientWidth / BAR_ROOM) - ahead));
+      const { bars, right } = ChartDisplay.now();
+      const ahead = indicators.futureBars() + right;
+      const past = bars || Math.min(VISIBLE_BARS, Math.max(LEAST_BARS, Math.round(surface.clientWidth / BAR_ROOM) - ahead));
       chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - past), to: n + ahead });
       fitPrice();
     }
@@ -436,7 +498,7 @@
     // nến và trên trục thời gian vẫn để thư viện co giãn chiều ngang. Co giãn tay thì thang giá sang "fixed", như kéo trục giá.
     function axisPaneAt(e) {
       const box = chart.chartElement().getBoundingClientRect();
-      const axis = priceScale().width();
+      const axis = priceScale().options().visible ? priceScale().width() : 0; // trục đang tắt (⚙ Hiển thị): hỏi bề rộng thì thư viện báo lỗi
       if (!axis || e.clientX < box.right - axis) return null;
       return chart.panes().find((p) => {
         const r = p.getHTMLElement()?.getBoundingClientRect();
@@ -461,10 +523,13 @@
       // Khoảng giá của thư viện ứng với phần pane trừ lề trên/dưới (scaleMargins): tính giá dưới con trỏ trong phần đó.
       const { top, bottom } = scale.options().scaleMargins;
       const inner = rect.height * (1 - top - bottom);
-      const at = hi - ((e.clientY - rect.top - rect.height * top) / inner) * (hi - lo);
+      // Thang logarit: thư viện trả giá thật, nhưng chiều cao chia đều theo log.
+      const log = scale.options().mode === LW.PriceScaleMode.Logarithmic && lo > 0;
+      const [to, back] = log ? [Math.log, Math.exp] : [(x) => x, (x) => x];
+      const at = to(hi) - ((e.clientY - rect.top - rect.height * top) / inner) * (to(hi) - to(lo));
       const px = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 120 : 1);
       const k = Math.pow(AXIS_WHEEL_STEP, Math.max(-1, Math.min(1, px / 100))); // lăn lên: deltaY < 0, k < 1
-      scale.setVisibleRange({ from: at - (at - lo) * k, to: at + (hi - at) * k });
+      scale.setVisibleRange({ from: back(at - (at - to(lo)) * k), to: back(at + (to(hi) - at) * k) });
       if (index === 0) syncFromChart();
     }, { passive: false, capture: true });
 
@@ -506,6 +571,8 @@
       state.source = state.candles = [];
       state.index = new Map();
       candleSeries.setData([]);
+      if (other) other.series.setData([]);
+      placeEnds();
       if (pulse) pulse.setData([]);
       indicators.setData([], [], state.res);
       drawings.setData([], [], state.res);
@@ -522,7 +589,10 @@
       state.index = new Map();
       const times = candles.map(timeOf);
       times.forEach((t, i) => state.index.set(t, i));
-      candleSeries.setData(candles.map((c, i) => ({ time: times[i], open: c.open, high: c.high, low: c.low, close: c.close })));
+      candleSeries.setData(candles.map(barOf));
+      if (other) other.series.setData(candles.map(otherOf));
+      toneLast();
+      placeEnds();
       const last = candles[candles.length - 1];
       if (pulse) pulse.setData(last ? [{ time: timeOf(last), value: last.close }] : []);
       drawings.setData(candles, times, state.res); // trước chỉ báo: dự phóng hỏi vị trí các trendline vẽ tay
@@ -615,10 +685,13 @@
           }
         }
         const c = candles[candles.length - 1];
-        candleSeries.update({ time: timeOf(c), open: c.open, high: c.high, low: c.low, close: c.close });
+        candleSeries.update(barOf(c));
+        if (other) other.series.update(otherOf(c));
         touched = true;
       }
       if (!touched) return;
+      toneLast();
+      placeEnds();
       const c = candles[candles.length - 1];
       const t = timeOf(c);
       const times = candles.map(timeOf);
@@ -628,7 +701,7 @@
       // Dấu hiệu có lệnh khớp: chấm nhấp nháy ở giá cuối (màu theo hướng giá), giá C trên chú thích nháy.
       const dir = c.close > prevClose ? 1 : c.close < prevClose ? -1 : 0;
       if (pulse) {
-        if (dir) pulse.applyOptions({ color: dir > 0 ? UP : DOWN });
+        if (dir) pulse.applyOptions({ color: dir > 0 ? ChartDisplay.now().up : ChartDisplay.now().down });
         if (appended) pulse.setData([{ time: t, value: c.close }]);
         pulse.update({ time: t, value: c.close });
       }
@@ -715,6 +788,7 @@
         if (digits !== priceDigits) {
           priceDigits = digits;
           candleSeries.applyOptions({ priceFormat: priceFormatOf(digits) });
+          if (other) other.series.applyOptions({ priceFormat: priceFormatOf(digits) });
         }
         // Nến ngày trả về loại giá: chỉ số = không điều chỉnh và không chuyển được (xem NOTES.index).
         if (isDaily(res)) state.seconds = live && (data.adjusted || data.adjustable);
@@ -737,6 +811,7 @@
     function setTicker(next) {
       ticker = next;
       live = REALTIME && Realtime.supports(ticker);
+      dressPrice(); // tên mã cạnh nhãn giá
       liveBars.clear();
       replay = null;
     }
@@ -745,6 +820,34 @@
       chart.applyOptions(colors());
       indicators.retheme();
       drawings.retheme();
+      placeMark();
+      placeEnds();
+    });
+
+    /* ⚙ Hiển thị vừa đổi. Thang giá, lề, đoạn đang xem chỉ đặt khi chính mục đó đổi: đặt lại là nhảy chỗ đang xem. */
+    const INDICATOR_LOOK = ["indLabels", "overLabels", "levels", "thick", "cloud"];
+    addEventListener("chartdisplay", (e) => {
+      const d = ChartDisplay.now();
+      const { before } = e.detail;
+      const moved = (...keys) => keys.some((key) => d[key] !== before[key]);
+      chart.applyOptions(colors());
+      dressPrice();
+      placeMark();
+      placeEnds();
+      if (pulse) pulse.applyOptions({ lastPriceAnimation: REDUCED_MOTION || !d.pulse ? LW.LastPriceAnimationMode.Disabled : LW.LastPriceAnimationMode.OnDataUpdate });
+      if (moved("top", "bottom")) priceScale().applyOptions({ scaleMargins: marginsOf(d) });
+      if (moved("mode")) {
+        priceScale().applyOptions({ mode: d.mode });
+        fitPrice();
+      }
+      if (moved("right")) chart.applyOptions({ timeScale: { rightOffset: d.right } });
+      if (moved("bars", "right") && state.candles.length) resetView();
+      if (moved(...INDICATOR_LOOK)) indicators.retheme();
+      // Chờ thư viện vẽ xong: chú thích khung riêng, nút A, đường khóa đặt theo bề rộng trục và chiều cao khung mới.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        refreshLegend();
+        if (pinned !== null) placePin();
+      }));
     });
     // Nhóm chỉ báo vừa được thêm bỏ (ở ô nào cũng được, mọi biểu đồ theo): nhóm đang bật ở ô này thì vẽ thêm, gỡ bớt ngay.
     addEventListener(IndicatorGroups.CHANGE, () => indicators.groups.sync());

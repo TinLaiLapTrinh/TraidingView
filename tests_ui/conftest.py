@@ -22,9 +22,9 @@ from werkzeug.serving import make_server
 from app import create_app, db
 from app.config import Config
 from app.models import Candle, Fundamental, Symbol
-from app.services import home, rates
+from app.services import board, commodities, home, rates, ssi
 from app.services.tradingview import QuoteStream, TradingViewClient
-from tests import test_home, test_news
+from tests import test_commodities, test_home, test_news
 
 DAY = 86400
 BARS = 300  # đủ cho MA200 và mây Ichimoku
@@ -68,6 +68,24 @@ class FakeHistory(test_home.FakeHistory):
                  "low": min(ref, price), "close": price, "ceilingPrice": ref * 1.07, "floorPrice": ref * 0.93,
                  "nmVolume": 1e6, "nmValue": 5e10, "ptValue": 0}
                 for code, (floor, _, _, ref, price, _) in STOCKS.items()]
+
+
+class FakeSsi:
+    """Bảng giá SSI giả từ STOCKS. Đường dẫn khác coi như SSI lỗi."""
+
+    def rows(self, path):
+        floors = {"/stock/group/VN30": ("HOSE",), "/stock/exchange/hose": ("HOSE",), "/stock/exchange/upcom": ("UPCOM",)}.get(path)
+        if not floors:
+            raise ssi.SsiError("SSI giả không có bảng này")
+        out = []
+        for code, (floor, name, _, ref, price, _) in STOCKS.items():
+            if floor in floors:
+                out.append(ssi.row_fields({
+                    "stockSymbol": code, "exchange": floor.lower(), "stockType": "s", "companyNameVi": name, "tradingDate": "20261224",
+                    "refPrice": ref * 1000, "ceiling": ref * 1070, "floor": ref * 930, "matchedPrice": round(price * 1000), "matchedVolume": 100,
+                    "nmTotalTradedQty": 1_000_000, "nmTotalTradedValue": 5e10, "highest": max(ref, price) * 1000, "lowest": min(ref, price) * 1000,
+                    "best1Bid": round(price * 1000) - 100, "best1BidVol": 2500, "best1Offer": round(price * 1000), "best1OfferVol": 1200}))
+        return out
 
 
 class FakeTV(test_home.FakeTV, TradingViewClient):
@@ -146,10 +164,14 @@ def server_app(tmp_path_factory):
         tv = FakeTV()
         app.extensions["tradingview"] = tv
         app.extensions["home"] = home.HomeService(tv, FakeHistory(), app.instance_path, now=lambda: SESSION_CLOCK)
+        app.extensions["board"] = board.BoardService(FakeSsi(), None, app.extensions["home"], now=lambda: SESSION_CLOCK)
         app.extensions["history"]._fetch_finfo = finfo_rows
         app.extensions["history"]._fetch = dchart_rows
         app.extensions["news"] = test_news.service(test_news.PAGES)
         app.extensions["rate_quotes"] = QuoteStream(rates.TICKERS)
+        # Trang Hàng hóa: giá thế giới, trong nước, SJC giả (client thật sẽ gọi mạng và bị chặn)
+        app.extensions["commodities"] = commodities.CommodityService(
+            test_commodities.FakeTV(), test_commodities.FakeSimplize(), test_commodities.FakeSjc())
         with app.app_context():
             db.create_all()
             seed()

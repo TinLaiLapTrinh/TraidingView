@@ -3,9 +3,9 @@
  * bảng lãi suất tiết kiệm các ngân hàng, lãi suất bình quân từng ngân hàng theo báo cáo tài chính quý.
  * Dữ liệu: /api/rates (danh sách, số mới nhất), /api/rates/history/<key> (lịch sử, thông tin cơ bản),
  * /api/rates/stream (SSE, số realtime của TradingView: dòng danh sách, điểm cuối của các đường đang vẽ),
- * /api/rates/curve/<kind>, /api/rates/omo, /api/rates/deposits, /api/rates/banks: services/rates.py. Số realtime có
- * chấm xanh lá (RT_DOT). Đầu trang: mục lục, Lãi suất (mức then chốt, chênh lệch), Tỷ giá (4 cặp với VND, DXY), rồi đồ thị,
- * đường cong lãi suất.
+ * /api/rates/curve/<kind>, /api/rates/omo, /api/rates/deposits, /api/rates/banks, /api/rates/macro: services/rates.py. Số
+ * realtime có chấm xanh lá (RT_DOT). Đầu trang: mục lục, Lãi suất (mức then chốt, chênh lệch), Tỷ giá (4 cặp với VND, DXY),
+ * rồi đồ thị, Vĩ mô (Việt Nam, Mỹ, Trung Quốc; bấm dòng để vẽ), đường cong lãi suất.
  * Realtime chạy thì số TradingView không cần làm mới; realtime lỗi thì danh sách tự làm mới mỗi APP.refreshInterval giây.
  * Số NHNN, HNX, ngân hàng (không realtime) tự làm mới mỗi APP.slowRefresh giây.
  * Trạng thái nằm trên URL: ?ma=<đường chính>&ss=<so sánh, cách nhau dấu phẩy>&kh=<khoảng thời gian>. */
@@ -57,7 +57,8 @@
   const el = {
     name: $("ls-name"), sub: $("ls-sub"), value: $("ls-value"), change: $("ls-change"), live: $("ls-live"),
     series: $("ls-series"), add: $("ls-add"), menu: $("ls-menu"), ranges: $("ls-ranges"),
-    chart: $("ls-chart"), loading: $("ls-loading"), stats: $("ls-stats"), diff: $("ls-diff"),
+    chart: $("ls-chart"), loading: $("ls-loading"), stats: $("ls-stats"), diff: $("ls-diff"), recent: $("ls-recent"),
+    macroBody: $("macro-body"), macroStatus: $("macro-status"),
     list: $("ls-list"), status: $("ls-status"),
     res: $("ls-res"), styles: $("ls-styles"),
     chartBody: $("ls-chart-body"), chartWrap: $("ls-chart-wrap"), drawBar: $("draw-bar"), drawToggle: $("draw-toggle"),
@@ -75,6 +76,7 @@
   // res: khung nến; style: kiểu vẽ đường chính; rangePicked: đã bấm nút khoảng sau khi đổi sang khung trong ngày.
   const state = { main: null, mainSlot: 0, compare: [], range: DEFAULT_RANGE, res: "D", style: "line", rangePicked: false };
   let board = null;            // /api/rates
+  let macro = null;            // /api/rates/macro (chưa tải: board.macro, chỉ có tên, đơn vị của chỉ tiêu)
   const histories = new Map(); // key -> Promise<payload>
   const loaded = new Map();    // key -> payload đã tải xong
   const lines = new Map();     // key -> series của Lightweight Charts
@@ -126,8 +128,9 @@
     const r = Number(v.toFixed(2));
     return `<span class="${changeClass(r)}">${r > 0 ? "+" : ""}${r === 0 ? "0,00%" : pct(r, 2)}</span>`;
   }
-  // Thay đổi đủ ở đầu đồ thị, ô thông tin: "−20 đồng (−0,08%)"; lãi suất chỉ có bp.
-  const chgFull = (v, p, value) => chgSpan(v, p) + (unitOfP(p) === "%" || !isNum(v) ? "" : ` (${pctSpan(pctOf(v, value))})`);
+  // Thay đổi đủ ở đầu đồ thị, ô thông tin: "−20 đồng (−0,08%)"; lãi suất chỉ có bp. % chỉ tính cho giá (tỷ giá, DXY): % của
+  // cán cân thương mại (đổi dấu được) hay điểm PMI không có nghĩa.
+  const chgFull = (v, p, value) => chgSpan(v, p) + (unitOfP(p) === "%" || !p.market || !isNum(v) ? "" : ` (${pctSpan(pctOf(v, value))})`);
   // Thời gian là 00:00 UTC của ngày: đọc theo UTC để không lệch ngày.
   const dateVN = (t) => (isNum(t) ? new Date(t * 1000).toLocaleDateString("vi-VN", { timeZone: "UTC" }) : "—");
   // Mốc trên trục đang vẽ: khung trong ngày có giờ (đã cộng TZ nên đọc theo UTC), tuần, tháng ghi đầu kỳ.
@@ -167,8 +170,9 @@
     behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+  const macroGroups = () => (macro ? macro.groups : (board && board.macro) || []);
   function itemOf(key) {
-    for (const g of board ? board.groups : []) {
+    for (const g of board ? board.groups.concat(macroGroups()) : []) {
       const it = g.items.find((x) => x.key === key);
       if (it) return it;
     }
@@ -192,7 +196,12 @@
   // giá và DXY một khung riêng, xếp theo thứ tự đường (đường chính trên cùng), có trục giá riêng và chung trục thời gian, con
   // trỏ. Các khung dưới thấp bằng PANE_RATIO khung trên.
   const PANE_RATIO = 0.5;
-  const scaleOf = (k) => (unitOfP(loaded.get(k) || itemOf(k)) === "%" ? "%" : k);
+  // Chỉ tiêu vĩ mô cùng đơn vị (xuất khẩu và nhập khẩu, tỷ USD; PMI Mỹ và Trung Quốc) chung một khung: cùng cỡ số.
+  const scaleOf = (k) => {
+    const p = loaded.get(k) || itemOf(k);
+    const u = unitOfP(p);
+    return u === "%" || (p && String(p.kind).startsWith("eco")) ? u : k;
+  };
   const paneOf = (k) => [...new Set(keys().map(scaleOf))].indexOf(scaleOf(k));
 
   /* ---------- URL ---------- */
@@ -463,6 +472,7 @@
     renderHead();
     renderMenu();
     renderList();
+    renderMacro();
     renderTools();
     const [daily, intraday] = await Promise.all([
       Promise.allSettled(want.map(load)),
@@ -590,7 +600,7 @@
       return;
     }
     el.value.textContent = fmtVal(s.value, p);
-    el.change.innerHTML = `${p.prev_label ? chgFull(s.change_bp, p, s.value) : chgSpan(s.change_bp, p)} <span class="muted">${changeWhen(p, s)} · ${asOf(s)}</span>`;
+    el.change.innerHTML = `${p.prev_label ? chgFull(s.change_bp, p, s.value) : chgSpan(s.change_bp, p)} <span class="muted">${changeWhen(p, s)} · ${p.period || asOf(s)}</span>`;
   }
 
   // "so với gì" của thay đổi ở đầu trang: số theo phiên/tháng so với điểm trước; mức điều hành so với lần đổi gần nhất.
@@ -631,6 +641,7 @@
   });
 
   function renderStats() {
+    renderRecent();
     const p = loaded.get(state.main);
     const s = p && p.stats;
     if (!s) {
@@ -648,13 +659,14 @@
       rows.push(["Mức trước", pct(s.prev, d)],
         ["Lần đổi gần nhất", s.changed_at ? `${dateVN(s.changed_at)} · ${bpSpan(s.change_bp)}` : `Không đổi từ ${dateVN(s.first)}`]);
     }
-    // Chưa đủ một năm dữ liệu (số NHNN lưu dần từ 12/2026): ghi rõ khoảng thật thay vì "52 tuần".
+    // Chưa đủ một năm dữ liệu (số NHNN lưu dần từ 12/2026): ghi rõ khoảng thật thay vì "52 tuần". Chỉ tiêu vĩ mô (có period)
+    // theo kỳ: số theo năm thì 52 tuần chỉ có một điểm, "± 1 tháng" của số theo quý lại là so với quý trước nên bỏ.
     const short = isNum(s.first) && s.first > s.as_of - 365 * DAY;
+    if (p.freq !== "Y") rows.push([short ? `Thấp – cao từ ${shortDate(s.first)}` : "Thấp – cao 52 tuần", span(s.low_52w, s.high_52w)]);
+    if (!p.period) rows.push(["± 1 tháng", chgFull(s.m1_bp, p, s.value)]);
     rows.push(
-      [short ? `Thấp – cao từ ${shortDate(s.first)}` : "Thấp – cao 52 tuần", span(s.low_52w, s.high_52w)],
-      ["± 1 tháng", chgFull(s.m1_bp, p, s.value)],
       ["± 1 năm", chgFull(s.y1_bp, p, s.value)],
-      ["Số liệu đến", asOf(s)],
+      p.period ? ["Kỳ số liệu", `<span title="${dateVN(s.as_of)}">${esc(p.period)}</span>`] : ["Số liệu đến", asOf(s)],
       ["Nguồn", link(p.source)],
     );
     el.stats.innerHTML = rows.map(([k, v]) => `<div class="ls-stat"><dt>${k}</dt><dd>${v}</dd></div>`).join("");
@@ -677,13 +689,47 @@
     }).join("");
   }
 
+  /* ---------- Gần đây (cuối ô thông tin) ----------
+   * Các phiên, kỳ gần nhất của đường chính lấy từ lịch sử ngày đang có (cùng số với đồ thị): mức điều hành (bậc thang) là
+   * các lần đổi gần nhất, chỉ tiêu vĩ mô ghi kỳ (T11/2026), còn lại ghi ngày. Thay đổi so với điểm liền trước, cùng đơn vị
+   * cột thay đổi của danh sách. */
+  const RECENT = 6;
+  function periodOf(t, freq) {  // như rates.period_label: time là ngày cuối kỳ
+    const d = new Date(t * 1000);
+    const m = d.getUTCMonth() + 1;
+    if (freq === "M") return `T${m}/${d.getUTCFullYear()}`;
+    if (freq === "Q") return `Q${Math.floor((m - 1) / 3) + 1}/${d.getUTCFullYear()}`;
+    if (freq === "Y") return String(d.getUTCFullYear());
+    return shortDate(t);
+  }
+
+  function renderRecent() {
+    const p = loaded.get(state.main);
+    const pts = p ? p.points : [];
+    const rows = [];
+    for (let i = pts.length - 1; i >= 0 && rows.length < RECENT; i--) {
+      const prev = i > 0 ? pts[i - 1].value : null;
+      if (p.step && (!isNum(prev) || pts[i].value === prev)) continue;  // bậc thang: chỉ lấy lần đổi mức
+      const diff = isNum(prev) ? pts[i].value - prev : null;
+      rows.push({ t: pts[i].time, v: pts[i].value, c: isNum(diff) && unitOfP(p) === "%" ? diff * 100 : diff });
+    }
+    if (!rows.length) { el.recent.innerHTML = ""; return; }
+    const head = p.step ? "Các lần đổi gần nhất" : p.period ? "Các kỳ gần nhất" : "Các phiên gần nhất";
+    el.recent.innerHTML = `<h3 class="ls-info-h ls-recent-h"><span>${head}</span><span class="muted">${unitOfP(p) === "%" ? "bp" : esc(unitOfP(p))}</span></h3>`
+      + rows.map((r) => `<div class="ls-recent-row" title="${dateVN(r.t)}">
+        <span class="muted">${p.period ? periodOf(r.t, p.freq) : shortDate(r.t)}</span>
+        <span class="num">${fmtVal(r.v, p)}</span>
+        <span class="num ${isNum(r.c) ? changeClass(Number(r.c.toFixed(p.digits))) : ""}">${fmtChg(r.c, p)}</span></div>`).join("");
+  }
+
   /* ---------- Nút thêm đường so sánh ---------- */
   function renderMenu() {
     const used = new Set(keys());
     const full = state.compare.length >= board.max_compare;
     el.add.disabled = full;
     el.add.title = full ? `Tối đa ${board.max_compare} đường so sánh` : "Thêm đường so sánh";
-    el.menu.innerHTML = `<div class="ls-menu-h">Thêm đường so sánh</div>` + board.groups.map((g) =>
+    const groups = board.groups.concat(macroGroups().map((g) => ({ ...g, name: `Vĩ mô · ${g.name}` })));
+    el.menu.innerHTML = `<div class="ls-menu-h">Thêm đường so sánh</div>` + groups.map((g) =>
       `<div class="ls-menu-g">${esc(g.name)}</div>` + g.items.map((it) =>
         `<button type="button" class="ls-menu-i" data-add="${esc(it.key)}"${used.has(it.key) ? " disabled" : ""}>
           <span>${esc(it.name)}${it.live ? RT_DOT : ""}</span><span class="num muted">${fmtVal(it.value, it)}</span></button>`).join("")).join("");
@@ -777,6 +823,7 @@
     updateValues(null);
     renderDiff();
     if (board) renderList();
+    renderMacro();  // ô màu của đường đang vẽ
     omoChart.applyOptions(chartLook());
     if (omoData) omoBars.setData(omoPoints(omoData));
   });
@@ -961,10 +1008,83 @@
       loadFx();
       loadOmo();
       loadDeposits();
+      loadMacro();
     } else {
       openStream(true);
     }
     hiddenAt = null;
+  });
+
+  /* ---------- Vĩ mô: /api/rates/macro ----------
+   * Bảng theo nước: Việt Nam cột trái, Mỹ và Trung Quốc cột phải. Số không tô màu tăng/giảm (lạm phát tăng không phải tin
+   * tốt); đường nhỏ cùng màu đường cong, có vạch mốc 0 (cán cân, việc làm đổi dấu) hoặc 50 (PMI) khi đường cắt qua. */
+  const MACRO_COLS = [["vi-mo-vn"], ["vi-mo-my", "vi-mo-cn"]];
+  const MSPARK_W = 72;
+  const MSPARK_H = 18;
+  let macroSeq = 0;
+
+  function macroSpark(it) {
+    const xs = (it.spark || []).filter(isNum);
+    if (xs.length < 2) return "";
+    const lo = Math.min(...xs);
+    const hi = Math.max(...xs);
+    const x = (i) => (i / (xs.length - 1)) * MSPARK_W;
+    const y = (v) => 1 + (1 - (v - lo) / (hi - lo || 1)) * (MSPARK_H - 2);
+    const ref = it.key.endsWith("-pmi") ? 50 : 0;  // PMI: 50 là ranh giới mở rộng / thu hẹp
+    const mid = lo < ref && hi > ref ? `<path class="z" d="M0 ${y(ref).toFixed(1)}H${MSPARK_W}"/>` : "";
+    const d = xs.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join("");
+    return `<svg class="ls-macro-spark" viewBox="0 0 ${MSPARK_W} ${MSPARK_H}" preserveAspectRatio="none" aria-hidden="true">${mid}<path class="l" d="${d}"/></svg>`;
+  }
+
+  function macroRow(it) {
+    const unit = unitOfP(it) === "%" ? "" : ` <small class="muted">${esc(it.unit)}</small>`;
+    const slot = slotOf(it.key);
+    const sw = isNum(slot) ? `<i class="ls-sw" style="--c:${colorOf(slot)}" aria-hidden="true"></i>` : "";
+    return `<tr data-main="${esc(it.key)}" tabindex="0"${it.key === state.main ? ' class="active"' : ""} title="${esc(it.note || it.name)}">
+      <th scope="row">${sw}${esc(it.label || it.name)}${unit}</th>
+      <td class="muted">${esc(it.period || "—")}</td>
+      <td class="num"><strong>${fmtVal(it.value, it)}</strong></td>
+      <td class="num" title="${esc(it.prev_period || "")}">${fmtVal(it.prev, it)}</td>
+      <td class="num" title="${esc(it.year_ago_period || "")}">${fmtVal(it.year_ago, it)}</td>
+      <td class="ls-macro-sp">${macroSpark(it)}</td></tr>`;
+  }
+
+  function renderMacro() {
+    const groups = new Map(macroGroups().map((g) => [g.key, g]));
+    if (!groups.size) return;
+    el.macroBody.innerHTML = MACRO_COLS.map((col) => `<div class="ls-macro-col">` + col.map((k) => groups.get(k)).filter(Boolean)
+      .map((g) => `<div class="table-wrap"><table class="grid ls-macro-table">
+        <thead><tr><th scope="col">${esc(g.name)}</th><th scope="col">Kỳ</th><th scope="col" class="num">Mới nhất</th>
+          <th scope="col" class="num">Kỳ trước</th><th scope="col" class="num" title="Cùng kỳ năm trước">Cùng kỳ</th>
+          <th scope="col" aria-label="Các kỳ gần nhất"></th></tr></thead>
+        <tbody>${g.items.map(macroRow).join("")}</tbody></table></div>`).join("") + `</div>`).join("");
+  }
+
+  async function loadMacro() {
+    const mine = ++macroSeq;
+    try {
+      const d = await api("rates/macro");
+      if (mine !== macroSeq) return;
+      macro = d;
+      el.macroStatus.innerHTML = link(d.source) + (d.missing.length ? ` · ${d.missing.length} chỉ tiêu chưa có số` : "");
+      el.macroStatus.title = "Mỗi chỉ tiêu một điểm mỗi kỳ công bố; server giữ 1 giờ";
+    } catch (err) {
+      if (mine !== macroSeq) return;
+      el.macroStatus.textContent = macro ? "Làm mới lỗi, đang hiện số liệu lần trước" : `Không tải được: ${err.message}`;
+    }
+    renderMacro();
+    if (board) renderMenu();
+  }
+
+  function openMacro(e) {
+    const row = e.target.closest("tr[data-main]");
+    if (row && board) openChart(row.dataset.main, null);  // giữ đường so sánh: so lạm phát với lãi suất điều hành
+  }
+  el.macroBody.addEventListener("click", openMacro);
+  el.macroBody.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    openMacro(e);
   });
 
   /* ---------- Thanh khoản OMO: /api/rates/omo ---------- */
@@ -1598,6 +1718,7 @@
   new ResizeObserver(queueNav).observe(document.body);
 
   loadList();
+  loadMacro();
   loadCurve(curve.kind);
   loadOmo();
   loadDeposits();
@@ -1621,5 +1742,6 @@
     loadOmo();
     loadDeposits();
     loadBanks();
+    loadMacro();
   }, window.APP.slowRefresh * 1000);
 })();

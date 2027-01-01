@@ -42,6 +42,7 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 | Endpoint | Hàm | Dữ liệu từ |
 |---|---|---|
 | `/markets` | `markets` | hằng `MARKETS` |
+| `/board`, `/board/views`, `/board/indexes`, `/board/top`, `/board/export` | `board`, `board_views`, `board_indexes`, `board_top`, `board_export` | Bảng điện Việt Nam (`services/board.py`): một bảng (`view`, `since`), danh sách rổ và ngành, dải chỉ số (VPS, gồm thỏa thuận), Top HOSE, file Excel |
 | `/screener` | `screener` | Việt Nam: VNDirect qua `home.price_board` (cả ba sàn, ~1.515 mã; VNDirect lỗi thì TradingView, có `fallback`); thị trường khác: TradingView + nhóm ngành từ DB |
 | `/quotes` | `quotes` | TradingView |
 | `/symbol/<ticker>` | `symbol` | TradingView + nhóm ngành từ DB |
@@ -82,6 +83,10 @@ Khung Alembic (`migrations/env.py`, `alembic.ini`, `script.py.mako`, `README`) l
 | `history.py` | `HistoryClient`: `candles`, `list_stocks`, `ratios_latest` | `_daily_from_finfo`, `_parse_finfo` (ngày); `_fetch`, `_parse` (dchart) |
 | `dnse.py` | `DnseStream`, `DnseRestClient`, `DnseChartClient`, `TradeTape`, `Subscriber` | Chi tiết bên dưới |
 | `vps.py` | `VpsFeed`: `ensure_running`, `prices`, `index`, `version`, `status` | Một luồng nền `_thread_main` → `snapshot` (REST) → `_session` (WebSocket) |
+| `ssi.py` | `SsiClient.rows`, `row_fields` | Bảng giá SSI iBoard, đường dẫn đã thử ghi ở docstring |
+| `board.py` | `BoardService`: `read`, `views`, `indexes`, `top`, `export` | `_source` làm mới bảng nguồn, `_plan` chọn nguồn cho từng bảng, `_store` đánh số dòng đổi |
+| `commodities.py` | `CommodityService`: `snapshot`, `warm`; thuần: `delay_status`, `tv_row`, `series_row`, `sjc_row`, `compare_rows`, `board` | Trang Hàng hóa và mục Hàng hóa thanh bên phải (`/api/commodities`). `ITEMS` (43 mặt hàng, DN bán ra/mua vào), `GROUPS` (11 nhóm theo ngành, một mặt hàng có thể ở 2 nhóm, `main` đánh dấu nhóm chính), `COMPARE` (Thế giới ↔ VN quy ra đồng). Nguồn: `tradingview.futures` + `recent_daily` (đồ thị nhỏ, bỏ SHFE), `simplize.py`, `sjc.py`; nguồn lỗi thì giữ giá cũ, chấm đỏ "Mất kết nối" |
+| `simplize.py`, `sjc.py` | `SimplizeClient.history`, `parse_chart`; `SjcClient.gold_bar`, `parse_prices`, `parse_time` | Giá hàng hóa trong nước (ngày/tuần) và vàng miếng SJC niêm yết |
 | `sector_board.py` | `SectorBoard.board`, `charts`; thuần: `strength`, `weights_before`, `path` | Hai tab trang Nhóm ngành; giá phiên từ `home.session_stocks`, nến giờ từ `RrgService.hourly` |
 | `portfolio_spread.py` | `symbol_metrics`, `book` | Tab Phân hóa trang Quản lý danh mục (beta, biến động, hơn VN-Index, độ tập trung), thuần |
 | `portfolio_io.py`, `xlsx_lite.py` | `export`, `template`, `plan`, `apply`; `write`, `read` | Nhập / xuất Excel danh mục: `GET /api/portfolio/export`, `POST /api/portfolio/import` |
@@ -167,6 +172,7 @@ Script độc lập, không thuộc app web, không dùng DB: lấy nến ngày 
 | `tests/test_history.py` | `HistoryClient`: đơn vị, giá điều chỉnh, phân trang, lùi nguồn |
 | `tests/test_dnse.py` | chữ ký, đơn vị, đăng ký, nến giây, server giả, SSE |
 | `tests/test_vps.py` | đơn vị, kết nối lại, bị chặn, server giả |
+| `tests/test_board.py` | bảng điện: đơn vị SSI và VPS, chỉ gửi dòng đổi, dự phòng, danh mục, thỏa thuận, API |
 | `tests/test_rrg.py` | công thức, service với SQLite tạm, API và SSE |
 | `tests/test_ai_forecast.py` | Dự đoán AI trên web: trùng đường `ai_of`, bỏ phiên đang giao dịch, cache, câu nhịp, API |
 | `tests/test_cung_cau_js.py` | `ichimoku_forecast/cung_cau.js` dựng cùng đường với `cung_cau.project` (1.500 bộ đầu vào ngẫu nhiên, cần Node) |

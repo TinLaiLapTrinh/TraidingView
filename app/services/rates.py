@@ -11,7 +11,8 @@ File này không gọi mạng. Nguồn (mỗi nguồn một file service):
 
 Mục xếp theo đường đi của lãi suất: NHNN điều hành -> thị trường mở -> liên ngân hàng -> trái phiếu Chính phủ -> ngân
 hàng thương mại -> Mỹ, thế giới. Tỷ giá là phần thứ hai của trang, tách khỏi các mục lãi suất (người dùng yêu cầu
-29/12/2026).
+29/12/2026). Phần Vĩ mô (MACRO_ITEMS, /api/rates/macro, người dùng yêu cầu 01/01/2027): lạm phát, tăng trưởng, thương mại,
+việc làm của Việt Nam, Mỹ, Trung Quốc, số của Trading Economics qua TradingView, mỗi kỳ công bố một điểm.
 
 Đơn vị: mức lãi suất là %/năm; mọi thay đổi và chênh lệch là điểm cơ bản (bp, 1 bp = 0,01 điểm %); khối lượng OMO là tỷ
 đồng. Ngoại lệ: chỉ số DXY (kiểu "index") tính bằng điểm, tỷ giá (kiểu "fx") bằng đồng cho 1 đơn vị ngoại tệ, thay đổi cùng
@@ -22,6 +23,7 @@ import math
 import re
 import statistics
 from collections import namedtuple
+from datetime import datetime, timedelta, timezone
 
 from .dulieukinhte import BASE_URL as DLKT_URL
 from .dulieukinhte import TABLES as DLKT_TABLES
@@ -59,19 +61,26 @@ KINDS = {
     "monthly": {"step": False, "prev": "Tháng trước", "digits": 2, "live": False, "unit": "%", "market": False},
     "index": {"step": False, "prev": "Phiên trước", "digits": 3, "live": True, "unit": "điểm", "market": True},  # DXY
     "fx": {"step": False, "prev": "Phiên trước", "digits": 0, "live": True, "unit": "đồng", "market": True},  # tỷ giá với VND
+    # Chỉ tiêu vĩ mô (phần Vĩ mô): một điểm mỗi kỳ (tháng, quý, năm), không realtime. eco: % (lạm phát, tăng trưởng so cùng
+    # kỳ; thay đổi vẫn tính bằng bp như lãi suất), eco_usd: tỷ USD, eco_jobs: nghìn việc làm, eco_pts: điểm (PMI).
+    "eco": {"step": False, "prev": "Kỳ trước", "digits": 2, "live": False, "unit": "%", "market": False},
+    "eco_usd": {"step": False, "prev": "Kỳ trước", "digits": 2, "live": False, "unit": "tỷ USD", "market": False},
+    "eco_jobs": {"step": False, "prev": "Kỳ trước", "digits": 0, "live": False, "unit": "nghìn việc làm", "market": False},
+    "eco_pts": {"step": False, "prev": "Kỳ trước", "digits": 1, "live": False, "unit": "điểm", "market": False},
 }
 # Khung nến trong ngày (số phút, như tham số resolution của TradingView) -> tên hiện. Khung tuần, tháng gộp ở trình duyệt từ
 # nến ngày (TA.group của indicators/core.js, như biểu đồ cổ phiếu) nên API lịch sử chỉ nhận "D" và các khung này.
 INTRADAY = {"15": "15 phút", "60": "1 giờ", "240": "4 giờ"}
 
 # ticker: mã TradingView; table, sid: bảng (dulieukinhte.TABLES) và mã chuỗi của Dữ Liệu Kinh Tế; origin: ai công bố số gốc;
-# band: độ rộng biên độ mục tiêu (điểm %) khi số công bố là cận trên; digits: số lẻ riêng của dòng (None: theo KINDS).
-Item = namedtuple("Item", "key name group kind note band ticker table sid origin digits",
-                  defaults=("", None, None, None, None, None, None))
+# band: độ rộng biên độ mục tiêu (điểm %) khi số công bố là cận trên; digits: số lẻ riêng của dòng (None: theo KINDS);
+# scale: nhân số gốc với chừng này trước khi dùng (TradingView ghi USD, người -> tỷ USD, nghìn việc làm), None: giữ nguyên.
+Item = namedtuple("Item", "key name group kind note band ticker table sid origin digits scale",
+                  defaults=("", None, None, None, None, None, None, None))
 
 
-def _tv(key, name, group, ticker, kind, note="", band=None, digits=None):
-    return Item(key, name, group, kind, note, band, ticker=ticker, digits=digits)
+def _tv(key, name, group, ticker, kind, note="", band=None, digits=None, scale=None):
+    return Item(key, name, group, kind, note, band, ticker=ticker, digits=digits, scale=scale)
 
 
 def _dk(key, name, group, table, sid, kind, origin, note=""):
@@ -159,8 +168,61 @@ ITEMS = (
         "Sức mạnh đồng đô la Mỹ so với rổ 6 đồng tiền lớn (EUR, JPY, GBP, CAD, SEK, CHF), tính bằng điểm"),
 )
 
-BY_KEY = {it.key: it for it in ITEMS}
-TICKERS = tuple(it.ticker for it in ITEMS if it.ticker)  # mã TradingView: scanner, QuoteStream
+# Vĩ mô (phần #vi-mo): tách khỏi ITEMS nên không vào scanner, QuoteStream và danh sách "Các loại lãi suất"; vẫn mở được trên
+# đồ thị (BY_KEY) và so sánh với lãi suất (cùng đơn vị % thì chung một khung). Mã đối chiếu ngày 01/01/2027 bằng
+# daily_history: số cuối VNIRYY 3,14 (T11/2026), VNGDPYY 9,95 (Q3/2026), VNEXP 54,8 tỷ USD (T8/2026), VNGDG 30,48 (2025),
+# USIRYY 3,7 (T11/2026), USPPIYY 5,7, USCCI 56,4 (T11/2026), CNBCOI 49,5 (T12/2026). Không có trên TradingView
+# (symbol_error): PMI, tăng trưởng tín dụng, M2 mới của Việt Nam (VNMPMI, VNLOANS; VNM2 dừng ở 2024), PCE của Mỹ.
+#
+# (khóa, tên mục, hậu tố nước): tên chỉ tiêu có hậu tố để chú thích đồ thị, menu so sánh không lẫn CPI Việt Nam với CPI Mỹ;
+# bảng Vĩ mô đã chia theo nước nên hiện tên ngắn (label, bỏ hậu tố).
+MACRO_GROUPS = (("vi-mo-vn", "Việt Nam", "VN"), ("vi-mo-my", "Mỹ", "Mỹ"), ("vi-mo-cn", "Trung Quốc", "Trung Quốc"))
+USD_BN = 1e-9  # TradingView ghi USD -> tỷ USD
+MACRO_ITEMS = (
+    _tv("vn-cpi", "Lạm phát CPI VN", "vi-mo-vn", "ECONOMICS:VNIRYY", "eco", "Chỉ số giá tiêu dùng so với cùng kỳ năm trước"),
+    _tv("vn-cpi-core", "Lạm phát cơ bản VN", "vi-mo-vn", "ECONOMICS:VNCIR", "eco",
+        "CPI bỏ lương thực, thực phẩm tươi sống, năng lượng, mặt hàng Nhà nước quản lý giá; so với cùng kỳ"),
+    _tv("vn-gdp", "Tăng trưởng GDP VN", "vi-mo-vn", "ECONOMICS:VNGDPYY", "eco", "GDP thực của quý so với cùng kỳ năm trước"),
+    _tv("vn-iip", "Sản xuất công nghiệp VN", "vi-mo-vn", "ECONOMICS:VNIPYY", "eco", "Chỉ số sản xuất công nghiệp (IIP) so với cùng kỳ"),
+    _tv("vn-retail", "Bán lẻ hàng hóa, dịch vụ VN", "vi-mo-vn", "ECONOMICS:VNRSYY", "eco", "Tổng mức bán lẻ so với cùng kỳ"),
+    _tv("vn-export", "Xuất khẩu VN", "vi-mo-vn", "ECONOMICS:VNEXP", "eco_usd", "Kim ngạch xuất khẩu hàng hóa của tháng", scale=USD_BN),
+    _tv("vn-import", "Nhập khẩu VN", "vi-mo-vn", "ECONOMICS:VNIMP", "eco_usd", "Kim ngạch nhập khẩu hàng hóa của tháng", scale=USD_BN),
+    _tv("vn-trade", "Cán cân thương mại VN", "vi-mo-vn", "ECONOMICS:VNBOT", "eco_usd",
+        "Xuất khẩu trừ nhập khẩu hàng hóa của tháng; dương là xuất siêu", scale=USD_BN),
+    _tv("vn-fdi", "FDI giải ngân lũy kế năm VN", "vi-mo-vn", "ECONOMICS:VNFDI", "eco_usd",
+        "Vốn FDI thực hiện cộng dồn từ đầu năm tới tháng đó (về 0 mỗi tháng 1)", scale=USD_BN),
+    _tv("vn-reserves", "Dự trữ ngoại hối VN", "vi-mo-vn", "ECONOMICS:VNFER", "eco_usd", "Dự trữ ngoại hối của NHNN", scale=USD_BN),
+    _tv("vn-current", "Cán cân vãng lai VN", "vi-mo-vn", "ECONOMICS:VNCA", "eco_usd",
+        "Cán cân tài khoản vãng lai của quý; dương là thặng dư", scale=USD_BN),
+    _tv("vn-debt", "Nợ công/GDP VN", "vi-mo-vn", "ECONOMICS:VNGDG", "eco", "Nợ Chính phủ so với GDP, số cả năm"),
+    _tv("vn-unemp", "Thất nghiệp VN", "vi-mo-vn", "ECONOMICS:VNUR", "eco", "Tỷ lệ thất nghiệp, số cả năm"),
+    _tv("us-cpi", "Lạm phát CPI Mỹ", "vi-mo-my", "ECONOMICS:USIRYY", "eco", "CPI Mỹ so với cùng kỳ năm trước", digits=1),
+    _tv("us-cpi-core", "Lạm phát lõi Mỹ", "vi-mo-my", "ECONOMICS:USCIR", "eco", "CPI bỏ thực phẩm và năng lượng, so với cùng kỳ", digits=1),
+    _tv("us-ppi", "Giá sản xuất PPI Mỹ", "vi-mo-my", "ECONOMICS:USPPIYY", "eco",
+        "Chỉ số giá sản xuất so với cùng kỳ: thường đi trước CPI", digits=1),
+    _tv("us-unemp", "Thất nghiệp Mỹ", "vi-mo-my", "ECONOMICS:USUR", "eco", "Tỷ lệ thất nghiệp của Mỹ", digits=1),
+    _tv("us-nfp", "Việc làm phi nông nghiệp Mỹ", "vi-mo-my", "ECONOMICS:USNFP", "eco_jobs",
+        "Số việc làm phi nông nghiệp tăng thêm trong tháng (Nonfarm Payrolls)", scale=1e-3),
+    _tv("us-gdp", "Tăng trưởng GDP Mỹ", "vi-mo-my", "ECONOMICS:USGDPQQ", "eco",
+        "GDP thực của quý so với quý trước, đã quy ra năm", digits=1),
+    _tv("us-pmi", "PMI sản xuất ISM Mỹ", "vi-mo-my", "ECONOMICS:USBCOI", "eco_pts", "Trên 50 điểm là khu vực sản xuất mở rộng"),
+    _tv("us-sentiment", "Niềm tin tiêu dùng Mỹ", "vi-mo-my", "ECONOMICS:USCCI", "eco_pts",
+        "Chỉ số tâm lý người tiêu dùng của Đại học Michigan"),
+    _tv("cn-cpi", "Lạm phát CPI Trung Quốc", "vi-mo-cn", "ECONOMICS:CNIRYY", "eco", "CPI Trung Quốc so với cùng kỳ năm trước", digits=1),
+    _tv("cn-gdp", "Tăng trưởng GDP Trung Quốc", "vi-mo-cn", "ECONOMICS:CNGDPYY", "eco", "GDP thực của quý so với cùng kỳ", digits=1),
+    _tv("cn-pmi", "PMI sản xuất Trung Quốc", "vi-mo-cn", "ECONOMICS:CNBCOI", "eco_pts",
+        "PMI sản xuất của Cục Thống kê Trung Quốc; trên 50 điểm là mở rộng"),
+)
+MACRO_TICKERS = tuple(it.ticker for it in MACRO_ITEMS)
+# Kỳ của chỉ tiêu theo khoảng cách ngày giữa các lần công bố (trung vị của MACRO_GAPS khoảng cuối): tới 45 ngày là tháng,
+# tới 135 ngày là quý, xa hơn là năm.
+MACRO_GAPS = 6
+FREQ_LIMITS = (("M", 45), ("Q", 135))
+MACRO_SPARK = {"M": 24, "Q": 12, "Y": 10}  # số kỳ gần nhất của đường nhỏ trong bảng: 2 năm, 3 năm, 10 năm
+YEAR_AGO_DAYS = 20  # điểm "cùng kỳ năm trước" phải cách đúng một năm trong chừng này ngày (tháng 28–31 ngày, năm nhuận)
+
+BY_KEY = {it.key: it for it in ITEMS + MACRO_ITEMS}
+TICKERS = tuple(it.ticker for it in ITEMS if it.ticker)  # mã TradingView: scanner, QuoteStream (không gồm vĩ mô)
 TABLES_USED = tuple(dict.fromkeys(it.table for it in ITEMS if it.table))  # bảng Dữ Liệu Kinh Tế cần cho danh sách
 
 # Mở trang lần đầu: lãi suất điều hành VN so với FED (ví dụ người dùng nêu ngày 26/12/2026).
@@ -279,7 +341,7 @@ def source_of(item):
     """Nguồn hiện ở ô thông tin: {"name", "url"}. Số qua Dữ Liệu Kinh Tế phải ghi nguồn kèm liên kết (CC BY 4.0)."""
     if item.table:
         return {"name": f"{item.origin} qua {DLKT_NAME}", "url": DLKT_URL + DLKT_TABLES[item.table]}
-    name = "Trading Economics qua TradingView" if item.kind == "macro" else "TradingView"
+    name = "Trading Economics qua TradingView" if item.ticker.startswith("ECONOMICS:") else "TradingView"
     return {"name": name, "url": "https://www.tradingview.com/chart/?symbol=" + item.ticker}
 
 
@@ -334,6 +396,7 @@ def board(quotes, tables):
         "missing": [it.key for it in ITEMS if rows[it.key]["value"] is None],
         "default": {"main": DEFAULT_MAIN, "compare": list(DEFAULT_COMPARE)},
         "max_compare": MAX_COMPARE,
+        "macro": macro({})["groups"],  # tên, đơn vị các chỉ tiêu vĩ mô (chưa có số): mở được từ URL, menu so sánh
     }
 
 
@@ -442,14 +505,94 @@ def _points(bars, market):
     return [{"time": b["time"], "value": b["close"], "open": b["open"], "high": b["high"], "low": b["low"]} for b in bars]
 
 
+def scaled(item, bars):
+    """Nến theo đơn vị hiện (Item.scale: USD -> tỷ USD...); item không có scale thì trả nguyên danh sách."""
+    if not item.scale:
+        return bars
+    # Làm tròn 6 số lẻ: 53,095 x 1e-9 ra 53,095000000000006 (sai số dấu phẩy động).
+    return [{**b, **{k: round(b[k] * item.scale, 6) for k in ("open", "high", "low", "close") if _num(b.get(k)) is not None}}
+            for b in bars]
+
+
+def _utc(t):
+    """unix giây -> datetime UTC; chạy cả với t âm (chuỗi của Mỹ có từ trước 1970, Windows không đổi được t âm)."""
+    return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=t)
+
+
+def freq_of(points):
+    """Kỳ công bố của chuỗi: "M" (tháng), "Q" (quý), "Y" (năm); chưa đủ hai điểm thì None."""
+    times = [p["time"] for p in points[-(MACRO_GAPS + 1):]]
+    if len(times) < 2:
+        return None
+    gap = statistics.median(b - a for a, b in zip(times, times[1:])) / DAY
+    return next((f for f, limit in FREQ_LIMITS if gap <= limit), "Y")
+
+
+def period_label(t, freq):
+    """Nhãn kỳ của một điểm (time là ngày cuối kỳ): T11/2026, Q3/2026, 2025; không rõ kỳ thì ngày dd/mm/yyyy."""
+    if t is None:
+        return None
+    d = _utc(t)
+    if freq == "M":
+        return f"T{d.month}/{d.year}"
+    if freq == "Q":
+        return f"Q{(d.month - 1) // 3 + 1}/{d.year}"
+    if freq == "Y":
+        return str(d.year)
+    return d.strftime("%d/%m/%Y")
+
+
+def _year_ago(points, t):
+    """Điểm cách t đúng một năm (sai số YEAR_AGO_DAYS ngày), gần nhất; không có -> None."""
+    target = t - 365 * DAY
+    near = [p for p in points if abs(p["time"] - target) <= YEAR_AGO_DAYS * DAY]
+    return min(near, key=lambda p: abs(p["time"] - target)) if near else None
+
+
+def macro(bars_by_key):
+    """Bảng Vĩ mô (/api/rates/macro): groups [{key, name, items}] theo MACRO_GROUPS.
+
+    ``bars_by_key``: {key: nến ngày của ``economics_histories``, None khi lỗi}; khóa thiếu coi như chưa có số. Mỗi dòng:
+    key, name (có hậu tố nước), label (tên ngắn trong bảng), note, ticker, kind, unit, digits, step, live, market (như
+    dòng của ``board``), value, as_of (ngày cuối kỳ),
+    freq (M/Q/Y), period ("T11/2026"), prev + prev_period (kỳ trước), year_ago + year_ago_period (cùng kỳ năm trước;
+    chuỗi theo năm thì None vì trùng kỳ trước), change_bp (so với kỳ trước, theo ``delta``), spark (MACRO_SPARK kỳ gần
+    nhất). Số đã nhân Item.scale. `missing`: khóa không có số.
+    """
+    rows = {}
+    suffix = {key: " " + suf for key, _, suf in MACRO_GROUPS}
+    for it in MACRO_ITEMS:
+        points = [b for b in scaled(it, bars_by_key.get(it.key) or []) if _num(b.get("close")) is not None]
+        last = points[-1] if points else None
+        prev = points[-2] if len(points) > 1 else None
+        freq = freq_of(points)
+        ago = _year_ago(points, last["time"]) if last and freq in ("M", "Q") else None
+        row = _row(it, last and last["close"], delta(it, last["close"] - prev["close"]) if prev else None,
+                   last and last["time"])
+        row.update(
+            label=it.name.removesuffix(suffix[it.group]), note=it.note, group=it.group, freq=freq, period=period_label(last and last["time"], freq),
+            prev=prev and prev["close"], prev_period=period_label(prev and prev["time"], freq),
+            year_ago=ago and ago["close"], year_ago_period=period_label(ago and ago["time"], freq),
+            spark=[round(p["close"], 4) for p in points[-MACRO_SPARK.get(freq, 12):]],
+        )
+        rows[it.key] = row
+    return {
+        "groups": [{"key": key, "name": name, "items": [rows[it.key] for it in MACRO_ITEMS if it.group == key]}
+                   for key, name, _ in MACRO_GROUPS],
+        "missing": [k for k, r in rows.items() if r["value"] is None],
+        "source": {"name": "Trading Economics qua TradingView", "url": "https://www.tradingview.com/markets/world-economy/"},
+    }
+
+
 def history(item, bars, quote=None, resolution="D", intraday=None):
     """Dữ liệu cho đồ thị và ô thông tin: points [{time, value}] tăng dần, step (vẽ bậc thang), stats.
 
     bars: nến ngày (``daily_history`` hoặc ``bars_of``). quote: báo giá realtime (``QuoteStream.quote``) nếu có.
     Giá thị trường (KINDS market) thêm open, high, low ở mỗi điểm. resolution khác "D" (khóa của INTRADAY): points là
     ``intraday`` (nến trong ngày, time = unix giây UTC lúc mở nến, chưa cộng múi giờ); stats vẫn tính từ nến ngày.
+    Chỉ tiêu vĩ mô: số đã nhân Item.scale, thêm freq và period (kỳ của điểm cuối, ví dụ "T11/2026").
     """
-    bars, live = merge_live(bars, quote and quote.get("bar"))
+    bars, live = merge_live(scaled(item, bars), quote and quote.get("bar"))
     points = [b for b in bars if _num(b.get("close")) is not None]
     kind = KINDS[item.kind]
     shown = points if resolution == "D" else [b for b in intraday or [] if _num(b.get("close")) is not None]
@@ -469,6 +612,8 @@ def history(item, bars, quote=None, resolution="D", intraday=None):
         "prev_label": kind["prev"],
         "points": _points(shown, kind["market"]),
         "stats": stats(item, points, updated_at=quote.get("time") if live else None),
+        **({"freq": freq_of(points), "period": period_label(points[-1]["time"], freq_of(points)) if points else None}
+           if item.kind.startswith("eco") else {}),
     }
 
 

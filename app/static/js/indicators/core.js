@@ -21,9 +21,9 @@
  *   hideValues chú thích chỉ ghi tên, không ghi số kể cả khi rê chuột (Bạch tuộc: bảy con số che hết khung); số vẫn có ở ô giải thích
  *   collapseHidden  ẩn = tắt hẳn: gỡ pane riêng thay vì để trống
  *   params    [{ key, short, label, type: "int" | "number" | "select" | "symbol", default, min, max, step, options, hint }]
- *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX); hint: câu giải thích ở bảng cài đặt chia mục
- *   sections  [{ title, note, params: [key], plots: [key], table() }] – cài đặt chia tab thành bảng (Ichimoku dự phóng):
- *             mỗi tab một bảng tham số (khoảng, mặc định, hint) rồi phần Hiển thị; table() → { head, rows, notes } là bảng chỉ đọc.
+ *             symbol: mã dạng SÀN:MÃ (ví dụ HOSE:VNINDEX); hint: câu giải thích khi rê chuột vào dòng ở bảng ⚙
+ *   sections  [{ title, note, params: [key], plots: [key], table() }] – cài đặt chia nhiều tab thay cho một tab Thông số (Ichimoku Trịnh
+ *             Phát); note: title của tab; table() → { head, rows, notes } là bảng chỉ đọc. Tab Chức năng (ẩn hiện, vị trí) luôn có.
  *             Tham số, plot không nằm trong tab nào thì vào tab đầu. forecast: true – tab chỉ có khi dự phóng đang bật
  *   mergedInto id chỉ báo mà chỉ báo này đã nhập vào: không còn trong danh sách để chọn, chỉ giữ phần tính
  *   forecastPlots, forecastParams  phần vẽ, tham số của dự phóng: chỉ có tác dụng khi bật ở nút Dự phóng (Ichimoku)
@@ -204,6 +204,66 @@
         const prev = candles[i - 1].close;
         return Math.max(c.high - c.low, Math.abs(c.high - prev), Math.abs(c.low - prev));
       });
+    },
+
+    /* ATR: RMA của True Range. */
+    atr(candles, n) {
+      return TA.rma(TA.trueRange(candles), n);
+    },
+
+    /* Từng cửa sổ n phiên đủ dữ liệu → fn(các giá trị từ cũ tới mới). Dùng được cho chuỗi có null (highest, lowest thì không). */
+    window(values, n, fn) {
+      const out = blank(values.length);
+      let run = 0; // số phiên có giá trị liền nhau tính tới i
+      for (let i = 0; i < values.length; i++) {
+        run = valid(values[i]) ? run + 1 : 0;
+        if (run >= n) out[i] = fn(values.slice(i - n + 1, i + 1));
+      }
+      return out;
+    },
+
+    /* Ghép nhiều chuỗi cùng độ dài theo từng phiên; phiên nào có chuỗi trống hoặc kết quả không phải số thì null. */
+    zip(fn, ...lists) {
+      return lists[0].map((_, i) => {
+        const row = lists.map((l) => l[i]);
+        if (!row.every(valid)) return null;
+        const v = fn(...row);
+        return valid(v) ? v : null;
+      });
+    },
+
+    /* Giá trị của k phiên trước. */
+    ref(values, k) {
+      return values.map((_, i) => (i >= k ? values[i - k] : null));
+    },
+
+    /* Độ lệch chuẩn n phiên, chia n (như Bollinger). */
+    stdev(values, n) {
+      return TA.window(values, n, (w) => {
+        const mean = w.reduce((a, b) => a + b, 0) / n;
+        return Math.sqrt(w.reduce((a, b) => a + (b - mean) ** 2, 0) / n);
+      });
+    },
+
+    /* Vị trí của x trong biên độ [thấp, cao], 0–100; biên độ 0 thì 50 (như Stochastic của services/indicators.py). */
+    percentIn(x, low, high) {
+      return TA.zip((v, l, h) => (h === l ? 50 : (100 * (v - l)) / (h - l)), x, low, high);
+    },
+
+    /* Đường hồi quy của n giá trị (cũ tới mới): { end: mức ở phiên cuối, slope: độ dốc mỗi phiên, r2, error: độ lệch chuẩn phần dư (chia n) }. */
+    fit(w) {
+      const n = w.length;
+      const mx = (n - 1) / 2;
+      const my = w.reduce((a, b) => a + b, 0) / n;
+      let [xy, xx, yy] = [0, 0, 0];
+      w.forEach((y, x) => {
+        xy += (x - mx) * (y - my);
+        xx += (x - mx) ** 2;
+        yy += (y - my) ** 2;
+      });
+      const slope = xx ? xy / xx : 0;
+      const rest = Math.max(0, yy - slope * xy);
+      return { end: my + slope * (n - 1 - mx), slope, r2: yy ? 1 - rest / yy : 0, error: Math.sqrt(rest / n) };
     },
 
     /* RSI theo Wilder (cùng cách tính với TradingView). */

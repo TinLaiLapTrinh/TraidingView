@@ -14,9 +14,10 @@ Các điểm này đã được chọn để sửa vấn đề cụ thể. Đừ
 
 - **Không dùng z-score riêng từng nhóm.** Cách đó làm nhóm vượt 1% và nhóm vượt 4% nằm cách tâm như nhau.
 - **Mỗi mã tối đa 35% tỉ trọng** (`WEIGHT_CAP`). Không chặn thì FPT chiếm khoảng 83% nhóm Công nghệ. Đo 23/12/2026: trần 20%, căn bậc hai vốn hóa, bằng nhau, theo giá trị khớp đều không xếp ngành đúng hơn (IC chênh dưới 0,01). Giữ vốn hóa vì VNINDEX tính theo vốn hóa và người dùng muốn thấy mã lớn ảnh hưởng thị trường nhiều hơn.
-- **Chu kỳ "1 ngày" dùng 12 nến giờ**, vì 5 nến giờ quá nhạy.
+- **Chu kỳ "1 ngày" dùng 5 nến giờ**, chỉ tính giờ giao dịch (người dùng chốt 01/01/2027). Trước đó dùng 12 nến vì 5 nến nhạy hơn; người dùng chấp nhận độ nhạy đó để 1 ngày đúng bằng một ngày giao dịch.
 - **Không có giá realtime thì cắt VNINDEX về phiên cuối của kho.** Nếu không, mọi ngành trông như tụt hậu.
 - **Leader chọn trong từng ngành**, không chọn từ cả thị trường. Điều kiện nằm ở `_pick_leaders`. Từ 23/12/2026 leader cần thêm dòng tiền xác nhận (`money_flow`: tiền khớp phiên tăng > phiên giảm và giá trị khớp cao hơn `FLOW_BASE` phiên trước chu kỳ): đo 2024-2026, leader 10 phiên sau vượt trung bình ngành +0,29%/+0,57% (chu kỳ tuần/tháng) so với +0,21%/+0,36%. Chấm điểm tổng hợp hay nghiêng vốn hóa không hơn; chỉ cho mã lớn làm leader thì kém hẳn. Tỉ lệ leader thắng ngành chỉ 44-48%: không trình bày leader như khuyến nghị mua. Script đo không nằm trong repo; muốn đo lại thì viết lại theo mô tả trong chú thích ở đầu `rrg.py`.
+- **Đo lại leader 01/01/2027** (người dùng hỏi thêm trọng số dòng tiền, vốn hóa, tỷ trọng ảnh hưởng thị trường để phát hiện leader sớm hơn; 413 mã, dò trên 2024-2025, kiểm trên 2026, chu kỳ tuần và tháng; 1 ngày, 1 phiên không đo được vì nến giờ chỉ có khoảng 6 tháng). Phải dùng vốn hóa **tại từng thời điểm** (vốn hóa nay × giá lúc đó / giá nay): dùng vốn hóa hiện nay thì mã lớn trông vượt ngành rõ (IC +0,04 đến +0,05), nhưng đó là do nhìn trước; tính đúng thì IC quanh 0 và chỉ lấy mã lớn làm leader không hơn. Xếp leader theo điểm dòng tiền thay RS-Ratio: như cũ (chênh +0,01 ± 0,02%/10 phiên). Thêm điều kiện "tỷ trọng tiền của mã trong ngành tăng": +0,05 ± 0,03% ở chu kỳ tuần, không có ở chu kỳ tháng. Luật "sắp thành leader" (RS-Momentum ≥ 100 và tăng trong 3 phiên, điểm dòng tiền ≥ 30, tỷ trọng tiền trong ngành tăng, vượt ngành, góc nào cũng được): 81-83% mã được gắn cờ thành leader trong 10 phiên, sớm hơn trung vị 2-3 phiên, nhưng chỉ báo trước khoảng 20% số leader mới, và kết quả 10 phiên sau không hơn leader. Theo tầm nắm giữ (leader trừ mọi mã đủ thanh khoản, sai số theo tháng): rõ nhất ở T+10 đến T+20 (chu kỳ tháng +0,4 đến +0,9%, đúng cả hai giai đoạn); T+3, T+5 chỉ +0 đến +0,3%, nhỏ hơn phí một vòng mua bán; từ T+60 không phân biệt được với nhiễu, T+250 chỉ có khoảng 2 mẫu độc lập. Điều kiện dòng tiền chỉ giúp tới T+20, xa hơn thì bỏ đi lại tốt hơn. Lợi thế của mã lớn đổi chiều theo giai đoạn (2024-2025 hơn, 2026 thua tới −1,8% ở T+60). Script đo không nằm trong repo.
 - **Trụ ngành** (`pillars_of`): các mã tỉ trọng lớn nhất cộng dồn tới `PILLAR_SHARE` (một nửa) chỉ số ngành. Leader là mã mạnh nhất, trụ là mã kéo ngành và VNINDEX nhiều nhất; hai thứ thường khác nhau (12/2026: leader ngân hàng KLB, NVB, SGB; trụ VCB, CTG, BID, TCB, VPB). Đừng định nghĩa trụ theo mức đóng góp vào biến động: mã nhỏ tăng gấp đôi sẽ thành "trụ".
 - **Tỉ trọng và dòng tiền** gửi kèm mỗi điểm cuối: `market_weight` (% vốn hóa các mã trên RRG), `weight` (mã: % trong chỉ số ngành), `flow_pct`, `value_ratio`. Dòng tiền tính trên nến ngày đã đóng cửa trong kho, không có phiên đang chạy. Dòng tiền cấp ngành chỉ để hiển thị: không báo trước được ngành nào sẽ vượt.
 - **Vùng trung tính** (cách tâm dưới `NEUTRAL`) và **dẫn dắt hẹp** được báo riêng, vì điểm sát tâm hoặc nhóm do một mã kéo rất dễ đọc nhầm.
@@ -35,9 +36,16 @@ Gợi ý lấy từ `/api/rrg/members` (mọi mã, ngành trên RRG), khớp kh�
 
 | Nút | `tf` | `window` |
 |---|---|---|
-| 1 ngày | `H` | 12 |
-| 1 tuần (mặc định) | `D` | 5 |
-| 1 tháng | `D` | 22 |
+| 1 phiên (khóa `1P`) | `30` | 5 |
+| 1D (mặc định từ 01/01/2027) | `H` | 5 |
+| 1 tuần (`1W`) | `D` | 5 |
+| 1 tháng (`1M`) | `D` | 22 |
+
+Nhãn nút đổi 01/01/2027 theo yêu cầu người dùng ("2,5h" thành "1 phiên", "1W" thành "1 tuần", "1M" thành "1 tháng"; "1D" giữ nguyên). Khóa trong URL (`period=`) là cột khóa ở trên.
+
+Độ dài đuôi là ô gõ tay, đơn vị **giờ giao dịch** (người dùng đổi từ thanh kéo 01/01/2027): nhận "2,5" hoặc "2.5", URL `tail=` cũng là giờ (mặc định 5). Chu kỳ 1 phiên một chấm mỗi 30 phút, các chu kỳ khác một chấm mỗi giờ; số giờ làm tròn theo chấm và kẹp trong 1..`TAIL_MAX` chấm (`tailPoints` trong `rrg.js`), gõ xong thì ô hiện lại số giờ thật sự vẽ.
+
+1 phiên (người dùng yêu cầu 01/01/2027) = chu kỳ một buổi: 5 nến 30 phút = buổi sáng 9:00–11:30; mỗi chấm trên đuôi là 30 phút (`point_tf` = `30`). Nến 30 phút lấy từ VNDirect (đo 01/01/2027: 12 mã × 31 phiên, nến cuối phiên khớp giá đóng cửa ngày, không thiếu buổi sáng; nến 30 phút của DNSE thì mất buổi sáng nên không dùng), giữ như nến giờ (`_INTRA` trong `rrg.py`), chỉ tải khi có người mở khung này. Dòng tiền của khung này lấy phiên đã đóng cửa gần nhất vì một buổi nằm trong ngày đang giao dịch.
 
 Với `tf=D`, đuôi vẫn lấy mẫu theo **giờ** (5 điểm mỗi phiên, trường `point_tf` = `H`). `change_pct` luôn là % của phiên, bất kể chu kỳ: so với giá tham chiếu VPS của chính phiên đó khi có (`session_quotes`, như bảng giá, đúng cả ngày không hưởng quyền), không thì so với giá đóng cửa phiên trước trong kho. Mã có tham chiếu thì có thêm `tone` (`ceil`, `floor`, `up`, `down`, `flat`) để tô màu như bảng giá. Đang có giá realtime mà mã chưa có giá phiên thì `change_pct` là `None`, không lấy % của hôm qua.
 
@@ -54,6 +62,8 @@ Với `tf=D`, đuôi vẫn lấy mẫu theo **giờ** (5 điểm mỗi phiên, t
 ## Giao diện
 
 - Màu đi theo ngành, cố định trong `SECTOR_COLORS`. Nhóm chưa có trong bảng nhận màu sinh từ tên. Leader màu tím.
+- Mũi tên và đuôi (người dùng yêu cầu "mũi tên đẹp, rõ hơn" 01/01/2027): mũi tên có khía ở đáy, hướng theo tiếp tuyến cuối của đường cong (không theo dây cung); đuôi nhạt và thon dần về phía cũ (`--k` mỗi đoạn); viền màu nền dưới cả đuôi (`.rrg-case`) tách các đuôi cắt nhau; chấm điểm gãy nhỏ.
+- Cột phải chế độ Cổ phiếu chỉ có công tắc "Chỉ hiện leader ngành" (người dùng bỏ ô liệt kê leader, trụ ngành 01/01/2027); leader, trụ vẫn thấy trên biểu đồ, tooltip, bảng.
 - Màu luôn đi kèm tên, vì nhiều ngành cùng lúc sẽ có cặp màu gần nhau.
 - Cập nhật giá thì điểm trượt mượt; đổi nhóm, chu kỳ hoặc ngành thì vẽ lại từ đầu (xem `apply`).
 - Thêm trường mới vào phản hồi thì hiện cả ở tooltip và bảng nếu người dùng cần đọc.

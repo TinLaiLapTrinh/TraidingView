@@ -21,6 +21,7 @@ bp = Blueprint("api", __name__)
 TICKER_RE = re.compile(r"^[A-Za-z0-9_.!\-]+:[A-Za-z0-9_.!\-]+$")
 MAX_LIMIT = 100
 MAX_QUOTES = 50
+MAX_BOARD_SYMBOLS = 300  # mã mỗi danh mục theo dõi, khớp MAX_TICKERS của watchlist.js
 MAX_BARS = 5  # nến realtime chỉ dành cho trang chi tiết: tối đa 4 ô biểu đồ
 SSE_KEEPALIVE = 15  # giây: gửi dòng chú thích để proxy/trình duyệt không cắt kết nối im lặng
 RRG_PUSH_INTERVAL = 1.0  # giây: RRG realtime đẩy tối đa một lần mỗi giây (mỗi lần tính ~50 ms)
@@ -240,6 +241,51 @@ def screener():
     return jsonify(data)
 
 
+@bp.get("/board/views")
+def board_views():
+    """GET /api/board/views — các bảng của trang Bảng giá: {baskets, sectors: [{name, count}], poll (giây giữa hai lần hỏi)}."""
+    return jsonify(current_app.extensions["board"].views())
+
+
+def _board_view():
+    """(view, danh sách mã) từ ?view=...&symbols=HOSE:FPT,...; symbols chỉ dùng cho view LIST (danh mục theo dõi)."""
+    raw = [s.strip() for s in request.args.get("symbols", "").split(",") if s.strip()]
+    if len(raw) > MAX_BOARD_SYMBOLS:
+        raise ValueError(f"Tối đa {MAX_BOARD_SYMBOLS} mã mỗi danh mục")
+    return request.args.get("view", "VN30"), [_valid_ticker(s) for s in raw]
+
+
+@bp.get("/board")
+def board():
+    """GET /api/board?view=VN30&since=0 — một bảng của bảng điện (services/board.py).
+
+    view: VN30 và các rổ, HOSE, UPCOM, ETF, CW, FUTURE, BOND, DEAL, ODD, NGANH:<tên nhóm>, LIST (kèm symbols). rows là mảng theo thứ tự
+    fields. since = seq của lần trước: chỉ trả dòng vừa đổi (full = false); 0 thì trả cả bảng."""
+    view, tickers = _board_view()
+    return jsonify(current_app.extensions["board"].read(view, tickers, _int_arg("since", 0, 0, 2**53)))
+
+
+@bp.get("/board/indexes")
+def board_indexes():
+    """GET /api/board/indexes — dải chỉ số trên đầu bảng điện: VN-Index, VN30, UPCoM (VPS, gồm thỏa thuận) kèm đồ thị trong ngày, toàn thị trường, basis."""
+    return jsonify(current_app.extensions["board"].indexes())
+
+
+@bp.get("/board/top")
+def board_top():
+    """GET /api/board/top — HOSE: tăng mạnh, giảm mạnh, giá trị khớp, khối ngoại mua ròng, bán ròng (services/board.py: top_lists)."""
+    return jsonify(current_app.extensions["board"].top())
+
+
+@bp.get("/board/export")
+def board_export():
+    """GET /api/board/export?view=VN30 — cả bảng thành file Excel; giá theo đồng, khối lượng theo cổ phiếu."""
+    view, tickers = _board_view()
+    data, name = current_app.extensions["board"].export(view, tickers)
+    return Response(data, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @bp.get("/quotes")
 def quotes():
     """GET /api/quotes?symbols=HOSE:VNM,NASDAQ:AAPL"""
@@ -252,18 +298,20 @@ def quotes():
 
 @bp.get("/commodities")
 def commodities():
-    """GET /api/commodities — bảng giá hàng hóa theo nhóm (trang /hang-hoa), từ hợp đồng tương lai trên TradingView.
+    """GET /api/commodities — bảng giá hàng hóa theo ngành (trang /hang-hoa): TradingView (hợp đồng tương lai, giá giao
+    ngay realtime), Simplize (giá trong nước theo ngày), SJC (vàng miếng). Xem services/commodities.py.
 
-    Mỗi mặt hàng: price, change (theo đơn vị `unit`), change_pct, perf_w, perf_1m (%), high_52w, low_52w, pos_52w
-    (% trong khoảng 52 tuần), volume, open_interest (hợp đồng), delay_min (phút trễ của nguồn), price_time (unix ms, giờ
-    thị trường của giá đang hiện), session (market, out_of_session, holiday...), digits (chữ số thập phân nên hiện),
-    related (cổ phiếu liên quan: ticker theo bảng symbols, role "sells" bán ra hoặc "buys" mua làm nguyên liệu, change_pct % phiên này, null
-    khi VNDirect lỗi). `missing`: mã TradingView không trả giá.
+    `groups`: [{key, name, sectors, items}]; một mặt hàng có thể ở nhiều nhóm (`main`: nhóm chính). Mỗi mặt hàng: price,
+    change (theo `unit`), change_pct, perf_w, perf_1m, perf_3m (%), high_52w, low_52w, pos_52w (% trong khoảng 52 tuần),
+    volume, open_interest, delay_min, price_time (unix ms, giờ của giá), as_of (unix giây, ngày của giá theo ngày), session,
+    digits, status (live, d10, d15, late, lost) và status_text, spark ([[unix giây, giá]] 3 tháng, null khi chưa nạp),
+    related (ticker theo bảng symbols, role "sells" bán ra hoặc "buys" mua làm nguyên liệu, change_pct % phiên này, null
+    khi VNDirect lỗi). `compare`: giá thế giới quy ra đồng so với Việt Nam. `errors`: nguồn lỗi (các nguồn khác vẫn trả);
+    `pending`: đồ thị nhỏ đang nạp lần đầu. Mọi nguồn lỗi và chưa từng có số -> 502.
     """
     from ..models import Symbol
     from ..services import commodities as cm
 
-    quotes = tv().futures(cm.TICKERS)
     rows = (
         db.session.query(Symbol.symbol, Symbol.ticker)
         .filter(Symbol.symbol.in_(cm.RELATED_SYMBOLS), Symbol.active.is_(True))
@@ -273,7 +321,7 @@ def commodities():
         changes = {s["symbol"]: round(s["pct"], 2) for s in home_service().session_stocks()[1]}
     except HistoryError:  # bảng hàng hóa vẫn hiện, chỉ mất % cạnh mã cổ phiếu
         changes = {}
-    return jsonify(source="TradingView", **cm.board(quotes, cm.resolve_related(rows), changes))
+    return jsonify(current_app.extensions["commodities"].snapshot(cm.resolve_related(rows), changes))
 
 
 @bp.get("/rates")
@@ -330,6 +378,20 @@ def rate_history(key):
     quote = current_app.extensions["rate_quotes"].quote(item.ticker) if item.ticker else None
     intraday = tv().intraday_history(item.ticker, resolution) if resolution != "D" else None
     return jsonify(**rt.history(item, _rate_bars(item), quote, resolution, intraday))
+
+
+@bp.get("/rates/macro")
+def rate_macro():
+    """GET /api/rates/macro — phần Vĩ mô của trang Lãi suất: lạm phát, tăng trưởng, thương mại, việc làm của Việt Nam, Mỹ,
+    Trung Quốc (Trading Economics qua TradingView). Mỗi dòng: số mới nhất, kỳ (T11/2026, Q3/2026, 2025), kỳ trước, cùng kỳ
+    năm trước, đường nhỏ các kỳ gần nhất; xem rates.macro. Server giữ 1 giờ, hết hạn thì nạp lại ngầm. Chỉ tiêu lỗi thì để
+    trống, mọi chỉ tiêu lỗi -> 502."""
+    from ..services import rates as rt
+
+    got = tv().economics_histories(rt.MACRO_TICKERS)
+    if not any(got.values()):
+        raise TradingViewError("TradingView không trả số liệu vĩ mô nào")
+    return jsonify(**rt.macro({it.key: got.get(it.ticker) for it in rt.MACRO_ITEMS}))
 
 
 @bp.get("/rates/omo")
@@ -1182,7 +1244,7 @@ def rrg_members():
 
 @bp.get("/rrg")
 def rrg():
-    """GET /api/rrg?group=sector|stock[&sector=Banks,Securities]&tf=D|W&window=14&tail=10&limit=20
+    """GET /api/rrg?group=sector|stock[&sector=Banks,Securities]&tf=30|H|D|W&window=14&tail=10&limit=20
 
     RRG so với VNINDEX. group=sector: các nhóm ngành; group=stock: cổ phiếu (vốn hóa lớn nhất,
     tối đa `limit` mỗi ngành; từ 4 ngành trở lên thì bớt còn ~3 x limit / số ngành) của một hoặc

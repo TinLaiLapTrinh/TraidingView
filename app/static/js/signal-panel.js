@@ -1,6 +1,6 @@
 /* Mục Tín hiệu và mục Hàng hóa của thanh bên phải trang biểu đồ (31/12/2026, trước đó chỉ có nút).
  *   Tín hiệu  mục của mã đang xem trên trang Tín hiệu (/api/signals) và các bộ lọc mã đang đạt (/api/filter/symbol/<ticker>)
- *   Hàng hóa  hợp đồng tương lai liên quan tới doanh nghiệp (/api/commodities): mặt hàng bán ra, nguyên liệu phải mua
+ *   Hàng hóa  giá hàng hóa thế giới và trong nước liên quan tới doanh nghiệp (/api/commodities): mặt hàng bán ra, nguyên liệu phải mua
  * stock-panel.js dựng khung #sp-extra rồi báo "sidepanel"; file này vẽ, chỉ hỏi server khi mục đang mở và trang đang hiện. */
 (function () {
   "use strict";
@@ -74,10 +74,11 @@
 
   function goodsHtml(board) {
     const sym = symbolOf(ticker);
-    const items = board.groups.flatMap((g) => g.items);
+    // Một mặt hàng có thể nằm trong hai nhóm (nhôm: Thép và Bia): chỉ lấy bản ở nhóm chính để không hiện trùng dòng.
+    const items = board.groups.flatMap((g) => g.items.filter((it) => it.main));
     const list = (role) => items.filter((it) => it.related.some((r) => r.symbol === sym && r.role === role));
     const table = (rows) => `<table class="se-goods"><thead><tr><th>Mặt hàng</th><th>Giá</th><th>1 ngày</th><th>1 tuần</th><th>1 tháng</th></tr></thead><tbody>${rows.map((it) =>
-      `<tr title="${esc(`${it.exchange} · ${it.ticker}${isNum(it.delay_min) ? ` · trễ ${it.delay_min} phút` : ""}`)}"><td>${esc(it.name)}<small class="muted">${esc(it.unit)}</small></td>
+      `<tr title="${esc(`${it.status_text} · ${it.exchange} · ${it.ticker}`)}"><td><i class="cm-dot ${esc(it.status)}"></i><span class="sr-only">${esc(it.status_text)}. </span>${esc(it.name)}<small class="muted">${esc(it.unit)}</small></td>
        <td>${n(it.price, it.digits)}</td>${[it.change_pct, it.perf_w, it.perf_1m].map((v) => `<td class="${changeClass(v)}">${fmt.pct(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     const [sells, buys] = [list("sells"), list("buys")];
     if (!sells.length && !buys.length) {
@@ -86,7 +87,7 @@
     }
     return (sells.length ? `<h3>Bán ra: giá tăng thường có lợi</h3>${table(sells)}` : "") +
       (buys.length ? `<h3>Mua làm nguyên liệu: giá tăng là chi phí tăng</h3>${table(buys)}` : "") +
-      note("Hợp đồng tương lai trên TradingView, trễ 10–20 phút. Ghép theo ngành nghề của doanh nghiệp, không phải theo tương quan giá.") +
+      note("Chấm: xanh realtime, vàng trễ 10 phút, xám trễ 15 phút, đỏ trễ lâu hơn hoặc giá theo ngày (rê chuột xem chi tiết). Ghép theo ngành nghề, không theo tương quan giá.") +
       `<p class="se-note"><a href="/hang-hoa">Xem bảng giá hàng hóa</a></p>`;
   }
 

@@ -1,28 +1,29 @@
 {% extends "base.html" %}
 {% block title %}Hàng hóa · StockBoard{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/commodities.css') }}">{% endblock %}
 
 {% block content %}
 {% from "_skeleton.html" import cards %}
 <div class="cm-bar">
-  <h1>Hàng hóa thế giới</h1>
-  {# Nhóm đang chọn nằm trên URL (?nhom=kim-loai); các nút khác do commodities.js điền #}
-  <div class="seg-chips" id="cm-groups" role="group" aria-label="Nhóm hàng hóa">
+  <h1>Hàng hóa</h1>
+  {# Ngành đang chọn nằm trên URL (?nhom=thep); các nút khác do commodities.js điền #}
+  <div class="seg-chips" id="cm-groups" role="group" aria-label="Lọc theo ngành">
     <button type="button" class="chip active" data-group="">Tất cả</button>
   </div>
-  {# Luôn thấy, không để ở chú thích cuối: giá này không phải realtime #}
-  <span class="cm-late" title="Nguồn miễn phí TradingView, mỗi sàn một mức trễ. Rê chuột lên tên mặt hàng để xem giờ của giá và phiên của sàn">Giá trễ 10–20 phút so với sàn gốc</span>
+  {# Chú giải chấm độ mới của giá (người dùng chọn 01/01/2027), thay cho đoạn chú thích dài. Chi tiết từng mặt hàng: rê chuột lên tên #}
+  <ul class="cm-legend" aria-label="Độ mới của giá">
+    <li title="Số đổi ngay khi nguồn đổi: giá giao ngay (CFD), tỷ giá, giá SJC đang niêm yết"><i class="cm-dot live"></i>Realtime</li>
+    <li title="Hợp đồng tương lai CME, ICE, SGX: nguồn miễn phí trễ 10 phút"><i class="cm-dot d10"></i>Trễ 10 phút</li>
+    <li title="Hợp đồng tương lai sàn Thượng Hải, Trịnh Châu, Malaysia: trễ 15 phút"><i class="cm-dot d15"></i>Trễ 15 phút</li>
+    <li title="Đỏ: trễ hơn 15 phút (OSE, NZX), giá trong nước theo ngày hoặc tuần, hoặc mất kết nối. Ô đỏ luôn ghi rõ là trường hợp nào"><i class="cm-dot late"></i>Trễ lâu / mất kết nối</li>
+  </ul>
   <span class="muted cm-status" id="cm-status" aria-live="polite">Đang tải…</span>
 </div>
 
 <div id="error" class="alert" hidden></div>
 
+<section class="cm-compare" id="cm-compare" hidden></section>
 <div class="cm-board" id="cm-board">{{ cards(4) }}</div>
-
-<p class="muted cm-note">
-  <b>▲</b> công ty bán mặt hàng này, giá tăng thường có lợi · <b>▼</b> công ty mua làm nguyên liệu, giá tăng là chi phí tăng. Phân theo hoạt động
-  chính, không phải tương quan giá đã đo, không phải khuyến nghị đầu tư. Màu mã là tăng giảm của phiên này. Giá là hợp đồng gần nhất nối tiếp: ngày đổi kỳ hạn, cột % gồm cả
-  chênh lệch giữa hai kỳ hạn; kỳ hạn có thể khác MXV.
-</p>
 {% endblock %}
 
 {% block scripts %}

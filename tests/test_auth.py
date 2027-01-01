@@ -99,9 +99,11 @@ def test_every_chart_indicator_can_be_switched_off():
     ids = set()
     folder = Path(ROOT) / "app" / "static" / "js" / "indicators"
     for path in folder.glob("*.js"):
-        block = re.search(r"\bI(?:ndicators)?\.register\(\{\s*id: \"([a-z-]+)\",(.{0,600})", path.read_text(encoding="utf-8"), re.S)
-        if block and "mergedInto:" not in block[2]:
-            ids.add(block[1])
+        # Một file có thể đăng ký nhiều chỉ báo (dao-dong.js...): xét từng khối.
+        for block in re.split(r"\bI(?:ndicators)?\.register\(\{", path.read_text(encoding="utf-8"))[1:]:
+            found = re.match(r"\s*id: \"([a-z-]+)\",", block)
+            if found and "mergedInto:" not in block[:700]:
+                ids.add(found[1])
     assert "rsi" in ids and "ichimoku" not in ids
     assert {f"show.{i}" for i in ids} | {"show.forecast"} == permissions.SHOWN
 

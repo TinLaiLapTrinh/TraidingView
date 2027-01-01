@@ -214,7 +214,26 @@ if (typeof module !== "undefined") module.exports = { moveTickers, vnNum };
     btn.setAttribute("aria-expanded", String(open));
     btn.title = open ? "Thu gọn danh mục" : "Mở rộng danh mục";
   }
-  const inMenu = (el) => nav.contains(el) || btn.contains(el); // nút nằm ngoài <nav>
+  const hide = document.getElementById("nav-hide");
+  const inMenu = (el) => nav.contains(el) || btn.contains(el) || hide?.contains(el); // hai nút nằm ngoài <nav>
+
+  // Ẩn hẳn cột (lớp nav-off trên <html>, base.html đặt sẵn lúc mở trang); nút thành tai nhỏ ở mép trái để hiện lại
+  const root = document.documentElement;
+  function setHidden(off) {
+    set(false);
+    root.classList.toggle("nav-off", off);
+    hide.title = off ? "Hiện danh mục" : "Ẩn danh mục";
+    hide.setAttribute("aria-label", hide.title);
+  }
+  if (hide) {
+    setHidden(root.classList.contains("nav-off"));
+    hide.addEventListener("click", () => {
+      const off = !root.classList.contains("nav-off");
+      setHidden(off);
+      try { off ? localStorage.setItem("stockboard.nav", "off") : localStorage.removeItem("stockboard.nav"); } catch (_) { /* chỉ không nhớ được */ }
+      dispatchEvent(new Event("resize")); // biểu đồ, bảng tính lại bề ngang
+    });
+  }
 
   btn.addEventListener("click", () => set(!isOpen()));
   document.addEventListener("pointerdown", (e) => {

@@ -2,9 +2,17 @@
 {% block title %}Tổng quan thị trường · StockBoard{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}">{% endblock %}
 
-{# Nút xuất ảnh nằm trên thanh StockBoard, chỉ trang chủ có (người dùng yêu cầu 28/12/2026). Phần phân tích, kịch bản phiên tới chỉ có trong ảnh. #}
+{# Nút xuất ảnh nằm trên thanh StockBoard, chỉ trang chủ có (người dùng yêu cầu 28/12/2026). Phần phân tích, kịch bản phiên tới chỉ có trong ảnh.
+   01/01/2027: thành ô riêng có mũi tên mở rộng, chọn Ngắn (1 ảnh 4:5) hoặc Dài (2 ảnh, bản đủ) (js/home-report.js). #}
 {% block topbar_actions %}
-<button type="button" class="hm-export" id="hm-export" title="Tải ảnh PNG tóm tắt phiên" aria-label="Xuất ảnh bản tin">⤓<span> Xuất ảnh bản tin</span></button>
+<div class="hm-export" id="hm-export">
+  <button type="button" class="hm-export-btn" id="hm-export-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="hm-export-menu"
+          title="Tải ảnh PNG tóm tắt phiên"><span aria-hidden="true">⤓</span><span class="tx"> Xuất ảnh bản tin</span><span class="cr" aria-hidden="true"></span></button>
+  <div class="hm-export-menu" id="hm-export-menu" role="menu" aria-label="Chọn loại bản tin" hidden>
+    <button type="button" role="menuitem" data-kind="short"><b>Ngắn</b><small>1 ảnh 4:5 · số quan trọng nhất</small></button>
+    <button type="button" role="menuitem" data-kind="long"><b>Dài</b><small>2 ảnh · đủ 9 mục và kết luận</small></button>
+  </div>
+</div>
 {% endblock %}
 
 {% block content %}

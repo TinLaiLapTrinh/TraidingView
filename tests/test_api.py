@@ -197,7 +197,10 @@ def test_commodities_page_renders_with_its_tab(client):
     assert active_tab(html) == "Hàng hóa"
     assert "js/commodities.js" in html
     assert "refreshInterval: 5 " in html  # làm mới 5 giây (commodities.REFRESH_SECONDS), không theo REFRESH_INTERVAL
-    assert "trễ 10–20 phút so với sàn gốc" in html
+    # Chú giải bốn màu chấm luôn thấy ở đầu trang (giá không phải mặt hàng nào cũng realtime)
+    for text in ("Realtime", "Trễ 10 phút", "Trễ 15 phút", "Trễ lâu / mất kết nối"):
+        assert text in html
+    assert "css/commodities.css" in html
 
 
 def test_symbol_page_hides_tradingview_link_for_indexes_it_lacks(client):

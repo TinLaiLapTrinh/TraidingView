@@ -23,6 +23,10 @@ Các sự kiện khác (board = bước giá/nước ngoài, soddlot = LÔ LẺ,
 bị bỏ qua mà không parse: riêng board đã ~1000 gói/phút cho 20 mã, và giá lô lẻ không phải giá khớp.
 Gói `stock` chỉ có trường vừa đổi (không có r/c/f): tham chiếu lấy từ ảnh chụp REST.
 REST ảnh chụp: https://bgapidatafeed.vps.com.vn/getliststockdata/<mã,...>, /getlistindexdetail/<mã chỉ số>
+Trang Bảng giá (services/board.py, đo 01/01/2027) dùng thêm: /getlistallstock (danh mục mọi mã, 1 MB, còn cả mã đã hủy),
+/getpsalldatalsnapshot/<mã phái sinh,...>; trái phiếu đại chúng lấy bằng getliststockdata (388 mã hỏi, 108 mã còn giao dịch trả
+về), trái phiếu riêng lẻ trả rỗng; /getlistindexdetail/10,11,03 (VNINDEX, VN30, UPCOM): vol, value đã gồm thỏa thuận, đúng số bảng
+điện công ty chứng khoán (đối chiếu 31/12/2026: 652.638.560 CP, 11.600,705 tỷ, 239 tăng, 233 giảm). Chỉ REST, không đụng Socket.IO.
 Sổ lệnh của thanh thông tin (order_book) cũng lấy từ ảnh chụp REST này, mỗi mã tối đa một lần mỗi BOOK_TTL giây,
 không đụng tới kết nối Socket.IO.
 
@@ -60,6 +64,13 @@ PRICE_UNIT = 1000
 VOLUME_UNIT = 10  # khối lượng trong ảnh chụp: lô 10 cổ phiếu
 VALUE_UNIT = 1000  # giá trị khối ngoại: nghìn đồng
 BOOK_SIDES = (("bids", (1, 2, 3)), ("asks", (4, 5, 6)))  # g1-g3: ba giá mua tốt nhất, g4-g6: ba giá bán tốt nhất
+# Trang Bảng giá: (hệ số giá, hệ số khối lượng) theo loại mã. Cùng một API nhưng khác đơn vị, đối chiếu phiên 31/12/2026: hợp đồng
+# tương lai theo điểm và theo hợp đồng (41I1H1000 lot 173.742 = nmVolume VNDirect); trái phiếu giá nghìn đồng nhưng khối lượng
+# từng trái phiếu, không phải lô 10 (CII425021: NN mua 250 x 91.080 đ = fBValue 22.770,75 nghìn đồng).
+BOARD_UNITS = {"future": (1, 1), "bond": (PRICE_UNIT, 1)}
+NO_CEILING = 999_999  # nghìn đồng: trái phiếu không có giá trần, VPS ghi 999999.999
+# giây chờ nối máy chủ khi lấy bảng giá: một địa chỉ của VPS không trả lời thì sang địa chỉ kế, không đợi Windows bỏ cuộc sau 21 giây
+BOARD_CONNECT_TIMEOUT = 4.0
 BOOK_TTL = 3.0  # giây: sổ lệnh một mã hỏi VPS tối đa một lần mỗi 3 giây dù nhiều người cùng xem
 BOOK_CACHE_MAX = 200  # mã: giữ sổ lệnh gần nhất của tối đa chừng này mã
 
@@ -157,6 +168,59 @@ def book_fields(d):
         "room": _shares(d.get("fRoom")),
     }
     return out
+
+
+# Dải chỉ số của trang Bảng giá. VN100, HNX không có ở đây (VPS trả null hoặc đã ngừng từ 28/12/2026)
+BOARD_INDEXES = {"10": "VNINDEX", "11": "VN30", "03": "UPCOM"}
+
+
+def board_index_fields(d):
+    """Một chỉ số của /getlistindexdetail: điểm, khối lượng (cổ phiếu), giá trị (đồng, nguồn ghi triệu đồng) gồm cả thỏa thuận, số mã
+    tăng (gồm trần), giảm (gồm sàn), đứng giá. ot = "thay đổi|%|giá trị|tăng|giảm|đứng"."""
+    close, ref = _num(d.get("cIndex")), _num(d.get("oIndex"))
+    counts = [int(_num(x) or 0) for x in str(d.get("ot") or "").split("|")[3:6]]
+    if not close or not ref or len(counts) < 3:
+        return None
+    return {"close": close, "ref": ref, "change": round(close - ref, 2), "pct": round((close / ref - 1) * 100, 2),
+            "volume": _num(d.get("vol")) or 0, "value": round((_num(d.get("value")) or 0) * 1e6), "up": counts[0], "down": counts[1], "flat": counts[2]}
+
+
+def board_fields(d, kind="stock"):
+    """Ảnh chụp REST của một mã -> dòng bảng điện (khóa như ssi.row_fields): giá đồng (phái sinh: điểm), khối lượng cổ phiếu,
+    trái phiếu hoặc hợp đồng. kind: stock, etf, fund, cw, future, bond."""
+    symbol = str(d.get("sym") or "").upper()
+    if not symbol:
+        return None
+    price_unit, volume_unit = BOARD_UNITS.get(kind, (PRICE_UNIT, VOLUME_UNIT))
+
+    def price(v):
+        n = _num(v)
+        if not n or n >= NO_CEILING:
+            return None
+        return round(n, 2) if price_unit == 1 else int(round(n * price_unit))
+
+    def volume(v):
+        n = _num(v)
+        return int(round(n * volume_unit)) if n else None
+
+    def level(raw):
+        parts = str(raw or "").split("|")
+        size = volume(parts[1]) if len(parts) > 1 else None
+        return (price(parts[0]), size) if size else (None, None)
+
+    total, average = volume(d.get("lot")), _num(d.get("avePrice"))
+    return {
+        "symbol": symbol, "kind": kind, "name": "",
+        "ref": price(d.get("r")), "ceiling": price(d.get("c")), "floor": price(d.get("f")),
+        "price": price(d.get("lastPrice")), "last": volume(d.get("lastVolume")),
+        "high": price(d.get("highPrice")), "low": price(d.get("lowPrice")), "volume": total,
+        # VPS không có giá trị khớp: giá bình quân x khối lượng. Phái sinh: điểm x hợp đồng x 100.000 đ (giá trị danh nghĩa)
+        "value": int(round(total * average * (100_000 if kind == "future" else price_unit))) if total and average else None,
+        "bids": [level(d.get(f"g{i}")) for i in (1, 2, 3)], "asks": [level(d.get(f"g{i}")) for i in (4, 5, 6)],
+        "foreign_buy": volume(d.get("fBVol")), "foreign_sell": volume(d.get("fSVolume")), "room": volume(d.get("fRoom")),
+        "foreign_net": None, "expected": False, "day": None,
+        "info": f"ĐH {d['matureDate']}" if kind == "future" and d.get("matureDate") else None,
+    }
 
 
 def bar_fields(d):
@@ -395,9 +459,9 @@ class VpsFeed:
             return time.monotonic() - self._last_access > self._idle_timeout
 
     # ----- REST ảnh chụp -----
-    def _get(self, path):
+    def _get(self, path, timeout=None):
         try:
-            resp = self._http.get(self._api_url + path, timeout=self._timeout)
+            resp = self._http.get(self._api_url + path, timeout=timeout or self._timeout)
         except requests.RequestException as exc:
             raise VpsError(f"Không gọi được VPS: {exc}") from exc
         if resp.status_code in (403, 429):
@@ -471,20 +535,53 @@ class VpsFeed:
                 out[bar["symbol"]] = bar
         return out
 
-    def _stock_rows(self, symbols):
-        """Ảnh chụp REST của nhiều mã theo cụm rest_chunk, nghỉ chunk_delay giữa các cụm. Bị chặn thì nghỉ BLOCKED_WAIT giây."""
+    def listing(self):
+        """Danh mục mọi mã VPS biết: [{symbol, name, exchange, type}]; type: S cổ phiếu, E ETF, W chứng quyền, D phái sinh, T trái
+        phiếu đại chúng, R trái phiếu riêng lẻ. Có cả mã đã hủy niêm yết; không giữ cache (services/board.py giữ cả ngày)."""
+        return [{"symbol": str(r["stock_code"]).upper(), "name": r.get("name_vn") or "", "exchange": r.get("post_to") or "", "type": r.get("type")}
+                for r in self._guarded("/getlistallstock", self._board_timeout()) or [] if isinstance(r, dict) and r.get("stock_code")]
+
+    def board_rows(self, symbols, kind="stock"):
+        """Dòng bảng điện (board_fields) của nhiều mã cùng loại, REST theo cụm; mã VPS không còn giao dịch thì không có dòng."""
+        timeout = self._board_timeout()
+        if kind == "future":
+            raw = self._guarded("/getpsalldatalsnapshot/" + ",".join(symbols), timeout) or []
+        else:
+            raw = self._stock_rows(symbols, timeout)
+        return [r for r in (board_fields(d, kind) for d in raw if isinstance(d, dict)) if r]
+
+    def index_board(self):
+        """{mã chỉ số: board_index_fields} của dải chỉ số trang Bảng giá, một lần gọi. VPS đang chặn thì báo lỗi ngay, không gọi thêm."""
         with self._lock:
             if time.monotonic() < self._books_blocked_until:
                 raise VpsBlocked("VPS đang tạm chặn, thử lại sau ít phút")
+        raw = self._guarded("/getlistindexdetail/" + ",".join(BOARD_INDEXES), self._board_timeout()) or []
+        rows = {BOARD_INDEXES[d["mc"]]: board_index_fields(d) for d in raw if isinstance(d, dict) and d.get("mc") in BOARD_INDEXES}
+        if not rows.get("VNINDEX"):
+            raise VpsError("VPS không trả chỉ số")
+        return {k: v for k, v in rows.items() if v}
+
+    def _board_timeout(self):
+        return min(BOARD_CONNECT_TIMEOUT, self._timeout), self._timeout
+
+    def _guarded(self, path, timeout=None):
+        """Một lần gọi REST; dùng chung mốc nghỉ với sổ lệnh khi VPS báo chặn."""
+        with self._lock:
+            if time.monotonic() < self._books_blocked_until:
+                raise VpsBlocked("VPS đang tạm chặn, thử lại sau ít phút")
+        try:
+            return self._get(path, timeout) if timeout else self._get(path)
+        except VpsBlocked:
+            with self._lock:
+                self._books_blocked_until = time.monotonic() + BLOCKED_WAIT
+            raise
+
+    def _stock_rows(self, symbols, timeout=None):
+        """Ảnh chụp REST của nhiều mã theo cụm rest_chunk, nghỉ chunk_delay giữa các cụm. Bị chặn thì nghỉ BLOCKED_WAIT giây."""
         out = []
         symbols = sorted({s.upper() for s in symbols if s})
         for i in range(0, len(symbols), self._rest_chunk):
-            try:
-                rows = self._get("/getliststockdata/" + ",".join(symbols[i : i + self._rest_chunk])) or []
-            except VpsBlocked:
-                with self._lock:
-                    self._books_blocked_until = time.monotonic() + BLOCKED_WAIT
-                raise
+            rows = self._guarded("/getliststockdata/" + ",".join(symbols[i : i + self._rest_chunk]), timeout) or []
             out += [row for row in rows if isinstance(row, dict)]
             if i + self._rest_chunk < len(symbols):
                 time.sleep(self._chunk_delay)

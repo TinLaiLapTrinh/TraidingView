@@ -40,15 +40,23 @@ app/services/
   tradingview.py         nơi duy nhất gọi TradingView
   history.py             nơi gọi VNDirect (nến, danh sách mã, chỉ số cơ bản)
   dnse.py                nơi duy nhất gọi DNSE (giá khớp lệnh realtime, nến giây)
-  vps.py                 nơi duy nhất gọi VPS (giá toàn thị trường cho RRG, sổ lệnh 3 bước giá qua REST)
+  vps.py                 nơi duy nhất gọi VPS (giá toàn thị trường cho RRG, sổ lệnh 3 bước giá qua REST; phái sinh, trái phiếu của Bảng giá)
+  ssi.py                 nơi duy nhất gọi SSI iBoard (REST, API nội bộ; người dùng cho phép 01/01/2027): bảng giá cả sàn, rổ, ETF, chứng quyền, lô lẻ
+  board.py               trang Bảng giá kiểu bảng điện (/api/board): ghép SSI, VPS (dự phòng), VNDirect (thỏa thuận); mỗi bảng hỏi nguồn một
+                         lần cho mọi người xem, trình duyệt gửi `since` và chỉ nhận dòng đổi; không có bảng HNX (sàn đã dồn về HOSE)
   stock_panel.py         thanh thông tin trang biểu đồ: chỉ tính (mua bán chủ động, mức giá, VWAP, POC), không gọi mạng
   collector.py, store.py nạp dữ liệu vào kho, ghi hàng loạt
   groups.py, rrg.py      nhóm ngành kiểu công ty chứng khoán, RRG
   sector_index.py        chỉ số nhóm ngành NGANH:BDS_TM vẽ trên trang biểu đồ như một mã
   market_index.py        chỉ số thị trường (VN30, VNMidcap, VNSmallcap, VN100, HNX30...): danh sách, tên mã ở DNSE/VNDirect,
                          có trên TradingView không, tìm kiếm, sửa nến lỗi; /api/history lấy nến qua _index_history
-  commodities.py         trang Hàng hóa (/hang-hoa): 32 hợp đồng tương lai, nhóm, đơn vị, cổ phiếu liên quan; giá từ
-                         TradingView (tradingview.futures), trễ 10–20 phút tùy sàn, không gọi mạng
+  commodities.py         trang Hàng hóa (/hang-hoa) và mục Hàng hóa thanh bên phải: 43 mặt hàng trong 11 nhóm theo ngành
+                         (GROUPS, ITEMS: DN bán ra/mua vào), bảng Thế giới ↔ VN quy ra đồng (COMPARE), chấm độ mới
+                         (delay_status: live/d10/d15/late/lost); ghép tradingview.futures (thị trường "global": CFD realtime +
+                         hợp đồng tương lai trễ 10–30 phút), simplize.py, sjc.py; không gọi mạng trực tiếp
+  simplize.py            nơi duy nhất gọi Simplize (API không chính thức, không khóa): giá trong nước theo ngày/tuần (cá tra,
+                         tôm, heo hơi, thép D10, xăng dầu, vàng); quy nghìn đồng ra đồng trong SCALE
+  sjc.py                 nơi duy nhất gọi sjc.com.vn: giá vàng miếng SJC niêm yết (đồng/lượng, giờ Việt Nam)
   rates.py               trang Lãi suất và tỷ giá (/lai-suat, kiểu investing): đồ thị đường lịch sử + tối đa 3 đường so sánh (nút ⊕),
                          thông tin cơ bản, danh sách; số mới từ tradingview.rates, lịch sử từ tradingview.daily_history
                          (websocket biểu đồ TradingView, nến ngày 00:00 UTC); thay đổi tính bằng bp, không gọi mạng.
@@ -69,6 +77,11 @@ app/services/
                          stockboard.drawings.v1@laisuat.<key>); URL nhớ khung (khung) và kiểu (kieu)
                          Giao diện gọn (người dùng chọn 28/12/2026): không đoạn giải thích trên trang, câu giải thích để ở
                          title; số nhỏ, ít khoảng trống; lớp dùng chung chỉ thu gọn trong .ls-page
+                         Vĩ mô (#vi-mo, 01/01/2027): MACRO_ITEMS (ECONOMICS:* của Trading Economics, kiểu eco/eco_usd/
+                         eco_jobs/eco_pts, Item.scale đổi USD -> tỷ USD) TÁCH khỏi ITEMS: không vào TICKERS/scanner/
+                         QuoteStream/danh sách; /api/rates/macro (rates.macro: kỳ, kỳ trước, cùng kỳ, đường nhỏ) lấy qua
+                         tradingview.economics_histories (song song, giữ 1 giờ, hết hạn nạp lại ngầm, nạp sẵn ở warm_up);
+                         vẫn mở được trên đồ thị qua BY_KEY, /api/rates trả tên, đơn vị ở trường macro (URL, menu ⊕)
   dulieukinhte.py        nơi duy nhất gọi dulieukinhte.com (số NHNN, HNX, Vietcombank: liên ngân hàng, điều hành, OMO, trúng
                          thầu TPCP, cho vay bình quân); CC BY 4.0: giao diện PHẢI ghi nguồn kèm liên kết; giữ 5 phút, lưu
                          dần lịch sử vào instance/lai-suat-dulieukinhte.json (trang công khai chỉ có ~31 kỳ)
@@ -164,12 +177,13 @@ loc_backtest/            backtest bộ lọc (31/12/2026): tinh_diem.py (~25 ph�
 | `pivots`, `structure`, `zones`, `levels` trong `price_action.py` | `indicators/smc.js` (CHoCH, BOS, OB vẽ trên trang backtest, cùng số; `levels` chưa có bản JS), `tests/js/smc.test.js`; Dự đoán AI (`ai_of`) và skill `du-doan-gia` dùng cả bốn hàm |
 | Tên nhóm trong `groups.py` | `SECTOR_COLORS` trong `rrg.js`; chạy lại `refresh-groups` rồi `refresh-sectors`; mã `NGANH:...` của nhóm đổi theo (link, tab đã lưu hỏng) |
 | `Candle`, `Symbol`, `Fundamental` | migration, `store.py` (danh sách cột ghi), `collector.py` |
-| Trường trả về của `/api/stream` | `realtime.js` (hàm `overlay`), `history-chart.js`, `screener.js`, `symbol.js` |
+| Trường trả về của `/api/stream` | `realtime.js` (hàm `overlay`), `board-core.js` (`withQuote`), `history-chart.js`, `screener.js`, `symbol.js` |
 | Biến trong `config.py` | `.env.example` |
 | Tiêu chí, `PRESETS` trong `filter_criteria.py`; trường trả về của `filters.run` | `INDICATORS` (tab Nhóm chỉ báo), `saved_filters.py` (bộ lọc đã lưu chứa id tiêu chí: đổi id thì bộ đã lưu hỏng, báo 400), `portfolio.js` (`filterMark` đọc `tracked`), `filter.js`, `signals.py` (đọc `items`, `tracked`, `checks`, `score`, `liquidity`, `support`, `resistance`, `extra`; `GROUP_PRESETS` dùng id mẫu `group_*`), `tests/test_filters.py`, `docs/bo-loc-va-tin-hieu.md` |
 | Điều kiện của bốn mẫu `bt_*`, luật thoát hoặc phí trong `loc_backtest/` | chạy lại `danh_gia.py bang` rồi sửa `BACKTEST` (`filter_criteria.py`), số trong chú thích `TESTED_PRESETS` (`signals.py`) và mục 7 của `docs/bo-loc-va-tin-hieu.md`; mẫu mới phải qua cả hai giai đoạn (`test_tested_presets_carry_measured_results`) |
 | Trường trả về của `/api/filter/symbol/<ticker>` (`filters.symbol_presets`), `/api/signals`, `/api/commodities` | `signal-panel.js` (mục Tín hiệu, Hàng hóa của thanh bên phải trang biểu đồ) |
 | `Theme.chart` trong `common.js` | `chart-background.js` ghi đè getter này ở trang biểu đồ (màu nền người dùng chọn, `stockboard.chartBg`); màu trả về phải là `#rrggbb` |
+| Mục trong `TABS` của `chart-display.js` (⚙ Hiển thị) | `chart-cell.js` (`colors`, `dressPrice`, sự kiện `chartdisplay`), `chart-indicators.js` (`display`, `hasLabel`, `PLAIN` cho trang backtest), lớp `data-show` trong `style.css`, `tests/js/display.test.js`; mặc định phải giữ biểu đồ như khi chưa có bảng; trục giá tắt được nên hỏi bề rộng trục phải xem `options().visible` trước |
 | `plan`, tên cột trong `portfolio_io.py` | `portfolio.js` (hộp nhập file đọc `plan`), `tests/test_portfolio_io.py`; nhập file là nạp/rút (flow) như sửa tay, không phải lệnh mua bán |
 | `FALLBACKS` trong `assistant.py` (model bị từ chối hoặc quá tải thì thử model kế) | `tests/test_assistant.py`; chỉ thử khi chưa có chữ nào về, ghi model thật vào `msg.model` và lý do vào `note` |
 | Trường `entries` của `/api/signals` (khóa là `id` mục, không phải mã) | `signal-core.js` (`keyOf`, `diff`), `signal-watch.js` (đổi cách khóa thì đổi tên `SEEN_KEY` để khỏi báo lại mục cũ), `signals.js`, `tests/js/signals.test.js` |
@@ -188,11 +202,13 @@ loc_backtest/            backtest bộ lọc (31/12/2026): tinh_diem.py (~25 ph�
 | `setOpen`, `window.SidePanel`, sự kiện `sidepanel` của `stock-panel.js`; nút `data-side` trong `symbol.html` | `assistant.js` (mục Trợ lý AI của thanh bên phải), `tests/test_assistant.py` (thứ tự nút) |
 | `FEEDS`, `NOT_TICKERS`, `GROUP_KEYWORDS`, trường trả về của `/api/news*` (`services/news.py`) | `tests/test_news.py`; `news-core.js` (`itemHtml` đọc `title`, `link`, `summary`, `image`, `published`, `source`, `topic`, `kind`, `files`, `also`, `symbols`), `news.js`, `news-panel.js` (`FILINGS` theo chữ của `VND_KINDS`), `tests/js/news.test.js`; feed mới phải đo lại giờ đăng (`parse_time`) và tốc độ tải; tên nhóm trong `GROUP_KEYWORDS` phải trùng `groups.py` |
 | Nút `data-side` trong `symbol.html` (Tin tức ngay dưới Trợ lý AI) | `tests/test_assistant.py` (thứ tự nút), `news-panel.js`, danh sách mục mở lại được trong `state.open` của `stock-panel.js` |
-| `ITEMS`, `OMO_SERIES`, `CURVES` trong `rates.py` (khóa của `CURVES` phải có trong `ITEMS`); trường trả về của `/api/rates*` (gồm `deposit_board`: summary, source, fallback) | `rates.js`, `tests/test_rates.py`, `tests/test_rate_sources.py`; `stockbiz.py` và `cafef.py` phải trả cùng dạng; mã chuỗi (sid) phải đo lại trên trang Dữ Liệu Kinh Tế (sai mã thì dòng trống, lịch sử 502) |
+| `ITEMS`, `OMO_SERIES`, `CURVES` trong `rates.py` (khóa của `CURVES` phải có trong `ITEMS`); trường trả về của `/api/rates*` (gồm `deposit_board`: summary, source, fallback) | `rates.js`, `tests/test_rates.py`, `tests/test_rate_sources.py`; `stockbiz.py` và `cafef.py` phải trả cùng dạng; mã chuỗi (sid) phải đo lại trên trang Dữ Liệu Kinh Tế (sai mã thì dòng trống, lịch sử 502); mã `MACRO_ITEMS` đo lại bằng `daily_history` trước khi thêm (symbol_error thì dòng Vĩ mô trống) |
 | Danh sách chỉ số trong `market_index.py` | `tests/test_market_index.py`; đo lại tên mã ở DNSE, VNDirect, TradingView trước khi thêm (mã sai trả rỗng, không báo lỗi) |
-| Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
+| `indexes`, `top` của `board.py`, `board_index_fields` (vps.py, khác `index_fields` của RRG) | `indexCard`, `marketCards`, `drawTops` trong `board.js`; KL, GT của dải chỉ số phải GỒM thỏa thuận như bảng công ty chứng khoán; `tests/test_board.py` |
+| `FIELDS`, `read` của `board.py`; `row_fields` (ssi.py), `board_fields` (vps.py): hai hàm phải trả cùng khóa | `board.js` (`COLUMNS` đọc theo tên trường), `board-core.js`, `tests/test_board.py`, `tests/js/board.test.js`, `FakeSsi` trong `tests_ui/conftest.py`; đơn vị VPS khác nhau theo loại mã (`BOARD_UNITS`); `--bd-row` trong `board.css` phải bằng `ROW_HEIGHT` |
+| Khóa `stockboard.watchlists`, hàm của `watchlist.js` | `board.js`, `screener.js`, `symbol.js`, `stock-panel.js`, `tests/js/watchlist.test.js` |
 | `MoodCore` trong `home-mood.js` (`dial`, `moved`, `COLORS`: đồng hồ tâm lý trang chủ) | Ảnh bản tin dùng chung: `moodHtml` và CSS `.hm-dial` trong `#bt` của `home-report.js`; màu cung ở `--dial-*` của `home.css` phải trùng `COLORS` (test kiểm); người dùng chốt 28/12/2026: màu đặc, không trong suốt, kim to, vạch phiên trước đậm và khác màu kim; `tests/js/home-mood.test.js`, `tests_ui/test_ui.py` |
-| Brief, bố cục ảnh bản tin (`analyze`, `buildHtml` trong `home-report.js`) | `tests/js/home-report.test.js`, `doc-ma-nguon/references/frontend.md`; người dùng chốt 29/12/2026: thứ tự 9 mục + Phụ (Basis, chỉ con số) + Kết luận 3 phần (nhận định, điểm nhấn, quan điểm và hành động), số toàn thị trường, bỏ chú thích thừa, bỏ biểu đồ tròn tỷ trọng ngành; chốt 28/12/2026 vẫn giữ: không bản đồ nhiệt, Nhóm ngành in đủ ngành từ 1% giá trị khớp, tâm lý là 4 đồng hồ như trang (một hàng), không ghi nguồn; mốc và hành động là luật cố định (`levels`, `actions`), không phải dự báo; dựng thử PNG bằng `StockBrief.renderPng(StockBrief.analyze(số mẫu))` rồi xem ảnh |
+| Brief, bố cục ảnh bản tin (`analyze`, `buildHtml`, `buildPages`, `buildShort` trong `home-report.js`) | `tests/js/home-report.test.js`, `doc-ma-nguon/references/frontend.md`; 01/01/2027: ô "Xuất ảnh bản tin ▾" chọn Ngắn (một ảnh 4:5 đúng 1080×1350, chỉ số quan trọng nhất) hoặc Dài (bản đủ chia hai ảnh, số mục liên tục); thêm mục vào bản đủ thì xem nó rơi vào ảnh nào (`LONG_SPLIT`); người dùng chốt 29/12/2026: thứ tự 9 mục + Phụ (Basis, chỉ con số) + Kết luận 3 phần (nhận định, điểm nhấn, quan điểm và hành động), số toàn thị trường, bỏ chú thích thừa, bỏ biểu đồ tròn tỷ trọng ngành; chốt 28/12/2026 vẫn giữ: không bản đồ nhiệt, Nhóm ngành in đủ ngành từ 1% giá trị khớp, tâm lý là 4 đồng hồ như trang (một hàng), không ghi nguồn; mốc và hành động là luật cố định (`levels`, `actions`), không phải dự báo; dựng thử PNG bằng `StockBrief.renderPng(StockBrief.analyze(số mẫu))` rồi xem ảnh |
 | `whole_market`, `liquidity`, `surges`, `technicals` trong `services/home.py` (toàn thị trường = HOSE + UPCoM, cộng HNX tới khi HNX ngừng 28/12/2026) | Trang chủ (`home.js`: ô Toàn thị trường, đồ thị Thanh khoản) và ảnh điểm tin (`home-report.js`: `facts`, `paceChart`, `highlights`, `levels`) cùng đọc: đổi trường thì sửa cả hai, `tests/test_home.py`, `tests/js/home-report.fixture.js`; so thanh khoản luôn bằng KHỐI LƯỢNG vì nguồn không có giá trị khớp theo từng 5 phút; "tiền lớn vào / ra" là suy từ khung 30 phút khối lượng vượt thường lệ (`SURGE_RATIO`) kèm chỉ số đổi (`SURGE_MOVE`), không phải số đo dòng tiền thật |
 | Thêm, đổi tên route (endpoint) | `CATALOG` trong `services/permissions.py`: route không thuộc mục nào thì client bị 403 (admin vẫn dùng được nên thử bằng admin không thấy); `test_every_endpoint_has_a_permission_place`; xem `references/backend.md` mục Đăng nhập |
 | Thêm, bỏ một chỉ báo trong `js/indicators/` | mục `show.<id>` trong `CATALOG` của `permissions.py` (`test_every_chart_indicator_can_be_switched_off`) |

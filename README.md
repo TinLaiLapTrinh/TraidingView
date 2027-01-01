@@ -3,7 +3,7 @@
 Ứng dụng Flask lấy dữ liệu cổ phiếu từ TradingView và hiển thị ngay trong giao diện Flask (Jinja + JS thuần, không cần build).
 
 - **Tổng quan** (trang chủ `/`): thế giới, đồ thị VN-Index trong ngày, bản đồ thị trường, thống kê từng sàn, mã kéo đè chỉ số, ngành, nhận định, mốc phiên tới, danh sách nhanh (xem mục "Trang chủ Tổng quan").
-- **Bảng giá** (`/bang-gia`): chọn thị trường, lọc theo mã, sắp xếp, phân trang, tự làm mới. Bấm tên mã hoặc dòng của mã để mở trang biểu đồ ở tab mới.
+- **Bảng giá** (`/bang-gia`): bảng điện Việt Nam (3 bước giá, khớp lệnh, khối ngoại, room) cho VN30 và các rổ, HOSE, UPCOM, ngành, ETF, chứng quyền, phái sinh, trái phiếu, thỏa thuận, lô lẻ; nút + / − xếp theo tăng / giảm, ghim mã, chọn cột, tải Excel. Thị trường nước ngoài ở mục Quốc tế. Bấm mã để mở trang biểu đồ ở tab mới.
 - **Giá realtime (DNSE)** cho mã HOSE/HNX/UPCOM: giá khớp lệnh đẩy qua WebSocket chính thức của DNSE, cập nhật ngay trên bảng giá và trang chi tiết (nháy xanh/đỏ, màu trần/sàn), kèm giá tham chiếu/trần/sàn. **Biểu đồ nến chạy theo thời gian thực**: nến cuối (mọi khung 1s…Ngày) và các chỉ báo cập nhật theo từng lệnh khớp; thêm **nến giây** 1s/5s/15s/30s gom từ từng lệnh khớp. Cần API key DNSE; không có key thì app chạy như cũ.
 - **RRG ngành** (trang `/rrg`): vòng quay sức mạnh tương đối của các nhóm ngành (hoặc cổ phiếu trong một ngành) so với VNINDEX, điểm cuối chạy theo giá realtime toàn thị trường lấy từ bảng giá VPS (~700 mã HOSE + HNX trên **một** kết nối).
 - **Chi tiết mã**: giá, OHLC, vốn hóa, P/E, EPS, SMA, RSI, tín hiệu kỹ thuật.
@@ -41,6 +41,7 @@ app/
   services/history.py      lịch sử giá OHLCV lấy theo yêu cầu (nguồn VNDirect)
   services/dnse.py         TOÀN BỘ phần gọi DNSE: WebSocket giá realtime + REST tham chiếu
   services/vps.py          TOÀN BỘ phần gọi VPS: một kết nối Socket.IO giá toàn thị trường (cho RRG) + ảnh chụp REST cho sổ lệnh
+  services/ssi.py          TOÀN BỘ phần gọi SSI iBoard (bảng giá REST); services/board.py ghép thành trang Bảng giá
   services/stock_panel.py  số liệu thanh thông tin trang biểu đồ (chỉ tính, không gọi mạng): mua bán chủ động, mức giá, VWAP, POC
   services/rrg.py          tính RRG (chỉ số ngành, RS-Ratio, RS-Momentum) từ kho nến + giá VPS
   services/cache.py        cache TTL trong bộ nhớ

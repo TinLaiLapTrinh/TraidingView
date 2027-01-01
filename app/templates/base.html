@@ -14,6 +14,8 @@
   <script>
     try { document.documentElement.dataset.theme = localStorage.getItem("stockboard.theme") === "light" ? "light" : "dark"; }
     catch (_) { document.documentElement.dataset.theme = "dark"; }
+    // Danh mục trái đang ẩn: cũng đặt trước khi trang hiện để khỏi thấy cột rồi mới mất
+    try { document.documentElement.classList.toggle("nav-off", localStorage.getItem("stockboard.nav") === "off"); } catch (_) { /* hiện như thường */ }
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
   {% block head %}{% endblock %}
@@ -81,6 +83,9 @@
      trên thanh trên cùng và việc rê chuột vào là mở). Đặt ngay sau <nav>: cột cuộn được nên cắt phần thò ra ngoài mép;
      style.css dùng .side-nav.open + .nav-extend #}
   <button type="button" class="nav-extend" id="nav-toggle" aria-label="Danh mục chức năng" aria-expanded="false" aria-controls="side-nav" title="Mở rộng danh mục"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+  {# Nút mũi tên trái ngay dưới: ẩn hẳn cột cho rộng chỗ, mọi trang (người dùng yêu cầu 01/01/2027). Ẩn rồi thì nó thành tai nhỏ ở mép
+     trái, bấm để hiện lại; nhớ ở localStorage stockboard.nav #}
+  <button type="button" class="nav-extend nav-hide" id="nav-hide" aria-label="Ẩn danh mục" aria-controls="side-nav" title="Ẩn danh mục"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 6-6 6 6 6M19 6l-6 6 6 6"/></svg></button>
 
   <main class="container">
     {% block content %}{% endblock %}

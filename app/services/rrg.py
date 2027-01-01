@@ -27,6 +27,10 @@ Dữ liệu:
   giá điều chỉnh của kho. Kho thiếu phiên trước của mã đó thì lấy tham chiếu làm giá phiên trước.
   Mã có tham chiếu thì có thêm tone: ceil / floor / up / down / flat như màu bảng giá (trần tím, sàn xanh lơ).
   Đang có giá realtime mà mã chưa có giá phiên này (chưa vào danh sách theo dõi): change_pct = None, không lấy % hôm qua.
+- Chu kỳ 1 phiên (nút "1 phiên", tf="30", người dùng yêu cầu 01/01/2027: một buổi sáng 9:00-11:30 hoặc chiều): nến 30 phút
+  VNDirect (9 nến một ngày giao dịch), chu kỳ 5 nến. Đo 01/01/2027 trên 12 mã × 31 phiên: nến 30 phút cuối phiên khớp giá đóng cửa ngày ở mọi phiên, không
+  thiếu buổi sáng (khác nến 30 phút DNSE). Chỉ tải khi có người mở khung này. Dòng tiền của chu kỳ này lấy phiên đã đóng cửa gần
+  nhất vì một buổi nằm gọn trong ngày đang giao dịch.
 - Đuôi theo giờ của chu kỳ ngày: % trong phiên của mỗi giờ so với nến giờ cuối của phiên trước (cùng nguồn VNDirect, cùng
   hệ số điều chỉnh); phiên hiện tại có tham chiếu VPS thì so với tham chiếu.
 - Mã vào RRG (pick_members): các mã đầu ngành theo vốn hóa. Có ngành, thanh khoản 20 phiên ≥ 1/5 min_value
@@ -61,8 +65,10 @@ from .cache import Refresher
 BENCHMARK = "VNINDEX"
 QUADRANTS = ("leading", "weakening", "lagging", "improving")
 WEIGHTS = ("cap", "value")  # trọng số mã trong chỉ số ngành: vốn hóa, giá trị khớp
-TIMEFRAMES = ("H", "D", "W")  # H: nến giờ (5 nến/phiên), D: ngày, W: tuần
+TIMEFRAMES = ("30", "H", "D", "W")  # 30: nến 30 phút (9 nến/phiên), H: nến giờ (5 nến/phiên), D: ngày, W: tuần
+INTRADAY = {"30": "30", "H": "60"}  # khung trong phiên -> khung nến VNDirect
 HOURLY_DAYS = 30  # số ngày lịch nến giờ lấy về (~100 nến) — đủ cho chu kỳ 5 + đuôi 20
+M30_DAYS = 15  # số ngày lịch nến 30 phút lấy về (~10 phiên, ~90 nến) — đủ cho chu kỳ 5 + đuôi 20
 RETRY_SECONDS = 60  # nạp lại ngầm bị lỗi nguồn: giữ bản cũ, chừng này giây sau mới thử lại (không hỏi dồn mỗi request)
 LEADERS = 3  # chế độ Cổ phiếu: tối đa N mã leader mỗi ngành (chỉ xét mã của chính ngành đó)
 MIN_GROUP = 2  # nhóm ngành cần ít nhất chừng này mã để có chỉ số
@@ -86,7 +92,7 @@ MAX_MEMBERS = 500  # trần cả biểu đồ: quá thì bỏ mã vốn hóa nh�
 # VNINDEX nhiều hơn; trạng thái của trụ (góc phần tư, dòng tiền) cho biết ngành đang được đỡ hay bị ghì.
 PILLAR_SHARE = 0.5
 FLOW_BASE = 20  # số phiên ngay trước chu kỳ làm mốc giá trị khớp
-FLOW_MIN_SESSIONS = 3  # chu kỳ 1 ngày (nến giờ) chỉ chứa 1-2 phiên đã đóng cửa: lấy tối thiểu chừng này phiên gần nhất
+FLOW_MIN_SESSIONS = 3  # chu kỳ 1 ngày (5 nến giờ) chỉ chứa 1 phiên đã đóng cửa: lấy tối thiểu chừng này phiên gần nhất
 SOFT_KNEE = 2.0  # ngoài ~2 đơn vị (gấp đôi một nhóm điển hình) khoảng cách được nén dần
 NEUTRAL = 0.5  # điểm cách tâm (100, 100) dưới chừng này coi là trung tính
 SCALE_SPAN = 5  # thang chuẩn hóa lấy từ ~SCALE_SPAN x window điểm gần nhất (tối thiểu 20)
@@ -439,6 +445,8 @@ class RrgService:
         self._results = {}  # tham số -> (hết hạn, kết quả)
         self._hbench = None  # (hết hạn, times, closes) VNINDEX nến giờ
         self._hourly = {}  # mã -> (hết hạn, {time: close}) nến giờ
+        self._m30bench = None  # như trên, nến 30 phút (chu kỳ 1 phiên): chỉ nạp khi có người mở khung đó
+        self._m30 = {}
         self._hourly_ttl = 300
         self._ipoints_cache = {}  # (khóa, chu kỳ, giờ) -> điểm RRG lấy mẫu theo giờ
         self._flow_cache = {}  # (mã, đầu chu kỳ, cuối chu kỳ) -> flow_parts, theo kho nến đang dùng
@@ -544,36 +552,42 @@ class RrgService:
         }
         return base
 
-    def _benchmark_hourly(self):
-        """(times, closes) VNINDEX nến giờ (9h, 10h, 11h, 13h, 14h — 5 nến một phiên). Hết hạn thì trả bản cũ, nạp lại ngầm."""
-        hit = self._hbench
+    # Bộ đệm nến trong phiên theo khung VNDirect: (thuộc tính VNINDEX, thuộc tính từng mã, số ngày lịch lấy về, tên khung).
+    _INTRA = {"60": ("_hbench", "_hourly", HOURLY_DAYS, "giờ"), "30": ("_m30bench", "_m30", M30_DAYS, "30 phút")}
+
+    def _benchmark_hourly(self, res="60"):
+        """(times, closes) VNINDEX nến giờ (9h, 10h, 11h, 13h, 14h — 5 nến một phiên) hoặc nến 30 phút (res="30", 9 nến một
+        phiên). Hết hạn thì trả bản cũ, nạp lại ngầm."""
+        attr = self._INTRA[res][0]
+        hit = getattr(self, attr)
         if hit is None:
-            return self._reload_benchmark_hourly()
+            return self._reload_benchmark_hourly(res)
         if hit[0] <= time.monotonic():
-            self._refresh.run("hbench", self._reload_benchmark_hourly)
-        hit = self._hbench
+            self._refresh.run(attr.lstrip("_"), lambda: self._reload_benchmark_hourly(res))
+        hit = getattr(self, attr)
         return hit[1], hit[2]
 
-    def _reload_benchmark_hourly(self):
+    def _reload_benchmark_hourly(self, res="60"):
+        attr, _, days, label = self._INTRA[res]
         end = int(time.time())
         try:
             try:
                 candles = self._history.candles(
-                    BENCHMARK, "60", start=end - HOURLY_DAYS * 86400, end=end, is_index=True
+                    BENCHMARK, res, start=end - days * 86400, end=end, is_index=True
                 )["candles"]
             except Exception as exc:  # noqa: BLE001
-                raise RrgError(f"Không lấy được nến giờ {BENCHMARK}: {exc}") from exc
-            # Nguồn có thêm nến 15h khối lượng 0 sau phiên: bỏ, giữ đúng 5 nến giờ giao dịch mỗi phiên.
+                raise RrgError(f"Không lấy được nến {label} {BENCHMARK}: {exc}") from exc
+            # Nguồn có thêm nến 15h khối lượng 0 sau phiên: bỏ, giữ đúng các nến giao dịch mỗi phiên.
             candles = [c for c in candles if c.get("volume", 1)]
             if len(candles) < 10:
-                raise RrgError(f"Nến giờ {BENCHMARK} quá ngắn ({len(candles)} nến)")
+                raise RrgError(f"Nến {label} {BENCHMARK} quá ngắn ({len(candles)} nến)")
         except RrgError:
-            self._retry_later("_hbench")
+            self._retry_later(attr)
             raise
         times = [c["time"] for c in candles]
         closes = [c["close"] for c in candles]
         with self._lock:
-            self._hbench = (time.monotonic() + 120, times, closes)
+            setattr(self, attr, (time.monotonic() + 120, times, closes))
         return times, closes
 
     def hourly(self, symbols):
@@ -584,25 +598,30 @@ class RrgService:
         """Mọi mã này đã có nến giờ chưa (chưa thì hourly() phải gọi mạng, mất vài giây)."""
         return all(s in self._hourly for s in symbols)
 
-    def _hourly_closes(self, symbols):
-        """{mã: {time: close}} nến giờ, lấy song song từ nguồn lịch sử; giữ vài phút mỗi mã. Mã chưa từng lấy thì chờ lấy;
-        mã đã có mà hết hạn thì trả bản cũ và lấy lại ngầm (trong phiên, giờ đang chạy đã có giá realtime VPS đè lên)."""
+    def _hourly_closes(self, symbols, res="60"):
+        """{mã: {time: close}} nến giờ (hoặc 30 phút: res="30"), lấy song song từ nguồn lịch sử; giữ vài phút mỗi mã. Mã chưa
+        từng lấy thì chờ lấy; mã đã có mà hết hạn thì trả bản cũ và lấy lại ngầm (trong phiên, nến đang chạy đã có giá
+        realtime VPS đè lên)."""
+        attr = self._INTRA[res][1]
         now = time.monotonic()
-        missing = [s for s in symbols if s not in self._hourly]
-        stale = [s for s in symbols if s in self._hourly and self._hourly[s][0] <= now]
+        held = getattr(self, attr)
+        missing = [s for s in symbols if s not in held]
+        stale = [s for s in symbols if s in held and held[s][0] <= now]
         if missing:
-            self._fetch_hourly(missing)
+            self._fetch_hourly(missing, res)
         if stale:
-            self._refresh.run("hourly", lambda: self._fetch_hourly(stale))
-        return {s: self._hourly[s][1] for s in symbols if s in self._hourly}
+            self._refresh.run(attr.lstrip("_"), lambda: self._fetch_hourly(stale, res))
+        held = getattr(self, attr)
+        return {s: held[s][1] for s in symbols if s in held}
 
-    def _fetch_hourly(self, symbols):
+    def _fetch_hourly(self, symbols, res="60"):
+        _, attr, days, _ = self._INTRA[res]
         end = int(time.time())
-        start = end - HOURLY_DAYS * 86400
+        start = end - days * 86400
 
         def fetch(sym):
             try:
-                rows = self._history.candles(sym, "60", start=start, end=end)["candles"]
+                rows = self._history.candles(sym, res, start=start, end=end)["candles"]
                 return sym, {c["time"]: c["close"] for c in rows}
             except Exception:  # noqa: BLE001 — mã lỗi: giữ bản cũ nếu có, không thì bỏ
                 return sym, None
@@ -611,13 +630,14 @@ class RrgService:
             got = list(pool.map(fetch, symbols))
         now = time.monotonic()
         with self._lock:  # gọi mạng xong mới giữ khóa
+            held = getattr(self, attr)
             for sym, closes in got:
                 if closes is not None:
-                    self._hourly[sym] = (now + self._hourly_ttl, closes)
-                elif sym in self._hourly:
-                    self._hourly[sym] = (now + RETRY_SECONDS, self._hourly[sym][1])
+                    held[sym] = (now + self._hourly_ttl, closes)
+                elif sym in held:
+                    held[sym] = (now + RETRY_SECONDS, held[sym][1])
                 else:
-                    self._hourly[sym] = (now + 60, {})
+                    held[sym] = (now + 60, {})
 
     def warm(self):
         """Nạp trước kho nến, VNINDEX và nến giờ của các mã đầu ngành (run.py gọi ở luồng nền lúc khởi động), để lần mở RRG
@@ -864,7 +884,7 @@ class RrgService:
         if group not in ("sector", "stock"):
             raise ValueError("group phải là sector hoặc stock")
         if tf not in TIMEFRAMES:
-            raise ValueError("tf phải là H (giờ), D (ngày) hoặc W (tuần)")
+            raise ValueError("tf phải là 30 (30 phút), H (giờ), D (ngày) hoặc W (tuần)")
         if weight not in WEIGHTS:
             raise ValueError("weight phải là cap (vốn hóa) hoặc value (giá trị khớp)")
         if group == "stock" and not sector:
@@ -933,13 +953,13 @@ class RrgService:
         bench_value = b_closes[-1]
         bench_change = round((b_closes[-1] / b_closes[-2] - 1) * 100, 2) if b_closes[-2] else None
 
-        if tf == "H":
-            # Khung giờ: timeline = nến giờ VNINDEX; giá giờ hiện tại thay bằng giá realtime.
-            h_times, h_closes = self._benchmark_hourly()
+        if tf in INTRADAY:
+            # Khung trong phiên: timeline = nến VNINDEX khung đó (giờ hoặc 30 phút); nến đang chạy thay bằng giá realtime.
+            h_times, h_closes = self._benchmark_hourly(INTRADAY[tf])
             h_times, h_closes = list(h_times), list(h_closes)
             if live:
                 h_closes[-1] = b_closes[-1]
-            hourly = self._hourly_closes(members)  # mọi mã (cả chế độ Cổ phiếu: cần cho top 5 thị trường)
+            hourly = self._hourly_closes(members, INTRADAY[tf])  # mọi mã (cả chế độ Cổ phiếu: cần cho top 5 thị trường)
             series = {}
             for sym in members:
                 closes = hourly.get(sym)
@@ -994,6 +1014,8 @@ class RrgService:
 
         # Dòng tiền trong chu kỳ (nến ngày đã đóng cửa trong kho) và tỉ trọng vốn hóa: mã lớn kéo chỉ số nhiều hơn.
         start = times[-1 - window] if len(times) > window else times[0]
+        if tf in INTRADAY and base["last_time"] is not None and start >= base["last_time"]:
+            start = base["last_time"] - 1  # chu kỳ nằm gọn trong ngày đang giao dịch (1 phiên, 1 ngày): dòng tiền lấy phiên đã đóng cửa gần nhất
         parts = self._flows(base, [s for syms in sectors.values() for s in syms], start, times[-1])
         market = market_value(parts.values())
         cap_total = sum(caps[s] for syms in sectors.values() for s in syms) or 1.0
@@ -1068,7 +1090,7 @@ class RrgService:
             )
 
         db_last = base["last_time"]
-        stale = sum(1 for t in b_times if db_last is not None and db_last < t < session) if tf != "H" else 0
+        stale = sum(1 for t in b_times if db_last is not None and db_last < t < session) if tf not in INTRADAY else 0
         return {
             "benchmark": BENCHMARK,
             "group": group,
@@ -1089,7 +1111,7 @@ class RrgService:
             "leaders": leaders,  # chế độ Cổ phiếu: {ngành: [mã leader theo thứ hạng]}
             "pillars": pillars,  # chế độ Cổ phiếu: {ngành: [mã trụ, tỉ trọng giảm dần]}
             "leader_max": LEADERS,
-            "point_tf": "H" if tf == "H" or ipoints else tf,
+            "point_tf": "H" if ipoints else tf,
             "neutral": NEUTRAL,  # mỗi điểm trên đuôi là một giờ hay một phiên
             "sectors": sorted(
                 ({"key": k, "name": SECTOR_NAMES.get(k, k), "members": len(v)} for k, v in sectors.items() if len(v) >= MIN_GROUP),

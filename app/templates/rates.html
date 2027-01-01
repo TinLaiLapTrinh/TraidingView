@@ -9,6 +9,7 @@
   <a href="#tong-quan">Lãi suất</a>
   <a href="#ty-gia">Tỷ giá</a>
   <a href="#do-thi">Đồ thị</a>
+  <a href="#vi-mo">Vĩ mô</a>
   <a href="#duong-cong">Đường cong</a>
   <a href="#cac-loai">Các loại lãi suất</a>
   <a href="#omo">Thanh khoản OMO</a>
@@ -102,11 +103,23 @@
       <h3 class="ls-info-h">Thông tin cơ bản</h3>
       <dl class="ls-stats" id="ls-stats"></dl>
       <div id="ls-diff"></div>
+      {# Các kỳ, phiên gần nhất của đường chính (mức điều hành: các lần đổi gần nhất), từ lịch sử đang vẽ. #}
+      <div id="ls-recent"></div>
     </aside>
   </div>
 </section>
 
 <div id="error" class="alert" hidden></div>
+
+{# Vĩ mô (người dùng yêu cầu 01/01/2027): Việt Nam bên trái, Mỹ và Trung Quốc bên phải; mỗi dòng mới nhất, kỳ trước, cùng
+   kỳ năm trước, đường nhỏ các kỳ gần nhất. Bấm dòng để mở đồ thị phía trên. Do rates.js dựng từ /api/rates/macro. #}
+<section class="filter-panel ls-macro" id="vi-mo" aria-labelledby="macro-h">
+  <div class="cm-top">
+    <h3 class="filter-h" id="macro-h">Vĩ mô</h3>
+    <span class="muted cm-status" id="macro-status" aria-live="polite">Đang tải…</span>
+  </div>
+  <div class="ls-macro-body" id="macro-body"></div>
+</section>
 
 <section class="filter-panel ls-curve" id="duong-cong" aria-labelledby="curve-h">
   <div class="cm-top">
@@ -206,7 +219,7 @@
 </section>
 
 <p class="muted ls-sources" id="ls-sources">
-  Nguồn: TradingView (tỷ giá: ICE) ·
+  Nguồn: TradingView (tỷ giá: ICE; vĩ mô: Trading Economics) ·
   <a class="ext" href="https://dulieukinhte.com" target="_blank" rel="noopener">Dữ Liệu Kinh Tế</a> (NHNN, HNX, Vietcombank;
   CC BY 4.0) ·
   <a class="ext" href="https://stockbiz.vn/lai-suat" target="_blank" rel="noopener">Stockbiz</a> (FireAnt) ·

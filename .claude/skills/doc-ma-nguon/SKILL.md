@@ -40,7 +40,8 @@ File có trong danh sách mà bản đồ không nhắc là file mới: đọc n
 
 | Việc | Đọc |
 |---|---|
-| Bảng giá, tìm mã | `services/home.py` (`price_board`, `board_page`: Việt Nam), `services/tradingview.py` (thị trường khác, `_vn_moved`), `routes/api.py` (`screener`, `search`), `js/screener.js`, `js/common.js` |
+| Bảng giá Việt Nam (bảng điện) | `services/board.py`, `services/ssi.py`, `board_rows` trong `services/vps.py`, `routes/api.py` (`board*`), `js/board.js`, `js/board-core.js`, `css/board.css`, `tests/test_board.py` |
+| Bảng giá quốc tế, tìm mã | `services/home.py` (`price_board`, `board_page`: Việt Nam), `services/tradingview.py` (thị trường khác, `_vn_moved`), `routes/api.py` (`screener`, `search`), `js/screener.js`, `js/common.js` |
 | Biểu đồ nến, lịch sử giá | `services/history.py`, `routes/api.py` (`history`), `js/chart-cell.js` |
 | Khung 4 giờ, Tuần, Tháng | `js/chart-cell.js` (`GROUPED`, `setCandles`, `mergeBars`), `TA.group` và `TA.periodStart` trong `js/indicators/core.js` |
 | Thanh công cụ vẽ | `js/chart-drawings.js`, `#draw-bar` trong `symbol.html`, `.draw-*` trong `style.css`, `tests/js/drawings.test.js` |
@@ -59,6 +60,7 @@ File có trong danh sách mà bản đồ không nhắc là file mới: đọc n
 | Backtest dự phóng | `ichimoku_forecast/mo_phong_backtest.py`, `tests/test_mo_phong_backtest.py` |
 | Lỗi đã biết | cuối [references/luong-du-lieu.md](references/luong-du-lieu.md) |
 | RRG | `services/rrg.py`, `services/vps.py`, `routes/api.py` (`rrg`, `rrg_stream`), `js/rrg.js` |
+| Hàng hóa (trang `/hang-hoa`, mục Hàng hóa thanh bên phải) | `services/commodities.py`, `services/simplize.py`, `services/sjc.py`, `futures` và `recent_daily` trong `services/tradingview.py`, `routes/api.py` (`commodities`), `js/commodities.js`, `goodsHtml` trong `js/signal-panel.js`, `css/commodities.css`, `.cm-dot` trong `style.css`, `tests/test_commodities.py` |
 | Nhóm ngành | `services/groups.py`, `routes/api.py` (`groups_list`, `_attach_groups`), `js/groups.js`, `SECTOR_COLORS` trong `js/rrg.js` |
 | Bộ lọc | `services/filters.py`, `services/indicators.py`, `routes/api.py` (`filter_screen`), `js/filter.js`, `docs/ke-hoach-bo-loc-chi-bao.md` |
 | Nạp dữ liệu vào kho | `cli.py`, `services/collector.py`, `services/store.py`, `models.py` |

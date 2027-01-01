@@ -10,12 +10,13 @@ import random
 import string
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect as ws_connect
 
-from .cache import TTLCache
+from .cache import Refresher, TTLCache
 
 SCANNER_URL = "https://scanner.tradingview.com/{market}/scan"
 SEARCH_URL = "https://symbol-search.tradingview.com/symbol_search/"
@@ -76,9 +77,11 @@ DETAIL_FIELDS = {
     "Recommend.All": "recommend",
 }
 
-# Hợp đồng tương lai hàng hóa (trang Hàng hóa, services/commodities.py), thị trường "futures" của scanner.
+# Hàng hóa (trang Hàng hóa, services/commodities.py): hợp đồng tương lai, giá giao ngay CFD (TVC:GOLD, OANDA:XCUUSD) và tỷ
+# giá (FX_IDC:USDVND) trong MỘT lần gọi endpoint "global" (endpoint "futures" chỉ trả hợp đồng tương lai; đo 01/01/2027).
 # Đối chiếu dữ liệu thật ngày 25/12/2026: currency "USX" là cent Mỹ; update_mode "delayed_streaming_600" là trễ
-# 600 giây (MYX 900, TOCOM 1200); pricescale là 10^số chữ số thập phân (CBOT nông sản dùng phân số: 8).
+# 600 giây (MYX 900, TOCOM 1200), giá giao ngay và tỷ giá là "streaming" (không trễ); pricescale là 10^số chữ số thập
+# phân (CBOT nông sản dùng phân số: 8).
 FUTURES_FIELDS = {
     "name": "symbol",
     "description": "description",
@@ -89,6 +92,7 @@ FUTURES_FIELDS = {
     "open_interest": "open_interest",
     "Perf.W": "perf_w",
     "Perf.1M": "perf_1m",
+    "Perf.3M": "perf_3m",
     "price_52_week_high": "high_52w",
     "price_52_week_low": "low_52w",
     "currency": "currency",
@@ -148,6 +152,12 @@ WS_MAX_SIZE = 8 * 2 ** 20  # byte: một khung có thể chứa cả 10.000 nế
 # TVC:US10Y, TVC:DXY gần 24 giờ mỗi ngày (15 phút: ~70 nến/ngày, lùi được 6–7 tuần; 4 giờ: lùi ~2 năm); TVC:VN10Y,
 # TVC:VN02Y chỉ ~2 nến/ngày (ít giao dịch, chỉ có nến ở lúc có báo giá); ECONOMICS:* không có (series_error).
 INTRADAY_BARS = 3000
+# Chỉ tiêu vĩ mô ECONOMICS:* (phần Vĩ mô của trang Lãi suất, economics_histories). Mỗi tháng công bố một lần nên giữ lâu; hết
+# hạn thì trả bản cũ và nạp lại ngầm. Đo ngày 01/01/2027: 24 chỉ tiêu, mỗi mã 0,4–1,5 giây, lấy song song 5 mã thì lần đầu
+# mất khoảng 4–6 giây. Mã lỗi (TradingView bỏ chỉ tiêu) thì chừng ECONOMICS_RETRY giây sau mới thử lại.
+ECONOMICS_CACHE_TTL = 3600
+ECONOMICS_RETRY = 300
+ECONOMICS_WORKERS = 5
 INTRADAY_CACHE_TTL = 60  # giây: nến cuối do số realtime cập nhật ở trình duyệt, tải lại sau một phút là đủ mới
 DAY = 86400
 # Giờ của nến ngày TradingView là giờ MỞ phiên theo múi giờ của mã: TVC:VN10Y 21:00 hoặc 22:00 UTC hôm trước (17:00
@@ -185,7 +195,13 @@ class TradingViewClient:
         self.timeout = timeout
         self._cache = TTLCache(cache_ttl)
         self._futures_cache = TTLCache(min(cache_ttl, FUTURES_CACHE_TTL) if cache_ttl > 0 else 0)
-        self._history_cache = TTLCache(HISTORY_CACHE_TTL if cache_ttl > 0 else 0, max_entries=50)
+        # 120 mục: ~35 mã lãi suất, tỷ giá và đường so sánh vĩ mô; đầy thì TTLCache xóa hết, phải nạp lại từ đầu.
+        self._history_cache = TTLCache(HISTORY_CACHE_TTL if cache_ttl > 0 else 0, max_entries=120)
+        # Vĩ mô: {mã: (lúc nạp theo time.monotonic, nến hoặc None khi lỗi)}; ttl 0 = tắt cache (test), luôn nạp mới.
+        self._eco = {}
+        self._eco_ttl = ECONOMICS_CACHE_TTL if cache_ttl > 0 else 0
+        self._eco_lock = threading.Lock()
+        self._eco_refresher = Refresher("tradingview-economics")
         self._intraday_cache = TTLCache(INTRADAY_CACHE_TTL if cache_ttl > 0 else 0, max_entries=50)
         self._ws_connect = ws_connect  # test thay bằng kết nối giả
         self._session = requests.Session()
@@ -347,9 +363,65 @@ class TradingViewClient:
         cached = self._history_cache.get(ticker)
         if cached is not None:
             return cached
+        eco = self._eco_fresh(ticker)  # chỉ tiêu vĩ mô phần Vĩ mô vừa nạp: bấm vào dòng thì không phải lấy lại
+        if eco is not None:
+            return eco
         bars = _days(self._fetch_bars(ticker, "1D", HISTORY_BARS))
         self._history_cache.set(ticker, bars)
         return bars
+
+    def economics_histories(self, tickers):
+        """Nến của nhiều chỉ tiêu vĩ mô ('ECONOMICS:VNIRYY'...), như ``daily_history``: mỗi lần công bố một nến, time = ngày
+        cuối kỳ (00:00 UTC). Trả {mã: nến, hoặc None khi TradingView lỗi với mã đó}.
+
+        Giữ ECONOMICS_CACHE_TTL giây. Hết hạn thì trả bản cũ và nạp lại ngầm (Refresher); chỉ mã chưa từng nạp mới phải chờ,
+        lấy song song ECONOMICS_WORKERS mã một lúc."""
+        tickers = list(dict.fromkeys(tickers))
+        if self._eco_ttl <= 0:
+            return self._load_economics(tickers)
+        now = time.monotonic()
+        with self._eco_lock:
+            have = {t: self._eco.get(t) for t in tickers}
+        cold = [t for t, hit in have.items() if hit is None]
+        stale = [t for t, hit in have.items() if hit is not None and self._eco_expired(hit, now)]
+        if cold:
+            self._load_economics(cold)
+        if stale:
+            self._eco_refresher.run(tuple(stale), lambda: self._load_economics(stale))
+        with self._eco_lock:
+            return {t: (self._eco.get(t) or (0, None))[1] for t in tickers}
+
+    def _eco_expired(self, hit, now):
+        return now - hit[0] > (self._eco_ttl if hit[1] is not None else ECONOMICS_RETRY)
+
+    def _eco_fresh(self, ticker):
+        """Nến vĩ mô còn hạn trong cache của economics_histories, không có thì None."""
+        with self._eco_lock:
+            hit = self._eco.get(ticker)
+        return hit[1] if hit is not None and hit[1] is not None and not self._eco_expired(hit, time.monotonic()) else None
+
+    def _load_economics(self, tickers):
+        """Lấy song song nến các mã; mã lỗi thì ghi log, giữ bản cũ nếu có. Trả {mã: nến hoặc None}."""
+
+        def one(ticker):
+            try:
+                return ticker, _days(self._fetch_bars(ticker, "1D", HISTORY_BARS))
+            except TradingViewError as exc:
+                log.warning("Vĩ mô: không lấy được %s: %s", ticker, exc)
+                return ticker, None
+
+        with ThreadPoolExecutor(max_workers=max(1, min(ECONOMICS_WORKERS, len(tickers)))) as pool:
+            got = dict(pool.map(one, tickers))
+        if self._eco_ttl > 0:
+            stamp = time.monotonic()
+            with self._eco_lock:
+                for ticker, bars in got.items():
+                    old = self._eco.get(ticker)
+                    if bars is None and old is not None and old[1] is not None:
+                        self._eco[ticker] = (stamp - self._eco_ttl + ECONOMICS_RETRY, old[1])  # lỗi: giữ bản cũ, thử lại sau
+                    else:
+                        self._eco[ticker] = (stamp, bars)
+        return got
 
     def intraday_history(self, ticker, resolution):
         """Nến trong ngày qua websocket biểu đồ: resolution là số phút dạng chuỗi ('15', '60', '240').
@@ -410,9 +482,10 @@ class TradingViewClient:
             raise TradingViewError(f"Không gọi được TradingView: {exc}") from exc
 
     def futures(self, tickers):
-        """Giá hợp đồng tương lai, tickers dạng 'COMEX:SI1!' (hợp đồng gần nhất liên tục).
+        """Giá hàng hóa, tickers dạng 'COMEX:SI1!' (hợp đồng gần nhất liên tục), 'TVC:GOLD' (giá giao ngay CFD) hoặc
+        'FX_IDC:USDVND' (tỷ giá).
 
-        Dữ liệu miễn phí nên trễ theo sàn, xem trường update_mode. Mã TradingView không có thì không có dòng trả về.
+        Hợp đồng tương lai miễn phí nên trễ theo sàn, xem trường update_mode. Mã TradingView không có thì không có dòng trả về.
         """
         if not tickers:
             return []
@@ -420,9 +493,15 @@ class TradingViewClient:
         raw = self._futures_cache.get(key)
         if raw is None:
             payload = {"symbols": {"tickers": list(tickers)}, "columns": list(FUTURES_FIELDS)}
-            raw = self._request("POST", SCANNER_URL.format(market="futures"), json=payload)
+            raw = self._request("POST", SCANNER_URL.format(market="global"), json=payload)
             self._futures_cache.set(key, raw)
         return self._parse_rows(raw, FUTURES_FIELDS)
+
+    def recent_daily(self, ticker, bars):
+        """`bars` nến ngày gần nhất (đồ thị nhỏ của trang Hàng hóa), cùng dạng với ``daily_history``. Không giữ cache ở
+        đây: người gọi tự giữ (services/commodities.py), để vài chục mã hàng hóa không đẩy nến lãi suất ra khỏi
+        _history_cache."""
+        return _days(self._fetch_bars(ticker, "1D", bars))
 
     def symbol(self, ticker):
         """Chi tiết một mã dạng 'HOSE:VNM'. Trả None nếu không tìm thấy."""

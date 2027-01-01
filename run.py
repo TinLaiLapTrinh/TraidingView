@@ -5,7 +5,7 @@ import time
 from sqlalchemy import text
 
 from app import create_app, database_label, db
-from app.services import autoupdate, signals
+from app.services import autoupdate, rates, signals
 
 app = create_app()
 
@@ -33,6 +33,10 @@ def warm_up():
         ("tâm lý thị trường", lambda: app.extensions["market_mood"].warm()),
         ("RRG", lambda: app.extensions["rrg"].warm()),
         ("tin tức", lambda: app.extensions["news"].latest()),
+        # Phần Vĩ mô của trang Lãi suất: 24 chỉ tiêu TradingView, lần đầu ~6–7 giây (đo 01/01/2027).
+        ("vĩ mô", lambda: app.extensions["tradingview"].economics_histories(rates.MACRO_TICKERS)),
+        # Trang Hàng hóa: giá trong nước (Simplize) và nến ngày đồ thị nhỏ của ~40 mã TradingView.
+        ("hàng hóa", lambda: app.extensions["commodities"].warm()),
     )
     with app.app_context():
         for name, step in steps:

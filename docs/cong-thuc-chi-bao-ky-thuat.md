@@ -35,6 +35,7 @@ Ngoài 12 chỉ báo của tài liệu gốc, app có thêm:
 | 15 | [Psychological Line](#15-psychological-line-psy) (PSY) | 12; ngưỡng 75, 25 | Tâm lý hưng phấn hay bi quan |
 | 16 | [Ulcer Index](#16-ulcer-index-ui) (UI) | 10; ngưỡng 5 | Mức sụt giảm so với đỉnh gần nhất |
 | 17 | [Bạch tuộc](#17-bạch-tuộc) (Earth-2) | 15, 10, 27 | Thị trường đang thắt hay đang mở |
+| 18 | [115 chỉ báo thêm ngày 01/01/2027](#18-các-chỉ-báo-thêm-ngày-01012027) (Ichimoku 9 – 26 – 52, Stochastic, ADX, VWAP, OBV...) | | Trung bình, kênh giá, dao động, biến động, dòng tiền |
 | | [Ichimoku dự phóng](#phụ-lục-ichimoku-dự-phóng) | 9 – 17 – 26 – 26 – 26; 65 – 129 | Các đường và giá có thể đi tới đâu |
 | | [Chỉ báo chỉ dùng trong bộ lọc](#phụ-lục-chỉ-báo-chỉ-dùng-trong-bộ-lọc) (Stochastic, ADX, ATR, OBV, CMF) | | Bộ lọc nhiều điều kiện |
 
@@ -625,9 +626,153 @@ BUY2    = IF(VARA1 AND VARA5 < 24 AND O < MA(C,20), 30, 0)   ; cột +30 và -30
 
 ---
 
+## 18. Các chỉ báo thêm ngày 01/01/2027
+
+> Không có trong tài liệu gốc. Người dùng yêu cầu thêm nhiều chỉ báo như các trang biểu đồ khác. Dùng công thức thông dụng của từng chỉ báo; số trong ngoặc là tham số mặc định, chỉnh được ở ⚙. Chưa đo khả năng dự báo của chỉ báo nào ở đây trên cổ phiếu Việt Nam.
+
+Quy ước thêm: `σ` chia n; `LR(x, n)` = điểm cuối đường hồi quy n phiên; `SMMA` = `RMA`; `TP = (H + L + C) / 3`; `HL2 = (H + L) / 2`; `Δx = x[t] - x[t-1]`. EMA, RMA khởi đầu bằng SMA. Biên độ bằng 0 thì lấy mức giữa của thang đo. Ba chỉ báo **vẽ lại** khi có nến mới: Linear Regression Channel, ZigZag (đoạn cuối), Williams Fractals (chờ thêm 2 phiên).
+
+### Ichimoku (`ichimoku-goc.js`)
+
+Bộ số gốc **9 – 26 – 52**, mây vẽ tới 26 phiên, Chikou vẽ lùi 26 phiên. Công thức như [Ichimoku Trịnh Phát](#1-ichimoku-trịnh-phát) nhưng không có dao găm, không có dự phóng. TradingView dịch 25 phiên vì đếm cả phiên hiện tại; web dịch đúng 26.
+
+### Trung bình (`trung-binh.js`, vẽ trên nến)
+
+| Chỉ báo | Biểu thức |
+|---|---|
+| DEMA (20) | `2*E1 - E2`, E1 = EMA(C), E2 = EMA(E1) |
+| TEMA (20) | `3*E1 - 3*E2 + E3` |
+| Hull (20) | `WMA(2*WMA(C, n/2) - WMA(C, n), √n)` |
+| KAMA (10, 2, 30) | `K += (ER*(2/3 - 2/31) + 2/31)² * (C - K)`, `ER = abs(C - C[-n]) / SUM(abs(ΔC), n)`; bắt đầu bằng C |
+| ALMA (9; 0,85; 6) | Trọng số `exp(-(k - m)² / (2s²))`, `m = 0,85*(n-1)`, `s = n/6` |
+| VWMA (20) | `SUM(C*V, n) / SUM(V, n)` |
+| ZLEMA (20) | `EMA(2*C - C[-(n-1)/2], n)` |
+| LSMA (25) | `LR(C, n)` |
+| TRIMA (20) | `SMA(SMA(C, ⌈n/2⌉), ⌊n/2⌋ + 1)` |
+| Tillson T3 (5; 0,7) | `c1*E6 + c2*E5 + c3*E4 + c4*E3`, `c1 = -b³`, `c2 = 3b² + 3b³`, `c3 = -6b² - 3b - 3b³`, `c4 = 1 + 3b + b³ + 3b²` |
+| McGinley (14) | `M += (C - M) / (n * (C/M)⁴)`; bắt đầu bằng SMA |
+| VIDYA (14, 9) | `V += 2/(n+1) * abs(CMO(9))/100 * (C - V)` |
+| FRAMA (16) | `F += α*(C - F)`, `α = exp(-4,6*(D - 1))` kẹp 0,01–1, D = số chiều fractal của hai nửa cửa sổ |
+| MA Cross (SMA 20, 50) | Hai trung bình; chấm ở phiên đường nhanh cắt đường chậm |
+| MA Ribbon (20, 50, 100, 200) | Bốn trung bình |
+| GMMA | EMA 3, 5, 8, 10, 12, 15 và 30, 35, 40, 45, 50, 60 |
+
+### Kênh giá, dừng lỗ, mốc (`kenh-gia.js`, vẽ trên nến)
+
+Kỳ "Tự động": khung phút, giờ tính theo Ngày; khung Ngày theo Tháng; khung Tuần, Tháng theo Năm.
+
+| Chỉ báo | Biểu thức |
+|---|---|
+| VWAP (Tự động; 1) | Từ đầu kỳ: `Σ(TP*V) / ΣV`; dải (mặc định ẩn) ± hệ số × σ theo khối lượng |
+| Parabolic SAR (0,02; 0,02; 0,2) | `SAR += AF*(EP - SAR)`, không lấn biên độ 2 phiên trước; giá thủng SAR thì đảo chiều |
+| Keltner (20, 2, 10) | `EMA(C, 20) ± 2*ATR(10)` |
+| Donchian (20) | `HHV(H, n)`, `LLV(L, n)`, trung bình của hai đường |
+| MA Envelope (20, 10%) | `SMA(C, n) * (1 ± 10%)` |
+| STARC (6, 2, 15) | `SMA(C, 6) ± 2*ATR(15)` |
+| Acceleration Bands (20, 4) | `SMA(H*(1 + 4*(H-L)/(H+L)), n)`, `SMA(L*(1 - 4*(H-L)/(H+L)), n)` |
+| Linear Regression Channel (100, 2) | Đường hồi quy 100 phiên cuối ± 2 × độ lệch chuẩn phần dư |
+| Standard Error Bands (21, 2, 3) | `SMA(LR(C, n), 3) ± 2 * SMA(sai số chuẩn, 3)`, sai số chuẩn chia n − 2 |
+| Chandelier Exit (22, 3) | `HHV(H, n) - 3*ATR(n)` khi tăng, `LLV(L, n) + 3*ATR(n)` khi giảm; chỉ dời theo chiều có lợi |
+| ATR Trailing Stop (10, 3) | `C ∓ 3*ATR(10)`, chỉ dời theo chiều có lợi, đóng cửa vượt qua thì đổi bên |
+| Chande Kroll (10, 1, 9) | `HHV(HHV(H,10) - ATR(10), 9)`, `LLV(LLV(L,10) + ATR(10), 9)` |
+| Gann HiLo (3) | C > SMA(H,3) hôm qua: vẽ SMA(L,3); C < SMA(L,3) hôm qua: vẽ SMA(H,3) |
+| Alligator (13, 8, 5) | `SMMA(HL2)` dịch tới 8, 5, 3 phiên |
+| Fractals (2) | Đỉnh cao hơn hẳn, đáy thấp hơn hẳn n phiên mỗi bên |
+| ZigZag (5%) | Nối đỉnh, đáy khi giá đã quay ngược ít nhất 5% |
+| Pivot Points (Cổ điển) | `P = (H+L+C)/3` kỳ trước; `R1 = 2P-L`, `S1 = 2P-H`, `R2, S2 = P ± (H-L)`, `R3 = H+2(P-L)`, `S3 = L-2(H-P)`. Fibonacci: `P ± 0,382; 0,618; 1 × (H-L)`. Camarilla: `C ± 1,1(H-L)/12; /6; /4` |
+| Kỳ trước | H, L, C của kỳ liền trước |
+| 52 Week High / Low (250) | `HHV(H, n)`, `LLV(L, n)` |
+
+### Dao động (`dao-dong.js`, khung riêng)
+
+| Chỉ báo | Biểu thức |
+|---|---|
+| Stochastic (14, 3, 3) | `%K = SMA(K thô, 3)`, `%D = SMA(%K, 3)`, `K thô = 100*(C - LLV(L,n)) / (HHV(H,n) - LLV(L,n))` |
+| Stochastic RSI (14, 14, 3, 3) | Stochastic tính trên RSI |
+| KDJ (9, 3, 3) | `K += (RSV - K)/3`, `D += (K - D)/3`, bắt đầu từ 50; `J = 3K - 2D` |
+| Williams %R (14) | `K thô - 100` |
+| CCI (20) | `(TP - SMA(TP)) / (0,015 * độ lệch tuyệt đối trung bình)` |
+| ROC (9); Momentum (10) | `100*(C - C[-n])/C[-n]`; `C - C[-n]` |
+| AO (5, 34); AC (5) | `SMA(HL2, 5) - SMA(HL2, 34)`; `AO - SMA(AO, 5)` |
+| Ultimate (7, 14, 28) | `100*(4*A7 + 2*A14 + A28)/7`, `A = SUM(C - min(L, C[-1])) / SUM(TR)` |
+| ADX (14) | `RMA(DX, n)`, DX như [DMI](#6-dmi); DI+, DI− mặc định ẩn |
+| Aroon Oscillator (14) | `Aroon Up - Aroon Down` |
+| TRIX (15, 9) | `ROC(EMA(EMA(EMA(C))), 1)`, Signal = EMA |
+| TSI (25, 13, 13) | `100 * EMA(EMA(ΔC,25),13) / EMA(EMA(abs(ΔC),25),13)` |
+| SMI (10, 3, 3) | `200 * EMA²(C - (HH+LL)/2) / EMA²(HH - LL)` |
+| PPO (12, 26, 9) | `100*(EMA12 - EMA26)/EMA26` |
+| PMO (35, 20, 10) | `M2(10 * M1(ROC(1)))`, M làm mượt với α = 2/n |
+| DPO (21) | `C - SMA(C, n)[-(n/2 + 1)]` |
+| KST (9) | `1*SMA(ROC10,10) + 2*SMA(ROC15,10) + 3*SMA(ROC20,10) + 4*SMA(ROC30,15)` |
+| Coppock (10, 14, 11) | `WMA(ROC14 + ROC11, 10)` |
+| CMO (9) | `100 * SUM(ΔC) / SUM(abs(ΔC))` |
+| Fisher (9) | `x = 0,66*(vị trí HL2 - 0,5) + 0,67*x[-1]`; `F = 0,5*ln((1+x)/(1-x)) + 0,5*F[-1]` |
+| Connors RSI (3, 2, 100) | Trung bình của RSI(C,3), RSI(chuỗi tăng giảm,2), thứ hạng % của ROC(1) trong 100 phiên trước |
+| Laguerre RSI (0,7) | RSI trên bộ lọc Laguerre 4 bậc (Ehlers) |
+| RMI (14, 5) | RSI dùng `C - C[-5]` |
+| IMI (14) | `100 * SUM(C-O khi tăng) / SUM(abs(C-O))` |
+| DeMarker (14) | `SMA(max(ΔH,0)) / (SMA(max(ΔH,0)) + SMA(max(-ΔL,0)))` |
+| Balance of Power (14) | `SMA((C-O)/(H-L), n)` |
+| Elder Ray (13) | `H - EMA(C)`, `L - EMA(C)` |
+| Gator | Khoảng cách Hàm–Răng, Răng–Môi của Alligator tại chỗ vẽ |
+| Schaff (10, 23, 50; 0,5) | Stochastic làm mượt hai lần của `EMA23 - EMA50` |
+| WaveTrend (10, 21) | `EMA((TP - ESA)/(0,015*D), 21)`, `ESA = EMA(TP,10)`, `D = EMA(abs(TP-ESA),10)`; WT2 = SMA 4 |
+| QQE (14, 5; 4,236) | `R = EMA(RSI,5)`; đường bám cách R `4,236 * EMA(EMA(abs(ΔR),27),27)` |
+| Squeeze Momentum (20, 2; 1,5) | `LR(C - ((HH+LL)/2 + SMA)/2, n)`; nén khi `2σ < 1,5*SMA(TR)` |
+| Disparity (20) | `100*(C - SMA)/SMA` |
+| RCI (9) | `100 * (1 - 6*Σd² / (n(n²-1)))`, d = chênh giữa thứ tự ngày và thứ hạng giá |
+| Trend Intensity (60, 30) | `100 * Σ lệch dương / Σ abs(lệch)` của `C - SMA60` trong 30 phiên |
+| Qstick (14) | `SMA(C - O, n)` |
+| Chande Forecast (14) | `100*(C - LR(C,n))/C` |
+| Pretty Good (14) | `(C - SMA(C,n)) / EMA(TR,n)` |
+| Z-Score (20) | `(C - SMA)/σ` |
+
+### Biến động, so với thị trường (`bien-dong.js`, khung riêng)
+
+| Chỉ báo | Biểu thức |
+|---|---|
+| ATR, ATR % (14) | `RMA(TR, n)`; chia C × 100 |
+| Historical Volatility (20, 250) | `100 * σ(ln(C/C[-1]), n) * √250`; khung Tuần nên đổi 250 thành 52, Tháng thành 12 |
+| Standard Deviation (20) | `σ(C, n)` |
+| %B, BandWidth (20, 2) | `(C - dưới)/(trên - dưới)`; `100*(trên - dưới)/giữa` |
+| Chaikin Volatility (10, 10) | `ROC(EMA(H-L, 10), 10)` |
+| Relative Volatility Index (10, 14) | RSI dùng `σ(C,10)` thay cho mức đổi giá |
+| Inertia (20) | `LR(Relative Volatility Index, n)` |
+| Choppiness (14) | `100 * log10(SUM(TR)/(HH-LL)) / log10(n)` |
+| Mass Index (25, 9) | `SUM(EMA(H-L,9) / EMA(EMA(H-L,9),9), 25)` |
+| VHF (28) | `(HHV(C) - LLV(C)) / SUM(abs(ΔC))` |
+| Regression Slope (20); R² (14) | Độ dốc hồi quy theo % giá; hệ số xác định |
+| Drawdown (250) | `100*(C - HHV(H,n))/HHV(H,n)` |
+| Relative Strength, Mansfield (VNINDEX, 52) | `100*(RS/SMA(RS,n) - 1)`, `RS = C / C của VNINDEX` |
+| Beta (VNINDEX, 60) | `Cov(r, r_index) / Var(r_index)` |
+
+### Khối lượng, dòng tiền (`dong-tien.js`, khung riêng)
+
+`MFV = V * (2C - L - H)/(H - L)`.
+
+| Chỉ báo | Biểu thức |
+|---|---|
+| OBV (20); Net Volume | `Σ sign(ΔC)*V`; `sign(ΔC)*V` |
+| A/D; CMF (20); Chaikin Oscillator (3, 10) | `Σ MFV`; `SUM(MFV)/SUM(V)`; `EMA(A/D,3) - EMA(A/D,10)` |
+| Twiggs (21) | `RMA(MFV)/RMA(V)`, H và L tính cả giá đóng cửa hôm trước |
+| PVT | `Σ V*ΔC/C[-1]` |
+| Force Index (13) | `EMA(ΔC*V, n)` |
+| Ease of Movement (14) | `SMA(10000 * ΔHL2 * (H-L)/V, n)` |
+| Klinger (34, 55, 13) | `EMA34 - EMA55` của `V` mang dấu của ΔTP |
+| NVI, PVI (255) | Bắt đầu 1000; nhân `C/C[-1]` chỉ ở phiên V giảm (NVI), V tăng (PVI) |
+| PVO (12, 26, 9); Volume Oscillator (5, 10) | `100*(EMA nhanh - EMA chậm)/EMA chậm` của V |
+| VROC (14); RVOL (20) | `100*(V - V[-n])/V[-n]`; `V / SMA(V, n)` của n phiên **trước đó** |
+| Up / Down Volume (50) | `SUM(V phiên tăng)/SUM(V phiên giảm)` |
+| VZO (14) | `100*EMA(sign(ΔC)*V)/EMA(V)` |
+| Williams A/D | Cộng `C - min(L, C[-1])` khi tăng, `C - max(H, C[-1])` khi giảm |
+| BW MFI | `(H - L)/V`, tính cho một triệu cổ phiếu |
+| Weis Wave (2) | Cộng dồn V theo sóng; đổi sóng khi giá đi ngược 2 phiên liên tiếp |
+
+---
+
 ## Phụ lục: Chỉ báo chỉ dùng trong bộ lọc
 
-> Không có trên biểu đồ, chỉ có bản Python ở `app/services/indicators.py` (thêm ngày 25/12/2026 cho bộ lọc, xem [bo-loc-va-tin-hieu.md](bo-loc-va-tin-hieu.md)). Các chỉ báo khác của bộ lọc dùng đúng công thức các mục trên và đã đối chiếu với bản JavaScript (`tests/test_filters.py`).
+> Bản Python ở `app/services/indicators.py`; từ 01/01/2027 Stochastic, ADX, ATR, OBV, CMF cũng có trên biểu đồ ([mục 18](#18-các-chỉ-báo-thêm-ngày-01012027)) (thêm ngày 25/12/2026 cho bộ lọc, xem [bo-loc-va-tin-hieu.md](bo-loc-va-tin-hieu.md)). Các chỉ báo khác của bộ lọc dùng đúng công thức các mục trên và đã đối chiếu với bản JavaScript (`tests/test_filters.py`).
 
 | Chỉ báo | Tham số mặc định | Biểu thức |
 |---|---|---|
@@ -747,6 +892,7 @@ trên cùng bộ nến, `tests/test_filters.py`). Sửa công thức bên JavaSc
 
 | Phần | Công thức | Ghi chú |
 |------|-----------|---------|
+| Tenkan, Kijun, DG65, DG129: đường vẽ trên web (từ 01/01/2027) | Sau k nến: MID tính trên n − k nến đã có gần nhất, không thêm nến giả định; từ nến n hết nến cũ nên đi ngang tới hết tầm dự phóng. Bậc đổi dưới 0,1 ATR thì vẽ ngang tiếp; đường chỉ đi một chiều tới mức cuối tầm, không gãy lên rồi xuống | Người dùng chọn theo ảnh mẫu AmiBroker. Đi ngang rồi từng bậc. Cách mô phỏng ở dòng dưới vẫn dùng cho kịch bản giá và trang backtest. Senkou A dự phóng trên web là trung bình hai đường này. Số đo ở mục “Đã thử gì” |
 | Tenkan, Kijun: mô phỏng | Lấy 100 đoạn giá cũ dài H nến (cách nhau 2 nến) và bản lật ngược của chúng, tính bằng ATR, đặt vào giá hiện tại. Tính MID(n) trên từng đoạn rồi lấy **trung vị có trọng số** | Bản lật ngược để không nghiêng sẵn về phía nào. Dưới 30 đoạn thì dùng cách nới đỉnh/đáy |
 | Mây cản | Trọng số mỗi đoạn = e^(−0,2 × d), d = đoạn đó phải đi sâu vào mây phía trước bao nhiêu ATR | Mây dày: đường nghiêng ra xa mây (bật lại). Mây mỏng, khe mây: gần như không cản. Trong 10 nến lực đẩy rất nhẹ, xem số đo bên dưới. 0,2 là mức mạnh nhất mà sai số chưa tăng |
 | Nới đỉnh/đáy | `giá + [E(a) − E(b)] ÷ 2` | a, b = khoảng cách từ giá tới đỉnh cao nhất, đáy thấp nhất của n − h nến cũ còn trong cửa sổ. h ≥ n thì bằng giá hiện tại |
@@ -754,7 +900,8 @@ trên cùng bộ nến, `tests/test_filters.py`). Sửa công thức bên JavaSc
 | Phần đà | MID(n) tính trên giá theo đà − MID(n) tính trên giá đứng yên | Giá theo đà = giá đóng cửa + a × (0,9 + 0,9² + … + 0,9ʰ), a = độ dốc hồi quy 20 nến |
 | Senkou B, DG65, DG129 | Nới đỉnh/đáy + ½ phần đà | |
 | Senkou A | (Tenkan + Kijun) ÷ 2 | |
-| Mây dự phóng | 10 nến, nối sau 26 nến mây đã biết | Tới nến +36; chỉnh được trong cài đặt |
+| Vòng khoanh trên biểu đồ web | “khe mây”: giao điểm Senkou A và B; “mây cực mỏng”: chỗ hẹp nhất của đoạn dày dưới 0,25 ATR, đo khoảng cách ngắn nhất giữa hai mép theo mọi hướng (một nến ngang = 0,15 ATR) nên thấy cả đoạn mây dốc đứng; “mây mỏng”: eo mây, hẹp dưới 0,4 ATR và hai bên đều rộng hơn từ 1,3 lần | Chỉ mây đã biết của khung đang xem, 26 nến tới |
+| Mây dự phóng | Dài bằng số nến dự phóng đang chọn, nối sau 26 nến mây đã biết | Dự phóng 26 thì tới nến +52; chỉnh được trong cài đặt |
 
 Mọi đường vẽ đậm 10 nến đầu, từ nến 11 nhạt và mảnh hơn. Đậm ở đây là theo tầm 10 nến người dùng chọn, không phải theo độ tin cậy: rê chuột vào đường để xem đường đó đáng tin tới nến thứ mấy.
 
@@ -949,6 +1096,21 @@ Khả năng báo ra trong 10 nến so với thực tế, nến ngày (trong ngo�
 Mỗi cột là một nhóm 20 điểm % (0–20, 20–40…), số ghi là mức báo trung bình của nhóm. Phần lớn số lần câu trả lời là "khó xuyên qua", và nói vậy thì đúng khoảng 93–94%.
 
 #### Đã thử gì để Tenkan, Kijun chính xác hơn
+
+**Đường vẽ trên web từ 01/01/2027 (chỉ nến đã có) so với mô phỏng.** Bộ 9 – 17, 50 mã từ 2014, khung Ngày 3.009 mốc, khung Tháng 677 mốc. Mỗi ô: lệch trung bình (ATR) / tỉ lệ lệch không quá 1 ATR.
+
+| Đường, nến thứ | Nến đã có | Mô phỏng | Giữ nguyên mức hiện tại |
+|------|------|------|------|
+| Ngày, Tenkan 5 | 0,54 / 83% | 0,50 / 86% | 0,87 / 66% |
+| Ngày, Tenkan 8 | 0,91 / 65% | 0,89 / 66% | 1,26 / 47% |
+| Ngày, Kijun 10 | 0,83 / 70% | 0,77 / 74% | 1,28 / 48% |
+| Ngày, Kijun 16 | 1,36 / 47% | 1,35 / 47% | 1,89 / 34% |
+| Tháng, Tenkan 5 | 0,69 / 80% | 0,62 / 82% | 1,01 / 62% |
+| Tháng, Kijun 10 | 1,05 / 68% | 0,95 / 72% | 1,37 / 51% |
+
+Cách mới kém mô phỏng một chút (tối đa khoảng 0,1 ATR), giữ vì là cách đọc người dùng chọn theo ảnh mẫu.
+
+Hai dao găm cũng chuyển sang cách này cùng ngày (cách cũ nới đỉnh/đáy + ½ đà cho đường trôi chéo). Khung Ngày, 2.265 mốc, tỉ lệ lệch không quá 1 ATR, mới / cũ: DG65 nến 10: 82 / 85%, nến 26: 57 / 64%; DG129 nến 10: 86 / 88%, nến 26: 70 / 74%.
 
 Đo với bộ cũ 9 – 17: chọn cách trên dữ liệu trước 2023 (164.288 mốc, 99 mã), bảng dưới là kết quả từ 2023 (92.344 mốc). Lệch trung bình (ATR) ở nến thứ:
 

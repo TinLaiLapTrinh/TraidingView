@@ -128,6 +128,7 @@ def floor_row(r):
         "high": _f(r.get("high")), "low": _f(r.get("low")),
         "volume": _f(r.get("nmVolume")) or 0.0,  # cổ phiếu, khớp lệnh
         "match": _f(r.get("nmValue")) or 0.0, "deal": _f(r.get("ptValue")) or 0.0,
+        "all_volume": _f(r.get("accumulatedVol")), "all_value": _f(r.get("accumulatedVal")),  # khớp lệnh + thỏa thuận (trang Bảng giá)
         "up": int(r.get("advances") or 0) + ceil, "flat": int(r.get("noChange") or 0), "down": int(r.get("declines") or 0) + floor,
         "ceil": ceil if limits else None, "floor": floor if limits else None,
     }
@@ -247,6 +248,7 @@ def stock_rows(prices, info):
             "price": close * 1000, "ref": ref * 1000, "pct": (close / ref - 1) * 100,
             "tone": tone_of(close, ref, _f(r.get("ceilingPrice")), _f(r.get("floorPrice"))),
             "volume": _f(r.get("nmVolume")) or 0.0, "match": _f(r.get("nmValue")) or 0.0, "deal": _f(r.get("ptValue")) or 0.0,
+            "deal_volume": _f(r.get("ptVolume")) or 0.0,
             "open": _dong(r.get("open")), "high": _dong(r.get("high")), "low": _dong(r.get("low")),
             "ceiling": _dong(r.get("ceilingPrice")), "floor": _dong(r.get("floorPrice")),
         })
@@ -1042,6 +1044,20 @@ class HomeService:
             return {"session": session, "stocks": stocks, "foreign": foreign}
 
         return self._keep(("stocks", session), self._ttl(STOCKS_TTL), build)
+
+    def listing_info(self):
+        """{mã: (nhóm ngành, tên, vốn hóa)} trong kho, giữ 10 phút: cột Ngành, Vốn hóa của bảng điện (services/board.py)."""
+        return self._info()
+
+    def listing_shares(self):
+        """{mã: số cổ phiếu lưu hành} trong kho, giữ 10 phút: bảng điện nhân với giá đang chạy ra vốn hóa, vì vốn hóa trong kho là của
+        lần nạp trước. Mã chuyển sàn có hai dòng, lấy dòng đang bật."""
+        def build():
+            return {code: shares for code, shares in db.session.execute(
+                select(Symbol.symbol, Fundamental.shares_outstanding).join(Fundamental, Fundamental.ticker == Symbol.ticker)
+                .where(Fundamental.shares_outstanding > 0).order_by(Symbol.active))}
+
+        return self._keep("shares", 600, build)
 
     def session_stocks(self):
         """(phiên ISO, danh sách cổ phiếu của phiên đang hiện, như stock_rows) cho tâm lý thị trường và dòng tiền (market_mood.py).

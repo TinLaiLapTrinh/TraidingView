@@ -1,0 +1,333 @@
+/* Trang Hàng hóa (/hang-hoa, commodities.js). Ô đồ thị nhỏ theo kiểu Biểu đồ nhỏ của trang Nhóm ngành (.gp-tile trong
+ * style.css), thêm chấm độ mới của giá và cổ phiếu liên quan. .cm-top, .cm-status nằm ở style.css (dùng chung với Lãi suất).
+ * Chấm độ mới (.cm-dot) nằm ở style.css vì mục Hàng hóa của thanh bên phải trang biểu đồ cũng dùng.
+ * Màu không đứng một mình: ô đỏ luôn có chữ, mọi chấm có chữ cho trình đọc màn hình và title. */
+
+/* ---------- Thanh đầu trang ---------- */
+.cm-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--frame);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.cm-bar h1 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.cm-bar .seg-chips {
+  flex-wrap: wrap;
+}
+
+.cm-bar .seg-chips .chip {
+  white-space: nowrap;
+}
+
+.cm-bar .cm-status {
+  max-width: 100%;
+}
+
+.cm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cm-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: help;
+}
+
+/* ---------- Thế giới ↔ Việt Nam ---------- */
+.cm-compare {
+  margin-bottom: 12px;
+}
+
+.cm-compare h2,
+.cm-sec h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.cm-compare h2 small,
+.cm-sec h2 small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.cm-table {
+  overflow-x: auto;
+  background: var(--panel);
+  border: 1px solid var(--frame);
+  border-radius: 8px;
+}
+
+.cm-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-table th,
+.cm-table td {
+  padding: 5px 10px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cm-table thead th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.cm-table th:first-child {
+  text-align: left;
+}
+
+.cm-table tbody tr {
+  border-top: 1px solid var(--border);
+}
+
+.cm-table tbody tr:hover {
+  background: var(--panel-2);
+}
+
+.cm-table small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.cm-table td .cm-dot {
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+/* ---------- Các ngành, ô đồ thị nhỏ ---------- */
+.cm-sec {
+  margin-bottom: 14px;
+}
+
+.cm-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 10px;
+}
+
+.cm-tile {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 12px 8px;
+  background: var(--panel);
+  border: 1px solid var(--frame);
+  border-radius: 8px;
+}
+
+.cm-tile:hover {
+  border-color: var(--frame-hover);
+}
+
+/* Nhãn đỏ dài ("Không khớp lệnh phiên gần nhất") không vừa cạnh tên thì xuống dòng, không cắt mất tên mặt hàng */
+.cm-tile header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 7px;
+  min-width: 0;
+  cursor: help;
+}
+
+.cm-tile h3 {
+  flex: 0 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-flag {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--cm-late);
+  border-radius: 9px;
+  color: var(--cm-late);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.cm-val {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-val b {
+  font-size: 18px;
+}
+
+.cm-val small {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.cm-val span {
+  font-size: 13px;
+}
+
+.cm-tile svg {
+  display: block;
+  width: 100%;
+  height: 46px;
+}
+
+.cm-line {
+  fill: none;
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.cm-area {
+  opacity: .14;
+}
+
+.cm-ref {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+  stroke-opacity: .6;
+  vector-effect: non-scaling-stroke;
+}
+
+.cm-svg.up .cm-line {
+  stroke: var(--up);
+}
+
+.cm-svg.up .cm-area {
+  fill: var(--up);
+}
+
+.cm-svg.down .cm-line {
+  stroke: var(--down);
+}
+
+.cm-svg.down .cm-area {
+  fill: var(--down);
+}
+
+.cm-svg.flat .cm-line {
+  stroke: var(--muted);
+}
+
+.cm-svg.flat .cm-area {
+  fill: var(--muted);
+}
+
+.cm-nospark {
+  display: grid;
+  place-items: center;
+  height: 46px;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.cm-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 16px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-foot b {
+  font-weight: 600;
+}
+
+/* Cổ phiếu liên quan: ▲ bên bán (giá tăng có lợi cho doanh thu), ▼ bên mua (giá tăng là chi phí tăng); số nhỏ: % phiên này */
+.cm-rel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-top: 2px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+}
+
+.cm-side {
+  color: var(--muted);
+  font-size: 10px;
+  cursor: help;
+}
+
+.cm-side:not(:first-child) {
+  margin-left: 4px;
+}
+
+.cm-rel a {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.cm-rel a.up {
+  color: var(--up);
+}
+
+.cm-rel a.down {
+  color: var(--down);
+}
+
+.cm-rel a small {
+  margin-left: 2px;
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.cm-rel a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .cm-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+
+  .cm-val {
+    flex-wrap: wrap;
+  }
+
+  .cm-legend {
+    font-size: 11px;
+  }
+}

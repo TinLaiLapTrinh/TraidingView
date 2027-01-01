@@ -16,14 +16,15 @@
     <button type="button" class="chip" data-view="stock">Cổ phiếu</button>
   </div>
   <div class="seg-chips" id="rrg-period" role="group" aria-label="Chu kỳ">
-    <button type="button" class="chip" data-period="1D" title="12 nến giờ, khoảng 2,5 phiên">1 ngày</button>
-    <button type="button" class="chip" data-period="1W" title="5 phiên">1 tuần</button>
-    <button type="button" class="chip" data-period="1M" title="22 phiên">1 tháng</button>
+    <button type="button" class="chip" data-period="1P" title="1 phiên: một buổi (sáng 9:00–11:30 hoặc chiều), 5 nến 30 phút">1 phiên</button>
+    <button type="button" class="chip" data-period="1D" title="1 ngày: 5 nến giờ, chỉ tính giờ giao dịch">1D</button>
+    <button type="button" class="chip" data-period="1W" title="1 tuần: 5 phiên">1 tuần</button>
+    <button type="button" class="chip" data-period="1M" title="1 tháng: 22 phiên">1 tháng</button>
   </div>
-  <label class="rrg-tailbox" title="Độ dài đuôi: mỗi chấm là một giờ giao dịch, 5 chấm là một phiên">
+  <label class="rrg-tailbox" title="Độ dài đuôi, gõ số giờ giao dịch (5 giờ là một phiên)">
     <span>Đuôi</span>
-    <input type="range" id="rrg-tail" min="1" max="20" step="1" value="5">
-    <output for="rrg-tail" id="rrg-tail-out">5 giờ</output>
+    <input type="text" id="rrg-tail" inputmode="decimal" autocomplete="off" spellcheck="false" value="5" aria-label="Độ dài đuôi, số giờ">
+    <span class="unit">giờ</span>
   </label>
   <div class="rrg-bench" id="rrg-bench" aria-live="polite"></div>
   <span class="rt-badge rrg-status" id="rrg-status" aria-live="polite"></span>
@@ -79,8 +80,8 @@
       <button type="button" class="rrg-link" id="rrg-all">Tất cả</button>
       <button type="button" class="rrg-link" id="rrg-none">Bỏ chọn</button>
     </div>
-    <label class="rrg-leader-toggle" id="rrg-leaders-only" hidden><input type="checkbox"> Chỉ hiện leader của ngành</label>
-    <div class="rrg-strong-note" id="rrg-strong" hidden></div>
+    <label class="rrg-leader-toggle" id="rrg-leaders-only" hidden
+           title="Leader (màu tím): mã ở góc Dẫn dắt, vượt cả chỉ số ngành, đủ thanh khoản và có dòng tiền xác nhận. Không phải khuyến nghị mua."><input type="checkbox"> Chỉ hiện leader ngành</label>
     <div class="rrg-side-cols muted" aria-hidden="true"><span>Tích để hiện</span><span id="rrg-side-unit" title="Tiền ròng bình quân mỗi phiên trong chu kỳ">Ròng, tỷ/phiên</span></div>
     <ul class="rrg-list" id="rrg-list" aria-label="Lọc nhóm ngành, xếp theo điểm dòng tiền"></ul>
   </aside>

@@ -519,7 +519,7 @@ def test_home_is_the_front_page_and_price_board_moves(app):
     front = c.get("/").get_data(as_text=True)
     assert 'id="hm-map"' in front and active_tab(front) == "Tổng quan"
     board = c.get("/bang-gia").get_data(as_text=True)
-    assert 'id="grid"' in board and active_tab(board) == "Bảng giá"
+    assert 'id="bd-table"' in board and active_tab(board) == "Bảng giá"
     assert 'href="/bang-gia" title="Về bảng giá"' in c.get("/symbol/HOSE:VIC").get_data(as_text=True)
 
 

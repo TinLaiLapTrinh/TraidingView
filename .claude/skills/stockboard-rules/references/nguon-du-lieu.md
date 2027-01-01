@@ -4,12 +4,15 @@
 
 | Nguồn | File | Dùng cho | Đặc điểm |
 |---|---|---|---|
-| TradingView scanner | `tradingview.py` | Bảng giá quốc tế (Việt Nam chỉ khi VNDirect lỗi: bộ quét thiếu gần 300 mã), chi tiết mã (mã vừa đổi sàn tra qua sàn cũ, `_vn_moved`), tìm kiếm, cơ bản; giá hàng hóa (thị trường `futures`, trang Hàng hóa) | Không chính thức, chậm khoảng 15 phút, có quốc tế; hợp đồng tương lai trễ 10–20 phút tùy sàn (`update_mode`) |
-| VNDirect finfo | `history.py` | Bảng giá Việt Nam (`stock_prices` cả ba sàn, qua `home.price_board`), nến ngày cổ phiếu/ETF, danh sách mã, chỉ số cơ bản; khối ngoại, tự doanh, giá trị giao dịch (`stock_prices`: `nmValue`, `ptValue` là đồng), cổ tức, sở hữu cho thanh thông tin | Không chính thức; có cả giá gốc và giá điều chỉnh; không có chỉ số |
+| TradingView scanner | `tradingview.py` | Bảng giá quốc tế (Việt Nam chỉ khi VNDirect lỗi: bộ quét thiếu gần 300 mã), chi tiết mã (mã vừa đổi sàn tra qua sàn cũ, `_vn_moved`), tìm kiếm, cơ bản; giá hàng hóa (`futures()` hỏi thị trường `global`, trang Hàng hóa) | Không chính thức, chậm khoảng 15 phút, có quốc tế; CFD giao ngay (TVC:, OANDA:) và FX_IDC realtime, khối lượng 0; hợp đồng tương lai trễ 10–30 phút tùy sàn (`update_mode`); websocket biểu đồ báo symbol_error cho mọi mã SHFE |
+| Simplize | `simplize.py` | Giá hàng hóa trong nước cho trang Hàng hóa: cá tra, tôm, heo hơi, thép D10, xăng dầu, vàng | Không chính thức, không khóa; giá theo ngày (heo hơi theo tuần), điểm lúc 00:00 UTC; phần lớn là nghìn đồng, nhân trong `SCALE` |
+| SJC | `sjc.py` | Giá vàng miếng SJC niêm yết | Trang công khai của SJC; giờ niêm yết là giờ Việt Nam, đổi ra unix ms |
+| VNDirect finfo | `history.py` | Giá phiên cả thị trường (`stock_prices`, trang chủ, tab Thỏa thuận của Bảng giá, `/api/screener`), nến ngày cổ phiếu/ETF, danh sách mã, chỉ số cơ bản; khối ngoại, tự doanh, giá trị giao dịch (`stock_prices`: `nmValue`, `ptValue` là đồng), cổ tức, sở hữu cho thanh thông tin | Không chính thức; có cả giá gốc và giá điều chỉnh; không có chỉ số |
 | VNDirect dchart | `history.py` | Nến phút; nến giờ và nến ngày của chỉ số khi DNSE lỗi | Không chính thức; chỉ có giá điều chỉnh; đôi lúc chậm 10–25 giây; giá thấp của chỉ số khác DNSE |
 | DNSE | `dnse.py` | Giá khớp lệnh, nến đang chạy, nến giây, lệnh khớp có chiều (sổ lệnh, mức giá) | Chính thức, cần khóa; tối đa 100 đăng ký mỗi kết nối |
 | DNSE chart-api | `dnse.py` (`DnseChartClient`) | Nến 1 giờ; nến ngày của chỉ số (giá cao, thấp giống AmiBroker của người dùng, chọn ngày 24/12/2026) | Công khai, không cần khóa, không chính thức; VN30 khung ngày chỉ có từ 05/2020 |
-| VPS | `vps.py` | Giá toàn thị trường cho RRG; sổ lệnh 3 bước giá | API nội bộ, chặn theo IP |
+| VPS | `vps.py` | Giá toàn thị trường cho RRG; sổ lệnh 3 bước giá; phái sinh, trái phiếu đại chúng của Bảng giá và dự phòng khi SSI lỗi | API nội bộ, chặn theo IP |
+| SSI iBoard | `ssi.py` | Bảng giá Việt Nam: HOSE, UPCOM, rổ chỉ số, ETF, chứng quyền, lô lẻ HOSE | API nội bộ, cả sàn một lần gọi; không có phái sinh, trái phiếu, thỏa thuận; HTTP 403/429 thì nghỉ 10 phút |
 
 Phân ngành ICB của VNDirect được gọi từ `groups.py`, qua `HistoryClient`.
 
@@ -30,6 +33,9 @@ Docstring đầu `dnse.py` và `vps.py` mô tả đầy đủ giao thức, đã 
 | VPS | giá cổ phiếu / chỉ số | nghìn đồng / điểm | 1000 / 1 |
 | VPS ảnh chụp | `lot`, KL trong `g1`-`g6`, `fBVol`, `fSVolume`, `fRoom` | lô 10 cổ phiếu | 10 |
 | VPS ảnh chụp | `fBValue`, `fSValue` | nghìn đồng | 1000 |
+| VPS ảnh chụp, phái sinh | giá / khối lượng | điểm / hợp đồng | 1 / 1 |
+| VPS ảnh chụp, trái phiếu | giá / khối lượng | nghìn đồng / **từng trái phiếu** | 1000 / 1 |
+| SSI | giá / khối lượng / giá trị | đồng / cổ phiếu / đồng | 1 |
 | VNDirect foreigns, proprietary_trading | KL / giá trị | cổ phiếu / đồng | 1 |
 | TradingView | giá mã Việt Nam | đồng | 1 |
 

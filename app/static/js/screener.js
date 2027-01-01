@@ -1,4 +1,5 @@
-/* Trang bảng giá: chọn thị trường, lọc, sắp xếp, phân trang, tự làm mới */
+/* Trang Bảng giá, phần thị trường nước ngoài (?market=america...): chọn thị trường, lọc, sắp xếp, phân trang, tự làm mới.
+   Thị trường Việt Nam là bảng điện, ở js/board.js từ 01/01/2027. */
 
 (function () {
   const PAGE_SIZE = 25;
@@ -39,16 +40,12 @@
   // Mã đang có trên bảng: ticker -> dòng của bảng (để biết đơn vị tiền khi giá realtime về).
   const shown = new Map();
 
-  // Màu một mức giá bất kỳ (cao, thấp) theo trần, sàn, tham chiếu của mã, như bảng điện.
-  const toneOf = (v, r) => (isNum(v) && isNum(r.ref) ? Realtime.colorClass({ price: v, ceiling: r.ceiling, floor: r.floor, change: v - r.ref }) : "");
-
   function renderRows(items) {
-    $("grid").classList.toggle("vn-board", state.market === "vietnam" && items.some((r) => isNum(r.ref)));
     shown.clear();
     items.forEach((r) => shown.set(r.ticker, r));
     Realtime.watch(items.map((r) => r.ticker), "page", REALTIME_DELAY);
     if (!items.length) {
-      rowsEl.innerHTML = `<tr><td class="empty" colspan="15">Không có dữ liệu</td></tr>`;
+      rowsEl.innerHTML = `<tr><td class="empty" colspan="9">Không có dữ liệu</td></tr>`;
       return;
     }
     rowsEl.innerHTML = items
@@ -57,16 +54,13 @@
         const r = Realtime.overlay(row);
         const live = !!Realtime.get(r.ticker);
         const cls = Realtime.colorClass(r); // thị trường khác không có trần, sàn thì thành tăng / giảm
-        const vn = (v, c = "", f = "") => `<td class="num vn ${c}"${f && ` data-f="${f}"`}>${fmt.price(v, r.currency)}</td>`;
         return `<tr data-ticker="${esc(r.ticker)}">
           <td class="star-col">${Watchlist.star(r.ticker)}</td>
           <td><a class="sym sym-link" href="${symbolUrl(r.ticker)}" target="_blank" rel="noopener" title="Mở biểu đồ ${esc(r.symbol)} ở tab mới">${esc(r.symbol)}</a><div class="desc">${esc(r.description)}</div></td>
-          ${vn(r.ref, "flat")}${vn(r.ceiling, "ceil")}${vn(r.floor, "floor")}
-          <td class="num ${live || isNum(r.ref) ? cls : ""}" data-f="price" data-price="${isNum(r.price) ? r.price : ""}">${fmt.price(r.price, r.currency)}</td>
+          <td class="num ${live ? cls : ""}" data-f="price" data-price="${isNum(r.price) ? r.price : ""}">${fmt.price(r.price, r.currency)}</td>
           <td class="num ${cls}" data-f="pct">${fmt.pct(r.change_pct)}</td>
           <td class="num ${cls}" data-f="chg">${fmt.signed(r.change, r.currency)}</td>
           <td class="num" data-f="vol">${fmt.compact(r.volume)}</td>
-          <td class="num vn">${fmt.compact(r.value)}</td>${vn(r.high, toneOf(r.high, r))}${vn(r.low, toneOf(r.low, r))}
           <td class="num">${fmt.compact(r.market_cap)}</td>
           <td>${esc(r.exchange)}</td>
           <td class="muted board-group">${esc(r.group || r.sector || "—")}</td>
@@ -106,14 +100,8 @@
     $("next").disabled = state.page >= pages;
   }
 
-  /* Dòng trạng thái ghi nguồn: thị trường Việt Nam lấy VNDirect (đủ mã cả ba sàn, kèm phiên), VNDirect lỗi thì server lùi về
-     TradingView và ghi lý do ở `fallback`; `stale` là VNDirect lỗi giữa chừng, bảng đang giữ giá lần lấy trước. */
   function statusText(data) {
-    const parts = ["Cập nhật lúc " + new Date().toLocaleTimeString("vi-VN")];
-    if (data.source) parts.push(data.session ? `${data.source}, phiên ${data.session.split("-").reverse().join("/")}` : data.source);
-    if (data.stale) parts.push(`${data.source} đang lỗi, giá lần lấy trước`);
-    if (data.fallback) parts.push(data.fallback);
-    return parts.join(" · ");
+    return ["Cập nhật lúc " + new Date().toLocaleTimeString("vi-VN"), data.source].filter(Boolean).join(" · ");
   }
 
   async function load() {
@@ -163,7 +151,11 @@
     reload(false);
   }
 
-  marketEl.addEventListener("change", () => { state.market = marketEl.value; reload(true); });
+  marketEl.addEventListener("change", () => {
+    if (marketEl.value === "vietnam") return void (location.href = "/bang-gia?market=vietnam"); // bảng điện là giao diện khác
+    state.market = marketEl.value;
+    reload(true);
+  });
 
   filterEl.addEventListener("input", debounce(() => { state.q = filterEl.value.trim(); reload(true); }, 300));
 

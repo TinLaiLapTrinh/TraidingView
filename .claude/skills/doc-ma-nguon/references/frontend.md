@@ -6,7 +6,7 @@
 
 | URL | Template | JS | API |
 |---|---|---|---|
-| `/` | `index.html` | `screener.js` | `/api/markets`, `/api/screener`, `/api/stream` |
+| `/bang-gia` | `index.html` | `board-core.js`, `board.js` (Việt Nam); `screener.js` (`?market=america`...) | `/api/board*`, `/api/stream`; `/api/markets`, `/api/screener` |
 | `/nhom-nganh` | `groups.html` | `groups.js` (hai tab: Phân nhóm, Biểu đồ nhỏ) | `/api/groups/board`, `/api/groups/charts` |
 | `/filter` | `filter.html` | `filter.js` | `/api/filter/catalog`, `/api/filter/run`, `/api/filters/saved` |
 | `/rrg` | `rrg.html` | `rrg.js` | `/api/rrg/stream`, `/api/rrg` (dự phòng) |
@@ -18,7 +18,7 @@
 
 Client mở trang chưa được cấp thì thấy `forbidden.html` (403, kế thừa `base.html`).
 
-`base.html`: thanh trên, ô tìm mã, danh mục bên trái (macro `nav_item`: biểu tượng SVG + tên; luôn là cột biểu tượng, rê chuột vào một biểu tượng thì tên nổi cạnh cột; nút tròn nhỏ `#nav-toggle` trên mép phải cột (thẻ ngay sau `<nav>`) mở, thu cột kèm tên, không mở khi rê chuột, `initSideNav` trong `common.js`; không còn nút ba gạch trên thanh trên), nạp `common.js` và `realtime.js` cho mọi trang. Khi bật đăng nhập: mục menu chỉ hiện nếu `nav_allowed(endpoint)`; `.side-nav-account` ở đáy thanh có mục Quản trị (admin; số tài khoản chờ duyệt `#admin-badge` từ `pending_users`, `admin.js` cập nhật khi duyệt), tên + vai trò (`.nav-user`), nút `#nav-logout`; `<script id="sb-boot">` (JSON: user, quyền, bản cài đặt khi cần) và `settings-sync.js` nạp trong `<head>` trước script theme, để cài đặt của tài khoản có trước khi trang đọc localStorage; `signal-core.js`, `signal-watch.js` chỉ nạp khi được dùng trang Tín hiệu.
+`base.html`: thanh trên, ô tìm mã, danh mục bên trái (macro `nav_item`: biểu tượng SVG + tên; luôn là cột biểu tượng, rê chuột vào một biểu tượng thì tên nổi cạnh cột; nút tròn nhỏ `#nav-toggle` trên mép phải cột (thẻ ngay sau `<nav>`) mở, thu cột kèm tên, không mở khi rê chuột; nút `#nav-hide` bên dưới ẩn hẳn cột ở mọi trang (lớp `nav-off` trên `<html>`, `--rail-w: 0px`, nhớ ở `stockboard.nav`), `initSideNav` trong `common.js`; không còn nút ba gạch trên thanh trên), nạp `common.js` và `realtime.js` cho mọi trang. Khi bật đăng nhập: mục menu chỉ hiện nếu `nav_allowed(endpoint)`; `.side-nav-account` ở đáy thanh có mục Quản trị (admin; số tài khoản chờ duyệt `#admin-badge` từ `pending_users`, `admin.js` cập nhật khi duyệt), tên + vai trò (`.nav-user`), nút `#nav-logout`; `<script id="sb-boot">` (JSON: user, quyền, bản cài đặt khi cần) và `settings-sync.js` nạp trong `<head>` trước script theme, để cài đặt của tài khoản có trước khi trang đọc localStorage; `signal-core.js`, `signal-watch.js` chỉ nạp khi được dùng trang Tín hiệu.
 `_skeleton.html`: macro khung xương lúc tải (`rows`, `line_rows`, `cards`, `news`) đặt sẵn trong bảng, lưới, danh sách; JS của trang thay cả vùng bằng số thật như cũ, không cần sửa JS.
 
 ## File dùng chung
@@ -33,12 +33,13 @@ Client mở trang chưa được cấp thì thấy `forbidden.html` (403, kế t
 
 ## Từng trang
 
-- `screener.js`: trạng thái bảng nằm trên URL; thị trường Việt Nam có thêm cột bảng điện `.vn` (TC, trần, sàn, GT khớp, cao, thấp), ẩn trên điện thoại; `shown` nhớ các dòng đang hiện để `applyQuote` đè giá realtime lên.
+- `board.js` (phần thuần ở `board-core.js`): bảng điện Việt Nam từ 01/01/2027. Trang cao đúng bằng màn hình, không chân trang: `fit` đo chữ dài nhất mỗi cột rồi `BoardCore.fitColumns` chọn cỡ chữ 13 → 11, vẫn chật thì bỏ cột theo `DROP` (tắt được trong ⚙); `layout` hiện khối Top (`/api/board/top`) khi bảng ngắn. `COLUMNS` khai báo cột; chỉ vẽ dòng đang thấy, giữ `<tr>` theo mã nên chỉ ô đổi số bị sửa và nháy; bảng đang xem, sắp xếp, lọc nằm trên URL; ghim, cột ẩn, đơn vị giá ở localStorage `stockboard.board.*`. Nút `+` / `−` ở cột % đưa mã tăng / giảm nhiều nhất lên đầu, mã ghim luôn trên cùng. Lệnh khớp DNSE chỉ đè khi tổng khối lượng không nhỏ hơn số của bảng (`withQuote`).
+- `screener.js`: bảng thị trường nước ngoài, trạng thái nằm trên URL.
 - `symbol.js`: đầu trang và bảng thông số; `mountChart` nhúng widget TradingView cho sàn nước ngoài; nghe `symbolchange` để sang mã mới.
 - `filter.js`: gọi API một lần rồi vẽ bảng; tự có `esc`/`fmt` riêng.
 - Trang chủ (`home.html`, `home.js`, `css/home.css`): `window.HomeBlocks` là số liệu các khối đã tải. Bố cục (29/12/2026): dải số gộp bảng theo sàn (VN-Index, VN30 kèm ô vuông Basis VN30F1M − VN30 xanh/đỏ, UPCoM, toàn thị trường; mỗi ô có thanh tăng/giảm, khớp, thỏa thuận, ngoại), đồ thị trong ngày + đồ thị Thanh khoản (`liquidity`: khối lượng cộng dồn phiên này, phiên trước, TB 5 phiên; triệu CP), bản đồ cả khổ (cỡ ô: vốn hóa, giá trị khớp, khối ngoại, tự doanh từ `board.flows`; số ròng HOSE ở đầu bản đồ; các nhóm ngành cách nhau 3 px), tâm lý 4 đồng hồ một hàng, Nhóm ngành dạng cột (`barScale`, đổi thước đo giá / tỷ trọng / dòng tiền / khối ngoại) cạnh mã ảnh hưởng và Danh sách nhanh, dòng tiền + Lịch sự kiện, Nặng đến đâu (cột khối ngoại, tự doanh ròng 10 phiên: xanh lên, đỏ xuống, `netBars`), thế giới cuối trang (3 ô bảng riêng + dải tiền tệ, hàng hóa). Bảng `.hm-table` kẻ dọc giữa các cột và tô xen kẽ hàng. Mỗi khối có chấm `.hm-dot[data-src=<khối>]`: xanh lá số mới (nhấp nháy trong phiên), vàng nguồn lỗi, đỏ mất kết nối (`setDot`, `window.HomeStatus`, `window.HomeDot`); Lịch sự kiện không có chấm. Trong phiên hỏi lại 10–15 giây (story, market 10; board, chart 15; depth 60). `block(..., {lazy})` chỉ tải khi cuộn gần (thế giới); bảng Theo dõi và Hàng hóa người dùng bỏ khỏi trang chủ 29/12/2026; `window.HomeReveal` hiện dần lần đầu. Nút xuất ảnh nằm ở block `topbar_actions` của `base.html`. Nhận định và mốc phiên tới chỉ có trong ảnh.
   - `home-mood.js`: `MoodCore` (hàm thuần: `dial` đồng hồ nửa vòng 0–100, `moved` điểm đổi so với phiên trước, `spanOf`, `zoneOf`, `COLORS`) và phần trang: 4 đồng hồ kim chỉ `score` của từng chỉ số (28/12/2026 thay thanh nhiệt; PSY, Ulcer ở chú thích khi rê chuột, bỏ thành phần tham khảo; `swing` quay kim từ chỗ cũ; hình dạng nằm hết trong `dial`, màu cung, vạch phiên trước ở `--dial-*` của `home.css`, toàn màu đặc), biểu đồ dòng tiền (Lightweight Charts); `/api/home/mood`, `/api/home/flow`; khung lưu ở `stockboard.moodFrame`.
-  - `home-report.js`: nút "Xuất ảnh bản tin" → ảnh "BẢN TIN VNINDEX TRONG NGÀY dd/mm/yyyy" (chỉ thị trường cơ sở, Basis là mục phụ, số trong phiên). `collect` hỏi lại `/api/home/story|market|board|depth|liquidity` cùng lúc, hỏi lại tối đa `SYNC_TRIES` lần khi giờ bảng theo sàn và giờ khối board lệch nhau; thêm mood, nến 5 phút VN-Index trong ngày, lịch, `/api/news`. `ReportCore.analyze` (hàm thuần) ra brief: `heading`, `title`, `kpis`, `day`, `impact` (bướm + thác `flow`), `sectors` (`rows`: mọi ngành từ 1% giá trị khớp, kèm số mã tăng/giảm; `rise`, `fall`, `max`), `flow` (nguyên khối `liquidity` của server, lệch phiên thì bỏ), `foreign` (`flows` 10 phiên ghép ngày bằng `alignFlows`), `basis`, `mood` (`gauges`: điểm ngắn hạn 4 chỉ số), `news`, `next` (`levels`: tối đa 3 kháng cự, 3 hỗ trợ có căn cứ MA, đỉnh đáy), `end` {`verdict`, `highlights`, `actions`}. Mọi số chung là toàn thị trường (`market.total`). Quy tắc nhất quán: một thời điểm cho cả ảnh (nến cắt theo giờ ô VN-Index, điểm cuối đồ thị là giá ô số), điểm tác động 2 số lẻ và số thứ hai suy từ số đã làm tròn, Basis lệch phút với bảng chỉ số thì ghi giờ nến; không suy ra tiền rút khỏi ngành từ tỷ trọng. `buildHtml` dựng 1080 px, mục 01–09 (người dùng chốt 29/12/2026: Diễn biến, Thanh khoản và dòng tiền, Độ rộng và các chỉ số, Tác động, Nhóm ngành, Khối ngoại và tự doanh, Tâm lý 4 đồng hồ một hàng bằng `MoodCore.dial`, Tin, Mốc) + Phụ (Basis chỉ con số) + Kết luận 3 phần, vẽ `dayChart`, `donut`, `paceChart`, `impactSvg`, `waterfall`, `netBars`; bản đồ nhiệt theo mã người dùng bỏ 28/12/2026, chỉ còn trên trang; ra PNG ngay trong trình duyệt (iframe → SVG foreignObject → canvas). Logo KIS góc phải, phông nhúng data URL; ảnh không ghi nguồn (`brief.source` vẫn giữ). Test: `tests/js/home-report.test.js` (dữ liệu `home-report.fixture.js`).
+  - `home-report.js`: ô "Xuất ảnh bản tin ▾" trên thanh StockBoard (`#hm-export`, danh sách `#hm-export-menu`, 01/01/2027): **Ngắn** = một ảnh 4:5 1080×1350 (`buildShort`: câu dẫn, 4 ô số, đồ thị trong phiên, 5 mã tác động mỗi bên + cộng dồn, 5 mã khối ngoại mỗi bên, 2 mốc mỗi bên, nhận định + 2 dòng hành động; trình duyệt đo một lượt rồi co giãn chiều cao đồ thị `SHORT_DAY_MIN`–`SHORT_DAY_MAX` cho vừa khung), **Dài** = bản đủ chia hai ảnh ở mục Khối ngoại (`buildPages`, `LONG_SPLIT`; số mục liên tục, ảnh 2 không lặp câu dẫn và 4 ô số; file `_1`, `_2`); `buildHtml` vẫn là bản đủ một ảnh. Ảnh "BẢN TIN VNINDEX TRONG NGÀY dd/mm/yyyy" (chỉ thị trường cơ sở, Basis là mục phụ, số trong phiên). `collect` hỏi lại `/api/home/story|market|board|depth|liquidity` cùng lúc, hỏi lại tối đa `SYNC_TRIES` lần khi giờ bảng theo sàn và giờ khối board lệch nhau; thêm mood, nến 5 phút VN-Index trong ngày, lịch, `/api/news`. `ReportCore.analyze` (hàm thuần) ra brief: `heading`, `title`, `kpis`, `day`, `impact` (bướm + thác `flow`), `sectors` (`rows`: mọi ngành từ 1% giá trị khớp, kèm số mã tăng/giảm; `rise`, `fall`, `max`), `flow` (nguyên khối `liquidity` của server, lệch phiên thì bỏ), `foreign` (`flows` 10 phiên ghép ngày bằng `alignFlows`), `basis`, `mood` (`gauges`: điểm ngắn hạn 4 chỉ số), `news`, `next` (`levels`: tối đa 3 kháng cự, 3 hỗ trợ có căn cứ MA, đỉnh đáy), `end` {`verdict`, `highlights`, `actions`}. Mọi số chung là toàn thị trường (`market.total`). Quy tắc nhất quán: một thời điểm cho cả ảnh (nến cắt theo giờ ô VN-Index, điểm cuối đồ thị là giá ô số), điểm tác động 2 số lẻ và số thứ hai suy từ số đã làm tròn, Basis lệch phút với bảng chỉ số thì ghi giờ nến; không suy ra tiền rút khỏi ngành từ tỷ trọng. `buildHtml` dựng 1080 px, mục 01–09 (người dùng chốt 29/12/2026: Diễn biến, Thanh khoản và dòng tiền, Độ rộng và các chỉ số, Tác động, Nhóm ngành, Khối ngoại và tự doanh, Tâm lý 4 đồng hồ một hàng bằng `MoodCore.dial`, Tin, Mốc) + Phụ (Basis chỉ con số) + Kết luận 3 phần, vẽ `dayChart`, `donut`, `paceChart`, `impactSvg`, `waterfall`, `netBars`; bản đồ nhiệt theo mã người dùng bỏ 28/12/2026, chỉ còn trên trang; ra PNG ngay trong trình duyệt (iframe → SVG foreignObject → canvas). Logo KIS góc phải, phông nhúng data URL; ảnh không ghi nguồn (`brief.source` vẫn giữ). Test: `tests/js/home-report.test.js` (dữ liệu `home-report.fixture.js`).
 - `finance-panel.js` (`css/finance.css`): tab Tài chính trong mục Thông tin của `stock-panel.js` (`/api/panel/financials`); nút "Báo cáo DN" ở đầu mục tải `/api/report/company/<ticker>`.
 
 ### `history-chart.js`
@@ -124,6 +125,7 @@ Danh sách nhóm `#study-groups` (trong nút thả xuống `#group-drop`, dấu 
 
 ### `chart-background.js`, `signal-panel.js`
 
+- `chart-display.js`: ⚙ Hiển thị cạnh nút bảng màu (trục, kiểu và màu nến, lưới, con trỏ, chú thích, nét chỉ báo), khóa `stockboard.chartDisplay`. Thêm mục = thêm một dòng trong `TABS`; `chart-cell.js`, `chart-indicators.js` đọc `ChartDisplay.now()` và nghe sự kiện `chartdisplay`. Kiểu thanh, đường, vùng là series thêm trên series nến trong suốt. Hàm thuần có test trong `tests/js/display.test.js`.
 - `chart-background.js`: nút bảng màu trên thanh công cụ; ghi đè `Theme.chart` rồi bắn `themechange`. Hàm thuần `readable`, `paint`, `clean` có test trong `tests/js/drawings.test.js`.
 - `signal-panel.js`: mục Tín hiệu (`/api/signals`, `/api/filter/symbol/<ticker>`) và Hàng hóa (`/api/commodities`) của thanh bên phải; `stock-panel.js` chỉ dựng khung `#sp-extra`.
 
@@ -146,7 +148,7 @@ Thanh công cụ vẽ bên trái biểu đồ. Nút nằm trong `symbol.html` (`
 5. Vẽ SVG: `drawChart`, `setPts`, `arrowPath`, `tween`, `placeLabels`; bảng: `drawTable`.
 6. Chuột, bàn phím: `hitTest`, `highlight`, `showTip`, `activate`.
 
-Server luôn trả đuôi dài tối đa (`TAIL_MAX`); thanh kéo chỉ vẽ lại. Chu kỳ trên giao diện: `1D` = giờ/5, `1W` = ngày/5, `1M` = ngày/22.
+Server luôn trả đuôi dài tối đa (`TAIL_MAX`); ô gõ độ dài đuôi (số giờ giao dịch) chỉ vẽ lại. Chu kỳ trên giao diện: `1P` (nút "1 phiên") = 30 phút/5, `1D` = giờ/5, `1W` ("1 tuần") = ngày/5, `1M` ("1 tháng") = ngày/22.
 
 ## Chỉ báo (`indicators/`)
 
@@ -154,7 +156,7 @@ Server luôn trả đuôi dài tối đa (`TAIL_MAX`); thanh kéo chỉ vẽ l�
 
 - Khung thời gian: `periodStart`, `group` (nến ngày → tuần/tháng, nến phút/giờ → 4 giờ).
 - Trung bình, cửa sổ: `sma`, `ema`, `rma`, `wma`, `swma4`, `sum`, `highest`, `lowest`, `midpoint`.
-- Khác: `trueRange`, `rsi`.
+- Khác: `trueRange`, `atr`, `rsi`, `stdev`, `percentIn`, `fit` (hồi quy), `ref`, `zip` (ghép chuỗi, trống thì null), `window` (cửa sổ, chịu được null).
 
 Cột "Vẽ ở" là chỗ mặc định; người dùng đổi được cho mọi chỉ báo.
 
@@ -162,7 +164,7 @@ Cột "Vẽ ở" là chỗ mặc định; người dùng đổi được cho m�
 |---|---|---|---|
 | `volume.js` | Khối lượng | pane riêng | mặc định, ghim dưới cùng, không xóa được; MA 20 hiện sẵn, số luôn hiện trên chú thích (`pinValues`) |
 | `ichimoku.js` | (đã nhập vào `ichimoku-forecast`, `mergedInto`) | không tự vẽ | phần tính chung; 9-17-26-26-26, DG 65/129; mẫu cho `offset` và mây |
-| `ichimoku-forecast.js` | Ichimoku Trịnh Phát (chỉ báo Ichimoku duy nhất, kèm phần dự phóng bật ở nút Dự phóng) | trên giá | dùng lại `ichimoku.js` nên phải nạp sau nó; gọi `bollinger.js` lúc tính; mẫu cho kiểu vẽ `draw`; xem bên dưới |
+| `ichimoku-forecast.js` | Ichimoku Trịnh Phát (kèm phần dự phóng bật ở nút Dự phóng) | trên giá | dùng lại `ichimoku.js` nên phải nạp sau nó; gọi `bollinger.js` lúc tính; mẫu cho kiểu vẽ `draw`; xem bên dưới |
 | `ma.js` | SMA, EMA, WMA, RMA | trên giá | mẫu đơn giản nhất |
 | `rsi.js` | RSI | pane riêng | |
 | `macd.js` | MACD | pane riêng | mẫu nhiều đường + histogram |
@@ -174,6 +176,9 @@ Cột "Vẽ ở" là chỗ mặc định; người dùng đổi được cho m�
 | `vpvr.js` | VPVR | trên giá | chỉ tính nến đang hiện (`scope: "visible"`) |
 | `correlation.js` | Correlation | pane riêng | cần dữ liệu mã khác (`needs`, `ctx.closes`) |
 | `fibonacci.js` | Fibonacci | trên giá | tự tìm sóng A, B, C |
+| `ichimoku-goc.js` | Ichimoku (bộ số gốc 9 – 26 – 52, người dùng yêu cầu 01/01/2027) | trên giá | dùng lại `ichimoku.js`; không dao găm, không dự phóng |
+| `trung-binh.js`, `kenh-gia.js` | 16 loại trung bình; 19 kênh, dừng lỗ, mốc giá | trên giá | mỗi file nhiều chỉ báo; `kenh-gia.js` có kỳ Ngày, Tuần, Tháng, Năm (VWAP, Pivot) |
+| `dao-dong.js`, `bien-dong.js`, `dong-tien.js` | 41 dao động; 17 biến động, so với VNINDEX; 21 khối lượng, dòng tiền | pane riêng | gọi `dmi.js`, `aroon.js`, `bollinger.js` lúc tính |
 
 Quyền nhóm chỉ báo (khi bật đăng nhập): `groups.js` có `blocked(id)` (client chưa được cấp `ind.<id>`) và `lockedItem(key)` (mục gốc chỉ thuộc nhóm bị khóa). `list()` bỏ nhóm và mục bị khóa; `chart-indicators.js` không dựng lại chúng từ bản lưu (chỉ báo `lent` người dùng tự thêm vẫn giữ). Chỉ chặn trên giao diện: chỉ báo thêm lẻ từ ô tìm chỉ báo không bị chặn. `offDef(id)`, `offForecast()`: admin tắt hiển thị riêng một chỉ báo (`show.<id>`) hay cả dự phóng (`show.forecast`); chỉ báo bị tắt mất khỏi ƒx, nhóm, biểu đồ đã lưu, nhưng `addSaved` giữ nó ở `parked`, `rest` để bật lại là có như cũ.
 

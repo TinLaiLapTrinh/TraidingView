@@ -72,6 +72,11 @@ Một file `style.css`, chia phần bằng chú thích `/* ---------- Tên -----
 2. Tạo `static/js/indicators/<id>.js`. Mẫu đơn giản: `ma.js` (vẽ trên giá), `rsi.js` (pane riêng). Có mây và dịch phiên: `ichimoku.js`. Có hình vẽ tự do: `ichimoku-forecast.js`. Danh sách trường đầy đủ ở đầu `core.js`.
 3. Thêm thẻ `<script>` vào `templates/symbol.html`, sau `core.js`, trước `chart-indicators.js`.
 4. Thêm tên file vào mảng `ALL` trong `tests/js/indicators.test.js` rồi viết test, có ít nhất một giá trị tính tay.
+5. Thêm mục `show.<id>` trong `services/permissions.py`.
+
+Chỉ báo nhỏ cùng họ thì thêm vào file họ sẵn có (`trung-binh.js`, `kenh-gia.js`, `dao-dong.js`, `bien-dong.js`, `dong-tien.js`, mảng `FAMILIES` của test), khỏi tạo file mới. Id chỉ gồm chữ thường và gạch nối (test quyền đọc theo mẫu đó).
+
+Hộp ƒx và bảng ⚙ (người dùng chốt 01/01/2027): hộp ƒx không hiện câu giải thích, dòng nền xen kẽ có kẻ mờ; `desc` chỉ hiện khi rê chuột. Bảng ⚙ có tiêu đề, tab Thông số (trái: tên mục, phải: màu và ô nhập; đường trùng khóa với tham số thì chung dòng) và tab Chức năng (ẩn hiện, vị trí).
 
 Không cần sửa `history-chart.js`. Chỉ sửa `defaults` ở đó nếu muốn chỉ báo hiện sẵn cho người dùng mới.
 

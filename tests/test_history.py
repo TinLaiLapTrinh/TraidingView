@@ -210,3 +210,15 @@ def test_futures_keep_index_points_and_contract_counts():
     assert flow == {"code": "41I1H1000", "date": "2026-12-25", "buy_volume": 4241, "sell_volume": 3063, "net_volume": 1178,
                     "net_value": 1.972e11}
     assert asked == [("derivative_prices", "type:FU~date:gte:2026-11-10"), ("foreigns", "type:FU~tradingDate:gte:2026-11-10")]
+
+
+def test_foreign_by_floor_uses_the_whole_floor_when_the_stock_row_is_empty(monkeypatch):
+    """HOSE 31/12/2026: dòng cổ phiếu mua bán đều 0, dòng VNINDEX có đủ. Phiên đủ số thì vẫn lấy dòng cổ phiếu."""
+    def row(code, floor, day, buy, sell):
+        return {"code": code, "floor": floor, "tradingDate": day, "buyVal": buy, "sellVal": sell, "netVal": buy - sell}
+
+    client = HistoryClient()
+    monkeypatch.setattr(client, "_get_json", lambda url, params: {"data": [
+        row("STOCK_HOSE", "HOSE", "2026-12-31", 0.0, 0.0), row("VNINDEX", "HOSE", "2026-12-31", 1307.0, 992.0),
+        row("VNINDEX", "HOSE", "2026-12-30", 1365.0, 1128.0), row("STOCK_HOSE", "HOSE", "2026-12-30", 1359.0, 1124.0)]})
+    assert client.foreign_by_floor() == {("HOSE", "2026-12-31"): 315.0, ("HOSE", "2026-12-30"): 235.0}

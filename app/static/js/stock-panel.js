@@ -1,7 +1,7 @@
 /* Thanh thông tin bên phải trang biểu đồ (người dùng duyệt 24/12/2026): thanh dọc ở mép phải, bấm một nút thì mở bảng,
  * bấm lại thì đóng.
- *   Thông tin  Tổng quan (giao dịch hôm nay, kỹ thuật, khối ngoại, tự doanh, định giá, sở hữu) · Sổ lệnh · Mức giá ·
- *              Liên quan (chưa làm). Bảng Thông số cũ ở thanh công cụ đã gộp vào đây (người dùng yêu cầu 24/12/2026): giá và
+ *   Thông tin  Tổng quan (giao dịch hôm nay, kỹ thuật, khối ngoại, tự doanh, định giá, sở hữu) · Sổ lệnh · Mức giá.
+ *              Tab Liên quan bỏ ngày 01/01/2027 (người dùng yêu cầu). Bảng Thông số cũ ở thanh công cụ đã gộp vào đây (người dùng yêu cầu 24/12/2026): giá và
  *              chỉ số kỹ thuật vào Tổng quan, dòng nguồn nến xuống cuối Tổng quan. Tab Dự phóng bỏ ngày 25/12/2026 (người dùng yêu cầu).
  *              Chỉ số (VN30, VNMidcap, NGANH:BDS_TM...) chỉ có Tổng quan: không có sổ lệnh, khối ngoại, định giá.
  *              Số liệu đi theo giá realtime (người dùng yêu cầu 25/12/2026): vốn hóa, P/E, P/B, tỷ suất cổ tức tính lại theo giá đang
@@ -43,7 +43,6 @@
     ["finance", "Tài chính"], // BCTC 5 quý, điểm 5 trục, lưới lọc (js/finance-panel.js, người dùng yêu cầu 27/12/2026)
     ["book", "Sổ lệnh"],
     ["levels", "Mức giá"],
-    ["related", "Liên quan"],
   ];
   const INDEX_SUBS = new Set(["overview"]); // chỉ số: không có sổ lệnh, lệnh khớp, tin của doanh nghiệp
   // Độ rộng bảng, kéo ở mép trái (người dùng yêu cầu 25/12/2026). Hẹp hơn mức đủ chỗ thì nội dung co lại: tên dòng, tên tab cắt
@@ -379,8 +378,7 @@
     else if (sub === "overview") paint(view, kind === "index" ? indexOverview() : stockOverview());
     else if (sub === "book") paint(view, bookParts());
     else if (sub === "levels") paint(view, [levelsHtml()]);
-    else if (sub === "finance") paint(view, financeParts());
-    else paint(view, [`<div class="sp-pad">${note("Tin tức, công bố thông tin của doanh nghiệp: mục Tin tức ở thanh bên phải. Sự kiện liên quan đang được phát triển.")}</div>`]);
+    else paint(view, financeParts());
   }
 
   /* ---------- Tài chính (js/finance-panel.js tải và dựng; vẽ lại khi có số hoặc đổi Quý/Năm) ---------- */

@@ -2819,6 +2819,16 @@ INDICATORS = {
               "market_mood": {"period": "ulcer", "threshold": "level"}},
     "bachtuoc": {"bachtuoc": {"inner": "inner", "outer": "outer", "trend": "trend"}},
     "smc": {"pa_structure": {}, "pa_sweep": {}, "smc_zone": {}},
+    # Chỉ báo biểu đồ thêm 01/01/2027 mà bộ lọc đã có tiêu chí cùng công thức; các chỉ báo thêm khác chưa lọc được.
+    "stochastic": {"stoch_cross": {"period": "period", "smooth": "smooth"}, "stoch_range": {"period": "period", "smooth": "smooth"}},
+    "adx": {"adx_trend": _P, "adx_move": _P, "di_cross": _P},
+    "atr-percent": {"atr_pct": _P},
+    "obv": {"obv_trend": {"ma": "period"}},
+    "cmf": {"cmf": _P},
+    "donchian": {"near_high": {"period": "n"}, "breakout_high": {"period": "n"}},
+    "year-range": {"near_high": {"period": "n"}, "breakout_high": {"period": "n"}},
+    "roc": {"change_n": {"period": "n"}},
+    "rel-strength": {"rs_index": {}, "rs_rank": {}},
     "fibonacci": {"fib_level": {"lookback": "lookback"}, "fib_zone": {"lookback": "lookback"}},
 }
 

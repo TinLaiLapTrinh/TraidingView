@@ -9,7 +9,7 @@
  * thứ hạng); cổ phiếu mang màu ngành của nó. Màu luôn đi kèm tên (nhãn trên biểu đồ, danh sách lọc bên
  * phải, tooltip, bảng) vì nhiều ngành cùng lúc thì có cặp màu gần nhau.
  *
- * Server luôn trả đuôi dài nhất (TAIL_MAX điểm): thanh kéo độ dài đuôi và độ dày nét chỉ vẽ lại, không
+ * Server luôn trả đuôi dài nhất (TAIL_MAX điểm): ô gõ độ dài đuôi (số giờ) và độ dày nét chỉ vẽ lại, không
  * mở lại luồng. Lọc nhóm ngành ở chế độ "Nhóm ngành" cũng chỉ vẽ lại; ở chế độ "Cổ phiếu" thì hỏi server
  * cổ phiếu của các ngành đã chọn.
  *
@@ -25,7 +25,6 @@
   const rowsEl = document.getElementById("rrg-rows");
   const viewChips = document.getElementById("rrg-view");
   const tailIn = document.getElementById("rrg-tail");
-  const tailOut = document.getElementById("rrg-tail-out");
   const widthBox = document.getElementById("rrg-width");
   const periodBox = document.getElementById("rrg-period");
   const qIn = document.getElementById("rrg-q");
@@ -33,7 +32,6 @@
   const pinEl = document.getElementById("rrg-pin");
   const bubblesIn = document.getElementById("rrg-bubbles");
   const weightIns = [...document.querySelectorAll('input[name="rrg-weight"]')];
-  const strongEl = document.getElementById("rrg-strong");
   const leadersOnlyEl = document.getElementById("rrg-leaders-only");
   const statusEl = document.getElementById("rrg-status");
   const benchEl = document.getElementById("rrg-bench");
@@ -45,19 +43,23 @@
   const RETRY = 15000; // ms — luồng bị server từ chối (400/503): thử mở lại sau
   const TWEEN = 700; // ms — thời gian điểm trượt sang vị trí mới
   const HIT = 24; // px — bán kính vùng bắt chuột quanh mỗi điểm
-  const TAIL_MAX = 20; // số điểm server trả cho mỗi đuôi; thanh kéo chọn 1..TAIL_MAX
+  const TAIL_MAX = 20; // số điểm server trả cho mỗi đuôi; ô gõ số giờ được kẹp trong 1..TAIL_MAX điểm
+  const TAIL_HOURS = 5; // độ dài đuôi mặc định, giờ giao dịch (= một phiên)
   const PICK_DELAY = 350; // ms — chế độ Cổ phiếu: chờ người dùng tích xong rồi mới hỏi server
   // Chế độ Cổ phiếu: tối đa chừng này mã vốn hóa lớn nhất mỗi ngành (mức cao nhất server nhận). Người dùng muốn thấy đủ các mã
   // đầu ngành (23/12/2026); ngành lớn nhất có khoảng 40 mã đạt ngưỡng vốn hóa của RRG. Từ 4 ngành trở lên server tự bớt.
   const STOCK_LIMIT = 40;
   const QUAD = { leading: "Dẫn dắt", weakening: "Suy yếu", lagging: "Tụt hậu", improving: "Cải thiện" };
   const QUAD_ORDER = ["leading", "improving", "weakening", "lagging"];
-  // Chu kỳ = độ dài cửa sổ chuẩn hóa RS-Ratio/RS-Momentum, kèm khung nến tương ứng.
+  // Chu kỳ = độ dài cửa sổ chuẩn hóa RS-Ratio/RS-Momentum, kèm khung nến tương ứng. Mặc định 1D (người dùng chọn 01/01/2027).
   const PERIODS = {
-    "1D": { tf: "H", window: 12 }, // 1 ngày: nến giờ, cửa sổ 12 giờ (~2,5 phiên) để bớt nhạy theo từng giờ
+    "1P": { tf: "30", window: 5 }, // 1 phiên = một buổi (sáng 9:00–11:30 hoặc chiều): 5 nến 30 phút, mỗi chấm trên đuôi là 30 phút
+    // 1 ngày = 5 nến giờ, chỉ giờ giao dịch (người dùng chốt 01/01/2027; trước đó 12 nến để bớt nhạy)
+    "1D": { tf: "H", window: 5 },
     "1W": { tf: "D", window: 5 }, // 1 tuần = 5 phiên
     "1M": { tf: "D", window: 22 }, // 1 tháng = 22 phiên
   };
+  const DEFAULT_PERIOD = "1D";
   const STRONG_COLOR = "#c43cf5"; // tím (gần màu giá trần bảng giá) cho cổ phiếu leader của từng ngành
 
   // Màu cố định cho từng nhóm ngành (khóa ngành của server). 8 màu đầu là bảng màu phân loại chuẩn
@@ -156,12 +158,12 @@
     const q = new URLSearchParams(location.search);
     const pick = (v, allowed, dflt) => (allowed.includes(v) ? v : dflt);
     const sectors = [...new Set((q.get("sector") || "").split(",").map((s) => s.trim()).filter(Boolean))];
-    const tail = parseInt(q.get("tail"), 10);
+    const tail = parseHours(q.get("tail"));
     return {
       view: sectors.length ? "stock" : "sector",
       sectors, // các ngành xem cổ phiếu (chế độ Cổ phiếu)
-      period: pick(q.get("period"), Object.keys(PERIODS), "1W"),
-      tail: tail >= 1 && tail <= TAIL_MAX ? tail : 5,
+      period: pick(q.get("period"), Object.keys(PERIODS), DEFAULT_PERIOD),
+      tail: tail || TAIL_HOURS, // giờ giao dịch; số chấm vẽ ra do tailPoints() kẹp
       pin: (q.get("focus") || "").trim() || null, // ngành hoặc mã đang ghim sáng
     };
   }
@@ -169,19 +171,28 @@
   function writeUrl(push) {
     const q = new URLSearchParams();
     if (state.view === "stock" && state.sectors.length) q.set("sector", state.sectors.join(","));
-    if (state.period !== "1W") q.set("period", state.period);
-    if (state.tail !== 5) q.set("tail", state.tail);
+    if (state.period !== DEFAULT_PERIOD) q.set("period", state.period);
+    if (state.tail !== TAIL_HOURS) q.set("tail", state.tail);
     if (state.pin) q.set("focus", state.pin);
     const url = location.pathname + (q.toString() ? "?" + q : "");
     history[push ? "pushState" : "replaceState"](null, "", url);
   }
 
-  // Chu kỳ theo ngày và theo giờ đều có một điểm mỗi giờ giao dịch (5 điểm = 1 phiên).
-  const tailText = () => `${state.tail} giờ` + (state.tail % 5 === 0 ? ` (${state.tail / 5} phiên)` : "");
+  // Độ dài đuôi người dùng gõ tay, tính bằng giờ giao dịch (giờ nghỉ trưa, ngoài phiên không tính). Chu kỳ 1 phiên một chấm
+  // mỗi 30 phút, các chu kỳ khác một chấm mỗi giờ; số giờ làm tròn theo chấm và kẹp trong 1..TAIL_MAX chấm.
+  const perHour = () => (PERIODS[state.period].tf === "30" ? 2 : 1);
+  const tailPoints = () => Math.min(TAIL_MAX, Math.max(1, Math.round(state.tail * perHour())));
+  const tailHours = () => tailPoints() / perHour(); // số giờ thật sự vẽ ra
+  function parseHours(text) { // nhận cả "2,5" lẫn "2.5"; sai hoặc ≤ 0 thì null
+    const v = Number(String(text == null ? "" : text).trim().replace(",", "."));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  }
 
   function syncControls() {
-    tailIn.value = state.tail;
-    tailOut.textContent = tailText();
+    if (document.activeElement !== tailIn) tailIn.value = fmt.num(tailHours(), 1);
+    tailIn.parentElement.title = perHour() === 2
+      ? `Độ dài đuôi, gõ số giờ giao dịch (ví dụ 2,5). Mỗi chấm là 30 phút, tối đa ${TAIL_MAX / 2} giờ`
+      : `Độ dài đuôi, gõ số giờ giao dịch (5 giờ là một phiên). Mỗi chấm là một giờ, tối đa ${TAIL_MAX} giờ`;
     periodBox.querySelectorAll("[data-period]").forEach((b) => {
       const on = b.dataset.period === state.period;
       b.classList.toggle("active", on);
@@ -272,39 +283,9 @@
     listEl.querySelectorAll("input[type=checkbox]").forEach((box) => {
       box.checked = isPicked(box.value);
     });
-    // Leader của từng ngành đang chọn (chỉ xét mã của chính ngành đó) + công tắc "Chỉ hiện leader".
-    const leaders = stock && data && data.group === "stock" ? data.leaders || {} : {};
-    const picked = state.sectors.filter((k) => k in leaders);
-    strongEl.hidden = !picked.length;
+    // Công tắc "Chỉ hiện leader ngành" (chế độ Cổ phiếu). Danh sách leader, trụ ngành xem trên biểu đồ, tooltip và bảng
+    // (người dùng bỏ ô liệt kê 01/01/2027).
     leadersOnlyEl.hidden = !stock;
-    if (picked.length) {
-      const sw = span("rrg-color", "");
-      sw.style.background = STRONG_COLOR;
-      const nameOf = (k) => {
-        const it = (data.items || []).find((x) => x.sector === k);
-        return (it && it.sector_name) || k;
-      };
-      // Kèm tỉ trọng trong chỉ số ngành: leader vốn hóa lớn kéo ngành (và VNINDEX) nhiều hơn leader vốn hóa nhỏ.
-      const withWeight = (sym) => {
-        const it = (data.items || []).find((x) => x.key === sym);
-        return it && isNum(it.weight) ? `${sym} (${fmt.num(it.weight, 1)}%)` : sym;
-      };
-      const pillars = data.pillars || {};
-      const rows = picked.map((k) =>
-        line(
-          span("muted", `${nameOf(k)}: `),
-          leaders[k].length ? strongText(leaders[k].map(withWeight).join(", ")) : span("muted", "chưa có mã đạt"),
-          (pillars[k] || []).length ? span("muted", ` · trụ ngành: `) : "",
-          (pillars[k] || []).length ? strongText(pillars[k].map(withWeight).join(", ")) : ""
-        )
-      );
-      strongEl.replaceChildren(
-        line(sw, span("", "Leader ngành "), span("muted", "(% là tỉ trọng trong ngành)")),
-        ...rows
-      );
-      strongEl.title = "Leader: mã ở góc Dẫn dắt so với VNINDEX, vượt cả chỉ số ngành trong chu kỳ, đủ thanh khoản và có dòng tiền xác nhận "
-        + `(tối đa ${data.leader_max || 3} mã mỗi ngành). Trụ ngành: các mã vốn hóa lớn nhất, cộng lại nửa chỉ số ngành. Không phải khuyến nghị mua.`;
-    }
   }
 
   // ---------- Luồng dữ liệu realtime ----------
@@ -401,7 +382,7 @@
           ? state.sectors.includes(sectorOf(it)) && (!prefs.leadersOnly || !!it.leader_rank || it.key === state.pin)
           : !prefs.hidden.has(it.key)
       )
-      .map((it) => ({ ...it, points: it.points.slice(-state.tail) }));
+      .map((it) => ({ ...it, points: it.points.slice(-tailPoints()) }));
   }
 
   // ---------- Vẽ ----------
@@ -514,11 +495,12 @@
     return out;
   }
 
-  // Kích thước theo độ dày nét: chấm điểm gãy và chấm mới nhất to theo nét để luôn nổi trên đường.
+  // Kích thước theo độ dày nét. Chấm điểm gãy nhỏ để biểu đồ đông mã không rối; mũi tên to hẳn so với nét để nhìn là
+  // thấy điểm mới nhất và hướng đi (người dùng yêu cầu mũi tên rõ hơn 01/01/2027).
   const sizes = () => {
     const w = prefs.width;
-    // head: chiều dài mũi tên (tam giác cân) ở điểm mới nhất.
-    return { w, dot: +(w * 0.6 + 1.4).toFixed(2), head: +(2.4 * (w + 3)).toFixed(2) };
+    // head: chiều dài mũi tên ở điểm mới nhất.
+    return { w, dot: +(w * 0.5 + 1.1).toFixed(2), head: +(2.8 * (w + 3)).toFixed(2) };
   };
 
   // prev: dữ liệu lần trước của cùng khung nhìn -> các điểm trượt từ vị trí cũ sang vị trí mới.
@@ -602,8 +584,8 @@
     yTitle.setAttribute("transform", `translate(14 ${m.top}) rotate(-90)`);
     axis.append(yTitle);
 
-    // Các đuôi (màu của ngành): đoạn cũ nhạt dần; mỗi điểm gãy một chấm có viền màu nền để tách khỏi
-    // đường và khỏi đuôi khác; chấm lớn (viền màu nền) cho điểm mới nhất.
+    // Các đuôi (màu của ngành): đoạn cũ nhạt và thon dần (nhìn nét là biết hướng đi); viền màu nền dưới cả đuôi tách nó khỏi
+    // các đuôi cắt ngang; mỗi điểm gãy một chấm nhỏ; mũi tên có khía ở điểm mới nhất.
     const bubbles = el("g");
     const layer = el("g");
     const labels = el("g");
@@ -622,13 +604,17 @@
       const segs = [];
       const dots = [];
       for (let i = 1; i < n; i++) {
-        segs.push(el("path", { class: "rrg-seg", fill: "none", "stroke-opacity": (0.3 + (0.6 * i) / (n - 1)).toFixed(2) }));
+        const k = i / (n - 1); // 0 → 1 từ đoạn cũ nhất tới đoạn mới nhất
+        const seg = el("path", { class: "rrg-seg", fill: "none", "stroke-opacity": (0.25 + 0.75 * k).toFixed(2) });
+        seg.style.setProperty("--k", (0.45 + 0.75 * k).toFixed(2)); // hệ số độ dày: đoạn mới dày hơn nét đã chọn một chút
+        segs.push(seg);
       }
       for (let i = 0; i < n - 1; i++) {
-        dots.push(el("circle", { class: "rrg-dot", r: dot, "fill-opacity": (0.45 + (0.55 * (i + 1)) / n).toFixed(2) }));
+        dots.push(el("circle", { class: "rrg-dot", r: dot, "fill-opacity": (0.35 + (0.65 * (i + 1)) / n).toFixed(2) }));
       }
+      const casing = el("path", { class: "rrg-case" });
       const headEl = el("path", { class: "rrg-head" });
-      g.append(...segs, ...dots, headEl);
+      g.append(casing, ...segs, ...dots, headEl);
       layer.append(g);
       let bubble = null;
       if (prefs.bubbles && isNum(it.value_b) && isNum(it.flow_score)) {
@@ -640,7 +626,7 @@
         });
         bubbles.append(bubble);
       }
-      const gi = { it, pts, g, segs, dots, head: headEl, label: null, bubble };
+      const gi = { it, pts, g, segs, dots, casing, head: headEl, label: null, bubble };
       setPts(gi, pts);
       geo.push(gi);
     }
@@ -696,33 +682,42 @@
   }
 
   // Đuôi mượt: mỗi đoạn là một đường cong Bézier bậc ba (đi qua đúng mọi điểm, tiếp tuyến liền mạch
-  // ở chỗ nối). Vẫn tách từng đoạn để giữ độ đậm nhạt dần về phía cũ.
+  // ở chỗ nối). Vẫn tách từng đoạn để giữ độ đậm nhạt, dày mỏng dần về phía cũ; viền nền là cả đuôi liền một nét.
   function setPts(gi, pts) {
     const n = pts.length;
     const P = (i) => pts[Math.max(0, Math.min(n - 1, i))];
+    let whole = `M${xy(pts[0])}`;
+    let tangent = null; // hướng đường cong ở điểm mới nhất
     gi.segs.forEach((path, k) => {
       const [p0, p1, p2, p3] = [P(k - 1), P(k), P(k + 1), P(k + 2)];
       const [c1, c2] = controls(p0, p1, p2, p3);
-      path.setAttribute("d", `M${xy(p1)}C${xy(c1)} ${xy(c2)} ${xy(p2)}`);
+      const curve = `C${xy(c1)} ${xy(c2)} ${xy(p2)}`;
+      path.setAttribute("d", `M${xy(p1)}${curve}`);
+      whole += curve;
+      if (k === gi.segs.length - 1) {
+        // Tiếp tuyến cuối của Bézier là p2 - c2; đoạn cuối có c2 trùng p2 (không có điểm sau) nên lùi dần về c1, p1.
+        const q = [c2, c1, p1].find((c) => Math.hypot(p2[0] - c[0], p2[1] - c[1]) > 0.5);
+        tangent = q ? [p2[0] - q[0], p2[1] - q[1]] : null;
+      }
     });
+    gi.casing.setAttribute("d", n > 1 ? whole : "");
     gi.dots.forEach((c, k) => {
       c.setAttribute("cx", pts[k][0]);
       c.setAttribute("cy", pts[k][1]);
     });
-    gi.head.setAttribute("d", arrowPath(pts));
+    gi.head.setAttribute("d", arrowPath(pts, tangent));
     if (gi.bubble) {
       gi.bubble.setAttribute("cx", pts[n - 1][0]);
       gi.bubble.setAttribute("cy", pts[n - 1][1]);
     }
   }
 
-  // Mũi tên tam giác cân nhọn tại điểm mới nhất, hướng theo đoạn cuối của đuôi. Đuôi một điểm
-  // (không có hướng) thì vẽ chấm tròn.
-  function arrowPath(pts) {
+  // Mũi tên có khía ở đáy tại điểm mới nhất, hướng theo tiếp tuyến cuối của đường cong (dir) để thẳng hàng với nét cong;
+  // thiếu thì theo dây cung tới điểm trước. Đuôi một điểm (không có hướng) thì vẽ chấm tròn.
+  function arrowPath(pts, dir) {
     const L = sizes().head;
     const [hx, hy] = pts[pts.length - 1];
-    let dx = 0;
-    let dy = 0;
+    let [dx, dy] = dir || [0, 0];
     for (let i = pts.length - 2; i >= 0 && Math.hypot(dx, dy) < 0.5; i--) {
       dx = hx - pts[i][0];
       dy = hy - pts[i][1];
@@ -734,11 +729,12 @@
     }
     const ux = dx / len;
     const uy = dy / len;
-    const half = L * 0.36; // nửa đáy: tam giác cân nhọn (góc đỉnh ~40°)
-    const tip = [hx + ux * L * 0.45, hy + uy * L * 0.45];
-    const bx = hx - ux * L * 0.55;
-    const by = hy - uy * L * 0.55;
-    return `M${xy(tip)}L${xy([bx - uy * half, by + ux * half])}L${xy([bx + uy * half, by - ux * half])}Z`;
+    const half = L * 0.42; // nửa bề ngang hai cánh
+    const tip = [hx + ux * L * 0.5, hy + uy * L * 0.5];
+    const bx = hx - ux * L * 0.5;
+    const by = hy - uy * L * 0.5;
+    const notch = [hx - ux * L * 0.15, hy - uy * L * 0.15]; // khía giữa đáy: mũi tên thanh, nét đuôi đi vào giữa khía
+    return `M${xy(tip)}L${xy([bx - uy * half, by + ux * half])}L${xy(notch)}L${xy([bx + uy * half, by - ux * half])}Z`;
   }
 
   // Trượt mỗi đuôi từ toạ độ lần trước (đổi sang thang trục mới) tới toạ độ mới. Đuôi đã sang phiên
@@ -988,7 +984,7 @@
       ? `${it.sector_name ? it.sector_name + " · " : ""}${it.title}`
       : it.members ? `${it.members} mã đủ thanh khoản` : "";
     const when =
-      data.point_tf === "H" ? `Lúc ${fmtHour(p.time)}` : data.tf === "W" ? `Tuần đến ${fmtDate(p.time)}` : `Phiên ${fmtDate(p.time)}`;
+      data.point_tf === "H" || data.point_tf === "30" ? `Lúc ${fmtHour(p.time)}` : data.tf === "W" ? `Tuần đến ${fmtDate(p.time)}` : `Phiên ${fmtDate(p.time)}`;
     const where = head ? (data.live ? " · giá realtime" : "") : ` · điểm ${i + 1}/${n} trên đuôi`;
     const parts = [
       title,
@@ -1325,12 +1321,26 @@
     e.preventDefault(); // giữ tiêu điểm trong ô để sự kiện blur không đóng danh sách trước
     choose(options[Number(li.dataset.i)]);
   });
+  // Đang gõ: số hợp lệ thì vẽ lại ngay. Gõ xong (Enter, rời ô): chốt số giờ thật sự vẽ, số sai thì trả lại số cũ.
   tailIn.addEventListener("input", () => {
-    state.tail = Number(tailIn.value);
-    tailOut.textContent = tailText();
+    const h = parseHours(tailIn.value);
+    if (h == null) return;
+    state.tail = h;
     redraw();
   });
-  tailIn.addEventListener("change", () => writeUrl(false));
+  tailIn.addEventListener("change", () => {
+    state.tail = tailHours();
+    tailIn.value = fmt.num(state.tail, 1);
+    writeUrl(false);
+  });
+  tailIn.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") tailIn.blur();
+    else if (e.key === "Escape") {
+      tailIn.value = fmt.num(tailHours(), 1);
+      tailIn.blur();
+    }
+  });
+  tailIn.addEventListener("blur", () => { tailIn.value = fmt.num(tailHours(), 1); });
   widthBox.addEventListener("click", (e) => {
     const b = e.target.closest("[data-w]");
     if (!b) return;

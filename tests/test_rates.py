@@ -295,7 +295,7 @@ def test_quote_stream_reconnects_after_error_and_silence():
 # ---------- services/rates.py ----------
 def test_items_are_unique_and_in_known_groups():
     keys = {k for k, _, _ in rt.GROUPS}
-    assert len(rt.BY_KEY) == len(rt.ITEMS)
+    assert len(rt.BY_KEY) == len(rt.ITEMS) + len(rt.MACRO_ITEMS)
     assert all(it.group in keys and it.kind in rt.KINDS for it in rt.ITEMS)
     assert all(k in {it.group for it in rt.ITEMS} for k in keys)  # mục nào cũng có dòng
     # Mỗi dòng đúng một nguồn: mã TradingView, hoặc (bảng, mã chuỗi) của Dữ Liệu Kinh Tế kèm nơi công bố số gốc
@@ -342,7 +342,9 @@ def test_delta_follows_unit_of_item():
     assert rt.delta(rt.get("dxy"), -0.2289999999999992) == -0.229
     assert str(rt.delta(rt.get("dxy"), -0.0001)) == "0.0" and rt.delta(rt.get("dxy"), None) is None
     assert rt.KINDS["index"]["unit"] == "điểm" and rt.KINDS["fx"]["unit"] == "đồng"
-    assert all(k["unit"] == "%" for n, k in rt.KINDS.items() if n not in ("index", "fx"))
+    assert all(k["unit"] == "%" for n, k in rt.KINDS.items() if n not in ("index", "fx", "eco_usd", "eco_jobs", "eco_pts"))
+    # Vĩ mô: tỷ USD, nghìn việc làm, điểm PMI giữ đơn vị của mình; % (lạm phát, tăng trưởng) vẫn bp như lãi suất
+    assert rt.delta(rt.get("vn-export"), 1.7000000000000028) == 1.7 and rt.delta(rt.get("vn-cpi"), -1.94) == -194.0
 
 
 def test_dxy_rows_and_stats_use_points():
@@ -1028,8 +1030,179 @@ def test_rates_page_renders_with_its_tab(app):
     assert 'id="bank-table"' in html and 'href="https://vietnam-bank-dashboard.nguyen-thaison87.chatgpt.site/"' in html
     assert 'class="ls-rt"' in html  # chú thích chấm realtime
     # Mục lục trỏ tới đúng các phần của trang
-    for sec in ("tong-quan", "ty-gia", "do-thi", "duong-cong", "cac-loai", "omo", "tiet-kiem", "ngan-hang"):
+    for sec in ("tong-quan", "ty-gia", "do-thi", "vi-mo", "duong-cong", "cac-loai", "omo", "tiet-kiem", "ngan-hang"):
         assert f'href="#{sec}"' in html and f'id="{sec}"' in html
     assert 'id="ov-rates"' in html and 'id="ov-spreads"' in html and 'id="fx-grid"' in html
     assert html.index('id="tong-quan"') < html.index('id="ty-gia"') < html.index('id="do-thi"')  # tỷ giá là mục thứ hai
     assert 'id="curve-chart"' in html and 'id="curve-table"' in html and 'data-kind="lnh"' in html
+    assert html.index('id="do-thi"') < html.index('id="vi-mo"') < html.index('id="duong-cong"')  # Vĩ mô ngay dưới đồ thị
+    assert 'id="macro-body"' in html and 'id="ls-recent"' in html and "vĩ mô: Trading Economics" in html
+
+
+# ---------- Vĩ mô ----------
+def month_end(y, m):
+    """unix giây 00:00 UTC ngày cuối tháng (TradingView đặt điểm vĩ mô ở ngày cuối kỳ)."""
+    from datetime import date, timedelta as td
+    nxt = date(y + (m == 12), m % 12 + 1, 1)
+    return int((nxt - td(days=1) - date(1970, 1, 1)).total_seconds())
+
+
+def eco_bars(points):
+    return [{"time": t, "open": v, "high": v, "low": v, "close": v} for t, v in points]
+
+
+def test_macro_items_are_separate_from_rate_list_and_stream():
+    keys = {k for k, _, _ in rt.MACRO_GROUPS}
+    assert all(it.group in keys and it.kind.startswith("eco") and it.ticker.startswith("ECONOMICS:") for it in rt.MACRO_ITEMS)
+    assert len(set(rt.MACRO_TICKERS)) == len(rt.MACRO_ITEMS)
+    assert not set(rt.MACRO_TICKERS) & set(rt.TICKERS)  # không vào scanner, QuoteStream
+    assert not any(rt.KINDS[it.kind]["live"] or rt.KINDS[it.kind]["market"] for it in rt.MACRO_ITEMS)
+    assert rt.get("vn-cpi").name == "Lạm phát CPI VN" and rt.get("us-cpi").name == "Lạm phát CPI Mỹ"  # tên không trùng
+    assert rt.source_of(rt.get("vn-cpi"))["name"] == "Trading Economics qua TradingView"
+
+
+def test_freq_and_period_label_follow_spacing_of_points():
+    monthly = [{"time": month_end(2026, m)} for m in range(5, 12)]
+    quarterly = [{"time": month_end(2026, m)} for m in (3, 6, 9)]
+    yearly = [{"time": month_end(y, 12)} for y in (2023, 2024, 2025)]
+    assert (rt.freq_of(monthly), rt.freq_of(quarterly), rt.freq_of(yearly), rt.freq_of(yearly[:1])) == ("M", "Q", "Y", None)
+    assert rt.period_label(month_end(2026, 11), "M") == "T11/2026"
+    assert rt.period_label(month_end(2026, 9), "Q") == "Q3/2026"
+    assert rt.period_label(month_end(2025, 12), "Y") == "2025"
+    assert rt.period_label(D_2026_12_25, None) == "25/12/2026" and rt.period_label(None, "M") is None
+    assert rt.period_label(-86400 * 365, "Y") == "1969"  # chuỗi Mỹ có từ trước 1970
+
+
+def test_macro_row_has_prev_year_ago_spark_and_scaled_usd():
+    cpi = ([(month_end(2024, m), 2.0) for m in range(1, 13)] + [(month_end(2025, m), 3.0 + m / 100) for m in range(1, 13)]
+           + [(month_end(2026, m), 4.0 + m / 10) for m in range(1, 12)])
+    exports = ([(month_end(2025, 8), 43386000000.0)] + [(month_end(2025, m), 45e9) for m in range(9, 13)]
+               + [(month_end(2026, m), 50e9) for m in range(1, 7)]
+               + [(month_end(2026, 7), 53095000000.0), (month_end(2026, 8), 54795000000.0)])
+    out = rt.macro({"vn-cpi": eco_bars(cpi), "vn-export": eco_bars(exports), "vn-debt": eco_bars(
+        [(month_end(2024, 12), 31.17), (month_end(2025, 12), 30.48)]), "us-cpi": None})
+    assert [g["key"] for g in out["groups"]] == ["vi-mo-vn", "vi-mo-my", "vi-mo-cn"]
+    rows = {r["key"]: r for g in out["groups"] for r in g["items"]}
+    assert len(rows) == len(rt.MACRO_ITEMS)
+    c = rows["vn-cpi"]
+    assert (c["value"], c["period"], c["freq"], c["prev"], c["prev_period"]) == (5.1, "T11/2026", "M", 5.0, "T10/2026")
+    assert (c["year_ago"], c["year_ago_period"]) == (3.11, "T11/2025")  # cùng tháng năm trước
+    assert c["change_bp"] == 10.0 and c["unit"] == "%" and c["label"] == "Lạm phát CPI" and c["name"] == "Lạm phát CPI VN"
+    assert len(c["spark"]) == rt.MACRO_SPARK["M"] and c["spark"][-1] == 5.1
+    e = rows["vn-export"]  # USD -> tỷ USD, làm tròn (53,095 x 1e-9 không còn đuôi 0000000006)
+    assert (e["value"], e["prev"], e["year_ago"], e["unit"], e["change_bp"]) == (54.795, 53.095, 43.386, "tỷ USD", 1.7)
+    d = rows["vn-debt"]  # số theo năm: cùng kỳ năm trước chính là kỳ trước nên để trống
+    assert (d["freq"], d["period"], d["prev_period"], d["year_ago"]) == ("Y", "2025", "2024", None)
+    assert rows["us-cpi"]["value"] is None and rows["us-cpi"]["spark"] == []  # nguồn lỗi: dòng vẫn có, số trống
+    assert "us-cpi" in out["missing"] and "vn-cpi" not in out["missing"]
+    assert rt.board([], {})["macro"][0]["items"][0]["key"] == "vn-cpi"  # tên, đơn vị có sẵn trong danh sách
+
+
+def test_macro_year_ago_needs_a_point_about_one_year_back():
+    pts = [(month_end(2025, 6), 1.0), (month_end(2026, 9), 2.0), (month_end(2026, 10), 3.0), (month_end(2026, 11), 4.0)]
+    row = {r["key"]: r for g in rt.macro({"vn-cpi": eco_bars(pts)})["groups"] for r in g["items"]}["vn-cpi"]
+    assert row["year_ago"] is None  # điểm gần nhất cách 17 tháng: không coi là cùng kỳ
+
+
+def test_history_of_macro_item_is_scaled_and_has_period():
+    bars = eco_bars([(month_end(2026, 9), -1.0e3), (month_end(2026, 10), 144.0e3), (month_end(2026, 11), -6.0e3)])
+    out = rt.history(rt.get("us-nfp"), bars)
+    assert [p["value"] for p in out["points"]] == [-1.0, 144.0, -6.0]  # người -> nghìn việc làm
+    assert (out["unit"], out["freq"], out["period"], out["prev_label"], out["market"]) == ("nghìn việc làm", "M", "T11/2026", "Kỳ trước", False)
+    assert (out["stats"]["prev"], out["stats"]["change_bp"]) == (144.0, -150.0)
+    assert "freq" not in rt.history(rt.get("vn-10y"), [bar(0, 4.5)])  # lãi suất không có kỳ
+
+
+def test_economics_histories_fetches_in_parallel_caches_and_keeps_old_copy_on_error(monkeypatch):
+    tv = TradingViewClient(cache_ttl=15)
+    calls, fail = [], set()
+
+    def fetch(ticker, resolution, count):
+        calls.append(ticker)
+        if ticker in fail:
+            raise TradingViewError(f"{ticker} down")
+        return [[1798156800.0, 1.0, 1.0, 1.0, float(len(calls)), 0]]
+
+    monkeypatch.setattr(tv, "_fetch_bars", fetch)
+    out = tv.economics_histories(["ECONOMICS:A", "ECONOMICS:B", "ECONOMICS:A"])
+    assert set(out) == {"ECONOMICS:A", "ECONOMICS:B"} and sorted(calls) == ["ECONOMICS:A", "ECONOMICS:B"]
+    assert tv.economics_histories(["ECONOMICS:A"]) == {"ECONOMICS:A": out["ECONOMICS:A"]} and len(calls) == 2  # cache
+    assert tv.daily_history("ECONOMICS:B") == out["ECONOMICS:B"] and len(calls) == 2  # bấm vào dòng: dùng lại
+
+    # Hết hạn: nạp lại qua Refresher (trên server chạy luồng nền, người xem nhận bản cũ ngay; ở đây không có app context
+    # nên chạy tại chỗ, kết quả đã là bản mới). Mã lỗi giữ bản cũ.
+    fail.add("ECONOMICS:B")
+    real = time.monotonic  # tvmod.time chính là module time: giữ hàm thật trước khi thay
+    monkeypatch.setattr(tvmod.time, "monotonic", lambda: real() + tvmod.ECONOMICS_CACHE_TTL + 1)
+    again = tv.economics_histories(["ECONOMICS:A", "ECONOMICS:B"])
+    assert len(calls) == 4
+    assert again["ECONOMICS:A"][0]["close"] != out["ECONOMICS:A"][0]["close"]  # bản vừa nạp lại
+    assert again["ECONOMICS:B"] == out["ECONOMICS:B"]  # lỗi: vẫn bản cũ
+    monkeypatch.setattr(tvmod.time, "monotonic", real)
+    tv.economics_histories(["ECONOMICS:A", "ECONOMICS:B"])
+    assert len(calls) == 4  # bản cũ của mã lỗi được giữ thêm ECONOMICS_RETRY giây, không hỏi lại ngay
+
+
+def test_economics_histories_reports_failed_ticker_as_none_and_retries_later(monkeypatch):
+    tv = TradingViewClient(cache_ttl=15)
+    calls = []
+
+    def fetch(ticker, resolution, count):
+        calls.append(ticker)
+        raise TradingViewError("symbol_error")
+
+    monkeypatch.setattr(tv, "_fetch_bars", fetch)
+    assert tv.economics_histories(["ECONOMICS:X"]) == {"ECONOMICS:X": None}
+    assert tv.economics_histories(["ECONOMICS:X"]) == {"ECONOMICS:X": None} and len(calls) == 1  # chưa tới lúc thử lại
+    real = time.monotonic  # tvmod.time chính là module time: giữ hàm thật trước khi thay
+    monkeypatch.setattr(tvmod.time, "monotonic", lambda: real() + tvmod.ECONOMICS_RETRY + 1)
+    tv.economics_histories(["ECONOMICS:X"])
+    assert len(calls) == 2
+    off = TradingViewClient(cache_ttl=0)  # tắt cache: luôn hỏi lại
+    monkeypatch.setattr(off, "_fetch_bars", fetch)
+    off.economics_histories(["ECONOMICS:X"])
+    off.economics_histories(["ECONOMICS:X"])
+    assert len(calls) == 4
+
+
+class FakeMacroTV(FakeTV):
+    def __init__(self, got):
+        super().__init__()
+        self.got = got
+
+    def economics_histories(self, tickers):
+        self.asked.append(tuple(tickers))
+        return {t: self.got.get(t) for t in tickers}
+
+
+def test_api_rate_macro(app):
+    fake = FakeMacroTV({"ECONOMICS:VNIRYY": eco_bars([(month_end(2026, 10), 5.08), (month_end(2026, 11), 3.14)])})
+    app.extensions["tradingview"] = fake
+    client = app.test_client()
+    body = client.get("/api/rates/macro").get_json()
+    assert fake.asked == [rt.MACRO_TICKERS]
+    rows = {r["key"]: r for g in body["groups"] for r in g["items"]}
+    assert (rows["vn-cpi"]["value"], rows["vn-cpi"]["prev"], rows["vn-cpi"]["period"]) == (3.14, 5.08, "T11/2026")
+    assert len(body["missing"]) == len(rt.MACRO_ITEMS) - 1 and body["source"]["name"] == "Trading Economics qua TradingView"
+
+    app.extensions["tradingview"] = FakeMacroTV({})  # mọi chỉ tiêu lỗi
+    resp = client.get("/api/rates/macro")
+    assert resp.status_code == 502 and "vĩ mô" in resp.get_json()["error"]
+
+
+class FakeExportsTV(FakeTV):
+    def daily_history(self, ticker):
+        self.asked.append(ticker)
+        return eco_bars([(month_end(2026, 7), 53095000000.0), (month_end(2026, 8), 54795000000.0)])  # USD, số thật
+
+
+def test_api_rate_history_of_macro_item(app):
+    fake = FakeExportsTV()
+    app.extensions["tradingview"] = fake
+    app.extensions["rate_quotes"] = FakeFeed()
+    body = app.test_client().get("/api/rates/history/vn-export").get_json()
+    assert fake.asked == ["ECONOMICS:VNEXP"]
+    assert [p["value"] for p in body["points"]] == [53.095, 54.795] and body["unit"] == "tỷ USD"
+    assert (body["period"], body["stats"]["change_bp"]) == ("T8/2026", 1.7)
+    resp = app.test_client().get("/api/rates/history/vn-cpi?resolution=60")
+    assert resp.status_code == 400  # vĩ mô không có nến trong ngày

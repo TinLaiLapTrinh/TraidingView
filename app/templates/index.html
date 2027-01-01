@@ -1,8 +1,55 @@
 {% extends "base.html" %}
 {% block title %}Bảng giá cổ phiếu · StockBoard{% endblock %}
 
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/board.css') }}">{% endblock %}
+
 {% block content %}
 {% from "_skeleton.html" import rows %}
+{# Hai phần, chỉ hiện một: bảng điện Việt Nam (js/board.js, /api/board) và bảng thị trường nước ngoài (js/screener.js,
+   /api/screener) khi địa chỉ có ?market=america... #}
+{% if vietnam %}
+<section class="bd" id="bd" aria-label="Bảng điện">
+  <div class="bd-indexes" id="bd-indexes" aria-label="Chỉ số, toàn thị trường"></div>
+
+  <div class="bd-bar">
+    <input id="bd-filter" type="search" placeholder="Lọc mã, tên" autocomplete="off" aria-label="Lọc theo mã hoặc tên công ty">
+    <div class="bd-tabs" id="bd-tabs" role="group" aria-label="Chọn bảng">
+      <select id="bd-list" aria-label="Danh mục của tôi"></select>
+      <button type="button" data-view="VN30">VN30</button>
+      <select id="bd-basket" aria-label="Rổ chỉ số"></select>
+      <button type="button" data-view="HOSE">HOSE</button>
+      <button type="button" data-view="UPCOM">UPCOM</button>
+      <select id="bd-sector" aria-label="Cổ phiếu theo ngành"></select>
+      <button type="button" data-view="ETF">ETF</button>
+      <button type="button" data-view="CW">Chứng quyền</button>
+      <button type="button" data-view="FUTURE">Phái sinh</button>
+      <button type="button" data-view="BOND" title="Trái phiếu niêm yết (phát hành ra công chúng)">Trái phiếu</button>
+      <button type="button" data-view="DEAL" title="Cổ phiếu có giao dịch thỏa thuận trong phiên">Thỏa thuận</button>
+      <button type="button" data-view="ODD" title="Lô lẻ (dưới 100 cổ phiếu) sàn HOSE">Lô lẻ</button>
+      <a href="{{ url_for('pages.index', market='america') }}">Quốc tế</a>
+    </div>
+    <div class="bd-state muted"><span id="bd-count"></span><span id="status" aria-live="off">Đang tải…</span></div>
+    <div class="bd-tools">
+      <button type="button" id="bd-top" title="Về đầu bảng" aria-label="Về đầu bảng"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      <a id="bd-export" href="#" download title="Tải bảng đang xem thành file Excel" aria-label="Tải file Excel"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a>
+      <button type="button" id="bd-gear" title="Chọn cột, đơn vị giá" aria-label="Chọn cột, đơn vị giá" aria-expanded="false" aria-controls="bd-settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+      <div class="bd-settings" id="bd-settings" hidden></div>
+    </div>
+  </div>
+
+  <div id="error" class="alert" hidden></div>
+
+  <div class="bd-scroll" id="bd-scroll" tabindex="0" aria-label="Bảng giá, cuộn để xem thêm">
+    <table class="bd-table" id="bd-table">
+      <colgroup id="bd-cols"></colgroup>
+      <thead id="bd-head"></thead>
+      <tbody id="bd-rows">{{ rows(14, 12, nums=(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)) }}</tbody>
+    </table>
+  </div>
+  {# Chỉ hiện khi bảng ngắn để thừa chỗ bên dưới (js/board.js: layout) #}
+  <div class="bd-more" id="bd-more" aria-label="Top cổ phiếu HOSE" hidden></div>
+</section>
+{% else %}
 <section class="toolbar">
   <div class="field">
     <label for="market">Thị trường</label>
@@ -19,21 +66,14 @@
 
 <div class="table-wrap">
   <table class="grid" id="grid">
-    {# Cột .vn là cột bảng điện, chỉ hiện khi xem thị trường Việt Nam (screener.js đặt .vn-board) #}
     <thead>
       <tr>
         <th class="star-col"><span class="sr-only">Theo dõi</span></th>
         <th data-sort="symbol">Mã</th>
-        <th class="num vn" title="Giá tham chiếu">TC</th>
-        <th class="num vn">Giá trần</th>
-        <th class="num vn">Giá sàn</th>
         <th data-sort="price" class="num">Giá</th>
         <th data-sort="change_pct" class="num">% Thay đổi</th>
         <th class="num">Thay đổi</th>
         <th data-sort="volume" class="num">Khối lượng</th>
-        <th class="num vn" title="Giá trị khớp lệnh, không gồm thỏa thuận">GT khớp</th>
-        <th class="num vn">Cao</th>
-        <th class="num vn">Thấp</th>
         <th data-sort="market_cap" class="num">Vốn hóa</th>
         <th>Sàn</th>
         <th>Ngành</th>
@@ -48,6 +88,7 @@
   <span id="page-info" class="muted"></span>
   <button id="next" type="button">Sau →</button>
 </nav>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -59,5 +100,6 @@
 </script>
 {# Nút sao đầu mỗi dòng: danh mục theo dõi lưu trong trình duyệt (js/watchlist.js), dùng chung với trang biểu đồ #}
 <script src="{{ url_for('static', filename='js/watchlist.js') }}"></script>
-<script src="{{ url_for('static', filename='js/screener.js') }}"></script>
+{% if vietnam %}<script src="{{ url_for('static', filename='js/board-core.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/board.js' if vietnam else 'js/screener.js') }}"></script>
 {% endblock %}

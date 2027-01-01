@@ -76,6 +76,10 @@
       <button type="button" class="tb-check" data-grid aria-pressed="${pick.grid}">Hiện lưới</button>`;
   }
 
+  // Bảng ⚙ Hiển thị (chart-display.js) cũng bật tắt lưới: dùng chung một cài đặt với nút này.
+  root.ChartBackground.gridOn = () => pick.grid;
+  root.ChartBackground.setGrid = (on) => { if (on !== pick.grid) apply({ grid: on }); };
+
   function apply(next, redraw = true) {
     pick = clean({ ...pick, ...next });
     try { localStorage.setItem(KEY, JSON.stringify(pick)); } catch (_) { /* không nhớ được thì vẫn đổi cho lần này */ }

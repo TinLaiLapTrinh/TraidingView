@@ -2,7 +2,7 @@
 
 import re
 
-from flask import Blueprint, abort, current_app, redirect, render_template, url_for
+from flask import Blueprint, abort, current_app, redirect, render_template, request, url_for
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..services import market_index, sector_index, store
@@ -20,9 +20,11 @@ def home():
 
 @bp.get("/bang-gia")
 def index():
-    """Bảng giá. Trước 25/12/2026 là trang chủ; giữ tên endpoint để các link "Bảng giá" không phải đổi."""
+    """Bảng giá. Trước 25/12/2026 là trang chủ; giữ tên endpoint để các link "Bảng giá" không phải đổi. Từ 01/01/2027 thị trường
+    Việt Nam là bảng điện (js/board.js), ?market=<nước khác> vẫn là bảng TradingView cũ (js/screener.js)."""
     return render_template(
         "index.html",
+        vietnam=request.args.get("market", current_app.config["DEFAULT_MARKET"]) == "vietnam",
         default_market=current_app.config["DEFAULT_MARKET"],
         refresh_interval=current_app.config["REFRESH_INTERVAL"],
     )

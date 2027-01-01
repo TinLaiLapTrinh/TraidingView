@@ -335,3 +335,59 @@ test("mã ngoài HOSE trong danh sách khối ngoại có ghi sàn", () => {
   assert.match(R.analyze(d).end.highlights[2], /nhiều nhất ACV \(UPCoM\) \+37 tỷ/);
   assert.ok(html.includes("ACV<small>UPCoM</small>"));
 });
+
+// ---------- Ô "Xuất ảnh bản tin ▾": Ngắn (1 ảnh 4:5) và Dài (2 ảnh), người dùng yêu cầu 01/01/2027 ----------
+const sections = (html) => [...html.matchAll(/<i>(\d{2}|Phụ)<\/i><h2>([^<]+)<\/h2>/g)].map((m) => `${m[1]} ${m[2]}`);
+
+test("bản Dài: bản đủ chia hai ảnh, số mục liên tục, ảnh 2 không lặp câu dẫn và 4 ô số", () => {
+  const b = R.analyze(copy()), [one, two, ...rest] = R.buildPages(b, { logo: "data:image/png;base64,iVBORw0KGgo=" });
+  assert.equal(rest.length, 0);
+  assert.deepEqual(sections(one), ["01 Diễn biến trong phiên", "02 Thanh khoản và dòng tiền", "03 Độ rộng và các chỉ số", "04 Tác động tới VN-Index", "05 Nhóm ngành trong phiên"]);
+  assert.deepEqual(sections(two), ["06 Khối ngoại và tự doanh", "07 Tâm lý thị trường", "08 Tin đáng chú ý", "09 Mốc cần theo dõi phiên 28/12", "Phụ Basis (VN30F1M − VN30)"]);
+  assert.deepEqual(sections(one).concat(sections(two)), sections(R.buildHtml(b)), "hai ảnh cộng lại đúng bản đủ");
+  for (const html of [one, two]) {
+    assert.ok(html.includes("BẢN TIN VNINDEX TRONG NGÀY <span>25/12/2026</span>") && html.includes('class="logo"'), "ảnh nào cũng có tiêu đề, logo");
+    assert.ok(html.includes("không phải khuyến nghị mua bán"));
+  }
+  assert.ok(one.includes("Phần 1/2") && two.includes("Phần 2/2"));
+  assert.ok(one.includes('class="kp"') && one.includes('class="lead"'));
+  assert.ok(!two.includes('class="kp"') && !two.includes('class="lead"'), "ảnh 2 không lặp 4 ô số, câu dẫn");
+  assert.ok(!one.includes('class="end"') && two.includes('class="end"'), "kết luận ở cuối ảnh 2");
+  assert.ok(one.includes("<title>Ban_tin_VNINDEX_25122026_1.png</title>") && two.includes("<title>Ban_tin_VNINDEX_25122026_2.png</title>"));
+  assert.equal(R.fileName(b, "ngan"), "Ban_tin_VNINDEX_25122026_ngan.png");
+  // Thiếu cả phần sau (chỉ có số của story) thì không ra ảnh 2 trống
+  assert.equal(R.buildPages(R.analyze({ story: copy().story })).length, 1);
+});
+
+test("bản Ngắn: một ảnh 4:5, chỉ đồ thị, mã tác động, khối ngoại, mốc gần nhất và kết luận gọn; số như bản Dài", () => {
+  const d = copy();
+  const im = (symbol, points) => ({ symbol, pct: 1, points, price: 10000 });
+  d.board.impact.up = ["VIC", "CTG", "VHM", "HPG", "FPT", "MWG", "ACB"].map((s, i) => im(s, 1.3 - i * 0.15));
+  d.board.impact.down = ["VPL", "TCB", "MCH", "BID", "VCB", "SSI", "GAS"].map((s, i) => im(s, -1.3 + i * 0.15));
+  const b = R.analyze(d), html = R.buildShort(b), long = R.buildHtml(b);
+  assert.deepEqual(sections(html), ["01 Diễn biến trong phiên", "02 Tác động tới VN-Index", "03 Khối ngoại", "04 Mốc cần theo dõi phiên 28/12"]);
+  assert.ok(html.includes('<div id="bt" class="sh">'), "khung 1350 px");
+  assert.match(html, /#bt\.sh\{min-height:1350px/);
+  for (const gone of ["Nhóm ngành", "Tâm lý thị trường", "Tin đáng chú ý", "Basis", "Thanh khoản và dòng tiền", "Điểm nhấn", "Trung hạn:", "Dài hạn:"]) assert.ok(!html.includes(gone), "bản Ngắn còn: " + gone);
+  const names = [...html.matchAll(/font-weight="800"(?: text-anchor="end")? fill="#111a2e">([A-Z]{3})<\/text>/g)].map((m) => m[1]);
+  assert.deepEqual(names.sort(), ["BID", "CTG", "FPT", "HPG", "MCH", "TCB", "VCB", "VHM", "VIC", "VPL"], "5 mã mỗi bên");
+  assert.ok(html.includes(">Các mã kéo tăng</text>") && html.includes("Nhóm Vin<b"), "có cộng dồn điểm và nhóm Vin");
+  const levels = [...html.matchAll(/<td class="nm">([^<]+)<\/td>/g)].map((m) => m[1]);
+  assert.deepEqual(levels, ["Kháng cự 2", "Kháng cự 1", "Đóng cửa", "Hỗ trợ 1", "Hỗ trợ 2"]);
+  assert.deepEqual([...html.matchAll(/<b class="when">([^<]+):<\/b>/g)].map((m) => m[1]), ["Phiên tới", "Ngắn hạn"]);
+  assert.ok(html.includes(R.rich(b.end.verdict)), "nhận định như bản Dài");
+  // Cùng brief: 4 ô số, câu dẫn giống hệt bản Dài
+  const kp = (h) => h.slice(h.indexOf('<div class="kp">'), h.indexOf("<main>"));
+  assert.equal(kp(html), kp(long));
+  assert.equal(html.match(/<p class="lead">.*?<\/p>/)[0], long.match(/<p class="lead">.*?<\/p>/)[0]);
+  assert.ok(html.includes("<title>Ban_tin_VNINDEX_25122026_ngan.png</title>"));
+});
+
+test("bản Ngắn: đồ thị co giãn trong giới hạn để ảnh vừa khung; lượt đo bỏ khung 1350", () => {
+  const b = R.analyze(copy()), svgH = (html) => Number(html.match(/<svg width="466" height="(\d+)"/)[1]);
+  assert.equal(svgH(R.buildShort(b)), R.SHORT_DAY_H);
+  assert.equal(svgH(R.buildShort(b, { dayH: 401.8 })), 401, "làm tròn xuống để ảnh không thành 1351");
+  assert.equal(svgH(R.buildShort(b, { dayH: 50 })), 220, "không thấp hơn 220");
+  assert.equal(svgH(R.buildShort(b, { dayH: 2000 })), 470, "không cao hơn 470");
+  assert.ok(R.buildShort(b, { free: true }).includes('<div id="bt" class="sh free">'));
+});

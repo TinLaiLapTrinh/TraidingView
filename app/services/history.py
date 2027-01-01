@@ -426,11 +426,18 @@ class HistoryClient:
                 if r.get("code") and r.get("date") == day and self._num(r.get("netVal")) is not None}
 
     def foreign_by_floor(self, size=9):
-        """{(sàn, ngày): khối ngoại mua ròng (đồng)} của cổ phiếu từng sàn, vài phiên gần nhất."""
-        raw = self._get_json(
-            FOREIGNS_URL, {"q": "code:STOCK_HOSE,STOCK_HNX,STOCK_UPCOM", "sort": "tradingDate:desc", "size": size}
-        )
-        return {(r["floor"], r["tradingDate"]): self._num(r.get("netVal")) for r in raw.get("data") or [] if r.get("tradingDate")}
+        """{(sàn, ngày): khối ngoại mua ròng (đồng)} của cổ phiếu từng sàn, vài phiên gần nhất.
+
+        Dòng cổ phiếu (STOCK_*) có phiên nguồn để mua bán đều 0 (HOSE 31/12/2026) trong khi dòng cả sàn (VNINDEX...) có đủ: +315,5 tỷ.
+        Khi đó lấy dòng cả sàn, gồm thêm ETF, chứng quyền; các phiên đủ hai dòng thường lệch vài tỷ, có hôm vài chục tỷ."""
+        raw = self._get_json(FOREIGNS_URL, {"q": "code:STOCK_HOSE,STOCK_HNX,STOCK_UPCOM,VNINDEX,HNX,UPCOM", "sort": "tradingDate:desc", "size": 2 * size})
+        stocks, floors = {}, {}
+        for r in raw.get("data") or []:
+            if r.get("tradingDate"):
+                of = stocks if str(r.get("code")).startswith("STOCK_") else floors
+                of[(r["floor"], r["tradingDate"])] = r
+        empty = lambda r: not (self._num(r.get("buyVal")) or self._num(r.get("sellVal")) or self._num(r.get("netVal")))  # noqa: E731
+        return {k: self._num((floors.get(k, r) if empty(r) else r).get("netVal")) for k, r in {**floors, **stocks}.items()}
 
     def futures_prices(self, since):
         """Mọi hợp đồng tương lai từ ngày since (ISO) tới nay, mới -> cũ: [{code, deri_code, date, close (điểm), change,

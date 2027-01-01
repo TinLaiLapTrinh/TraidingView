@@ -34,6 +34,15 @@ CAP, mặc định cho mọi nhóm (như ảnh 8300, một bộ chỉ số ngàn
     chỉ HOSE: +1,8…+2,8%, tuần 2,9%; 16 mã thanh khoản cùng nhịp (cách CORE): −0,7…−2,6%, tuần 1,7%
     vốn hóa thuần (không trần): mốc 2020 lệch 12%, dạng đường 1,0-2,9% tùy bộ mã; chia đều 16 mã: dạng 4,1%
   Ở trần 15%, phiên đầu năm 2020 quy về thang ảnh là 97,9-100,7 với mọi bộ mã thử, nên ảnh đặt mốc 100 ở đó.
+  Đo thêm 1/1/2027 các cách của chỉ số sàn (người dùng hỏi), cùng 24 mã trừ kiểu VN30; lệch dạng đường sau co giãn /
+  lệch lớn nhất 8 số tiêu đề không co giãn (cách đang dùng: 1,8% / 0,7%):
+    kiểu VN-Index (vốn hóa thuần, hệ số chia): 2,0% / 13,5%; chỉ sàn HOSE 1,0% / 13,2% (phiên đầu 2020 ra 112)
+    kiểu HOSE-Index (vốn hóa tự do chuyển nhượng, trần 10-20%, chia lại theo quý): 4,5-4,8% / 14-20%
+    kiểu VN30 (top 10-15 vốn hóa, thanh khoản ≥ 10 tỷ, tự do chuyển nhượng, trần 10%): 6,2-13,5% / 34-43%
+    bình quân đều % biến động (chia lại mỗi phiên hoặc mỗi tháng): 5,9% / 36%
+    vốn hóa trần 15% nhưng chia lại theo quý: 1,8% / 0,8% (gần bằng, theo tháng vẫn khớp hơn)
+  Số cổ phiếu tự do chuyển nhượng trong kho chỉ có 89/150 mã ngân hàng và BĐS, và chỉ là số hiện tại. Chia lại mỗi
+  tháng mà giữ mức chỉ số liền mạch chính là "hệ số chia" của VN-Index: đổi thành viên không làm chỉ số nhảy.
 
 CORE, riêng BĐS_TM (RECIPES; như ảnh ^BDS_TM, một chỉ số tự dựng cho nhóm không có trong ICB):
 - Thành viên (choose_members) = mã thanh khoản cao VÀ cùng nhịp với ngành:
@@ -57,6 +66,8 @@ CORE, riêng BĐS_TM (RECIPES; như ảnh ^BDS_TM, một chỉ số tự dựng 
   và không có ngày mốc tròn nào cho 100; bộ mã của CAP (64 mã HOSE, HNX) lệch dạng 5,7%, cả nhóm 7,2%.
   Rà từng mã BĐS_TM (thêm/bớt một mã vào 9 mã): bớt KDH, DXG, TCH, CEO làm lệch tăng; thêm VPI +1,69, KOS +1,49,
   SJS +1,26, NVL +0,39 điểm %; thêm/bớt các mã khác đổi dưới 0,25, trong mức nhiễu.
+  Cùng 9 mã, ngày 18/12/2026 không co giãn (1/1/2027): tự do chuyển nhượng trần 15% chia quý lệch 6,3%, vốn hóa thuần
+  6,8%, bình quân đều chia lại mỗi phiên 1,6%, chia quý 0,7%; chia đều theo tháng (đang dùng) 0,32%.
 
 Chung:
 - Giá điều chỉnh (giá gốc khớp ảnh kém hơn). Giá làm tròn DECIMALS = 2 số lẻ; mức thấp nhất từ 2013 của 39 nhóm

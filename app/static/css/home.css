@@ -48,11 +48,27 @@ a.hm-icon { text-decoration: none; }
 .hm-card:has(.hm-err) .skel-row { display: none; }
 @keyframes hm-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
-/* Nút xuất ảnh bản tin trên thanh StockBoard (chỉ trang chủ nạp file này) */
-.hm-export { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; flex: none; border: 0; border-radius: 6px;
+/* Ô xuất ảnh bản tin trên thanh StockBoard (chỉ trang chủ nạp file này): ô riêng, mũi tên mở danh sách Ngắn / Dài */
+.hm-export { position: relative; flex: none; }
+.hm-export-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 0 0 12px; border: 0; border-radius: 6px;
   background: var(--accent); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.hm-export:hover { filter: brightness(1.1); }
-.hm-export:disabled { opacity: .75; cursor: progress; }
+.hm-export-btn:hover { filter: brightness(1.1); }
+.hm-export-btn:disabled { opacity: .75; cursor: progress; padding-right: 12px; }
+.hm-export-btn:disabled .cr { display: none; }
+/* Mũi tên tách bằng vạch dọc: phần "mở rộng" của ô */
+.hm-export-btn .cr { align-self: stretch; display: inline-flex; align-items: center; margin-left: 4px; padding: 0 10px; border-left: 1px solid rgba(255, 255, 255, .35); }
+.hm-export-btn .cr::after { content: ""; width: 6px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+  transition: transform .15s; }
+.hm-export-btn[aria-expanded="true"] .cr::after { transform: rotate(-135deg); margin-top: 3px; }
+.hm-export-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 230px; padding: 4px; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, .28); }
+.hm-export-menu[hidden] { display: none; }
+.hm-export-menu button { display: grid; gap: 1px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer; }
+.hm-export-menu button:hover, .hm-export-menu button:focus-visible { background: var(--panel-2); outline: none; }
+.hm-export-menu b { font-size: 13px; font-weight: 650; }
+.hm-export-menu small { font-size: 11.5px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .hm-export-btn .cr::after { transition: none; } }
 .hm-spin { display: inline-block; width: 12px; height: 12px; border: 2px solid #fff6; border-top-color: #fff; border-radius: 50%; animation: hm-spin .8s linear infinite; }
 @keyframes hm-spin { to { transform: rotate(360deg); } }
 
@@ -287,8 +303,8 @@ a.hm-bar:hover { background: var(--panel-2); }
   .hm-world { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 }
 @media (max-width: 900px) {
-  .hm-export span { display: none; } /* thanh trên hẹp: chỉ còn biểu tượng */
-  .hm-export { padding: 0 10px; font-size: 15px; }
+  .hm-export-btn .tx { display: none; } /* thanh trên hẹp: chỉ còn biểu tượng và mũi tên */
+  .hm-export-btn { font-size: 15px; padding-left: 10px; }
 }
 @media (max-width: 620px) {
   .hm-bars2, .hm-kpis { grid-template-columns: minmax(0, 1fr); }

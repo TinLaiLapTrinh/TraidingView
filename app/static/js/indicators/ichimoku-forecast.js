@@ -18,9 +18,17 @@
  *     đỉnh/đáy cũ rơi dần khỏi cửa sổ n nến, và giá dao động nên lập đỉnh, đáy mới ở cả hai phía,
  *     cách giá một đoạn nửa chuẩn bề rộng 0,4·ATR·√h sau h nến. MID(n) = trung điểm hai mức kỳ vọng đó.
  *     Senkou B và dao găm cộng thêm một nửa phần do đà: giá đi tiếp theo độ dốc 20 nến, mỗi nến yếu đi còn 90%.
- *   Mọi đường dự phóng nét đứt, đậm 10 nến đầu, từ nến 11 mảnh và nhạt hơn (người dùng chọn). Chỉ mũi tên giá màu trắng có đầu
+ *   Mọi đường dự phóng nét đứt, đậm 10 nến đầu, từ nến 11 mảnh và nhạt hơn (người dùng chọn). Từ 01/01/2027 Tenkan, Kijun, hai dao găm cũng có đầu mũi tên (ARROWED);
+ *     trước đó chỉ mũi tên giá màu trắng có đầu
  *     mũi tên (người dùng yêu cầu 25/12/2026): đường Ichimoku, đường tới khe mây là mức giá của đường đó, không phải hướng giá,
  *     nên vẽ nét đứt không đầu mũi tên. Đoạn đáng tin theo backtest của từng đường thì ghi ở câu giải thích khi rê chuột.
+ *   Tenkan, Kijun VẼ trên biểu đồ (người dùng chọn 01/01/2027, theo ảnh mẫu AmiBroker ngành Ngân hàng khung Tháng): không lấy trung vị của
+ *     cách M nữa mà chỉ để nến cũ rơi dần khỏi cửa sổ (settle): sau k nến, MID tính trên n − k nến đã có gần nhất, không thêm nến giả định.
+ *     Đường đi ngang rồi xuống / lên từng bậc tới nến n − 1 (Tenkan 9: 8 nến, Kijun 17: 16 nến), chỗ đó là giữa đỉnh và đáy của nến cuối; sau
+ *     đó không còn nến cũ nên đi ngang tới hết tầm dự phóng (người dùng chọn 01/01/2027, trước đó dừng ở nến n − 1). Đoạn nối ngang này sai
+ *     ngang với nối bằng giá hiện tại hay bằng cách M (Tenkan khung Ngày nến 26: đều 2,8 ATR), chỉ để xem.
+ *     Đã so với ảnh mẫu: bộ 9 – 17 trùng số nến đi ngang và các bậc, bộ 17 – 26 thì Kijun đi lên, ngược với ảnh. Senkou A dự phóng là
+ *     trung bình của hai đường này. Cách M vẫn chạy bên trong cho kịch bản giá, khả năng xuyên mây và trang backtest.
  *   Nét vẽ đường Ichimoku dự phóng đi ngang, chỉ bẻ chéo ở nến mà đỉnh hay đáy cũ rơi khỏi cửa sổ n nến (stepsOf), như đường trong
  *     lịch sử. Số dự phóng là trung vị nên đổi từ từ, nối từng nến thì thành đường cong. Chỉ đổi nét vẽ, con số giữ nguyên.
  *   Kịch bản giá (scenarioOf): không đoán một đường, mà đếm trong các kịch bản của cách M xem giá chạm vùng nào TRƯỚC.
@@ -102,6 +110,14 @@
 
   // Mô phỏng: 100 đoạn dài p.ahead nến, bắt đầu cách nhau 2 nến. 200 đoạn sát nhau cho cùng sai số mà nặng máy gấp đôi.
   const SIMULATED = ["tenkan", "kijun"];
+  // Bốn đường vẽ từng bậc như trong lịch sử (settle, hold: chỉ đi một chiều), luôn có đầu mũi tên ở cuối (người dùng chọn 01/01/2027). Mây không nằm trong này.
+  const STEPPED = ["tenkan", "kijun", "dg1", "dg2"];
+  const HAIR = 0.25; // ATR: mây có chỗ hẹp dưới mức này (đo theo mọi hướng) là cực mỏng, được khoanh tròn
+  // Eo mây: chỗ mây thắt lại, hẹp dưới NECK ATR và hai bên đều rộng hơn từ NECK_RATIO lần (người dùng khoanh trên DXG 1h, 01/01/2027).
+  const NECK = 0.4;
+  const NECK_RATIO = 1.3;
+  const BAR_WIDE = 0.15; // một nến theo chiều ngang tính bằng bao nhiêu ATR khi đo bề dày mây: cỡ tỷ lệ nhìn thấy khi phóng to vừa phải
+  const TINY_STEP = 0.1; // ATR: Tenkan, Kijun dự phóng đổi ít hơn mức này thì vẽ ngang tiếp, khỏi thành mũi nhọn ở chỗ nối (01/01/2027)
   const SAMPLES = 100;
   const EVERY = 2;
   const MIN_SAMPLES = 30; // ít hơn thì trung vị nhảy lung tung: dùng cách nới đỉnh/đáy
@@ -151,6 +167,14 @@
     M: [[1, 1], [9, 5], [17, 6], [26, 8], [52, 12], [65, 12], [129, 19]],
   };
 
+  // Cùng cách đọc, cho bốn đường vẽ từng bậc (STEPPED): đo 01/01/2027 trên 50 mã từ 2014. Khung Tháng ít nến nên lấy số thấp hơn của Tuần
+  // và bảng trên.
+  const STEP_TRUST = {
+    D: [[1, 1], [9, 6], [17, 8], [65, 13], [129, 20]],
+    W: [[1, 1], [9, 6], [17, 8], [65, 12], [129, 18]],
+    M: [[1, 1], [9, 5], [17, 6], [65, 12], [129, 18]],
+  };
+
   const FIT = 5; // khoảng 80% chỉ được nới thang giá tối đa 5 ATR mỗi phía: khung Tháng dự phóng 26 nến rộng tới 13 ATR, nới hết thì nến bị ép dẹt
 
   // Mây dự phóng không dài hơn tầm dự báo: nó tính từ Tenkan, Kijun, Senkou B dự phóng.
@@ -159,8 +183,8 @@
   /* ---------- Dự phóng ---------- */
 
   /* Số nến dự phóng đáng tin của đường chu kỳ n (nội suy từ TRUST). */
-  function trusted(n, res) {
-    const table = TRUST[res] || TRUST.D;
+  function trusted(n, res, tables = TRUST) {
+    const table = tables[res] || tables.D;
     const k = table.findIndex(([period]) => period >= n);
     if (k < 1) return k === 0 ? table[0][1] : table[table.length - 1][1];
     const [[n0, t0], [n1, t1]] = [table[k - 1], table[k]];
@@ -198,6 +222,33 @@
         lo = Math.min(lo, low[last - m]);
       }
       return (hi + lo) / 2;
+    });
+  }
+
+  /* MID(n) ở `count` nến tới khi chỉ tính các nến đã có còn trong cửa sổ; hết nến cũ (từ nến n) thì giữ mức cuối. Xem đầu file. */
+  function settle(high, low, n, count) {
+    const last = high.length - 1;
+    const mids = []; // mids[m]: trung điểm đỉnh, đáy của m + 1 nến gần nhất
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (let m = 0; m < n && m <= last; m++) {
+      hi = Math.max(hi, high[last - m]);
+      lo = Math.min(lo, low[last - m]);
+      mids.push((hi + lo) / 2);
+    }
+    return Array.from({ length: count }, (_, k) => mids[Math.max(0, n - k - 2)]);
+  }
+
+  /* Đi ngang rồi đổi bậc, chỉ theo một chiều từ giá trị thật ở nến cuối (`start`) tới mức cuối tầm: đáy cũ rơi ra trước đỉnh cũ vài nến
+   * thì số tính nhô lên rồi xuống ngay, vẽ đúng như vậy thành gấp khúc (người dùng không muốn, 01/01/2027). Bậc dưới `tiny` cũng bỏ. */
+  function hold(values, start, tiny) {
+    const end = values[values.length - 1];
+    const way = Math.abs(end - start) < tiny ? 0 : Math.sign(end - start);
+    let level = start;
+    return values.map((v) => {
+      const next = way > 0 ? Math.min(v, end) : Math.max(v, end);
+      if (way * (next - level) >= tiny) level = next;
+      return level;
     });
   }
 
@@ -782,8 +833,78 @@
       kijun,
       senkouA: tenkan.map((t, i) => (t === null || kijun[i] === null ? null : (t + kijun[i]) / 2)),
       senkouB: TA.midpoint(high, low, p.senkouB),
+      dg1: TA.midpoint(high, low, p.dg1),
+      dg2: TA.midpoint(high, low, p.dg2),
       atr: TA.rma(TA.trueRange(candles), ATR_N),
     };
+  }
+
+  /* Bề dày mây quanh nến k đo theo mọi hướng, tính bằng ATR: từ điểm k trên mép này tới chỗ gần nhất của mép kia, một nến ngang =
+   * BAR_WIDE ATR. Chỉ đo chiều dọc thì đoạn mây dốc đứng trông như dày dù hai mép gần dính nhau (người dùng chỉ ra 01/01/2027).
+   * at, level: giữa đoạn nối ngắn nhất, tức là nằm trong mây. edge: nến đầu và cuối có hai mép. */
+  function narrowest(a, b, k, atr, [first, end]) {
+    let best = null;
+    for (const [mine, far] of [[a, b], [b, a]]) {
+      for (let j = first; j < end; j++) {
+        const [dx, dy] = [BAR_WIDE, (far(j + 1) - far(j)) / atr];
+        const [x, y] = [(k - j) * BAR_WIDE, (mine(k) - far(j)) / atr];
+        const t = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx * dx + dy * dy)));
+        const wide = Math.hypot(x - t * dx, y - t * dy);
+        if (!best || wide < best.wide) best = { wide, at: (k + j + t) / 2, level: (mine(k) + far(j) + t * (far(j + 1) - far(j))) / 2 };
+      }
+    }
+    return best;
+  }
+
+  /* Chỗ khoanh tròn trên mây đã biết của khung đang xem, p.shift (26) nến tới, không phụ thuộc số nến dự phóng (người dùng chọn 01/01/2027,
+   * không lấy khe của khung khác): khe mây = giao điểm hai mép mây; mây cực mỏng = chỗ hẹp nhất của đoạn mây dày dưới HAIR ATR (đo theo
+   * mọi hướng, xem narrowest) mà không cắt; mây mỏng = eo mây, chỗ thắt lại so với hai bên (NECK, NECK_RATIO).
+   * → [{ at: số nến nữa (lẻ được), level, twist, neck }], từ gần tới xa. */
+  function pinches(s, p) {
+    const { senkouA: a, senkouB: b } = s;
+    const from = s.close.length - 1 - p.shift;
+    const atr = s.atr[s.close.length - 1];
+    if (p.shift < 1 || from < 0 || a[from] === null || b[from] === null || !atr) return [];
+    const width = (k) => a[from + k] - b[from + k];
+    const ends = [0, p.shift];
+    const thin = Array.from({ length: p.shift + 1 }, (_, k) => narrowest((m) => a[from + m], (m) => b[from + m], k, atr, ends));
+    const found = [];
+    let color = width(0);
+    for (let k = 1; k <= p.shift; k++) {
+      const [w0, w1] = [width(k - 1), width(k)];
+      if (w1 * color < 0) {
+        const t = w0 / (w0 - w1);
+        found.push({ at: k - 1 + t, level: a[from + k - 1] + t * (a[from + k] - a[from + k - 1]), twist: true, wide: 0 });
+      }
+      color = w1 || color;
+    }
+    let run = null; // chỗ hẹp nhất của đoạn mây cực mỏng đang đi qua
+    for (const x of [...thin, { wide: Infinity }]) {
+      if (x.wide < HAIR) run = run && run.wide <= x.wide ? run : x;
+      else if (run) {
+        found.push({ ...run, twist: false });
+        run = null;
+      }
+    }
+    // Đi về một phía từ nến k tới khi gặp chỗ hẹp hơn: trên đường đó mây có lúc rộng ra hẳn không.
+    const opens = (k, step) => {
+      for (let j = k + step; thin[j] && thin[j].wide >= thin[k].wide; j += step) if (thin[j].wide >= NECK_RATIO * thin[k].wide) return true;
+      return false;
+    };
+    thin.forEach((x, k) => {
+      if (x.wide >= HAIR && x.wide < NECK && opens(k, -1) && opens(k, 1)) found.push({ ...x, twist: false, neck: true });
+    });
+    // Khe đứng trước mây mỏng, hẹp đứng trước rộng. Cách nhau dưới APART nến, hoặc cùng một đoạn mây cực mỏng (mép mây đan nhau nhiều
+    // lần) thì chỉ khoanh một chỗ.
+    const joined = (x, y) => {
+      const [i, j] = [Math.min(x.at, y.at), Math.max(x.at, y.at)];
+      if (j - i < APART) return true;
+      for (let k = Math.ceil(i); k <= j; k++) if (thin[k].wide >= HAIR) return false;
+      return true;
+    };
+    const kept = [];
+    for (const x of found.sort((x, y) => y.twist - x.twist || x.wide - y.wide || x.at - y.at)) if (!kept.some((y) => joined(x, y))) kept.push(x);
+    return kept.sort((x, y) => x.at - y.at);
   }
 
   /* Kijun và chỗ mây mỏng của 5 khung. source(khung) → nến "60" hoặc "D" của mã đang xem, null khi chưa tải xong;
@@ -813,7 +934,10 @@
       if (kijun === null) continue;
       const ready = end >= p.shift && view.senkouA[end - p.shift] !== null && view.senkouB[end - p.shift] !== null;
       const spot = thinCloud(view, p);
-      frames.push({ key, label, kijun, kijunWay: wayOf(kijun), spot, spotWay: spot ? wayOf((spot.from + spot.to) / 2) : ready ? 0 : null });
+      const edge = (row) => (end >= p.shift ? row[end - p.shift] : null);
+      // Mốc của khung lớn hơn cho vùng đỡ / cản; khung nhỏ hơn nằm sát giá nên không tính.
+      const levels = k > ORDER.indexOf(res) ? [["Kijun", kijun], [`DG${p.dg1}`, view.dg1[end]], [`DG${p.dg2}`, view.dg2[end]], ["mép mây", edge(view.senkouA)], ["mép mây", edge(view.senkouB)]] : [];
+      frames.push({ levels, key, label, kijun, kijunWay: wayOf(kijun), spot, spotWay: spot ? wayOf((spot.from + spot.to) / 2) : ready ? 0 : null });
     }
     return frames;
   }
@@ -854,8 +978,9 @@
 
   /* ---------- Vùng đỡ, vùng cản ---------- */
 
-  /* Mốc giá có thể đỡ hoặc cản: dao găm, Kijun, hai mép mây đang nằm ở nến cuối, đỉnh/đáy cũ. */
-  function levelsOf(s, p, tops, bottoms) {
+  /* Mốc giá có thể đỡ hoặc cản: dao găm, Kijun, hai mép mây đang nằm ở nến cuối, đỉnh/đáy cũ; từ 01/01/2027 thêm dao găm, Kijun, mép mây
+   * của các khung lớn hơn. Đo 50 mã khung Ngày: vùng có mốc Tuần chạm rồi bật 53,6%, vùng đối chứng cùng khoảng cách 52,3%. */
+  function levelsOf(s, p, tops, bottoms, frames) {
     const last = s.close.length - 1;
     const out = [];
     const add = (name, price, i = last) => {
@@ -868,6 +993,7 @@
     add("mép mây", s.senkouB[last - p.shift]);
     for (const j of tops) add("đỉnh cũ", s.high[j], j);
     for (const j of bottoms) add("đáy cũ", s.low[j], j);
+    for (const f of frames) for (const [name, level] of f.levels || []) add(`${name} ${f.label}`, level);
     return out;
   }
 
@@ -913,16 +1039,6 @@
 
   const sizeOf = (v) => v.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
 
-  /* Mây phía trước làm Tenkan, Kijun dự phóng đổi ra sao. */
-  function pushOf(cloud, p) {
-    if (!cloud) return "";
-    if (!cloud.side) return " Giá đang trong mây nên mây không đẩy về phía nào.";
-    const [where, way] = cloud.side > 0 ? ["dưới", "lên"] : ["trên", "xuống"];
-    return cloud.thick >= p.thin
-      ? ` Mây phía ${where} dày ${sizeOf(cloud.thick)} ATR nên đường hơi nghiêng ${way}, như giá bật lại từ mây.`
-      : ` Mây phía ${where} mỏng (${sizeOf(cloud.thick)} ATR) nên gần như không cản.`;
-  }
-
   /* Các mốc của một vùng đích: "Kijun 4 giờ, Ngày + mây mỏng Tuần + DG65". Mốc ưu tiên đứng trước. */
   function namesOf(marks, res) {
     const each = new Map();
@@ -940,11 +1056,11 @@
   }
 
   /* Câu giải thích khi rê chuột: đường dự phóng tính với giả định nào về giá... */
-  const guessOf = (key, cloud, p) =>
+  const guessOf = (key, p) =>
     key === "senkouA"
       ? "Trung bình của Tenkan dự phóng và Kijun dự phóng."
-      : cloud && SIMULATED.includes(key)
-        ? `Mức giữa của ${2 * SAMPLES} kịch bản, dựng từ biến động gần đây của chính mã này.${pushOf(cloud, p)}`
+      : STEPPED.includes(key)
+        ? `Chỉ tính từ nến đã có: mỗi nến tới, nến cũ nhất rơi khỏi cửa sổ ${p[key]} nến, không đoán giá lên hay xuống.${p[key] <= p.ahead ? ` Từ nến thứ ${p[key]} hết nến cũ nên đường đi ngang.` : ""} Giá lập đỉnh, đáy mới thì đường sẽ khác.`
         : "Tính với giả định giá dao động quanh mức hiện tại, biên nới dần theo biến động gần đây" +
           (LEAN[key] ? ", cộng một nửa đà 20 nến qua." : ".");
 
@@ -1152,22 +1268,28 @@
     };
     // Chu kỳ MID(n) của từng đường, để biết nến nào công thức đổi (stepsOf). Senkou A là trung bình Tenkan và Kijun nên đổi theo cả hai.
     const periods = { tenkan: [p.tenkan], kijun: [p.kijun], senkouA: [p.tenkan, p.kijun], senkouB: [p.senkouB], dg1: [p.dg1], dg2: [p.dg2] };
+    // Tenkan, Kijun vẽ theo settle, đủ p.ahead nến (hết nến cũ thì đi ngang); Senkou A vẽ là trung bình của chúng (ahead giữ số của cách M).
+    const shown = { ...ahead };
+    for (const key of STEPPED) if (ahead[key]) shown[key] = settle(s.high, s.low, p[key], p.ahead);
+    if (ahead.senkouA) shown.senkouA = average(shown.tenkan, shown.kijun).slice(0, kumoOf(p));
     const lines = [];
     for (const key of Object.keys(label)) {
-      const values = ahead[key];
-      if (!values) continue;
-      const steps = [...new Set(periods[key].flatMap((n) => stepsOf(s.high, s.low, n, values.length)))].sort((a, b) => a - b);
+      const values = STEPPED.includes(key) && shown[key] ? hold(shown[key], out[key][last], TINY_STEP * atr) : shown[key];
+      if (!values || !values.length) continue;
+      const drawn = [out[key][last], ...values];
+      const steps = STEPPED.includes(key) ? values.map((_, k) => k + 1).filter((k) => drawn[k] !== drawn[k - 1]) : [...new Set(periods[key].flatMap((n) => stepsOf(s.high, s.low, n, values.length)))].sort((a, b) => a - b);
       const i0 = start[key] ?? last;
       const role = key === "dg1" || key === "dg2" ? ` ${roles(out[key][last], values[values.length - 1], price)}` : "";
-      const sure = key === "senkouA" ? Math.floor((trusted(p.tenkan, res) + trusted(p.kijun, res)) / 2) : trusted(p[key], res);
+      const sure = key === "senkouA" ? Math.floor((trusted(p.tenkan, res, STEP_TRUST) + trusted(p.kijun, res, STEP_TRUST)) / 2) : trusted(p[key], res, STEPPED.includes(key) ? STEP_TRUST : TRUST);
       lines.push({
         ref: key,
         points: [out[key][last], ...values].map((v, h) => ({ i: i0 + h, price: v })),
         label: label[key] + role,
         name: `${label[key]} dự phóng`,
-        note: (at) => `${guessOf(key, ahead.cloud, p)} ${trustNote(at - (i0 - last), sure, atr, price)}`,
+        note: (at) => `${guessOf(key, p)} ${trustNote(at - (i0 - last), sure, atr, price)}`,
         bold: Math.min(BOLD, values.length),
-        dash: true, // không đầu mũi tên: chỉ mũi tên giá trắng có (xem đầu file)
+        dash: true,
+        arrow: STEPPED.includes(key),
         straight: true, // vẽ thành vài đoạn ngang / chéo thẳng như đường trong lịch sử (người dùng chọn ngày 22/12/2026)
         steps, // ...và chỉ bẻ chéo ở nến mà công thức đổi (24/12/2026), xem stepsOf
         fit: true,
@@ -1220,27 +1342,29 @@
     out.aiBand = ai ? ai.band : null;
 
     /* Mây dự phóng: đặt kumoOf(p) + 1 giá trị ở cuối mảng, vẽ lệch tới p.shift + kumoOf(p) nến. */
-    if (ahead.senkouA && ahead.senkouB && n > kumoOf(p)) {
+    if (shown.senkouA && shown.senkouB && n > kumoOf(p)) {
       for (const key of ["senkouA", "senkouB"]) {
         const row = new Array(n).fill(null);
-        [out[key][last], ...ahead[key]].forEach((v, h) => (row[last - kumoOf(p) + h] = v));
+        [out[key][last], ...shown[key]].forEach((v, h) => (row[last - kumoOf(p) + h] = v));
         out[`${key}Ahead`] = row;
       }
     }
 
+    const snap = (ctx && ctx.snap) || ((v) => v); // về bước giá của sàn; không có (test, trang backtest) thì giữ nguyên
     const gap = cloudGap(s, p);
-    out.gap = gap
+    if (gap) gap.level = snap(gap.level);
+    // Vòng khoanh khe mây, mây cực mỏng (thay đường nét đứt từ giá tới khe, người dùng chọn 01/01/2027).
+    const rings = project ? pinches(s, p) : [];
+    out.gap = rings.length
       ? {
-          lines: [
-            {
-              points: [{ i: last, price }, { i: last + gap.k, price: gap.level }],
-              label: `Khe mây ${arrow(gap.dir)}`,
-              name: "Đường tới khe mây",
-              note: `Giá vừa vượt mây, mây phía trước mỏng và đổi màu sau ${gap.k} nến. Đo trên quá khứ, giá đi về khe không nhiều hơn đi hướng ngược lại.`,
-              dash: true,
-              fit: true,
-            },
-          ],
+          rings: rings.map(({ at, level, twist, neck }) => ({
+            i: last + at,
+            price: snap(level),
+            text: twist ? "khe mây" : neck ? "mây mỏng" : "mây cực mỏng",
+            name: twist ? "Khe mây" : neck ? "Mây mỏng" : "Mây cực mỏng",
+            note: `${twist ? "Hai mép mây cắt nhau ở đây" : neck ? "Mây thắt lại ở đây, hẹp hơn hẳn hai bên" : `Chỗ hẹp nhất của mây, dày dưới ${HAIR.toLocaleString("vi-VN")} ATR`}, khoảng ${Math.max(1, Math.round(at))} nến nữa. Đo trên quá khứ, giá không tìm về đây nhiều hơn đi hướng ngược lại.`,
+            fit: Math.abs(level - price) <= FIT * atr,
+          })),
         }
       : null;
 
@@ -1248,16 +1372,17 @@
       zones: frames.filter((f) => f.spot).map(({ label: frame, spot: z }) => ({
         i: last,
         until: last + p.ahead,
-        from: z.from,
-        to: z.to,
+        from: snap(z.from),
+        to: snap(z.to),
         label: `${z.twist ? "Khe mây" : "Mây mỏng"} ${frame}`,
         note: `Khung ${frame}: ${z.k} nến nữa mây ${z.twist ? "đổi màu" : "chỉ còn rất mỏng"} ở vùng giá này. Đo trên quá khứ, giá không tìm về đây nhiều hơn đi hướng ngược lại.`,
       })),
     };
 
-    const levels = levelsOf(s, p, ...recent);
-    const support = zonesOf(levels, price, -1, p.zone * atr);
-    const resistance = zonesOf(levels, price, 1, p.zone * atr);
+    const levels = levelsOf(s, p, ...recent, frames);
+    const snapped = (z) => ({ ...z, from: snap(z.from), to: snap(z.to) });
+    const support = zonesOf(levels, price, -1, p.zone * atr).map(snapped);
+    const resistance = zonesOf(levels, price, 1, p.zone * atr).map(snapped);
     out.zones = {
       zones: [...support, ...resistance].map((z) => ({
         i: z.i,
@@ -1289,7 +1414,7 @@
           lines: ahead.drawn.map((d, k) => ({
             points: [last, last + p.ahead].map((i) => ({ i, price: drawn[k].at(i) })),
             name: `${d.name[0].toUpperCase()}${d.name.slice(1)} vẽ tay, kéo dài`,
-            note: `Đang ${drawnText(d, res, p)}. Đường này được tính 3 điểm khi chọn vùng đích của giá, ngang mức cao nhất, nên có thể đổi cả kịch bản giá, Tenkan và Kijun. Chưa đo trên quá khứ.`,
+            note: `Đang ${drawnText(d, res, p)}. Đường này được tính 3 điểm khi chọn vùng đích của giá, ngang mức cao nhất, nên có thể đổi kịch bản giá. Chưa đo trên quá khứ.`,
             dash: true,
           })),
         }
@@ -1547,7 +1672,7 @@
     params: [
       ...base.params,
       { key: "ahead", short: "Dự phóng", label: "Dự phóng tới trước (nến)", type: "int", default: 10, min: 1, max: 26, hint: "N: đường Dự đoán AI và các đường dự phóng dài N nến; 10 nến đầu vẽ đậm" },
-      { key: "kumo", short: "Mây tới", label: "Mây dự phóng, nối sau phần mây đã biết (nến, không dài hơn số nến dự phóng)", type: "int", default: 10, min: 1, max: 26 },
+      { key: "kumo", short: "Mây tới", label: "Mây dự phóng, nối sau phần mây đã biết (nến, không dài hơn số nến dự phóng)", type: "int", default: 26, min: 1, max: 26 },
       { key: "thin", short: "Mây mỏng", label: "Mây mỏng khi dày dưới (ATR)", type: "number", default: 1, min: 0.1, max: 5, step: 0.1 },
       { key: "zone", short: "Vùng", label: "Vùng đỡ/cản: các mốc cách nhau tối đa (ATR)", type: "number", default: 0.5, min: 0.1, max: 3, step: 0.1 },
       // Sai số, số mũi tên, độ phủ vùng vận động bỏ khỏi bảng ⚙ ngày 28/12/2026 (mũi tên và vùng không còn vẽ); phần tính bên trong
@@ -1564,7 +1689,7 @@
         plots: ["aiPath", "aiBand", "trustArrow", "outlook", "past"],
       },
       {
-        title: "Ichimoku",
+        title: "Thông số",
         main: true, // mở mục này trước khi dự phóng đang tắt
         note: "Bộ số và đường dự phóng của Tenkan, Kijun, mây, dao găm. Đổi bộ số thì vùng đích, kịch bản và mũi tên giá đều tính lại.",
         params: [...base.params.map((x) => x.key), "kumo"],
@@ -1597,7 +1722,7 @@
         offset: (p) => p.shift + kumoOf(p),
       },
       { key: "thinClouds", label: "Mây mỏng đa khung", type: "draw", color: "#9ccc65", reach: (p) => p.ahead },
-      { key: "gap", label: "Khe mây", type: "draw", weight: 2, color: "#ffb300" },
+      { key: "gap", label: "Khe mây, mây cực mỏng", type: "draw", color: "#7c3aed", color2: "#ffffff", names: ["nền sáng", "nền tối"], reach: (p) => p.shift },
       { key: "zones", label: "Vùng đỡ / vùng cản", type: "draw", color: "#26a69a", color2: "#ef5350", reach: (p) => p.ahead },
       { key: "trendlines", label: "Trendline tự nối (2 đỉnh, 2 đáy)", type: "draw", weight: 2, color: "#78909c", visible: false },
       { key: "past", label: "Các dự phóng cũ", type: "draw", weight: 2, color: "#ffffff", visible: false },

@@ -424,6 +424,47 @@ def test_service_hourly(store):
     assert "VNINDEX" in svc._history.hourly and "VCB" in svc._history.hourly
 
 
+HALF_SLOTS = (2, 2.5, 3, 3.5, 4, 6, 6.5, 7, 7.5)  # giờ UTC của 9 nến 30 phút: 9:00 ... 11:00, 13:00 ... 14:30 giờ VN
+
+
+class HalfHourHistory(FakeHistory):
+    """Thêm nến 30 phút (chu kỳ 1 phiên): 9 nến một phiên của 4 phiên cuối trong kho, VNINDEX có nến 15h khối lượng 0."""
+
+    TIMES30 = [TIMES[d] + int(h * HOUR) for d in range(N - 5, N - 1) for h in HALF_SLOTS]
+
+    def __init__(self):
+        super().__init__()
+        self.half = []
+
+    def candles(self, symbol, resolution, start=None, end=None, is_index=False):
+        if resolution != "30":
+            return super().candles(symbol, resolution, start, end, is_index)
+        self.half.append(symbol)
+        rows = [{"time": t, "close": (1600 + 5 * math.cos(i / 3)) if is_index else _price(symbol, i), "volume": 1}
+                for i, t in enumerate(self.TIMES30)]
+        if is_index:
+            rows.append({"time": self.TIMES30[-1] + HOUR, "close": 1, "volume": 0})
+        return {"candles": rows}
+
+
+def test_service_half_hour_period(store):
+    hist = HalfHourHistory()
+    svc = RrgService(hist, None, exchanges=("HOSE", "HNX"), min_value=1e9, result_ttl=0)
+    res = svc.compute(tf="30", window=5, tail=20)
+    assert res["point_tf"] == "30" and res["stale_sessions"] == 0
+    for it in res["items"]:
+        assert [p["time"] for p in it["points"]] == HalfHourHistory.TIMES30[-20:]  # nến 15h khối lượng 0 bị bỏ
+        assert it["change_pct"] is not None  # % phiên vẫn theo nến ngày
+        assert it["value_b"] is not None  # chu kỳ nằm trong phiên: dòng tiền lấy phiên đã đóng cửa gần nhất
+    assert "VNINDEX" in hist.half and "VCB" in hist.half
+    assert "VCB" not in hist.hourly  # khung 30 phút không tải nến giờ của từng mã
+
+
+def test_service_rejects_unknown_timeframe(store):
+    with pytest.raises(ValueError, match="30 phút"):
+        _service().compute(tf="15")
+
+
 class AlignedHourly(FakeHistory):
     """Nến giờ đúng giờ giao dịch (9h, 10h, 11h, 13h, 14h VN) của 3 phiên cuối trong kho."""
 
@@ -592,8 +633,10 @@ def test_rrg_page_renders(app):
     html = app.test_client().get("/rrg").get_data(as_text=True)
     assert 'id="rrg-chart"' in html
     assert "js/rrg.js" in html
-    # Thanh kéo đuôi 1-20 và độ dày nét, danh sách lọc nhóm ngành bên phải.
-    assert 'id="rrg-tail" min="1" max="20"' in html
+    # Ô gõ độ dài đuôi (giờ), bốn chu kỳ, độ dày nét, danh sách lọc nhóm ngành bên phải.
+    assert 'type="text" id="rrg-tail"' in html and ">giờ</span>" in html
+    for label in (">1 phiên<", ">1D<", ">1 tuần<", ">1 tháng<"):
+        assert label in html
     assert 'id="rrg-width"' in html and 'id="rrg-list"' in html
     assert active_tab(html) == "RRG ngành"
 

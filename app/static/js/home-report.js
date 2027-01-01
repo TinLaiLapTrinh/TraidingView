@@ -12,7 +12,9 @@
  *   2. analyze()  số -> brief (hàm thuần): mọi chữ, số của ảnh; nhận định theo quy tắc cố định. Tin chỉ được chọn và liệt kê
  *                 (tiêu đề, giờ đăng), không dùng để suy ra nguyên nhân.
  *   3. buildHtml() brief -> trang HTML -> PNG ngay trong trình duyệt (SVG foreignObject -> canvas).
- * Dùng từ ngoài: window.StockBrief = {collect, analyze, buildHtml, renderPng, exportPng}. exportPng(brief) xuất brief đã sửa.
+ * Nút là ô "Xuất ảnh bản tin ▾" (01/01/2027): Ngắn = một ảnh 4:5 chỉ số quan trọng nhất (buildShort); Dài = bản đủ chia hai ảnh
+ * (buildPages, số mục liên tục 01–09). Dùng từ ngoài: window.StockBrief = {collect, analyze, buildHtml, renderPng, renderPages,
+ * exportPng}. exportPng(brief, "short" | "long" | "full") xuất brief đã sửa; buildHtml, renderPng là bản đủ một ảnh.
  *
  * Số khớp nhau giữa các mục: một giá VN-Index (ô số, điểm cuối đồ thị, mốc "Hiện tại"); điểm theo mã làm tròn 2 số lẻ và số thứ hai
  * suy từ số đã làm tròn (nhóm Vin + không kể Vin = mức đổi của chỉ số; kéo tăng + kéo giảm = mức đổi); giá trị khớp, số mã, khối ngoại là
@@ -39,6 +41,10 @@ const ReportCore = (() => {
   const MIN_BARS = 6;     // nến 5 phút tối thiểu để vẽ đồ thị trong phiên (30 phút)
   // Khung hình (px): nội dung rộng 1080 − 2×36 lề = 1008; mục nửa khổ còn 466 sau viền và đệm; mục cả khổ chia hai ô 470.
   const DAY_H = 222, HALF = 466, PANEL = 470;
+  // Bản Ngắn (người dùng chọn 01/01/2027): một ảnh khung 4:5 cho Facebook, Instagram (1080 × 1350), chỉ giữ số quan trọng nhất.
+  // Đồ thị trong phiên là phần co giãn: trình duyệt đo một lượt rồi đổi chiều cao đồ thị (SHORT_DAY_MIN–SHORT_DAY_MAX) để ảnh vừa 1350.
+  const SHORT_H = 1350, SHORT_DAY_H = 330, SHORT_DAY_MIN = 220, SHORT_DAY_MAX = 470;
+  const SHORT_IMPACT = 5, SHORT_FOREIGN = 5, SHORT_LEVELS = 2, SHORT_ACTIONS = 2;
   const DAY = 86400;
   const OPEN = 9 * 3600, CLOSE = 15 * 3600; // giây trong ngày, giờ VN: nến của phiên
   const SESSION_MIN = 270; // phút giao dịch của phiên: 9h–15h trừ nghỉ trưa 11h30–13h
@@ -102,7 +108,8 @@ const ReportCore = (() => {
   }
 
   /* Tên file: Ban_tin_VNINDEX_25122026.png (ngày của phiên, không phải ngày tải). */
-  const fileName = (x) => `Ban_tin_VNINDEX_${(x.session || "").split("-").reverse().join("")}.png`;
+  // Tên file: bản đủ một ảnh không có đuôi; bản Dài hai ảnh "_1", "_2"; bản Ngắn "_ngan".
+  const fileName = (x, part = "") => `Ban_tin_VNINDEX_${(x.session || "").split("-").reverse().join("")}${part ? "_" + part : ""}.png`;
 
   // ---------- Số liệu tự tính ----------
   /* Nến 5 phút của phiên `session` (giờ VN) đã có khớp lệnh: đồ thị trong phiên và giờ đạt đỉnh, đáy dùng chung. */
@@ -678,6 +685,7 @@ const ReportCore = (() => {
 #bt .eb b{color:${GOLD_T};font-size:11.5px;font-weight:800;letter-spacing:2.2px;text-transform:uppercase}
 #bt .eb u{display:block;width:1px;height:14px;background:${LINE}}
 #bt .tag{font-style:normal;border:1px solid ${NAVY};color:${NAVY};border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700}
+#bt .pg{font-style:normal;font-size:12px;font-weight:800;color:${GOLD_T}}
 #bt .logo{display:block;height:30px;width:auto}
 #bt h1{font-size:31px;line-height:1.15;font-weight:800;letter-spacing:-.3px;color:${NAVY};margin-top:14px}#bt h1 span{color:${GOLD_T}}
 #bt .rule{width:56px;height:3px;border-radius:2px;background:${GOLD};margin:12px 0 10px}
@@ -747,7 +755,11 @@ const ReportCore = (() => {
 #bt .end .e2{display:grid;grid-template-columns:1fr 1fr;gap:28px}#bt .end ul{list-style:none;margin:0;padding:0;display:grid;gap:7px;font-size:13.5px;line-height:1.42}
 #bt .end li{padding-left:12px;position:relative}#bt .end li::before{content:"";position:absolute;left:0;top:8px;width:4px;height:4px;border-radius:50%;background:${GOLD_L}}
 #bt .end strong{color:#fff}#bt .end .dn{color:#ff9d92}#bt .end .up{color:#6fdcaa}#bt .end li b.when{color:${GOLD_L}}
-#bt footer{display:flex;justify-content:space-between;gap:20px;margin-top:14px;padding:11px 36px 13px;border-top:1px solid ${LINE};font-size:11.5px;color:${MUTE}}`;
+#bt footer{display:flex;justify-content:space-between;gap:20px;margin-top:14px;padding:11px 36px 13px;border-top:1px solid ${LINE};font-size:11.5px;color:${MUTE}}
+#bt.sh{min-height:${SHORT_H}px;display:flex;flex-direction:column}#bt.sh.free{min-height:0}#bt.sh main{flex:1;align-content:start}
+#bt.sh h1{font-size:34px}#bt.sh .lead{font-size:17px}#bt.sh .kp b{font-size:28px}#bt.sh .kp span{font-size:12.5px}
+#bt.sh .hd h2{font-size:16px}#bt.sh .tb{font-size:14px}#bt.sh .tb td{padding:8px 6px}#bt.sh .tb td.wr{font-size:13px}
+#bt.sh .fb{height:29px;font-size:13.5px}#bt.sh .end{font-size:15px}#bt.sh .end p.vd{margin:0;font-size:16.5px}#bt.sh .end ul{margin-top:2px;font-size:14.5px}`;
 
   const statsHtml = (xs) => `<div class="st">${xs.map((s) => `<div><small>${e(s.label)}</small><b class="${tone(s.tone)}">${e(s.value)}</b>${s.note ? `<span>${e(s.note)}</span>` : ""}</div>`).join("")}</div>`;
 
@@ -799,11 +811,16 @@ const ReportCore = (() => {
 
   /* Khối ngoại và tự doanh: mã mua / bán ròng nhiều nhất (cột ngang, cùng thang; mã ngoài HOSE có ghi sàn) và hai biểu đồ cột 10 phiên
    * thẳng ngày nhau. */
-  function foreignHtml(x) {
-    const max = Math.max(...x.buys.concat(x.sells).map((r) => Math.abs(r.value)), 1);
+  /* Hai cột mã khối ngoại mua / bán ròng nhiều nhất (cùng thang), n mã mỗi bên. */
+  function foreignLists(x, n = FOREIGN_ROWS) {
+    const buys = x.buys.slice(0, n), sells = x.sells.slice(0, n), max = Math.max(...buys.concat(sells).map((r) => Math.abs(r.value)), 1);
     const list = (title, xs, cls) => `<div><h3>${title}</h3>${xs.map((r) => `<div class="fb"><b>${e(r.symbol)}${r.exch && r.exch !== "HOSE" && EXCH[r.exch] ? `<small>${EXCH[r.exch]}</small>` : ""}</b>`
       + `<span class="t"><i class="${cls === "up" ? "gu" : "gd"}" style="width:${f1((Math.abs(r.value) / max) * 100)}%"></i></span><span class="${cls}">${tyN(r.value)}</span></div>`).join("") || `<p class="note">Không có mã nào.</p>`}</div>`;
-    const left = `<div class="pn"><div class="two">${list("Khối ngoại mua ròng, tỷ", x.buys, "up")}${list("Khối ngoại bán ròng, tỷ", x.sells, "dn")}</div></div>`;
+    return `<div class="two">${list("Khối ngoại mua ròng, tỷ", buys, "up")}${list("Khối ngoại bán ròng, tỷ", sells, "dn")}</div>`;
+  }
+
+  function foreignHtml(x) {
+    const left = `<div class="pn">${foreignLists(x)}</div>`;
     const bars = (title, rows) => { const svg = netBars(rows, { live: x.live }); return svg ? `<div><h3>${title}</h3>${svg}</div>` : ""; };
     const charts = [bars("Khối ngoại ròng, tỷ", x.flows && x.flows.foreign), bars("Tự doanh ròng, tỷ", x.flows && x.flows.prop)].filter(Boolean);
     return `<div class="pn2">${left}${charts.length ? `<div class="pn nbs">${charts.join("")}</div>` : ""}</div>`;
@@ -846,45 +863,95 @@ const ReportCore = (() => {
     return `<div class="end"><h3>${e(x.title)}</h3><div class="vd">${part(1, "Nhận định", `<p>${rich(x.verdict)}</p>`)}</div>${two.length ? `<div class="e2">${two.join("")}</div>` : ""}</div>`;
   }
 
-  /* brief -> trang HTML đủ (CSS nằm trong #bt để chuyển thành ảnh). fontCss: @font-face nhúng sẵn, thiếu thì dùng Arial. logo: data URL
-   * của logo KIS (góc trên bên phải), trống thì bỏ. Ảnh không ghi nguồn (người dùng bỏ 28/12/2026); brief.source vẫn giữ để đối chiếu.
-   * Thứ tự mục người dùng chốt 29/12/2026, đánh số theo thứ tự đọc; mục phụ (Basis) ghi "Phụ". Thiếu số thì bỏ mục. */
-  function buildHtml(brief, { made = new Date(), fontCss = "", logo = "" } = {}) {
-    const b = brief, stamp = made.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric", hour12: false });
+  /* Một trang ảnh: dải xanh than, phần đầu (nhãn, ngày, trạng thái, logo, tiêu đề), câu dẫn và 4 ô số (chỉ ảnh đầu), thân, chân trang.
+   * CSS nằm trong #bt để chuyển thành ảnh. fontCss: @font-face nhúng sẵn, thiếu thì dùng Arial. logo: data URL của logo KIS, trống thì
+   * bỏ. part: "1/2", "2/2" khi bản tin chia hai ảnh. cls: "sh" cho bản Ngắn (khung 4:5). Ảnh không ghi nguồn (người dùng bỏ 28/12/2026). */
+  function page(b, body, { made = new Date(), fontCss = "", logo = "", part = "", top = true, cls = "", name = "" } = {}) {
+    const stamp = made.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric", hour12: false });
+    const heading = e(b.heading || `BẢN TIN VNINDEX TRONG NGÀY ${dmy(b.session)}`).replace(/(\d{2}\/\d{2}\/\d{4})$/, "<span>$1</span>");
+    const lead = top && b.title && b.title.text ? `<p class="lead">${rich(b.title.text).replace("{hot}", `<em>${e(b.title.hot)}</em>`)}</p>` : "";
+    const kp = top ? `<div class="kp">${(b.kpis || []).slice(0, 4).map((k) => `<div><small>${e(k.label || "")}</small><b class="${tone(k.tone)}">${e(k.value)}</b><span>${e(k.note)}</span></div>`).join("")}</div>` : "";
+    return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${e(name || fileName(b))}</title></head>`
+      + `<body style="margin:0;background:${PAPER}"><div id="bt"${cls ? ` class="${cls}"` : ""}><style>${fontCss}${CSS}</style><div class="band"></div>`
+      + `<header><div class="top"><div class="eb"><b>Thị trường cơ sở</b><u></u><span>${upper(weekday(b.session))}, ${dmy(b.session)}</span><i class="tag">${e(stateTag(b))}</i>`
+      + `${part ? `<i class="pg">Phần ${e(part)}</i>` : ""}</div>${logo ? `<img class="logo" src="${e(logo)}" alt="KIS">` : ""}</div><h1>${heading}</h1><div class="rule"></div>${lead}</header>`
+      + `${kp}<main>${body}</main><footer><span>Thông tin tham khảo, không phải khuyến nghị mua bán.</span><span>Tạo lúc ${e(stamp)}</span></footer><div class="band"></div></div></body></html>`;
+  }
+
+  /* Khung một mục có số thứ tự; mỗi lần dựng một bộ đếm riêng, nên bản Dài chia hai ảnh vẫn đánh số liên tục 01–09. */
+  function counter() {
     let no = 0;
     const sec = (title, sub, body) => (body ? `<section class="sec"><div class="hd"><i>${String(++no).padStart(2, "0")}</i><h2>${e(title)}</h2>`
       + `${sub ? `<small>${rich(sub)}</small>` : ""}</div><div class="bd">${body}</div></section>` : "");
     const row = (...parts) => { const xs = parts.filter(Boolean); return xs.length ? `<div class="row ${xs.length > 1 ? "r2" : ""}">${xs.join("")}</div>` : ""; };
+    return { sec, row };
+  }
+  const signed = (x, text) => (x > 0 ? `[+${text}+]` : x < 0 ? `[-${text}-]` : text);
+  const netOf = (name, x) => (isN(x) ? `${name} ${signed(x, ty(x))}` : "");
+
+  /* Các hàng của bản tin đủ theo thứ tự người dùng chốt 29/12/2026, mỗi hàng có khóa để chia ảnh. Thiếu số thì bỏ mục. */
+  function rows(b) {
+    const { sec, row } = counter();
     const d = b.day, fx = b.foreign, p = b.flow, m = b.impact, s = b.sectors, md = b.mood;
-    const signed = (x, text) => (x > 0 ? `[+${text}+]` : x < 0 ? `[-${text}-]` : text), net = (name, x) => (isN(x) ? `${name} ${signed(x, ty(x))}` : "");
-    const body = row(sec("Diễn biến trong phiên", "VN-Index", d ? (d.chart ? dayChart(d.chart) : "") + statsHtml(d.stats) : ""),
-      sec("Thanh khoản và dòng tiền", p && isN(p.pct) ? `${signed(p.pct, `${sv(p.pct)}%`)} so với ${p.live ? "cùng giờ" : "phiên"} ${dm(p.prev)}` : "", p ? flowHtml(p) : ""))
-      + row(sec("Độ rộng và các chỉ số", "", d ? breadthHtml(d) + indicesHtml(d) : ""), sec("Tác động tới VN-Index", "điểm", m ? impactHtml(m) : ""))
-      + row(sec("Nhóm ngành trong phiên", s ? `[+${s.rise} ngành tăng+], [-${s.fall} ngành giảm-]` : "", s ? sectorHtml(s) : ""))
-      + row(sec("Khối ngoại và tự doanh", fx ? [net("khối ngoại", fx.net), net("tự doanh", fx.prop)].filter(Boolean).join(" · ") : "", fx ? foreignHtml(fx) : ""))
-      + row(sec("Tâm lý thị trường", `ngắn hạn, thang 0–100${md && md.session && md.session !== b.session ? ` · số phiên ${dm(md.session)}` : ""}`, md ? moodHtml(md) : ""))
-      + row(sec("Tin đáng chú ý", "", b.news && b.news.items.length ? newsHtml(b.news) : ""), sec(b.next ? b.next.title : "", "", b.next ? levelsHtml(b.next) : ""))
-      + (b.basis ? basisHtml(b.basis) : "") + (b.end ? endHtml(b.end) : "");
-    const heading = e(b.heading || `BẢN TIN VNINDEX TRONG NGÀY ${dmy(b.session)}`).replace(/(\d{2}\/\d{2}\/\d{4})$/, "<span>$1</span>");
-    const lead = b.title && b.title.text ? `<p class="lead">${rich(b.title.text).replace("{hot}", `<em>${e(b.title.hot)}</em>`)}</p>` : "";
-    return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${e(fileName(b))}</title></head>`
-      + `<body style="margin:0;background:${PAPER}"><div id="bt"><style>${fontCss}${CSS}</style><div class="band"></div>`
-      + `<header><div class="top"><div class="eb"><b>Thị trường cơ sở</b><u></u><span>${upper(weekday(b.session))}, ${dmy(b.session)}</span><i class="tag">${e(stateTag(b))}</i></div>`
-      + `${logo ? `<img class="logo" src="${e(logo)}" alt="KIS">` : ""}</div><h1>${heading}</h1><div class="rule"></div>${lead}</header>`
-      + `<div class="kp">${(b.kpis || []).slice(0, 4).map((k) => `<div><small>${e(k.label || "")}</small><b class="${tone(k.tone)}">${e(k.value)}</b><span>${e(k.note)}</span></div>`).join("")}</div>`
-      + `<main>${body}</main><footer><span>Thông tin tham khảo, không phải khuyến nghị mua bán.</span><span>Tạo lúc ${e(stamp)}</span></footer><div class="band"></div></div></body></html>`;
+    return [
+      ["day", row(sec("Diễn biến trong phiên", "VN-Index", d ? (d.chart ? dayChart(d.chart) : "") + statsHtml(d.stats) : ""),
+        sec("Thanh khoản và dòng tiền", p && isN(p.pct) ? `${signed(p.pct, `${sv(p.pct)}%`)} so với ${p.live ? "cùng giờ" : "phiên"} ${dm(p.prev)}` : "", p ? flowHtml(p) : ""))],
+      ["breadth", row(sec("Độ rộng và các chỉ số", "", d ? breadthHtml(d) + indicesHtml(d) : ""), sec("Tác động tới VN-Index", "điểm", m ? impactHtml(m) : ""))],
+      ["sector", row(sec("Nhóm ngành trong phiên", s ? `[+${s.rise} ngành tăng+], [-${s.fall} ngành giảm-]` : "", s ? sectorHtml(s) : ""))],
+      ["foreign", row(sec("Khối ngoại và tự doanh", fx ? [netOf("khối ngoại", fx.net), netOf("tự doanh", fx.prop)].filter(Boolean).join(" · ") : "", fx ? foreignHtml(fx) : ""))],
+      ["mood", row(sec("Tâm lý thị trường", `ngắn hạn, thang 0–100${md && md.session && md.session !== b.session ? ` · số phiên ${dm(md.session)}` : ""}`, md ? moodHtml(md) : ""))],
+      ["news", row(sec("Tin đáng chú ý", "", b.news && b.news.items.length ? newsHtml(b.news) : ""), sec(b.next ? b.next.title : "", "", b.next ? levelsHtml(b.next) : ""))],
+      ["basis", b.basis ? basisHtml(b.basis) : ""],
+      ["end", b.end ? endHtml(b.end) : ""],
+    ];
+  }
+  // Bản Dài chia hai ảnh ở mục Khối ngoại: ảnh 1 là diễn biến, thanh khoản, độ rộng, tác động, ngành; ảnh 2 là phần còn lại và kết luận.
+  const LONG_SPLIT = "foreign";
+
+  /* Bản tin đủ trong một ảnh (dùng cho thử nghiệm và StockBrief.renderPng). */
+  function buildHtml(brief, opts = {}) {
+    return page(brief, rows(brief).map(([, html]) => html).join(""), opts);
   }
 
-  return { WIDTH, vn, sv, ty, rich, fileName, niceStep, nextDay, expiry, intraday, sessionBars, alignFlows, levels, newsWindow, pickNews,
-    basisFacts, moodFacts, dayChart, paceChart, netBars, donut, impactSvg, waterfall, analyze, buildHtml };
+  /* Bản Dài: cùng nội dung bản đủ, chia hai ảnh (người dùng yêu cầu 01/01/2027); số mục liên tục, ảnh 2 không lặp câu dẫn và 4 ô số. */
+  function buildPages(brief, opts = {}) {
+    const all = rows(brief), cut = all.findIndex(([key]) => key === LONG_SPLIT);
+    const one = all.slice(0, cut).map(([, html]) => html).join(""), two = all.slice(cut).map(([, html]) => html).join("");
+    if (!two.trim()) return [page(brief, one, opts)];
+    return [page(brief, one, { ...opts, part: "1/2", name: fileName(brief, 1) }), page(brief, two, { ...opts, part: "2/2", top: false, name: fileName(brief, 2) })];
+  }
+
+  /* Bản Ngắn: một ảnh 4:5, chỉ số quan trọng nhất (cùng brief nên số khớp bản Dài): câu dẫn, 4 ô số, đồ thị trong phiên, mã tác động,
+   * khối ngoại mua / bán nhiều nhất, mốc gần nhất hai bên, kết luận (nhận định và hai dòng hành động gần nhất). */
+  function buildShort(brief, opts = {}) {
+    const b = brief, { sec, row } = counter(), d = b.day, m = b.impact, fx = b.foreign, n = b.next;
+    const { dayH = SHORT_DAY_H, free = false } = opts; // free: bỏ khung 1350 để trình duyệt đo chiều cao thật của nội dung
+    const impact = m && (m.up.length || m.down.length) ? impactSvg({ up: m.up.slice(0, SHORT_IMPACT), down: m.down.slice(0, SHORT_IMPACT) })
+      + (m.flow ? `<div class="wf"><h3>Cộng dồn điểm${m.at ? ` · số lúc ${e(m.at)}` : ""}</h3>${waterfall(m.flow)}</div>` : "")
+      + (m.chips.length ? `<div class="chips">${m.chips.map((c) => `<span>${e(c.label)}<b class="${tone(c.tone)}">${e(c.value)}</b></span>`).join("")}</div>` : "") : "";
+    const near = n ? { ...n, events: [], rows: n.rows.filter((x) => x.key === "now" || Number(x.name.split(" ").pop()) <= SHORT_LEVELS) } : null;
+    const end = b.end ? `<div class="end"><h3>${e(b.end.title)}</h3><p class="vd">${rich(b.end.verdict)}</p>${b.end.actions.length ? `<ul>${b.end.actions.slice(0, SHORT_ACTIONS)
+      .map((a) => `<li><b class="when">${e(a.when)}:</b> ${rich(a.text)}</li>`).join("")}</ul>` : ""}</div>` : "";
+    const h = Math.floor(Math.max(SHORT_DAY_MIN, Math.min(SHORT_DAY_MAX, dayH)));
+    const body = row(sec("Diễn biến trong phiên", "VN-Index", d && d.chart ? dayChart(d.chart, { height: h }) : ""), sec("Tác động tới VN-Index", "điểm", impact))
+      + row(sec("Khối ngoại", fx ? netOf("ròng", fx.net) : "", fx ? foreignLists(fx, SHORT_FOREIGN) : ""), sec(near ? near.title : "", "", near ? levelsHtml(near) : ""))
+      + end;
+    return page(b, body, { ...opts, cls: free ? "sh free" : "sh", name: fileName(b, "ngan") });
+  }
+
+  return { WIDTH, SHORT_H, SHORT_DAY_H, vn, sv, ty, rich, fileName, niceStep, nextDay, expiry, intraday, sessionBars, alignFlows, levels, newsWindow, pickNews,
+    basisFacts, moodFacts, dayChart, paceChart, netBars, donut, impactSvg, waterfall, analyze, buildHtml, buildPages, buildShort };
 })();
 if (typeof module !== "undefined") module.exports = ReportCore;
 
 
 if (typeof document !== "undefined" && document.getElementById("hm-export")) (function () {
   "use strict";
-  const btn = document.getElementById("hm-export");
-  const LABEL = btn.innerHTML; // nút trên thanh StockBoard: biểu tượng + chữ (chữ ẩn khi màn hình hẹp)
+  // Ô "Xuất ảnh bản tin ▾" trên thanh StockBoard (người dùng yêu cầu 01/01/2027): bấm mở danh sách Ngắn / Dài.
+  const box = document.getElementById("hm-export"), btn = document.getElementById("hm-export-btn"), menu = document.getElementById("hm-export-menu");
+  const LABEL = btn.innerHTML; // biểu tượng + chữ + mũi tên (chữ ẩn khi màn hình hẹp)
+  const KINDS = { short: "ảnh ngắn", long: "2 ảnh dài" };
+  const GAP = 600; // ms giữa hai lần tải của bản Dài: tải dồn cùng lúc thì trình duyệt có thể bỏ file sau
   const SCALE = 2; // ảnh rộng 2160 px: nét trên điện thoại
   const FONT = "/static/vendor/fonts/inter-";
   const LOGO = "/static/img/kis-logo.png"; // logo KIS góc trên bên phải: bản chính thức trên kisvn.vn (tải 28/12/2026), nền trong suốt
@@ -971,6 +1038,22 @@ if (typeof document !== "undefined" && document.getElementById("hm-export")) (fu
   }
 
   /* HTML -> PNG: dựng trong iframe ẩn để đo chiều cao (không dính CSS của trang), rồi đưa vào SVG foreignObject, vẽ lên canvas. */
+  /* Chiều cao (px CSS) của #bt khi dựng trong iframe ẩn: dùng để bản Ngắn chỉnh đồ thị cho ảnh vừa khung 4:5. */
+  async function measure(html, width) {
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = `position:fixed;left:-20000px;top:0;width:${width}px;height:200px;border:0;visibility:hidden`;
+    document.body.append(frame);
+    try {
+      await new Promise((ok) => { frame.onload = ok; frame.srcdoc = html; });
+      const doc = frame.contentDocument;
+      if (doc.fonts) await Promise.all([400, 700, 800].map((w) => doc.fonts.load(`${w} 16px "Inter Brief"`, "aạđ")).concat(doc.fonts.ready)).catch(() => {});
+      return doc.getElementById("bt").getBoundingClientRect().height;
+    } finally {
+      frame.remove();
+    }
+  }
+
   async function renderPng(html, width) {
     const frame = document.createElement("iframe");
     frame.setAttribute("aria-hidden", "true");
@@ -1012,20 +1095,62 @@ if (typeof document !== "undefined" && document.getElementById("hm-export")) (fu
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
 
-  const html = async (brief) => ReportCore.buildHtml(brief, { made: new Date(), fontCss: await fonts(), logo: await logo() });
-  async function exportPng(brief) {
-    const b = brief || ReportCore.analyze(await collect());
-    save(await renderPng(await html(b), ReportCore.WIDTH), ReportCore.fileName(b));
-    return ReportCore.fileName(b);
+  const opts = async () => ({ made: new Date(), fontCss: await fonts(), logo: await logo() });
+  const html = async (brief) => ReportCore.buildHtml(brief, await opts());
+  /* Các trang của một loại ảnh: "short" một ảnh 4:5, "long" hai ảnh (bản đủ chia đôi), "full" bản đủ một ảnh. */
+  async function pagesOf(b, kind) {
+    const o = await opts();
+    if (kind === "short") {
+      // Lượt đo: nội dung thật cao bao nhiêu với đồ thị chuẩn; phần thiếu / thừa so với 1350 dồn vào chiều cao đồ thị.
+      const natural = await measure(ReportCore.buildShort(b, { ...o, free: true }), ReportCore.WIDTH);
+      // Làm tròn xuống và chừa 1 px: chiều cao lẻ (1350,4) sẽ thành ảnh 1351; phần còn thiếu khung min-height 1350 tự bù.
+      const dayH = ReportCore.SHORT_DAY_H + Math.floor(ReportCore.SHORT_H - natural) - 1;
+      return [{ html: ReportCore.buildShort(b, { ...o, dayH }), name: ReportCore.fileName(b, "ngan") }];
+    }
+    if (kind === "full") return [{ html: ReportCore.buildHtml(b, o), name: ReportCore.fileName(b) }];
+    const xs = ReportCore.buildPages(b, o);
+    return xs.map((h, i) => ({ html: h, name: xs.length > 1 ? ReportCore.fileName(b, i + 1) : ReportCore.fileName(b) }));
   }
-  window.StockBrief = { collect, analyze: ReportCore.analyze, buildHtml: html, renderPng: async (b) => renderPng(await html(b), ReportCore.WIDTH), exportPng };
+  /* Xuất ảnh loại `kind` từ brief (thiếu thì lấy số mới): trả tên các file đã tải. */
+  async function exportPng(brief, kind = "long") {
+    const b = brief || ReportCore.analyze(await collect());
+    const files = await pagesOf(b, kind), names = [];
+    for (const [i, x] of files.entries()) {
+      if (i) await sleep(GAP);
+      save(await renderPng(x.html, ReportCore.WIDTH), x.name);
+      names.push(x.name);
+    }
+    return names;
+  }
+  window.StockBrief = { collect, analyze: ReportCore.analyze, buildHtml: html, renderPng: async (b) => renderPng(await html(b), ReportCore.WIDTH),
+    renderPages: async (b, kind = "long") => Promise.all((await pagesOf(b, kind)).map((x) => renderPng(x.html, ReportCore.WIDTH))), exportPng };
 
-  btn.addEventListener("click", async () => {
+  // ----- Ô chọn Ngắn / Dài -----
+  const items = () => [...menu.querySelectorAll('[role="menuitem"]')];
+  function setOpen(open, focus = false) {
+    menu.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (open && focus) items()[0].focus();
+  }
+  btn.addEventListener("click", () => setOpen(menu.hidden, false));
+  btn.addEventListener("keydown", (ev) => { if (ev.key === "ArrowDown") { ev.preventDefault(); setOpen(true, true); } });
+  menu.addEventListener("keydown", (ev) => {
+    const xs = items(), i = xs.indexOf(document.activeElement);
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); xs[(i + (ev.key === "ArrowDown" ? 1 : xs.length - 1)) % xs.length].focus(); }
+  });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !menu.hidden) { setOpen(false); btn.focus(); } });
+  document.addEventListener("click", (ev) => { if (!menu.hidden && !box.contains(ev.target)) setOpen(false); });
+
+  menu.addEventListener("click", async (ev) => {
+    const item = ev.target.closest('[role="menuitem"]');
+    if (!item) return;
+    const kind = item.dataset.kind;
+    setOpen(false);
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
-    btn.innerHTML = `<i class="hm-spin" aria-hidden="true"></i><span> Đang tạo ảnh…</span>`;
+    btn.innerHTML = `<i class="hm-spin" aria-hidden="true"></i><span class="tx"> Đang tạo ${KINDS[kind]}…</span>`;
     try {
-      await exportPng();
+      await exportPng(null, kind);
     } catch (err) {
       alert("Không tạo được ảnh bản tin: " + (err && err.message ? err.message : err));
     } finally {
