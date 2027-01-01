@@ -32,9 +32,16 @@ body.auth-page {
 }
 
 .auth-brand {
-  display: inline-flex;
+  display: block;
   margin-bottom: 18px;
-  font-size: 18px;
+  font-size: 20px;
+  text-align: center;
+}
+
+/* Bản logo đủ khối và ba cây nến (img/logo-candles.svg): chỉ trang này đủ chỗ để thấy rõ */
+.auth-logo {
+  display: block;
+  margin: 0 auto 6px;
 }
 
 .auth-card h1 {

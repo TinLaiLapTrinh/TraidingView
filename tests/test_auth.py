@@ -94,6 +94,25 @@ def test_catalog_is_consistent_with_indicator_groups_of_the_chart():
     assert [f"ind.{i}" for i in re.findall(r'\{ id: "([a-z]+)"', block)] == [k for k in keys if k.startswith("ind.")]
 
 
+def test_every_item_sits_in_a_tab_of_the_admin_tree():
+    """Mục không thuộc trang nào thì không hiện trên trang Quản trị, admin không cấp được: khai `page` trong CATALOG."""
+    pages = {e["key"] for e in permissions.CATALOG if e["kind"] == "page"}
+    for entry in permissions.CATALOG:
+        tabs = permissions.tabs_of(entry["key"])
+        assert set(tabs) <= pages and bool(tabs) != (entry["kind"] == "page"), entry["key"]
+    assert permissions.tabs_of("api.market") == ["page.home", "page.board", "page.chart"]
+    assert permissions.tabs_of("show.rsi") == permissions.tabs_of("api.assistant") == ["page.chart"]
+
+
+def test_every_sidebar_tab_is_a_page_in_the_admin_tree():
+    """Tab mới ở thanh bên trái phải có mục page.* riêng (.claude/rules/quyen-admin.md); Biểu đồ mã mở từ ô tìm, không có trên thanh."""
+    html = (Path(ROOT) / "app" / "templates" / "base.html").read_text(encoding="utf-8")
+    nav = re.findall(r"nav_item\('([a-z_.]+)'", html)
+    assert "pages.home" in nav and len(nav) == len(set(nav))
+    pages = {e["key"] for e in permissions.CATALOG if e["kind"] == "page"}
+    assert {permissions.key_for(endpoint) for endpoint in nav} == pages - {"page.chart"}
+
+
 def test_every_chart_indicator_can_be_switched_off():
     """Mỗi chỉ báo trong js/indicators/ (trừ bản đã nhập vào chỉ báo khác) có một mục show.<id>, thêm mục Dự phóng."""
     ids = set()
@@ -132,6 +151,18 @@ def test_without_login_only_login_and_register_pages_open(app):
     assert 'name="password2"' in html and "Google" not in html  # chưa cấu hình Google thì không có nút
     assert c.get("/static/css/auth.css").status_code == 200
     assert c.get("/api/docs").status_code == 401
+
+
+def test_tab_logo_opens_without_login_on_every_page_shell(app):
+    """Logo trên tab trình duyệt: base.html, login.html, swagger.html dùng chung _icons.html, ảnh tải được khi chưa đăng nhập."""
+    visitor, boss = app.test_client(), admin_client(app)
+    for client, path in ((visitor, "/dang-nhap"), (boss, "/quan-tri"), (boss, "/api/docs")):
+        html = client.get(path).get_data(as_text=True)
+        icons = re.findall(r'<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"', html)
+        assert len(icons) == 3, path
+        for url in icons:
+            r = visitor.get(url)
+            assert r.status_code == 200 and r.mimetype.startswith("image/"), url
 
 
 def test_login_page_explains_missing_tables(tmp_path):
@@ -299,6 +330,109 @@ def test_default_grant_setting_changes_what_new_accounts_get(app):
     assert "page.news" in granted and "page.board" not in granted
     with app.app_context():
         assert db.session.get(PermissionSetting, "page.news").default_grant is True
+
+
+def put(c, path, body):
+    return c.put(path, json=body, headers=ORIGIN)
+
+
+def post(c, path, body=None):
+    return c.post(path, json=body or {}, headers=ORIGIN)
+
+
+def perms_of(app, uid):
+    with app.app_context():
+        return permissions.granted(uid) - permissions.SHOWN, permissions.SHOWN - permissions.granted(uid)
+
+
+def test_saving_the_whole_bundle_changes_new_accounts_only(app):
+    boss = admin_client(app)
+    old = make_user(app, "cu@vidu.vn", perms=["page.news"])
+    r = put(boss, "/api/admin/catalog", {"default_grant": ["page.home", "api.home", "show.macd"]})
+    assert r.status_code == 200
+    items = {x["key"]: x for x in r.get_json()["items"]}
+    assert items["page.home"]["default_grant"] and not items["page.board"]["default_grant"] and not items["show.rsi"]["default_grant"]
+    assert items["page.board"]["enabled"]  # chỉ lưu gói, không đụng tới đóng / mở
+    new = make_user(app, "moi@vidu.vn", status="pending")
+    assert post(boss, f"/api/admin/users/{new}/approve").status_code == 200
+    have, hidden = perms_of(app, new)
+    assert have == {"page.home", "api.home"} and hidden == permissions.SHOWN - {"show.macd"}
+    assert perms_of(app, old) == ({"page.news"}, set())
+    for bad in ({}, {"default_grant": ["khong.co"]}, {"default_grant": ["api.portfolio"]}, {"enabled": "page.home"}):
+        assert put(boss, "/api/admin/catalog", bad).status_code == 400, bad
+
+
+def test_saving_the_system_list_closes_missing_items_and_keeps_grants(app):
+    boss = admin_client(app)
+    make_user(app, "khach@vidu.vn", perms=["page.filter", "api.filter"])
+    c = login(app, "khach@vidu.vn")
+    every = [k for k in permissions.ALL_KEYS if permissions.grantable(k)]
+    r = put(boss, "/api/admin/catalog", {"enabled": [k for k in every if k != "api.filter"]})
+    assert [x["key"] for x in r.get_json()["items"] if not x["enabled"]] == ["api.filter"]
+    assert c.get("/api/filter/catalog").status_code == 403
+    with app.app_context():
+        assert [s.perm for s in db.session.scalars(db.select(PermissionSetting))] == ["api.filter"]  # mục không đổi thì không ghi dòng
+    put(boss, "/api/admin/catalog", {"enabled": every})
+    assert c.get("/api/filter/catalog").status_code == 200
+
+
+def test_apply_to_everyone_adds_or_replaces_and_can_be_undone(app):
+    boss = admin_client(app)
+    put(boss, "/api/admin/catalog", {"default_grant": ["page.home", "api.home", *(permissions.SHOWN - {"show.rsi"})]})
+    a = make_user(app, "a@vidu.vn", perms=["page.home", "api.home", "page.news", "off:show.macd"])
+    b = make_user(app, "b@vidu.vn", perms=["page.board"])
+    others = [make_user(app, f"{s}@vidu.vn", status=s, perms=["page.board"]) for s in ("pending", "denied", "disabled")]
+    before = {u: perms_of(app, u) for u in (a, b, *others)}
+    url = "/api/admin/permissions/apply"
+
+    # Xem trước: chỉ đếm, không ghi
+    r = post(boss, url, {"source": "default", "mode": "add", "dry_run": True}).get_json()
+    assert (r["total"], r["changed"], r["added_users"], r["removed_users"]) == (2, 2, 2, 0)
+    assert {x["key"]: x["add"] for x in r["items"]} == {"page.home": 1, "api.home": 1, "show.macd": 1}
+    r = post(boss, url, {"source": "default", "mode": "replace", "dry_run": True}).get_json()
+    assert (r["added_users"], r["removed_users"]) == (2, 2)
+    assert {x["key"]: x["remove"] for x in r["items"] if x["remove"]} == {"page.news": 1, "page.board": 1, "show.rsi": 2}
+    assert {u: perms_of(app, u) for u in before} == before
+    assert boss.get("/api/admin/catalog").get_json()["undo"] is None
+
+    # Chỉ thêm: không ai mất gì; chỉ báo tắt riêng mà gói có thì bật lại
+    r = post(boss, url, {"source": "default", "mode": "add"}).get_json()
+    assert r["changed"] == 2 and r["undo"]["users"] == 2 and r["undo"]["source"] == "gói cho tài khoản mới"
+    assert perms_of(app, a) == ({"page.home", "api.home", "page.news"}, set())
+    assert perms_of(app, b) == ({"page.home", "api.home", "page.board"}, set())
+    assert {u: perms_of(app, u) for u in others} == {u: before[u] for u in others}
+    assert post(boss, url, {"source": "default", "mode": "add"}).get_json()["changed"] == 0
+    assert boss.get("/api/admin/catalog").get_json()["undo"]["users"] == 2  # lần không đổi ai thì không đè bản hoàn tác
+
+    # Hoàn tác: trả phần đã đổi, giữ mục admin sửa tay sau đó; chỉ hoàn tác được một lần
+    put(boss, f"/api/admin/users/{b}/permissions", {"grant": ["page.rates"], "with_needs": False})
+    r = post(boss, "/api/admin/permissions/undo").get_json()
+    assert r["restored"] == 2 and r["undo"] is None
+    assert perms_of(app, a) == before[a] and perms_of(app, b) == ({"page.board", "page.rates"}, set())
+    assert post(boss, "/api/admin/permissions/undo").status_code == 400
+
+
+def test_apply_one_account_to_the_others(app):
+    boss = admin_client(app)
+    src = make_user(app, "mau@vidu.vn", perms=["page.news", "api.news", "off:show.rsi"])
+    dst = make_user(app, "khach@vidu.vn", perms=["page.board"])
+    gone = make_user(app, "xoa@vidu.vn", perms=["page.board"])
+    locked = make_user(app, "khoa@vidu.vn", status="disabled")
+    c = login(app, "khach@vidu.vn")
+    assert c.get("/api/news").status_code == 403
+    url = "/api/admin/permissions/apply"
+    r = post(boss, url, {"source": src, "mode": "replace"}).get_json()
+    assert r["total"] == 2 and r["undo"]["source"] == "mau@vidu.vn"  # không tính chính tài khoản nguồn
+    assert perms_of(app, dst) == perms_of(app, src) == ({"page.news", "api.news"}, {"show.rsi"})
+    assert "api.news" in c.get("/api/auth/me").get_json()["permissions"]  # có hiệu lực ngay, không chờ bộ nhớ đệm
+    assert boss.delete(f"/api/admin/users/{gone}", headers=ORIGIN).status_code == 200
+    assert post(boss, "/api/admin/permissions/undo").get_json()["restored"] == 1  # tài khoản đã xóa thì bỏ qua
+    assert perms_of(app, dst) == ({"page.board"}, set())
+    with app.app_context():
+        admin = db.session.scalar(db.select(User.id).where(User.role == "admin"))
+    for bad in ({"source": locked}, {"source": admin}, {"source": 999}, {"source": True}, {}, {"source": "default", "mode": "xoa"}):
+        assert post(boss, url, bad).status_code == 400, bad
+    assert post(c, url, {"source": "default"}).status_code == 403
 
 
 def test_nav_lists_only_granted_pages_and_the_account_box(app):

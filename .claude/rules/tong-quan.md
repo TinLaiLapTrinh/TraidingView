@@ -19,6 +19,7 @@ Bảng giá cổ phiếu Việt Nam: Flask + Jinja + JS thuần (không build), 
 - Trả lời bằng tiếng Việt, ngắn gọn, ví dụ dễ hiểu cho người không lập trình. Nói thẳng sai số và giới hạn.
 - Docstring, chú thích, thông báo lỗi và chữ trên giao diện viết tiếng Việt. Chú thích nêu *lý do*, theo giọng của code xung quanh.
 - Không thêm thư viện, framework hay bước build khi chưa hỏi.
+- Thêm chức năng ở một tab của thanh bên trái thì khai luôn vào `CATALOG` của `app/services/permissions.py` để admin bật, tắt được; cách làm ở `.claude/rules/quyen-admin.md`.
 
 ## Lệnh (PowerShell, từ thư mục gốc)
 

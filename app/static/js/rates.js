@@ -4,8 +4,8 @@
  * Dữ liệu: /api/rates (danh sách, số mới nhất), /api/rates/history/<key> (lịch sử, thông tin cơ bản),
  * /api/rates/stream (SSE, số realtime của TradingView: dòng danh sách, điểm cuối của các đường đang vẽ),
  * /api/rates/curve/<kind>, /api/rates/omo, /api/rates/deposits, /api/rates/banks: services/rates.py. Số realtime có
- * chấm xanh lá (RT_DOT). Đầu trang: mục lục, Lãi suất (mức then chốt, chênh lệch), Tỷ giá (4 cặp với VND, DXY), rồi đồ thị,
- * đường cong lãi suất.
+ * chấm xanh lá (RT_DOT). Đầu trang: mục lục, Lãi suất (mức then chốt, chênh lệch), đồ thị có hàng tab (lãi suất đang xem, 4
+ * cặp tỷ giá với VND, DXY), rồi đường cong lãi suất.
  * Realtime chạy thì số TradingView không cần làm mới; realtime lỗi thì danh sách tự làm mới mỗi APP.refreshInterval giây.
  * Số NHNN, HNX, ngân hàng (không realtime) tự làm mới mỗi APP.slowRefresh giây.
  * Trạng thái nằm trên URL: ?ma=<đường chính>&ss=<so sánh, cách nhau dấu phẩy>&kh=<khoảng thời gian>. */
@@ -51,6 +51,7 @@
   };
 
   const FX_GROUP = "ty-gia";  // khóa mục tỷ giá của /api/rates (rates.FX_GROUP)
+  const RATE_TAB = "lai-suat";  // tab chung của mọi loại lãi suất trên đồ thị; mỗi tỷ giá một tab theo khóa của nó
   const FX_NAMES = { "usd-vnd": "Đô la Mỹ", "eur-vnd": "Euro", "jpy-vnd": "Yên Nhật", "cny-vnd": "Nhân dân tệ", dxy: "Sức mạnh đô la Mỹ" };
 
   const $ = (id) => document.getElementById(id);
@@ -66,7 +67,7 @@
     depChannel: $("dep-channel"), depTable: $("dep-table"), depStatus: $("dep-status"), depCurve: $("dep-curve"),
     depMore: $("dep-more"), depWarn: $("dep-warn"),
     bankTable: $("bank-table"), bankMore: $("bank-more"), bankStatus: $("bank-status"), bankVs: $("bank-vs"),
-    ovRates: $("ov-rates"), ovSpreads: $("ov-spreads"), fx: $("fx-grid"),
+    ovRates: $("ov-rates"), ovSpreads: $("ov-spreads"), tabs: $("ty-gia"),
     curveKind: $("curve-kind"), curveStatus: $("curve-status"), curveLegend: $("curve-legend"),
     curveChart: $("curve-chart"), curveTip: $("curve-tip"), curveTable: $("curve-table"),
   };
@@ -82,6 +83,7 @@
   const intra = new Map();     // "key|khung" -> Promise nến trong ngày
   const intraLoaded = new Map();  // "key|khung" -> payload đã tải xong
   const plotted = new Map();   // key -> [{time, value}] đang vẽ (theo khung đang chọn): số khi rê chuột
+  const tabViews = new Map();  // tab -> {main, mainSlot, compare} lần xem cuối: quay lại tab thì mở đúng như lúc rời
   let axisTimes = [];          // các mốc của trục thời gian, theo thứ tự (thanh vẽ đổi chỉ số mốc <-> thời gian)
   let seq = 0;
   let hoverT = null;           // ngày đang rê chuột trên đồ thị (null: không rê)
@@ -457,6 +459,7 @@
   async function show() {
     const mine = ++seq;
     fixRes();
+    tabViews.set(tabOf(state.main), { main: state.main, mainSlot: state.mainSlot, compare: [...state.compare] });
     const want = keys();
     const res = state.res;
     el.loading.hidden = false;
@@ -743,9 +746,9 @@
 
   /* ---------- Danh sách ---------- */
   // Mỗi mục một khối: tên (mô tả ở title), các dòng một hàng. Số không realtime ghi ngày ngắn của số ở cột riêng (số NHNN
-  // là của phiên trước); số realtime có chấm xanh thay cho ngày. Tỷ giá có phần riêng (renderFx) nên không nằm ở đây.
+  // là của phiên trước); số realtime có chấm xanh thay cho ngày. Tỷ giá nằm ở hàng tab của đồ thị (renderTabs).
   function renderList() {
-    renderFx();
+    renderTabs();
     el.list.innerHTML = board.groups.filter((g) => g.key !== FX_GROUP).map((g) => `<section class="ls-group">
       <h4 class="ls-group-h" title="${esc(g.desc || "")}">${esc(g.name)}</h4>`
       + g.items.map((it) => {
@@ -1340,53 +1343,97 @@
     el.ovSpreads.innerHTML = OV_SPREADS.map(ovSpread).join("") + ovCorridor();
   }
 
-  /* ---------- Tỷ giá (phần thứ hai của trang) ----------
-   * Mức, thay đổi trong ngày lấy từ danh sách (realtime); đường 1 năm và mức đổi 1 tháng, 1 năm lấy từ chính lịch sử vẽ đồ thị
-   * (load), nên ô và khung Thông tin cơ bản luôn cùng một số. Lịch sử chưa về hoặc lỗi thì ô vẫn hiện mức, thay đổi. */
-  const SPARK_W = 200;
-  const SPARK_H = 40;
+  /* ---------- Hàng tab của đồ thị: lãi suất đang xem, các tỷ giá ----------
+   * Mức, thay đổi trong ngày lấy từ danh sách (realtime); mức đổi 1 tháng, 1 năm ở title lấy từ chính lịch sử vẽ đồ thị (load),
+   * nên tab và khung Thông tin cơ bản luôn cùng một số. */
   const fxItems = () => ((board && board.groups.find((g) => g.key === FX_GROUP)) || { items: [] }).items;
+  // Mọi loại lãi suất chung một tab (RATE_TAB), mỗi tỷ giá một tab.
+  const tabOf = (key) => (fxItems().some((it) => it.key === key) ? key : RATE_TAB);
 
-  function spark(points) {
-    const cut = points.length ? points[points.length - 1].time - 365 * DAY : 0;
-    const xs = points.filter((q) => q.time >= cut && isNum(q.value));
-    if (xs.length < 2) return `<svg class="ls-fx-spark" viewBox="0 0 ${SPARK_W} ${SPARK_H}" aria-hidden="true"></svg>`;
-    const vals = xs.map((q) => q.value);
-    const lo = Math.min(...vals);
-    const hi = Math.max(...vals);
-    const t0 = xs[0].time;
-    const x = (t) => ((t - t0) / (xs[xs.length - 1].time - t0)) * SPARK_W;
-    const y = (v) => 2 + (1 - (v - lo) / (hi - lo || 1)) * (SPARK_H - 4);
-    const line = xs.map((q, i) => `${i ? "L" : "M"}${x(q.time).toFixed(1)} ${y(q.value).toFixed(1)}`).join("");
-    return `<svg class="ls-fx-spark" viewBox="0 0 ${SPARK_W} ${SPARK_H}" preserveAspectRatio="none" aria-hidden="true">`
-      + `<path class="a" d="${line}L${SPARK_W} ${SPARK_H}L0 ${SPARK_H}Z"/><path class="l" d="${line}"/></svg>`;
+  // Bấm tab: mở lại đúng đường chính và đường so sánh lúc rời tab đó (tabViews, show ghi). Tỷ giá chưa mở lần nào thì mở một
+  // mình; tab lãi suất chưa mở (trang mở thẳng vào tỷ giá) thì theo mặc định của server.
+  function tabView(tab) {
+    if (tabViews.has(tab)) return tabViews.get(tab);
+    if (tab !== RATE_TAB) return { main: tab, mainSlot: 0, compare: [] };
+    return { main: board.default.main, mainSlot: 0, compare: board.default.compare.map((key, i) => ({ key, slot: i + 1 })) };
   }
 
-  function renderFx() {
-    el.fx.innerHTML = fxItems().map((it) => {
-      const p = loaded.get(it.key);
-      const s = p && p.stats;
-      const value = isNum(it.value) ? it.value : s ? s.value : null;
-      const change = isNum(it.change_bp) ? it.change_bp : s ? s.change_bp : null;
-      // So với cùng mốc cũ của lịch sử nhưng theo mức đang hiện, để số realtime và % không lệch nhau.
-      const since = (d) => (s && isNum(s[d]) && isNum(value) ? pctOf(value - (s.value - s[d]), value) : null);
-      const range = s && isNum(s.low_52w) ? ` · thấp – cao 52 tuần ${fmtVal(s.low_52w, it)} – ${fmtVal(s.high_52w, it)}` : "";
-      return `<button type="button" class="ls-fx${it.key === state.main ? " active" : ""}" data-main="${esc(it.key)}" title="${esc(((p && p.note) || it.name) + range)}">
-        <span class="ls-fx-h"><b>${esc(it.name)}</b><small class="muted">${esc(FX_NAMES[it.key] || "")}</small>${it.live ? RT_DOT : ""}</span>
-        <span class="ls-fx-row"><span class="ls-fx-v">${fmtVal(value, it)}</span><span class="ls-fx-c">${chgSpan(change, it)} · ${pctSpan(pctOf(change, value))}</span></span>
-        ${spark(p ? p.points : [])}
-        <span class="ls-fx-f muted"><span>1 tháng ${pctSpan(since("m1_bp"))}</span><span>1 năm ${pctSpan(since("y1_bp"))}</span></span></button>`;
-    }).join("") || `<p class="muted">Chưa có số tỷ giá.</p>`;
+  function tabHtml(it, title, sub) {
+    const p = loaded.get(it.key);
+    const s = p && p.stats;
+    const value = isNum(it.value) ? it.value : s ? s.value : null;
+    const change = isNum(it.change_bp) ? it.change_bp : s ? s.change_bp : null;
+    const rate = unitOfP(it) === "%";
+    // So với cùng mốc cũ của lịch sử nhưng theo mức đang hiện, để số realtime và % không lệch nhau.
+    const since = (d) => (s && isNum(s[d]) && isNum(value) ? pctOf(value - (s.value - s[d]), value) : null);
+    const far = [["1 tháng", since("m1_bp")], ["1 năm", since("y1_bp")]].filter(([, v]) => !rate && isNum(v))
+      .map(([label, v]) => ` · ${label} ${v > 0 ? "+" : ""}${pct(v, 2)}`).join("");
+    return {
+      title: `${(p && p.note) || it.name}${far}`,
+      html: `<span class="ls-tab-h"><b>${esc(title)}</b><small class="muted">${esc(sub)}</small>${it.live ? RT_DOT : ""}</span>`
+        + `<span class="ls-tab-row"><span class="ls-tab-v">${fmtVal(value, it)}</span>`
+        + `<span class="ls-tab-c">${rate ? chgSpan(change, it) : pctSpan(pctOf(change, value))}</span></span>`,
+    };
   }
 
-  // Lịch sử của các ô: tải một lần sau khi có danh sách, xong ô nào vẽ ô đó.
-  function loadFx() {
-    for (const it of fxItems()) load(it.key).then(renderFx, () => {});
+  // Chỉ thay ruột của nút, không dựng lại nút: số realtime đổi mỗi giây, dựng lại thì mất tiêu điểm bàn phím và cú bấm đang dở.
+  function renderTabs() {
+    if (!board) return;
+    const rate = itemOf(tabView(RATE_TAB).main);
+    const list = [...(rate ? [[RATE_TAB, rate, "Lãi suất", rate.name]] : []),
+      ...fxItems().map((it) => [it.key, it, it.name, FX_NAMES[it.key] || ""])];
+    const have = [...el.tabs.children].map((b) => b.dataset.tab).join();
+    if (have !== list.map(([tab]) => tab).join()) {
+      el.tabs.innerHTML = list.map(([tab]) => `<button type="button" class="ls-tab" role="tab" data-tab="${esc(tab)}" aria-controls="ls-panel"></button>`).join("");
+    }
+    const active = tabOf(state.main);
+    list.forEach(([tab, it, title, sub], i) => {
+      const btn = el.tabs.children[i];
+      const on = tab === active;
+      const view = tabHtml(it, title, sub);
+      const moved = on && btn.getAttribute("aria-selected") !== "true";
+      btn.setAttribute("aria-selected", String(on));
+      btn.tabIndex = on ? 0 : -1;
+      btn.title = view.title;
+      btn.innerHTML = view.html;
+      // Màn hẹp hàng tab cuộn ngang: kéo tab vừa chọn vào chỗ thấy được (không dùng scrollIntoView, nó cuộn cả trang).
+      if (moved) {
+        const box = el.tabs.getBoundingClientRect();
+        const at = btn.getBoundingClientRect();
+        if (at.left < box.left) el.tabs.scrollLeft -= box.left - at.left;
+        else if (at.right > box.right) el.tabs.scrollLeft += at.right - box.right;
+      }
+    });
   }
-  el.fx.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-main]");
-    if (btn && board) openChart(btn.dataset.main, []);  // mở một mình: đường so sánh đang có thường là lãi suất
+
+  function openTab(tab) {
+    if (!board || tab === tabOf(state.main)) return;
+    const view = tabView(tab);
+    state.main = view.main;
+    state.mainSlot = view.mainSlot;
+    state.compare = view.compare.filter((c) => itemOf(c.key));
+    writeUrl();
+    show();
+  }
+
+  el.tabs.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-tab]");
+    if (btn) openTab(btn.dataset.tab);
   });
+  el.tabs.addEventListener("keydown", (e) => {
+    const btns = [...el.tabs.children];
+    const at = btns.indexOf(e.target.closest("[data-tab]"));
+    const to = { ArrowRight: (at + 1) % btns.length, ArrowLeft: (at - 1 + btns.length) % btns.length, Home: 0, End: btns.length - 1 }[e.key];
+    if (at < 0 || to === undefined) return;
+    e.preventDefault();
+    btns[to].focus();
+    openTab(btns[to].dataset.tab);
+  });
+
+  // Tải sẵn lịch sử các tỷ giá một lần sau khi có danh sách: bấm tab là vẽ ngay.
+  function loadFx() {
+    for (const it of fxItems()) load(it.key).then(renderTabs, () => {});
+  }
 
   // Mở đồ thị chính từ ô tổng quan hoặc bảng đường cong. compare = null: giữ các đường so sánh đang có (như danh sách).
   function openChart(main, compare) {
@@ -1416,7 +1463,7 @@
     liveTimer = setTimeout(() => {
       liveTimer = null;
       renderOverview();
-      renderFx();
+      renderTabs();
       if (curve.kind === "tpcp") renderCurve();
     }, LIVE_REDRAW_MS);
   }

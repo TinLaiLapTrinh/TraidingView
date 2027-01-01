@@ -7,7 +7,11 @@
 {# Trang Quản trị (chỉ admin; người dùng yêu cầu 28/12/2026, thay cho việc bấm từng API trên Swagger):
    - Tài khoản: danh sách lọc theo trạng thái, duyệt / từ chối ngay trên dòng; bấm dòng mở bảng chi tiết: quyền từng mục, vai trò,
      hạn mức token AI, phiên đăng nhập, khóa, xóa.
-   - Chức năng & quyền: công tắc chung từng mục (tắt là đóng với mọi người dùng) và mục cấp sẵn khi duyệt.
+   - Quyền ở cả ba nơi bày như thư mục (người dùng yêu cầu 31/12/2026): mỗi tab của web một thư mục có công tắc, bên trong là
+     các chức năng của tab đó (ô tích, 3 cột; người dùng chọn 01/01/2027); lúc đầu chỉ mở thư mục Tổng quan.
+   - Gói cho tài khoản mới: mục chép cho tài khoản một lần lúc duyệt. Đóng / mở toàn hệ thống: bỏ tích là đóng với mọi người dùng.
+     Hai tab này trước là hai cột cạnh nhau của một bảng, gây hiểu nhầm là quyền của người mới và người cũ nên tách ra
+     (người dùng chốt 01/01/2027). Áp dụng cho mọi người dùng: hộp #qt-apply, hoàn tác ở #qt-undo.
    - Token AI: số token trợ lý AI từng người từng ngày.
    Tên class, id bắt đầu bằng "qt" (quản trị), KHÔNG dùng "ad": tiện ích chặn quảng cáo ẩn mọi khối tên kiểu đó nên cả trang
    trống trơn (người dùng gặp trên máy chủ 31/12/2026).
@@ -25,7 +29,8 @@
 
   <nav class="qt-tabs" role="tablist" aria-label="Quản trị">
     <button type="button" role="tab" id="qt-tab-users-btn" data-tab="users" aria-controls="qt-tab-users" aria-selected="true" class="active">Tài khoản<span class="qt-count" id="qt-pending-count" hidden></span></button>
-    <button type="button" role="tab" id="qt-tab-catalog-btn" data-tab="catalog" aria-controls="qt-tab-catalog" aria-selected="false" tabindex="-1">Chức năng &amp; quyền</button>
+    <button type="button" role="tab" id="qt-tab-fresh-btn" data-tab="fresh" aria-controls="qt-tab-fresh" aria-selected="false" tabindex="-1">Gói cho tài khoản mới</button>
+    <button type="button" role="tab" id="qt-tab-system-btn" data-tab="system" aria-controls="qt-tab-system" aria-selected="false" tabindex="-1">Đóng / mở toàn hệ thống</button>
     <button type="button" role="tab" id="qt-tab-usage-btn" data-tab="usage" aria-controls="qt-tab-usage" aria-selected="false" tabindex="-1">Token AI</button>
   </nav>
 
@@ -47,15 +52,17 @@
     </div>
   </section>
 
-  <section id="qt-tab-catalog" class="qt-panel" role="tabpanel" aria-labelledby="qt-tab-catalog-btn" hidden>
-    <p class="muted qt-help">Tắt một mục là đóng mục đó với mọi người dùng, kể cả người đã được cấp; bật lại thì ai đã được cấp dùng tiếp.
-      "Cấp sẵn khi duyệt": mục tự có khi duyệt tài khoản mới. Quản trị viên luôn dùng được mọi mục.</p>
-    <div class="table-wrap">
-      <table class="grid qt-cat">
-        <thead><tr><th>Mục</th><th>Bật cho người dùng</th><th>Cấp sẵn khi duyệt</th><th class="num">Số người được cấp</th></tr></thead>
-        <tbody id="qt-cat-rows">{{ rows(6, 4, nums=(3,)) }}</tbody>
-      </table>
-    </div>
+  <section id="qt-tab-fresh" class="qt-panel" role="tabpanel" aria-labelledby="qt-tab-fresh-btn" hidden>
+    <p class="muted qt-help"><b>Tài khoản mới nhận gì khi được duyệt.</b> Gói được chép một lần lúc duyệt: sửa gói không làm đổi tài khoản cũ, muốn đổi
+      cả họ thì bấm "Áp dụng cho người dùng đang có".</p>
+    <div class="qt-undo" id="qt-undo" hidden><span id="qt-undo-text"></span><button type="button" data-act="undo">Hoàn tác lần này</button></div>
+    <div class="qt-card qt-catalog" id="qt-fresh-box"><p class="muted qt-loading">Đang tải…</p></div>
+  </section>
+
+  <section id="qt-tab-system" class="qt-panel" role="tabpanel" aria-labelledby="qt-tab-system-btn" hidden>
+    <p class="muted qt-help"><b>Chức năng nào đang mở cho người dùng.</b> Bỏ tích là đóng với tất cả, kể cả người đã được cấp; mở lại thì họ dùng tiếp như cũ.
+      Mở ở đây chưa phải là cấp: ai được dùng gì thì đặt ở tab Tài khoản. Quản trị viên luôn dùng được mọi mục.</p>
+    <div class="qt-card qt-catalog" id="qt-system-box"><p class="muted qt-loading">Đang tải…</p></div>
   </section>
 
   <section id="qt-tab-usage" class="qt-panel" role="tabpanel" aria-labelledby="qt-tab-usage-btn" hidden>
@@ -76,6 +83,24 @@
     <p class="muted qt-help">Mặc định mỗi người dùng {{ "{:,}".format(ai_limit).replace(",", ".") }} token mỗi ngày (đổi riêng từng người ở bảng chi tiết tài khoản),
       tính lại lúc 0:00 giờ Việt Nam; quản trị viên không giới hạn. Dấu ≈: mô hình không báo số token nên app ước 3 ký tự ≈ 1 token.</p>
   </section>
+
+  {# Áp dụng quyền cho mọi người dùng: chọn kiểu, xem trước số người bị đổi (js/admin.js openApply). Enter trong form là nút gửi
+     đầu tiên, nên Hủy đứng trước: lỡ tay thì không áp dụng. #}
+  <dialog id="qt-apply" class="qt-dialog" aria-labelledby="qt-apply-title" aria-describedby="qt-apply-source">
+    <form method="dialog">
+      <h2 id="qt-apply-title">Áp dụng cho mọi người dùng</h2>
+      <p id="qt-apply-source"></p>
+      <label class="qt-mode"><input type="radio" name="mode" value="add" checked><span><b>Chỉ thêm quyền còn thiếu</b>
+        <small>Không ai mất gì. Mục bạn đã tắt riêng cho ai đó mà có trong phần được chép thì sẽ bật lại.</small></span></label>
+      <label class="qt-mode"><input type="radio" name="mode" value="replace"><span><b>Thay toàn bộ cho giống hệt</b>
+        <small>Quyền cấp riêng cho từng người mà không có trong phần được chép sẽ mất.</small></span></label>
+      <div class="qt-preview" id="qt-apply-preview" aria-live="polite"></div>
+      <div class="qt-dialog-actions">
+        <button value="cancel">Hủy</button>
+        <button value="ok" class="btn-primary" id="qt-apply-ok" disabled>Áp dụng</button>
+      </div>
+    </form>
+  </dialog>
 
   {# Hộp xác nhận cho việc khó hoàn tác (từ chối, khóa, xóa, nâng quyền quản trị). Đặt trong #qt-app: con trực tiếp của
      main.container nhận hiệu ứng vào trang (tv-rise, style.css), mỗi lần mở hộp lại mờ rồi trồi lên. #}

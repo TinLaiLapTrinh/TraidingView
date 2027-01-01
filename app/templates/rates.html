@@ -7,8 +7,7 @@
 <nav class="ls-nav" id="ls-nav" aria-label="Các mục của trang Lãi suất và tỷ giá">
   <span class="ls-nav-title">Lãi suất và tỷ giá</span>
   <a href="#tong-quan">Lãi suất</a>
-  <a href="#ty-gia">Tỷ giá</a>
-  <a href="#do-thi">Đồ thị</a>
+  <a href="#do-thi">Đồ thị và tỷ giá</a>
   <a href="#duong-cong">Đường cong</a>
   <a href="#cac-loai">Các loại lãi suất</a>
   <a href="#omo">Thanh khoản OMO</a>
@@ -25,14 +24,11 @@
   <div class="ls-ov-grid" id="ov-spreads" aria-label="Chênh lệch then chốt"></div>
 </section>
 
-{# Tỷ giá: phần thứ hai, tách khỏi lãi suất (người dùng yêu cầu 29/12/2026). Mỗi ô: mức, thay đổi, đường 1 năm, mức đổi 1
-   tháng và 1 năm; bấm ô để mở đồ thị bên dưới. Do rates.js dựng (renderFx). #}
-<section class="filter-panel ls-fx-panel" id="ty-gia" aria-labelledby="fx-h">
-  <h3 class="filter-h" id="fx-h" title="Giá trên thị trường quốc tế (ICE), khác giá mua, bán niêm yết ở ngân hàng">Tỷ giá</h3>
-  <div class="ls-fx-grid" id="fx-grid"></div>
-</section>
-
-<section class="filter-panel ls-main" id="do-thi">
+{# Đồ thị chung cho lãi suất và tỷ giá: hàng tab trên đầu thẻ (người dùng yêu cầu 31/12/2026, thay khung Tỷ giá riêng). Tab đầu
+   là loại lãi suất đang xem, rồi 4 cặp với VND và DXY; mỗi tab có mức và thay đổi. Do rates.js dựng (renderTabs). Giữ id
+   ty-gia cho liên kết cũ. #}
+<section class="filter-panel ls-main" id="do-thi" aria-label="Đồ thị lãi suất và tỷ giá">
+  <div class="ls-tabs" id="ty-gia" role="tablist" aria-label="Lãi suất và các cặp tỷ giá"></div>
   <div class="ls-head">
     <h2 class="ls-name" id="ls-name">Lãi suất</h2>
     <span class="muted ls-sub" id="ls-sub"></span>
@@ -88,7 +84,7 @@
     </div>
   </div>
 
-  <div class="ls-body">
+  <div class="ls-body" id="ls-panel" role="tabpanel" aria-labelledby="ls-name">
     {# Thanh công cụ vẽ bên trái đồ thị: chart-drawings.js dựng nút (dùng chung với biểu đồ cổ phiếu), hình vẽ gắn vào đường
        chính, lưu riêng từng loại lãi suất. #}
     <div class="ls-chart-body" id="ls-chart-body">
