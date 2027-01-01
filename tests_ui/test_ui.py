@@ -337,6 +337,56 @@ def test_save_a_filter_then_delete_it(page):
     expect(page.locator("#fl-saved-count")).to_have_text("0")
 
 
+# ---------- Lãi suất và tỷ giá ----------
+def rates_api(route):
+    """Danh sách và lịch sử giả của trang Lãi suất: hai lãi suất, hai tỷ giá."""
+    items = {
+        "tcv": {"name": "Tái cấp vốn", "unit": "%", "digits": 2, "value": 4.5, "change_bp": 0, "kind": "macro"},
+        "fed": {"name": "Fed", "unit": "%", "digits": 2, "value": 3.75, "change_bp": 0, "kind": "macro"},
+        "usd-vnd": {"name": "USD/VND", "unit": "đồng", "digits": 0, "value": 26000, "change_bp": 260, "kind": "fx"},
+        "jpy-vnd": {"name": "JPY/VND", "unit": "đồng", "digits": 2, "value": 160, "change_bp": -1.6, "kind": "fx"},
+    }
+    items = {k: {"key": k, "live": True, "market": v["kind"] == "fx", "step": False, "ticker": None, "as_of": None, **v} for k, v in items.items()}
+    path = route.request.url.split("?")[0]
+    if path.endswith("/api/rates"):
+        groups = [{"key": key, "name": key, "desc": "", "items": [items[k] for k in ks]}
+                  for key, ks in (("dieu-hanh", ("tcv", "fed")), ("ty-gia", ("usd-vnd", "jpy-vnd")))]
+        return route.fulfill(json={"default": {"main": "tcv", "compare": ["fed"]}, "errors": [], "missing": [], "max_compare": 3, "groups": groups})
+    it = items[path.rsplit("/", 1)[1]]
+    points = [{"time": 1798588800 + i * 86400, **dict.fromkeys(("value", "open", "high", "low"), it["value"])} for i in range(2)]
+    stats = {"value": it["value"], "change_bp": it["change_bp"], "prev": it["value"], "as_of": points[-1]["time"], "first": points[0]["time"]}
+    return route.fulfill(json={**it, "note": it["name"], "resolution": "D", "prev_label": "Phiên trước", "points": points, "stats": stats,
+                               "source": {"name": "TradingView", "url": "https://www.tradingview.com"}})
+
+
+def test_exchange_rates_are_tabs_of_the_rate_chart(page):
+    page.route(re.compile(r"/api/rates(/history/.*)?(\?.*)?$"), rates_api)
+    page.goto("/lai-suat")
+    tabs = page.locator("#ty-gia [role=tab]")
+    chosen = page.locator("#ty-gia [aria-selected=true]")
+    lines = page.locator("#ls-series .ls-chip-name")
+    expect(tabs).to_have_count(3)  # lãi suất đang xem, USD, JPY
+    expect(chosen).to_contain_text("Tái cấp vốn")
+    expect(lines).to_have_text(["Tái cấp vốn", "Fed"])
+    tabs.nth(1).click()
+    expect(page.locator("#ls-name")).to_have_text("USD/VND")
+    expect(chosen).to_contain_text("+1,01%")
+    expect(lines).to_have_text(["USD/VND"])  # mở một mình, không kéo đường so sánh của lãi suất sang
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#ls-name")).to_have_text("JPY/VND")
+    expect(tabs.nth(2)).to_be_focused()
+    page.keyboard.press("Home")  # quay lại tab lãi suất: còn nguyên đường so sánh
+    expect(lines).to_have_text(["Tái cấp vốn", "Fed"])
+
+
+def test_rate_tab_shows_the_default_when_the_link_opens_an_exchange_rate(page):
+    page.route(re.compile(r"/api/rates(/history/.*)?(\?.*)?$"), rates_api)
+    page.goto("/lai-suat?ma=jpy-vnd")
+    expect(page.locator("#ty-gia [aria-selected=true]")).to_contain_text("JPY/VND")
+    page.locator("#ty-gia [role=tab]").first.click()
+    expect(page.locator("#ls-series .ls-chip-name")).to_have_text(["Tái cấp vốn", "Fed"])
+
+
 # ---------- Tin tức, danh mục khách ----------
 def test_news_search_and_group_filter(page):
     page.goto("/tin-tuc")

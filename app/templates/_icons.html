@@ -1,0 +1,6 @@
+{# Logo trên tab trình duyệt, dùng chung cho base.html, login.html, swagger.html (người dùng chốt 01/01/2027). favicon.svg là bản phẳng
+   của logo (chữ A, mũi tên): ở 16px hình khối, đổ bóng và ba cây nến của logo-candles.svg thành vệt mờ. PNG cho trình duyệt không đọc
+   favicon SVG; apple-touch-icon khi thêm trang vào màn hình chính iPhone. #}
+<link rel="icon" href="{{ url_for('static', filename='img/favicon-32.png') }}" sizes="32x32" type="image/png">
+<link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" sizes="any" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}">

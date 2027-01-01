@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}TradingView Stocks{% endblock %}</title>
+  {% include "_icons.html" %}
   {% if boot %}
   {# Đăng nhập (routes/guard.py: boot_data): tài khoản, quyền, bản cài đặt riêng. js/settings-sync.js chép cài đặt của tài khoản vào
      localStorage nên phải chạy trước mọi script đọc localStorage, kể cả dòng đặt giao diện sáng / tối ngay dưới #}
@@ -21,7 +22,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="{{ url_for('pages.home') }}">
-      <span class="brand-mark">▲</span> Stock<span class="muted">Board</span>
+      <img class="brand-mark" src="{{ url_for('static', filename='img/favicon.svg') }}" alt="" width="26" height="26">Stock<span class="muted">Board</span>
     </a>
     <div class="search">
       <input id="global-search" type="search" placeholder="Tìm mã, chỉ số, ngành (VNM, VN30, BĐS...)" autocomplete="off">

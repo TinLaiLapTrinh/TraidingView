@@ -8,7 +8,9 @@ bên dưới. Mọi endpoint ở đây chỉ admin gọi được (routes/guard.
 
 - Duyệt tài khoản: GET /api/admin/users?status=pending, rồi POST .../approve hoặc .../deny.
 - Cấp quyền từng người: PUT /api/admin/users/<id>/permissions {"grant": [...], "revoke": [...]} (khóa ở GET /api/admin/catalog).
-- Công tắc chung từng mục: PUT /api/admin/catalog/<khóa> {"enabled": false} đóng mục đó với mọi client.
+- Đóng, mở toàn hệ thống và gói cho tài khoản mới: PUT /api/admin/catalog {"enabled": [...]} hoặc {"default_grant": [...]} (cả danh
+  sách), PUT /api/admin/catalog/<khóa> {"enabled": false} (một mục).
+- Áp dụng quyền cho mọi người dùng: POST /api/admin/permissions/apply (dry_run để xem trước), POST /api/admin/permissions/undo.
 """
 
 import inspect as pyinspect
@@ -201,8 +203,45 @@ def user_delete(uid):
 @bp.get("/api/admin/catalog")
 def catalog():
     """GET /api/admin/catalog — mọi mục cấp được: chức năng (page.*), nhóm API (api.*), nhóm chỉ báo (ind.*), hiển thị (show.*), kèm công tắc chung
-    (enabled), cấp sẵn khi duyệt (default_grant), số client đã được cấp; grantable false là mục chỉ admin dùng."""
-    return jsonify(sections=permissions.SECTIONS, items=permissions.catalog())
+    (enabled), cấp sẵn khi duyệt (default_grant), số client đã được cấp; grantable false là mục chỉ admin dùng;
+    tabs là các trang chứa mục đó; undo là lần áp dụng cho mọi người dùng gần nhất còn hoàn tác được."""
+    return _catalog_json()
+
+
+def _catalog_json(**extra):
+    return jsonify(sections=permissions.SECTIONS, items=permissions.catalog(), undo=permissions.undo_info(_undo()), **extra)
+
+
+def _undo():
+    return current_app.extensions["permission_undo"]
+
+
+@bp.put("/api/admin/catalog")
+def catalog_save():
+    """PUT /api/admin/catalog {"default_grant": ["page.home", "api.home"]} — lưu cả danh sách một lần. default_grant: gói cho tài khoản
+    mới; enabled: các mục đang mở cho người dùng. Mục cấp được mà thiếu trong danh sách là tắt; trường không gửi thì giữ nguyên."""
+    body = _body()
+    permissions.save_switches(enabled=body.get("enabled"), default_grant=body.get("default_grant"))
+    return _catalog_json()
+
+
+@bp.post("/api/admin/permissions/apply")
+def permissions_apply():
+    """POST /api/admin/permissions/apply {"source": "default", "mode": "add", "dry_run": true} — chép quyền cho mọi người dùng đang dùng
+    (trừ quản trị viên, tài khoản chờ duyệt, bị từ chối, bị khóa). source: "default" là gói cho tài khoản mới, hoặc id một tài
+    khoản. mode: add chỉ thêm mục còn thiếu, replace thay cho giống hệt. dry_run true: chỉ đếm, không ghi."""
+    body = _body()
+    source, mode = body.get("source"), body.get("mode", "add")
+    if body.get("dry_run"):
+        return jsonify(**permissions.preview_all(source, mode))
+    done = permissions.apply_all(source, mode, g.user, _undo())
+    return jsonify(**done, undo=permissions.undo_info(_undo()))
+
+
+@bp.post("/api/admin/permissions/undo")
+def permissions_undo():
+    """POST /api/admin/permissions/undo — hoàn tác lần áp dụng cho mọi người dùng gần nhất; mục admin sửa tay sau đó giữ nguyên."""
+    return _catalog_json(restored=permissions.undo_all(g.user, _undo()))
 
 
 @bp.put("/api/admin/catalog/<key>")
@@ -254,6 +293,8 @@ BODIES = {
     "admin.user_disable": {"note": "Lý do khóa"},
     "admin.user_update": {"role": "client", "ai_token_limit": 50000, "name": "Nguyễn Văn A", "note": ""},
     "admin.user_permissions": {"grant": ["page.news", "api.news"], "revoke": [], "with_needs": True},
+    "admin.catalog_save": {"default_grant": ["page.home", "page.board", "page.chart", "api.home", "api.market", "api.history"]},
+    "admin.permissions_apply": {"source": "default", "mode": "add", "dry_run": True},
     "admin.catalog_set": {"enabled": True, "default_grant": False},
 }
 

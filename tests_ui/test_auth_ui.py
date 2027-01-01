@@ -2,7 +2,7 @@
 
 Kiểm bằng Chrome thật: bị đưa về trang Đăng nhập rồi quay lại đúng trang định mở, danh mục chỉ còn mục được cấp, cài đặt
 (localStorage stockboard.*) chép lên server và về lại trình duyệt khi đăng nhập lần sau, nút Đăng xuất xóa cài đặt khỏi máy;
-trang Quản trị: từ chối, duyệt kèm quyền, sửa quyền, công tắc chung.
+trang Quản trị: từ chối, duyệt kèm quyền, sửa quyền, đóng mở toàn hệ thống, gói cho tài khoản mới và áp dụng cho mọi người dùng.
 """
 
 import functools
@@ -137,6 +137,20 @@ def admin_user(page, auth_url, email):
     return next(u for u in users if u["email"] == email)
 
 
+def perm(detail, key):
+    """Ô của một mục trong cây quyền: công tắc (tab) hay ô tích (chức năng). Mục nhiều tab cùng cần có nhiều ô, bấm một ô là đủ."""
+    return detail.locator(f'input[data-key="{key}"]').first
+
+
+def flip(detail, key):
+    """Gạt công tắc như người dùng: mở thư mục của mục nếu đang đóng, rồi bấm vào nhãn (ô tích thật bị ẩn)."""
+    switch = perm(detail, key)
+    folder = switch.locator("xpath=ancestor::*[@data-dir]").locator(".qt-dir-btn")
+    if not switch.locator("xpath=..").is_visible():
+        folder.click()
+    switch.locator("xpath=..").click()
+
+
 def test_admin_page_approves_accounts_and_sets_features(page, auth_url):
     register(page, auth_url, "duyet@vidu.vn", "Chờ Duyệt")
     register(page, auth_url, "tuchoi@vidu.vn", "Bị Từ Chối")
@@ -157,14 +171,14 @@ def test_admin_page_approves_accounts_and_sets_features(page, auth_url):
     expect(page.locator("#qt-user-rows tr", has_text="tuchoi@vidu.vn")).to_have_count(0)  # đang lọc Chờ duyệt
     assert admin_user(page, auth_url, "tuchoi@vidu.vn")["note"] == "Không rõ danh tính"
 
-    # Duyệt từ bảng chi tiết: tích trang Tin tức thì nhóm API Tin tức được tích kèm, Duyệt cấp đúng các ô đang tích
+    # Duyệt từ bảng chi tiết: bật tab Tin tức thì nhóm API Tin tức được bật kèm, Duyệt cấp đúng các mục đang bật
     page.locator("#qt-user-rows tr", has_text="duyet@vidu.vn").locator("td").first.click()  # ô tên, tránh nút Duyệt nhanh
     detail = page.locator("#qt-detail")
     expect(detail.locator("h2")).to_have_text("Chờ Duyệt")
-    expect(detail.locator('input[data-key="page.home"]')).to_be_checked()  # mục cấp sẵn khi duyệt
-    detail.locator('input[data-key="page.news"]').check()
-    expect(detail.locator('input[data-key="api.news"]')).to_be_checked()
-    expect(detail.locator("#qt-perm-auto")).to_contain_text("Đã tích kèm")
+    expect(perm(detail, "page.home")).to_be_checked()  # mục cấp sẵn khi duyệt
+    flip(detail, "page.news")
+    expect(perm(detail, "api.news")).to_be_checked()
+    expect(detail.locator("#qt-perm-auto")).to_contain_text("Đã bật kèm")
     detail.get_by_role("button", name="Duyệt tài khoản").click()
     expect(page.locator("#qt-flash")).to_contain_text("Đã duyệt duyet@vidu.vn")
     expect(detail.locator(".qt-dhead .qt-badge")).to_have_text("Đang dùng")
@@ -174,22 +188,136 @@ def test_admin_page_approves_accounts_and_sets_features(page, auth_url):
     # Bỏ một quyền rồi Lưu
     save = detail.get_by_role("button", name="Lưu quyền")
     expect(save).to_be_disabled()
-    detail.locator('input[data-key="page.news"]').uncheck()
+    flip(detail, "page.news")
     expect(save).to_be_enabled()
     save.click()
     expect(page.locator("#qt-flash")).to_contain_text("Đã lưu quyền")
-    assert "page.news" not in admin_user(page, auth_url, "duyet@vidu.vn")["permissions"]
+    expect(detail.locator("#qt-perm-state")).to_contain_text("Đang có")
+    assert not {"page.news", "api.news"} & set(admin_user(page, auth_url, "duyet@vidu.vn")["permissions"])
 
-    # Công tắc chung: đóng Tin tức với mọi người dùng rồi mở lại
-    page.get_by_role("tab", name="Chức năng & quyền").click()
-    expect(page).to_have_url(f"{auth_url}/quan-tri#chuc-nang")
-    switch = page.locator('#qt-cat-rows tr[data-key="page.news"] label.qt-switch').first
-    switch.click()
-    expect(page.locator("#qt-flash")).to_contain_text("đã đóng với mọi người dùng")
-    items = page.request.get(f"{auth_url}/api/admin/catalog").json()["items"]
-    assert next(it for it in items if it["key"] == "page.news")["enabled"] is False
-    switch.click()
-    expect(page.locator("#qt-flash")).to_contain_text("đã mở lại")
+    # Toàn hệ thống: đóng Tin tức với mọi người dùng (có hỏi lại) rồi mở lại
+    page.get_by_role("tab", name="Đóng / mở toàn hệ thống").click()
+    expect(page).to_have_url(f"{auth_url}/quan-tri#dong-mo")
+    system = page.locator("#qt-tab-system")
+    expect(system.locator("#qt-system-state")).to_have_text("Đang mở hết")
+    flip(system, "page.news")
+    expect(perm(system, "api.news")).not_to_be_checked()
+    system.get_by_role("button", name="Lưu", exact=True).click()
+    expect(dialog.locator("#qt-confirm-text")).to_contain_text("Tin tức")
+    dialog.get_by_role("button", name="Đóng").click()
+    expect(system.locator("#qt-system-state")).to_have_text("Đang đóng 2 mục")
+    assert closed(page, auth_url) == {"page.news", "api.news"}
+    flip(system, "page.news")
+    system.get_by_role("button", name="Lưu", exact=True).click()
+    expect(system.locator("#qt-system-state")).to_have_text("Đang mở hết")
+    assert closed(page, auth_url) == set()
+
+
+def closed(page, auth_url):
+    return {it["key"] for it in page.request.get(f"{auth_url}/api/admin/catalog").json()["items"] if not it["enabled"]}
+
+
+def open_folders(box, attr):
+    return box.locator(".qt-dir-btn[aria-expanded=true]").locator(f"xpath=ancestor::*[@{attr}][1]").evaluate_all(
+        "(els, a) => els.map((el) => el.getAttribute(a))", attr)
+
+
+def test_permissions_are_a_tree_of_tabs(page, auth_url):
+    register(page, auth_url, "cay@vidu.vn", "Cây Quyền")
+    page.goto(f"{auth_url}/dang-nhap")
+    sign_in(page, "sep@vidu.vn")
+    expect(page).to_have_url(f"{auth_url}/")
+    page.goto(f"{auth_url}/quan-tri")
+    page.locator("#qt-user-rows tr", has_text="cay@vidu.vn").locator("td").first.click()
+    detail = page.locator("#qt-detail")
+    folders = detail.locator(".qt-dir")
+    expect(folders.nth(0)).to_have_attribute("data-dir", "page.home")
+    expect(folders.nth(1)).to_have_attribute("data-dir", "page.board")
+    assert open_folders(detail, "data-dir") == ["page.home"]  # lúc đầu chỉ mở Tổng quan
+    folders.nth(1).locator(".qt-dir-btn").click()
+    assert open_folders(detail, "data-dir") == ["page.home", "page.board"]
+    expect(folders.nth(1).locator(".qt-dir-count")).to_have_text("1/1 chức năng")
+
+    # Tab là công tắc, chức năng bên trong là ô tích thấy được, một hàng 3 cột
+    expect(perm(detail, "page.chart")).to_have_attribute("role", "switch")
+    folders.locator("xpath=self::*[@data-dir='page.chart']").locator(".qt-dir-btn").click()
+    expect(perm(detail, "show.rsi")).to_be_visible()
+    assert perm(detail, "show.rsi").get_attribute("role") is None
+    lefts = detail.locator('[data-dir="page.chart"] .kind-show .qt-leaf').evaluate_all(
+        "(els) => els.map((el) => Math.round(el.getBoundingClientRect().left))")
+    assert len(set(lefts)) == 3 and lefts[3] == lefts[0]
+
+    # Mục dùng chung: tắt ở Bảng giá thì ở Tổng quan cũng tắt, và có lời báo tab thiếu dữ liệu
+    market = detail.locator('input[data-key="api.market"]')
+    expect(market).to_have_count(3)
+    folders.nth(1).locator(".qt-leaf").click()
+    expect(market.nth(0)).not_to_be_checked()
+    expect(detail.locator("#qt-perm-warn")).to_contain_text("Bảng giá")
+    folders.nth(1).locator(".qt-leaf").click()
+
+    # Tắt tab: nhóm API riêng của tab tắt theo, nhóm tab khác còn dùng thì giữ; bật lại thì trả về như trước
+    flip(detail, "api.assistant")
+    flip(detail, "page.chart")
+    expect(perm(detail, "api.assistant")).not_to_be_checked()
+    expect(perm(detail, "api.market")).to_be_checked()
+    expect(perm(detail, "show.rsi")).to_be_checked()
+    flip(detail, "page.chart")
+    expect(perm(detail, "api.assistant")).to_be_checked()
+
+    # Hai tab kia cùng một cây, mở sẵn Tổng quan, không bày mục chỉ quản trị viên dùng
+    page.get_by_role("tab", name="Gói cho tài khoản mới").click()
+    fresh = page.locator("#qt-tab-fresh")
+    expect(perm(fresh, "page.home")).to_be_checked()
+    assert open_folders(fresh, "data-dir") == ["page.home"]
+    expect(fresh.locator('[data-dir="page.portfolio"]')).to_have_count(0)
+
+
+def test_admin_edits_the_bundle_and_applies_it_to_everyone(page, auth_url):
+    page.goto(f"{auth_url}/dang-nhap")
+    sign_in(page, "sep@vidu.vn")
+    expect(page).to_have_url(f"{auth_url}/")
+    before = set(admin_user(page, auth_url, "khach@vidu.vn")["permissions"])
+    assert "page.rates" not in before and "page.chart" not in before
+    page.goto(f"{auth_url}/quan-tri#goi-moi")
+    fresh = page.locator("#qt-tab-fresh")
+    expect(fresh.locator("#qt-undo")).to_be_hidden()
+
+    # Chưa lưu thì chưa áp dụng được; qua tab khác rồi quay lại vẫn giữ phần đang sửa
+    bulk = fresh.get_by_role("button", name="Áp dụng cho người dùng đang có")
+    flip(fresh, "page.rates")
+    expect(bulk).to_be_disabled()
+    page.get_by_role("tab", name="Token AI").click()
+    page.get_by_role("tab", name="Gói cho tài khoản mới").click()
+    expect(fresh.locator("#qt-fresh-state")).to_have_text("Có thay đổi chưa lưu")
+    fresh.get_by_role("button", name="Lưu gói").click()
+    expect(page.locator("#qt-flash")).to_contain_text("Đã lưu gói")
+    assert set(admin_user(page, auth_url, "khach@vidu.vn")["permissions"]) == before  # lưu gói không đổi người cũ
+
+    # Xem trước hai kiểu, rồi áp dụng kiểu chỉ thêm
+    bulk.click()
+    box = page.locator("#qt-apply")
+    expect(box.locator("#qt-apply-preview")).to_contain_text("được thêm quyền")
+    expect(box.locator("#qt-apply-preview")).not_to_contain_text("bị bớt quyền")
+    box.get_by_text("Thay toàn bộ cho giống hệt").click()
+    expect(box.locator("#qt-apply-ok")).to_be_enabled()
+    box.get_by_role("button", name="Hủy").click()
+    assert set(admin_user(page, auth_url, "khach@vidu.vn")["permissions"]) == before
+    bulk.click()
+    expect(box.get_by_label("Chỉ thêm quyền còn thiếu")).to_be_checked()
+    box.locator("#qt-apply-ok").click()
+    expect(page.locator("#qt-flash")).to_contain_text("Đã đổi quyền của")
+    after = set(admin_user(page, auth_url, "khach@vidu.vn")["permissions"])
+    assert before | {"page.rates", "api.rates", "page.chart"} <= after
+
+    # Hoàn tác
+    expect(fresh.locator("#qt-undo")).to_contain_text("gói cho tài khoản mới")
+    fresh.get_by_role("button", name="Hoàn tác lần này").click()
+    page.locator("#qt-confirm").get_by_role("button", name="Hoàn tác").click()
+    expect(fresh.locator("#qt-undo")).to_be_hidden()
+    assert set(admin_user(page, auth_url, "khach@vidu.vn")["permissions"]) == before
+    flip(fresh, "page.rates")  # trả gói về như cũ cho các test khác
+    fresh.get_by_role("button", name="Lưu gói").click()
+    expect(fresh.locator("#qt-fresh-state")).to_contain_text("Gói có")
 
 
 def test_admin_hides_an_indicator_and_the_forecast_for_one_account(page, auth_url):
@@ -200,15 +328,17 @@ def test_admin_hides_an_indicator_and_the_forecast_for_one_account(page, auth_ur
     page.goto(f"{auth_url}/quan-tri")
     page.locator("#qt-user-rows tr", has_text="tat@vidu.vn").locator("td").first.click()
     detail = page.locator("#qt-detail")
-    expect(detail.locator('input[data-key="show.rsi"]')).to_be_checked()  # ai cũng có sẵn
+    expect(perm(detail, "show.rsi")).to_be_checked()  # ai cũng có sẵn
     for key in CHART_PERMS:
-        detail.locator(f'input[data-key="{key}"]').check()
-    detail.get_by_role("button", name="Tắt hết").click()
-    expect(detail.locator('input[data-key="show.macd"]')).not_to_be_checked()
-    expect(detail.locator('input[data-key="page.chart"]')).to_be_checked()  # chỉ khung Hiển thị
-    detail.get_by_role("button", name="Bật hết").click()
+        if not perm(detail, key).is_checked():
+            flip(detail, key)
+    group = detail.locator(".kind-show")
+    group.get_by_role("button", name="Tắt hết").click()
+    expect(perm(detail, "show.macd")).not_to_be_checked()
+    expect(perm(detail, "page.chart")).to_be_checked()  # chỉ nhóm từng chỉ báo
+    group.get_by_role("button", name="Bật hết").click()
     for key in ("show.rsi", "show.forecast"):
-        detail.locator(f'input[data-key="{key}"]').uncheck()
+        flip(detail, key)
     detail.get_by_role("button", name="Duyệt tài khoản").click()
     expect(page.locator("#qt-flash")).to_contain_text("Đã duyệt tat@vidu.vn")
     have = set(admin_user(page, auth_url, "tat@vidu.vn")["permissions"])

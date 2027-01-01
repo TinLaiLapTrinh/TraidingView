@@ -10,8 +10,8 @@ File này không gọi mạng. Nguồn (mỗi nguồn một file service):
 - Stockbiz (``stockbiz.py``): lãi suất tiết kiệm từng ngân hàng, kèm ngày áp dụng.
 
 Mục xếp theo đường đi của lãi suất: NHNN điều hành -> thị trường mở -> liên ngân hàng -> trái phiếu Chính phủ -> ngân
-hàng thương mại -> Mỹ, thế giới. Tỷ giá là phần thứ hai của trang, tách khỏi các mục lãi suất (người dùng yêu cầu
-29/12/2026).
+hàng thương mại -> Mỹ, thế giới. Tỷ giá tách khỏi các mục lãi suất, nằm ở hàng tab của đồ thị (người dùng yêu cầu
+31/12/2026).
 
 Đơn vị: mức lãi suất là %/năm; mọi thay đổi và chênh lệch là điểm cơ bản (bp, 1 bp = 0,01 điểm %); khối lượng OMO là tỷ
 đồng. Ngoại lệ: chỉ số DXY (kiểu "index") tính bằng điểm, tỷ giá (kiểu "fx") bằng đồng cho 1 đơn vị ngoại tệ, thay đổi cùng
@@ -26,7 +26,7 @@ from collections import namedtuple
 from .dulieukinhte import BASE_URL as DLKT_URL
 from .dulieukinhte import TABLES as DLKT_TABLES
 
-FX_GROUP = "ty-gia"  # mục có phần riêng trên trang (#ty-gia), không nằm trong "Các loại lãi suất" (rates.js, FX_GROUP)
+FX_GROUP = "ty-gia"  # mục hiện ở hàng tab của đồ thị (#ty-gia), không nằm trong "Các loại lãi suất" (rates.js, FX_GROUP)
 # (khóa, tên mục, mô tả ngắn: lãi suất này là gì, vì sao nhà đầu tư cần xem)
 GROUPS = (
     ("dieu-hanh", "Lãi suất điều hành NHNN",

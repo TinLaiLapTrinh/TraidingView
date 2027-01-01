@@ -1028,8 +1028,9 @@ def test_rates_page_renders_with_its_tab(app):
     assert 'id="bank-table"' in html and 'href="https://vietnam-bank-dashboard.nguyen-thaison87.chatgpt.site/"' in html
     assert 'class="ls-rt"' in html  # chú thích chấm realtime
     # Mục lục trỏ tới đúng các phần của trang
-    for sec in ("tong-quan", "ty-gia", "do-thi", "duong-cong", "cac-loai", "omo", "tiet-kiem", "ngan-hang"):
+    for sec in ("tong-quan", "do-thi", "duong-cong", "cac-loai", "omo", "tiet-kiem", "ngan-hang"):
         assert f'href="#{sec}"' in html and f'id="{sec}"' in html
-    assert 'id="ov-rates"' in html and 'id="ov-spreads"' in html and 'id="fx-grid"' in html
-    assert html.index('id="tong-quan"') < html.index('id="ty-gia"') < html.index('id="do-thi"')  # tỷ giá là mục thứ hai
+    assert 'id="ov-rates"' in html and 'id="ov-spreads"' in html
+    # Tỷ giá là hàng tab trong thẻ đồ thị, không còn khung riêng
+    assert html.index('id="do-thi"') < html.index('id="ty-gia" role="tablist"') < html.index('id="ls-chart"')
     assert 'id="curve-chart"' in html and 'id="curve-table"' in html and 'data-kind="lnh"' in html

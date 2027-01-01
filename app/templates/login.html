@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% set register = mode == 'register' %}
   <title>{{ 'Đăng ký' if register else 'Đăng nhập' }} · StockBoard</title>
+  {% include "_icons.html" %}
   <script>
     try { document.documentElement.dataset.theme = localStorage.getItem("stockboard.theme") === "light" ? "light" : "dark"; }
     catch (_) { document.documentElement.dataset.theme = "dark"; }
@@ -16,7 +17,7 @@
    không có danh mục, ô tìm mã. Gửi form bằng js/auth.js (POST /api/auth/login, /api/auth/register) #}
 <body class="auth-page">
   <main class="auth-card" data-mode="{{ mode }}">
-    <a class="brand auth-brand" href="{{ url_for('auth.login_page') }}"><span class="brand-mark">▲</span> Stock<span class="muted">Board</span></a>
+    <a class="brand auth-brand" href="{{ url_for('auth.login_page') }}"><img class="auth-logo" src="{{ url_for('static', filename='img/logo-candles.svg') }}" alt="" width="146" height="140">Stock<span class="muted">Board</span></a>
     <h1>{{ 'Tạo tài khoản' if register else 'Đăng nhập' }}</h1>
     <p class="auth-lead muted">
       {% if register %}Tài khoản mới cần quản trị viên duyệt trước khi dùng.{% else %}Đăng nhập để xem bảng giá, biểu đồ và các chức năng được cấp.{% endif %}

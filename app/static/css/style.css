@@ -186,20 +186,27 @@ a {
   white-space: nowrap;
 }
 
-/* Dấu ▲ tô dải màu nhấn; rê chuột vào tên trang thì nhún lên */
+/* Logo cạnh tên trang (img/favicon.svg, cùng hình với tab trình duyệt); rê chuột vào thì nhún lên */
 .brand-mark {
   display: inline-block;
-  color: var(--accent-text);
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 6px rgba(var(--accent-rgb), .5));
+  margin-right: 8px;
+  vertical-align: -7px;
+  border-radius: 6px;
   transition: transform .4s var(--ease);
 }
 
 .brand:hover .brand-mark {
   transform: translateY(-2px) scale(1.12);
+}
+
+/* Điện thoại: nhường chỗ cho ô tìm mã */
+@media (max-width: 560px) {
+  .brand-mark {
+    width: 20px;
+    height: 20px;
+    margin-right: 5px;
+    vertical-align: -4px;
+  }
 }
 
 .topbar-note {
@@ -7862,8 +7869,7 @@ body.wl-dragging * {
   font-size: 14px;
 }
 
-.ls-overview .filter-h,
-.ls-fx-panel .filter-h {
+.ls-overview .filter-h {
   margin-bottom: 6px;
 }
 
@@ -9033,21 +9039,28 @@ button.ls-ov:focus-visible {
   box-shadow: 0 0 0 2px var(--panel-2);
 }
 
-/* Tỷ giá: mỗi cặp một ô (tên, mức, thay đổi, đường 1 năm, mức đổi 1 tháng và 1 năm), bấm để mở đồ thị. */
-.ls-fx-grid {
+/* Hàng tab trên đầu thẻ đồ thị: lãi suất đang xem, 4 cặp tỷ giá, DXY. Các tab chia đều bề ngang; màn hẹp thì cuộn ngang. */
+.ls-tabs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 6px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(138px, 1fr);
+  margin: -10px -12px 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  border-radius: 8px 8px 0 0;
+  scrollbar-width: thin;
 }
 
-.ls-fx {
+.ls-tab {
   display: grid;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel-2);
+  padding: 7px 12px 6px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -9055,19 +9068,31 @@ button.ls-ov:focus-visible {
   cursor: pointer;
 }
 
-.ls-fx:hover,
-.ls-fx:focus-visible {
-  border-color: var(--muted);
-  outline: none;
+.ls-tab:last-child {
+  border-right: 0;
 }
 
-.ls-fx.active {
-  border-color: var(--accent);
+.ls-tab:hover {
+  background: var(--panel-2);
 }
 
-.ls-fx-h,
-.ls-fx-row,
-.ls-fx-f {
+.ls-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.ls-tab[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  background: var(--panel-2);
+}
+
+/* Ruột tab thay mỗi giây theo số realtime: để cú bấm luôn rơi vào nút, không rơi vào phần vừa bị thay */
+.ls-tab * {
+  pointer-events: none;
+}
+
+.ls-tab-h,
+.ls-tab-row {
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -9075,66 +9100,35 @@ button.ls-ov:focus-visible {
   white-space: nowrap;
 }
 
-.ls-fx-h b {
-  font-size: 13px;
+.ls-tab-h b {
+  font-size: 12px;
 }
 
-.ls-fx-h small {
+.ls-tab-h small {
   overflow: hidden;
   font-size: 11px;
   text-overflow: ellipsis;
 }
 
-.ls-fx-row {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-
-.ls-fx-v {
-  font-size: 18px;
+.ls-tab-v {
+  font-size: 15px;
   font-weight: 700;
   line-height: 1.25;
 }
 
-.ls-fx-c,
-.ls-fx-f {
+.ls-tab-c {
   font-size: 11px;
-}
-
-.ls-fx-f {
-  justify-content: space-between;
-}
-
-.ls-fx-spark {
-  display: block;
-  width: 100%;
-  height: 40px;
-}
-
-.ls-fx-spark .l {
-  fill: none;
-  stroke: var(--cv-now);
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.ls-fx-spark .a {
-  fill: var(--cv-now);
-  opacity: .12;
 }
 
 /* Đường cong lãi suất: các mốc cùng một màu (PALETTE ô 0 trong rates.js), cũ dần thì nhạt dần và đổi kiểu nét; 1 năm trước
  * là xám nét đứt. Mới nhất nét liền đậm, có chấm viền nền. */
 .ls-overview,
-.ls-fx-panel,
 .ls-curve {
   --cv-now: #338ced;
   --cv-old: #787b86;
 }
 
 [data-theme="light"] .ls-overview,
-[data-theme="light"] .ls-fx-panel,
 [data-theme="light"] .ls-curve {
   --cv-now: #257de0;
   --cv-old: #6a6d78;

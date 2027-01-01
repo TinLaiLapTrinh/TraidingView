@@ -112,19 +112,51 @@
 .qt-btn-danger { color: var(--danger-text); border-color: color-mix(in srgb, var(--down) 55%, transparent); }
 .qt-btn-danger:hover:not(:disabled) { color: #fff; background: var(--down); border-color: var(--down); }
 
-/* Ô tích quyền: bốn nhóm (trang, nhóm API, nhóm chỉ báo, hiển thị), mỗi nhóm một khung */
-.qt-perm-group { margin: 0; padding: 6px 8px 8px; border: 1px solid var(--border); border-radius: 8px; }
-.qt-perm-group legend { padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.qt-perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 2px 8px; }
-/* Ô tích đứng riêng bên trái, chữ và nhãn (Lõi, Chỉ quản trị viên) chung một khối: tên dài xuống dòng vẫn thẳng hàng */
-.qt-perm { display: flex; align-items: flex-start; gap: 7px; padding: 5px 6px; font-size: 13.5px; line-height: 1.45; border-radius: 6px; cursor: pointer; }
-.qt .qt-perm input[type="checkbox"] { flex: none; margin-top: 2px; }
-.qt-perm-text { min-width: 0; }
-.qt-perm-text .qt-tag { margin-left: 6px; vertical-align: 1px; }
-.kind-show .qt-perm-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } /* tên chỉ báo ngắn */
-.qt-show-note { padding: 0 6px 4px; }
-.qt-perm:hover { background: var(--panel-2); }
-.qt-perm.locked { cursor: not-allowed; opacity: .7; }
+/* ---------- Cây thư mục quyền ----------
+   Mỗi tab của web một thư mục (.qt-dir): dòng đầu có mũi tên, biểu tượng thư mục, tên, số chức năng đang bật và công tắc của tab;
+   bên trong là các chức năng, thụt vào sau một vạch dọc. Tab tắt thì cả thư mục mờ đi. */
+.qt-tree-tools { display: flex; gap: 2px; margin: -4px 0 -4px -6px; }
+.qt-tree { border: 1px solid var(--border); border-radius: 8px; }
+.qt-dir + .qt-dir { border-top: 1px solid var(--border); }
+.qt-dir-head { display: flex; align-items: center; gap: 10px; padding-right: 12px; }
+/* Thư mục đang mở: tên tab bám trên khi cuộn, để đang ở giữa danh sách dài vẫn biết đang sửa tab nào (56px: thanh trên cùng) */
+.qt-dir.open > .qt-dir-head { position: sticky; top: 56px; z-index: 1; background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.qt-dir:first-child > .qt-dir-head { border-radius: 7px 7px 0 0; }
+.qt .qt-dir-btn { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 10px 6px 10px 10px; text-align: left; color: var(--text);
+  background: none; border: 0; border-radius: 7px; }
+.qt .qt-dir-btn:hover .qt-dir-name { text-decoration: underline; text-underline-offset: 3px; }
+.qt .qt-dir-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.qt-dir-btn svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.qt-chev { width: 14px; height: 14px; color: var(--muted); transition: transform .18s ease; }
+.qt-dir-btn[aria-expanded="true"] .qt-chev { transform: rotate(90deg); }
+.qt-folder { width: 18px; height: 18px; color: var(--muted); }
+.qt-dir.on .qt-folder { color: var(--accent-text); fill: rgba(var(--accent-rgb), .25); }
+.qt-dir-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.qt-dir-name { font-size: 14px; font-weight: 600; }
+.qt-dir-count { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.qt-dir:not(.on) .qt-dir-name { color: var(--muted); }
+.qt-dir-body { display: grid; gap: 10px; margin: 0 12px 12px 17px; padding: 10px 0 0 16px; border-left: 1px solid var(--border); }
+.qt-dir.on .qt-dir-off { display: none; }
+.qt-dir-off { color: var(--flat); }
+.qt-dir:not(.on) .qt-leaves { opacity: .6; }
+.qt-leaves { display: grid; gap: 4px; container-type: inline-size; }
+.qt-leaves h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+/* Luôn 3 cột (người dùng chọn 01/01/2027); điện thoại không đủ chỗ cho chữ thì 2 cột */
+.qt-leaf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 12px; }
+@container (max-width: 420px) { .qt-leaf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Ô tích rồi tới tên; cả ô là nhãn nên bấm đâu cũng được */
+.qt-leaf { display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+.qt-leaf input[type="checkbox"] { flex: none; margin-top: 1.5px; }
+.qt-leaf:hover { background: var(--panel-2); }
+.qt-leaf:has(input:disabled) { cursor: not-allowed; opacity: .5; }
+.qt-leaf-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; font-size: 13.5px; line-height: 1.4; }
+.qt-shared { flex-basis: 100%; font-size: 11.5px; }
+/* Nút Lưu bám đáy bảng chi tiết: đang ở giữa cây dài vẫn thấy có thay đổi chưa lưu */
+.qt-save { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 4px; padding: 8px 0; background: var(--panel); border-top: 1px solid var(--border); }
+@media (min-width: 1100px) { /* bảng chi tiết tự cuộn: bám sát mép, trừ phần đệm 14px của .qt-card */
+  .qt-detail .qt-dir.open > .qt-dir-head { top: -14px; }
+  .qt-detail .qt-save { bottom: -14px; }
+}
 .qt-auto { color: var(--accent-text); }
 .qt-warn { padding: 7px 10px; font-size: 12.5px; line-height: 1.5; color: var(--flat); background: color-mix(in srgb, var(--flat) 9%, transparent);
   border: 1px solid color-mix(in srgb, var(--flat) 35%, transparent); border-radius: 6px; }
@@ -147,16 +179,13 @@
 .qt-mini th { font-size: 12px; font-weight: 600; color: var(--muted); }
 .qt-mini .num { text-align: right; }
 
-/* ---------- Chức năng & quyền: công tắc chung ---------- */
-.qt-cat tbody tr { cursor: default; }
-.qt-cat tbody tr:hover > :first-child { box-shadow: none; }
-.qt-cat td:first-child { min-width: 260px; white-space: normal; }
-.qt-cat td small { display: block; margin-top: 2px; font-size: 11.5px; }
-.qt-cat-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
-.qt-cat tbody tr.qt-cat-sec, .qt-cat tbody tr.qt-cat-sec:hover { background: var(--panel-2); }
-.qt-cat-sec th { padding: 8px 14px; font-size: 12px; font-weight: 650; color: var(--muted); text-align: left; }
+/* ---------- Gói cho tài khoản mới, Đóng / mở toàn hệ thống ---------- */
+.qt-catalog { display: grid; gap: 10px; max-width: 1100px; box-sizing: border-box; } /* rộng hơn thì 3 cột cách nhau quá xa, khó dò */
+.qt-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; max-width: 1100px; box-sizing: border-box; padding: 8px 12px; font-size: 13px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; }
+.qt-apply-btn { order: 1; margin-left: auto; } /* việc khác hẳn nút Lưu: đẩy sang mép phải, sau chữ trạng thái */
 
-/* Công tắc: ô tích thật ẩn đi (vẫn bấm, đọc được bằng bàn phím, trình đọc màn hình), vẽ rãnh và nút tròn bên cạnh */
+/* Công tắc của tab: ô tích thật ẩn đi (vẫn bấm, đọc được bằng bàn phím, trình đọc màn hình), vẽ rãnh và nút tròn bên cạnh */
 .qt-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .qt-switch input[type="checkbox"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .qt-switch-ui { position: relative; flex: none; width: 34px; height: 20px; box-sizing: border-box; background: var(--panel-3);
@@ -177,11 +206,18 @@
 .qt-dialog h2 { margin: 0; font-size: 17px; }
 .qt-dialog p { margin: 0; line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
 .qt-dialog .qt-field input { width: 100%; box-sizing: border-box; }
+.qt-mode { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; font-size: 13.5px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.qt-mode:has(input:checked) { border-color: var(--accent); background: rgba(var(--accent-rgb), .1); }
+.qt-mode input { flex: none; margin: 2px 0 0; accent-color: var(--accent); }
+.qt-mode small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.qt-preview { display: grid; gap: 6px; min-height: 42px; font-size: 13.5px; }
+.qt-preview p { color: var(--text); }
+.qt-preview .qt-loss { color: var(--danger-text); }
 .qt-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .qt-dialog .btn-primary { margin-left: 0; }
 .qt-dialog .btn-primary.btn-danger { background: var(--down); }
 
 @media (prefers-reduced-motion: reduce) {
   .qt-flash { animation: none; }
-  .qt-switch-ui, .qt-switch-ui::after { transition: none; }
+  .qt-switch-ui, .qt-switch-ui::after, .qt-chev { transition: none; }
 }

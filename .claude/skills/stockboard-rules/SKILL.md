@@ -55,7 +55,7 @@ app/services/
                          Realtime: tradingview.QuoteStream (app.extensions["rate_quotes"], MỘT websocket báo giá cho cả
                          app, mở khi có người xem) -> SSE /api/rates/stream (sự kiện status, rate, line) -> rates.js.
                          8 mục (GROUPS), mục FX_GROUP (USD, EUR, JPY, CNY / VND và DXY; giá quốc tế ICE qua TradingView, KHÔNG
-                         phải giá niêm yết ngân hàng; tách thành phần thứ hai của trang, người dùng yêu cầu 29/12/2026); mỗi dòng ITEMS là mã TradingView HOẶC (bảng, mã chuỗi) Dữ Liệu Kinh Tế; đơn vị
+                         phải giá niêm yết ngân hàng; nằm ở hàng tab trên đầu thẻ đồ thị, tab đầu là lãi suất đang xem, người dùng yêu cầu 31/12/2026); mỗi dòng ITEMS là mã TradingView HOẶC (bảng, mã chuỗi) Dữ Liệu Kinh Tế; đơn vị
                          theo unit của KINDS: lãi suất "%" (thay đổi bp), DXY "điểm", tỷ giá "đồng" (các trường *_bp mang số điểm, số đồng, rates.delta;
                          rates.js vẽ đường khác đơn vị ở khung dưới, mỗi tỷ giá một khung, không tính chênh lệch); OMO
                          (/api/rates/omo), tiết kiệm (/api/rates/deposits), BCTC (/api/rates/banks), đường cong theo kỳ
@@ -102,7 +102,8 @@ app/services/
   llm.py                 nơi duy nhất gọi NVIDIA, Gemini (mô hình của trợ lý AI); báo số token qua tham số usage
   assistant.py           trợ lý AI: danh sách model, ngữ cảnh gửi mô hình, chạy nền, lịch sử chat (riêng từng tài khoản: owner)
   auth.py                tài khoản, mật khẩu, JWT access token + refresh token (DB chỉ giữ băm), duyệt/khóa, admin cuối không khóa được
-  permissions.py         CATALOG: mục page.*, api.*, ind.* admin cấp cho client; show.* (từng chỉ báo, dự phóng) có sẵn, admin tắt được (DB ghi off:show.x); endpoint -> mục; công tắc chung, cấp sẵn khi duyệt
+  permissions.py         CATALOG: mục page.*, api.*, ind.* admin cấp cho client; show.* (từng chỉ báo, dự phóng) có sẵn, admin tắt được (DB ghi off:show.x); endpoint -> mục; công tắc chung, gói cho tài khoản mới;
+                         apply_all chép quyền cho mọi client đang dùng, hoàn tác được lần gần nhất (instance/permission_undo.json)
   user_settings.py       cài đặt giao diện (localStorage stockboard.*) lưu theo tài khoản; js/settings-sync.js là phía trình duyệt
   ai_quota.py            hạn mức token trợ lý AI mỗi ngày (giờ VN), admin không giới hạn; hết thì QuotaError -> 429
   google_oauth.py        nơi duy nhất gọi Google (đăng nhập bằng Google, authorization code + PKCE)
@@ -199,7 +200,7 @@ loc_backtest/            backtest bộ lọc (31/12/2026): tinh_diem.py (~25 ph�
 | Phần dự phóng của Ichimoku (`forecastPlots`, `forecastParams`, `ctx.project`) | cờ `project` và `turn` trong `chart-indicators.js` (chỉ nút Dự phóng bật), `forecastOf` trong `history-chart.js`, `sourceOf` trong `chart-groups.js`; test giao diện `test_forecast_lines_only_come_from_the_forecast_menu` |
 | Id nhóm trong `GROUPS` của `indicators/groups.js` | mục `ind.<id>` trong `CATALOG` của `permissions.py` (`test_catalog_is_consistent_with_indicator_groups_of_the_chart`) |
 | `SKIP` trong `services/user_settings.py` (khóa localStorage không đồng bộ theo tài khoản) | `SKIP` trong `js/settings-sync.js` (cùng danh sách) |
-| Trường trả về của `/api/admin/*` (`_detail` trong `routes/admin.py`, `auth.user_dict`, `permissions.catalog`) | `js/admin.js` (trang Quản trị đọc `status_name`, `role_name`, `ai`, `section`, `granted`, `default_grant`, `needs`, `clients`...), `tests_ui/test_auth_ui.py` |
+| Trường trả về của `/api/admin/*` (`_detail` trong `routes/admin.py`, `auth.user_dict`, `permissions.catalog`) | `js/admin.js` (trang Quản trị đọc `status_name`, `role_name`, `ai`, `section`, `granted`, `default_grant`, `needs`, `tabs`, `clients`...), `tests_ui/test_auth_ui.py` |
 | Bảng, cột của `User`, `RefreshToken`, `UserSetting`, `AiUsage`... | migration, `delete_user` trong `services/auth.py` (xóa dữ liệu riêng), `tests/test_auth.py` |
 
 ## Lệnh thường dùng

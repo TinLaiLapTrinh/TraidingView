@@ -170,6 +170,11 @@ def create_app(config_object="app.config.Config"):
 
     app.extensions["saved_filters_users"] = SavedFilterBook(app.instance_path)
 
+    # Trang Quản trị: lần áp dụng quyền cho mọi người dùng gần nhất, để hoàn tác (instance/permission_undo.json).
+    from .services.permissions import UndoFile
+
+    app.extensions["permission_undo"] = UndoFile(app.instance_path)
+
     # Đăng nhập Google (services/google_oauth.py): chỉ tạo đối tượng, gọi Google khi có người bấm nút. Thiếu khóa thì ẩn nút.
     from .services.google_oauth import GoogleOAuth
 
